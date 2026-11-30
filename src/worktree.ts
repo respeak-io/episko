@@ -9,7 +9,7 @@ import { dlog } from "./debug";
 import { basename, esc } from "./format";
 import { fileSetHtml } from "./patchview";
 import { glyphIcon, icon } from "./svgicons";
-import { agentCapabilitySummary, CLAUDE_CLI, isAgent, isExited, midFlight, type DiffStat, type GitActionResult, type Phase, type PurgeResult, type Sess, type Stranded, type WorkingSet } from "./types";
+import { agentCapabilitySummary, isAgent, isExited, midFlight, type DiffStat, type GitActionResult, type Phase, type PurgeResult, type Sess, type Stranded, type WorkingSet } from "./types";
 import { extWorking } from "./sidebarview";
 import { checkoutDir } from "./gitwatch";
 import { bPopOpen, closeBranchPop, openBranchPop, openCheckoutPop } from "./bpop";
@@ -18,14 +18,15 @@ import {
   trunkOf, trunkOptions, type BranchInfo, type BranchPick, type WtInfo,
 } from "./branches";
 import {
-  cmpBase, effectiveAgent, engineDef, externals, permissionModeFor, removingWt, sessions,
+  agentDef, allAgents, cmpBase, effectiveAgent, engineDef, externals, permissionModeFor, removingWt, sessions,
   termEngine, worktreesByRepo,
 } from "./state";
+import { openMenu } from "./menu";
 import { providerPermissionMode } from "./providers";
 import { agentLogo } from "./providers/logos";
 import { waitForExit } from "./tasks";
 
-type LaunchOpts = { colorKey?: string; worktree?: string | null; branch?: string; resume?: string };
+type LaunchOpts = { colorKey?: string; worktree?: string | null; branch?: string; resume?: string; agent?: string };
 // Must match panes.ts's signature (it resolves to the session id), so a caller that needs
 // the id can't be handed a hook that quietly drops it.
 let launch: (project: string, workdir: string, opts?: LaunchOpts) => Promise<string | null> = async () => null;
@@ -162,11 +163,66 @@ function wtUpstreamHtml(b: BranchInfo): string {
 // ⏎ still starts a session in both: changing what Enter does between modes is a worse trap.
 type WtMode = "launch" | "manage";
 let wtMode: WtMode = "launch";
+// This dialog's agent, for the session it starts only; null is the project's own (never stored).
+let wtAgentPick: string | null = null;
+/** The agent the dialog will start: this launch's pick, else the project's. */
+const wtAgent = () => (wtAgentPick && agentDef(wtAgentPick)) || effectiveAgent(wtCtx?.repoDir ?? "");
+
+// The engine and mode chips follow the agent, so a pick repaints all three.
+function paintWtChips() {
+  if (!wtCtx) return;
+  const { repoDir } = wtCtx;
+  const manage = wtMode === "manage";
+  const ag = wtAgent();
+  const launchEngine = ag.capabilities.includes("external-terminal") ? termEngine : "embedded";
+  const eng = engineDef(launchEngine);
+  $("wtEng").innerHTML = `${icon(launchEngine === "embedded" ? "squareTerminal" : "appWindow", "solo")}${esc(eng.label)}`;
+  ($("wtEng") as HTMLElement).title = launchEngine === termEngine
+    ? `New sessions open in ${eng.label}`
+    : `${ag.label} sessions currently stay embedded`;
+  ($("wtEng") as HTMLElement).style.display = manage ? "none" : "";
+  // Always there when launching: it is how one session runs another agent than the project's.
+  const agEl = $("wtAgent") as HTMLButtonElement;
+  agEl.hidden = manage;
+  agEl.classList.toggle("on", !!wtAgentPick);
+  agEl.innerHTML = `<span class="agent-logo" aria-hidden="true">${agentLogo(ag.id)}</span>${esc(ag.label)}`
+    + icon("chevronDown", "solo");
+  agEl.title = wtAgentPick
+    ? `${ag.label} for this session only; the project keeps ${effectiveAgent(repoDir).label}`
+    : `${ag.label} runs here (${agentCapabilitySummary(ag)}). Click to start this session with another agent.`;
+  const pm = providerPermissionMode(ag.id, permissionModeFor(ag.id, repoDir));
+  const modeEl = $("wtMode") as HTMLElement;
+  // Terminal-only providers manage permissions in their own TUI.
+  modeEl.hidden = manage || !ag.capabilities.includes("launch-permissions") || !pm || pm.id === "default";
+  modeEl.textContent = pm ? `${pm.glyph} ${pm.label}` : "";
+  modeEl.title = pm ? `${ag.label} starts in ${pm.label} mode: ${pm.sub} (Settings › Launching, or this project's settings)` : "";
+}
+
+function openWtAgentPicker() {
+  if (!wtCtx) return;
+  const own = effectiveAgent(wtCtx.repoDir);
+  const cur = wtAgent();
+  openMenu($("wtAgent"), {
+    title: "Agent for this session", sub: `${wtCtx.project} runs ${own.label}; the project keeps it`,
+    // A logo takes the mark's slot in ./menu, so the sub line is what says which one is chosen.
+    groups: [{ items: allAgents().map((a) => ({
+      id: a.id, logo: agentLogo(a.id), label: a.label,
+      sub: [a.id === cur.id ? "starts this session" : "", a.id === own.id ? "the project's agent" : "",
+        a.id !== cur.id && a.id !== own.id ? agentCapabilitySummary(a) : ""].filter(Boolean).join(" · "),
+    })) }],
+    onPick: (id) => {
+      wtAgentPick = id === own.id ? null : id;
+      paintWtChips();
+      ($("wtQ") as HTMLInputElement).focus();
+    },
+  });
+}
+
 // `armSwitch` opens onto the root's switch card rather than switching: every guard, the
 // picker and the dirty-tree handoff live in that card.
 export async function openWt(project: string, repoDir: string, knownBranch?: string | null, opts: { manage?: boolean; focusDir?: string; armSwitch?: boolean } = {}) {
   wtCtx = { project, repoDir };
-  wtSel = 0; wtArmed = ""; wtBusy = false; wtBase = ""; wtSwitchTo = ""; wtFetchedAt = 0;
+  wtSel = 0; wtArmed = ""; wtBusy = false; wtBase = ""; wtSwitchTo = ""; wtFetchedAt = 0; wtAgentPick = null;
   wtRepoBranch = knownBranch || "";   // seeded by requestLaunch, which already asked
   const last = wtLast.get(repoDir);
   wtWts = last?.wts ?? []; wtBranches = last?.branches ?? []; wtRemotes = last?.remotes ?? [];
@@ -183,27 +239,7 @@ export async function openWt(project: string, repoDir: string, knownBranch?: str
   $("wtList").setAttribute("aria-label", manage ? "Checkouts" : "Session destinations");
   $("wtProj").textContent = project;
   $("wtPath").textContent = repoDir;
-  const ag = effectiveAgent(repoDir);
-  const launchEngine = ag.capabilities.includes("external-terminal") ? termEngine : "embedded";
-  const eng = engineDef(launchEngine);
-  $("wtEng").innerHTML = `${icon(launchEngine === "embedded" ? "squareTerminal" : "appWindow", "solo")}${esc(eng.label)}`;
-  ($("wtEng") as HTMLElement).title = launchEngine === termEngine
-    ? `New sessions open in ${eng.label}`
-    : `${ag.label} sessions currently stay embedded`;
-  ($("wtEng") as HTMLElement).style.display = manage ? "none" : "";
-  // The agent chip and the mode chip show only when they differ from the default (Claude,
-  // ask-me), so a chip means "something is different here". Both hidden in manage mode.
-  const agEl = $("wtAgent") as HTMLElement;
-  agEl.hidden = manage || ag.id === CLAUDE_CLI.id;
-  agEl.innerHTML = `<span class="agent-logo" aria-hidden="true">${agentLogo(ag.id)}</span>${esc(ag.label)}`;
-  agEl.title = `${ag.label} runs here — ${agentCapabilitySummary(ag)}. Change it on the `
-    + `project's own menu, or in Settings › Launching.`;
-  const pm = providerPermissionMode(ag.id, permissionModeFor(ag.id, repoDir));
-  const modeEl = $("wtMode") as HTMLElement;
-  // Terminal-only providers manage permissions in their own TUI.
-  modeEl.hidden = manage || !ag.capabilities.includes("launch-permissions") || !pm || pm.id === "default";
-  modeEl.textContent = pm ? `${pm.glyph} ${pm.label}` : "";
-  modeEl.title = pm ? `${ag.label} starts in ${pm.label} mode: ${pm.sub} (Settings › Launching, or this project's settings)` : "";
+  paintWtChips();
   $("scrim").classList.add("show"); $("wtDlg").classList.add("show");
   setTimeout(() => q.focus(), 30);
   clearInterval(wtAgeT); wtAgeT = window.setInterval(wtTickAge, 1000);
@@ -900,13 +936,14 @@ export function closeWt() {
 function wtRun(d: Dest | undefined) {
   if (!d || !wtCtx || wtBusy) return;
   const { project, repoDir } = wtCtx;
-  if (d.kind === "repo") { closeWt(); launch(project, repoDir, { colorKey: repoDir, branch: wtRepoBranch }); return; }
+  const agent = wtAgentPick ?? undefined;   // read before closeWt
+  if (d.kind === "repo") { closeWt(); launch(project, repoDir, { colorKey: repoDir, branch: wtRepoBranch, agent }); return; }
   if (d.kind === "wt") {
     const w = d.wt!;
     if (!w.exists) { toast(`${basename(w.path)} is gone, remove it instead`); return; }
     closeWt();
     // Always a NEW session: a second agent on one branch is normal. The session chips jump to a running one.
-    launch(project, w.path, { colorKey: repoDir, worktree: wtLabelOf(w), branch: d.branch });
+    launch(project, w.path, { colorKey: repoDir, worktree: wtLabelOf(w), branch: d.branch, agent });
     return;
   }
   if (d.clash) { toast(`${basename(d.clash.path)}/ already exists`); return; }
@@ -917,11 +954,12 @@ function wtRun(d: Dest | undefined) {
 async function wtCreate(branch: string, base = "") {
   if (!wtCtx || wtBusy) return;
   const { project, repoDir } = wtCtx;
+  const agent = wtAgentPick ?? undefined;
   wtBusy = true;
   try {
     const path = await invoke<string>("create_worktree", { repoDir, branch, base: base || null });
     closeWt();
-    launch(project, path, { colorKey: repoDir, worktree: branch, branch });
+    launch(project, path, { colorKey: repoDir, worktree: branch, branch, agent });
     toast(`Worktree ${branch} created`);
   } catch (e) {
     dlog("error", `worktree create failed (${branch}): ${e}`);
@@ -1084,6 +1122,7 @@ export async function removeWorktreeAt(project: string, repoDir: string, path: s
 
 // ---------- the dialog's own event wiring ----------
 // Rows are indexed into wtRows; the data-wt* attributes are handled here, never in main.ts's dispatcher.
+$("wtAgent").addEventListener("click", openWtAgentPicker);
 $("wtRefresh").addEventListener("click", () => { void wtReadLocal(true).then(() => wtMaybeFetch(true)); });
 // Coming back to the window is when the list is most likely stale. Skipped while the chooser
 // is open: a re-render would swap the element its popover is anchored to.
@@ -1138,7 +1177,7 @@ $("wtDlg").addEventListener("click", (e) => {
       case "doswitch": void wtDoSwitch(); break;
       case "openclash": {
         const c = wtRows[wtSel]?.clash;
-        if (c && wtCtx) { const { project, repoDir } = wtCtx; closeWt(); launch(project, c.path, { colorKey: repoDir, worktree: wtLabelOf(c), branch: c.branch }); }
+        if (c && wtCtx) { const { project, repoDir } = wtCtx; const agent = wtAgentPick ?? undefined; closeWt(); launch(project, c.path, { colorKey: repoDir, worktree: wtLabelOf(c), branch: c.branch, agent }); }
         break;
       }
     }
