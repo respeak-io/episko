@@ -21,7 +21,7 @@ import {
 } from "./types";
 import { readList } from "./store";
 import { seedPrompts } from "./outline";
-import { readProviderAsked } from "./providers";
+import { providerAdapter, readProviderAsked } from "./providers";
 import { setPhase } from "./phase";
 import { driftMoved, driftUpdate, gitMutates } from "./gitwatch";
 import { fetchDue, noteFetch } from "./autofetch";
@@ -530,6 +530,7 @@ export function closeSession(id: string) {
     ? nextInGroup(groupMembers(gid), id)
     : null;
   onPaneClose(id);
+  if (s.provider) providerAdapter(s.provider)?.forget?.(id);
   invoke("kill_session", { sessionId: id }).catch(() => {});
   // term.dispose() alone does not return the pooled GL slot (terminal.ts).
   detachWebgl(s);

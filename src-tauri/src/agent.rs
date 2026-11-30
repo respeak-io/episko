@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{connect, Error as WsError, Message, WebSocket};
 
@@ -818,8 +818,8 @@ pub(crate) struct ProviderStart {
     pub(crate) env: Vec<(String, String)>,
 }
 
-/// Codex is the one sidecar; an agent-protocol provider is a manifest row (protocol.rs);
-/// anything else starts bare and stays terminal-only.
+/// Codex uses a sidecar, Antigravity uses per-launch `--settings` + loopback POSTs, and
+/// agent-protocol providers come from the vendored manifest; anything else is terminal-only.
 pub(crate) fn start_provider(
     provider: &str,
     app: AppHandle,
@@ -834,12 +834,331 @@ pub(crate) fn start_provider(
                 env: Vec::new(),
             })
         }
+        "antigravity" => start_antigravity(state, launch.session_id, launch.resume, launch.mode),
         _ => {
             let port = state.port.load(Ordering::Relaxed);
             Ok(crate::protocol::prepare(state, provider, port, launch.session_id, launch.mode)?
                 .unwrap_or_default())
         }
     }
+}
+
+/// Whitelist from Episko's Antigravity policy ids to `--mode`; unknown ids fall back to agy's settings.
+fn antigravity_permission_args(mode: Option<&str>) -> &'static [&'static str] {
+    match mode.map(str::trim) {
+        None | Some("") | Some("default") => &[],
+        Some("accept-edits") => &["--mode", "accept-edits"],
+        Some("auto") => &["--mode", "auto"],
+        Some("plan") => &["--mode", "plan"],
+        Some(other) => {
+            log::warn!("ignoring unknown Antigravity permission mode {other:?} — using settings");
+            &[]
+        }
+    }
+}
+
+fn antigravity_statusline_settings() -> String {
+    #[cfg(windows)]
+    // Unverified on Windows: mirrors telemetry.rs's System32 curl form with cmd env expansion.
+    let cmd = r#"C:/Windows/System32/curl.exe -s -o NUL --max-time 1 -X POST "%EPISKO_URL%&kind=status" -H "Authorization: Bearer %EPISKO_TOKEN%" --data-binary @-"#;
+    #[cfg(not(windows))]
+    let cmd = r#"/usr/bin/curl -s -o /dev/null --max-time 1 -X POST "$EPISKO_URL&kind=status" -H "Authorization: Bearer $EPISKO_TOKEN" --data-binary @-"#;
+    json!({
+        "statusLine": {
+            "type": "command",
+            "command": cmd,
+            "stack_with_default": true,
+        }
+    })
+    .to_string()
+}
+
+fn antigravity_launch_args(resume: Option<&str>, mode: Option<&str>) -> Vec<String> {
+    let mut args = antigravity_permission_args(mode)
+        .iter()
+        .map(|arg| (*arg).to_string())
+        .collect::<Vec<_>>();
+    if let Some(conv) = resume.map(str::trim).filter(|s| !s.is_empty()) {
+        args.extend(["--conversation".to_string(), conv.to_string()]);
+    }
+    args.extend(["--settings".to_string(), antigravity_statusline_settings()]);
+    args
+}
+
+pub(crate) fn start_antigravity(
+    state: &AppState,
+    session_id: &str,
+    resume: Option<&str>,
+    mode: Option<&str>,
+) -> Result<ProviderStart, String> {
+    if !crate::protocol::valid_id(session_id) {
+        return Err(format!("not a valid session id: {session_id}"));
+    }
+    let port = state.port.load(Ordering::Relaxed);
+    let token = crate::protocol::mint_token(state, session_id, "antigravity")?;
+    let env = vec![
+        (
+            "EPISKO_URL".to_string(),
+            format!("http://127.0.0.1:{port}/agy?sid={session_id}"),
+        ),
+        ("EPISKO_TOKEN".to_string(), token),
+    ];
+    log::info!("antigravity · {session_id} · statusLine on 127.0.0.1:{port}");
+    Ok(ProviderStart {
+        args: antigravity_launch_args(resume, mode),
+        env,
+    })
+}
+
+fn antigravity_account_scope(email: &str) -> Option<String> {
+    let trimmed = email.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let identity = format!("antigravity:{trimmed}");
+    let mut hasher = DefaultHasher::new();
+    identity.hash(&mut hasher);
+    Some(format!("antigravity:{:016x}", hasher.finish()))
+}
+
+/// Remove `email` before emitting to the webview and replace it with an opaque, stable scope.
+fn scrub_antigravity_payload(value: &mut Value) {
+    let Some(map) = value.as_object_mut() else {
+        return;
+    };
+    if let Some(email_val) = map.remove("email") {
+        if let Some(scope) = email_val.as_str().and_then(antigravity_account_scope) {
+            map.insert("accountScope".to_string(), Value::String(scope));
+        }
+    }
+}
+
+/// `POST /agy?sid=<pane>&kind=status|hook` with `Authorization: Bearer <token>`.
+/// Never logs a body; strips `email` before emitting `agent-event`.
+pub(crate) fn handle_antigravity<R: Runtime>(
+    mut request: tiny_http::Request,
+    url: &str,
+    app: &AppHandle<R>,
+) {
+    let sid = crate::telemetry::query_param(url, "sid").unwrap_or_default();
+    let kind = crate::telemetry::query_param(url, "kind").unwrap_or_default();
+    let presented = crate::telemetry::header_value(&request, "Authorization")
+        .and_then(|v| v.strip_prefix("Bearer ").map(str::to_string))
+        .unwrap_or_default();
+    let authorized = crate::protocol::authorize_token(&app.state::<AppState>(), &sid, &presented)
+        .is_some_and(|p| p == "antigravity");
+    if !authorized {
+        log::debug!("antigravity: 401 for sid {}", sid.get(..8).unwrap_or(&sid));
+        return crate::protocol::respond(request, 401, "unknown session or token");
+    }
+    if kind != "status" && kind != "hook" {
+        return crate::protocol::respond(request, 400, "kind must be status or hook");
+    }
+    let mut body = String::new();
+    if request
+        .as_reader()
+        .take(crate::protocol::MAX_BODY + 1)
+        .read_to_string(&mut body)
+        .is_err()
+    {
+        return crate::protocol::respond(request, 400, "body is not UTF-8");
+    }
+    if body.len() as u64 > crate::protocol::MAX_BODY {
+        log::warn!("antigravity: POST exceeded {} bytes", crate::protocol::MAX_BODY);
+        return crate::protocol::respond(request, 413, "body over 1 MiB");
+    }
+    let mut value = match serde_json::from_str::<Value>(&body) {
+        Ok(v) if v.is_object() => v,
+        _ => return crate::protocol::respond(request, 400, "body must be a JSON object"),
+    };
+    scrub_antigravity_payload(&mut value);
+    let _ = app.emit(
+        "agent-event",
+        json!({
+            "sessionId": sid,
+            "provider": "antigravity",
+            "method": kind,
+            "params": value,
+            "requestId": Value::Null,
+        }),
+    );
+    crate::protocol::respond(request, 204, "");
+}
+
+const AGY_PLUGIN_NAME: &str = "episko";
+const AGY_PLUGIN_JSON: &str = include_str!("../integrations/antigravity-plugin/plugin.json");
+const AGY_HOOKS_JSON: &str = include_str!("../integrations/antigravity-plugin/hooks.json");
+const AGY_HOOK_SH: &str = include_str!("../integrations/antigravity-plugin/hook.sh");
+
+fn agy_command(bin: &str) -> Command {
+    let mut cmd = process_command(bin);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd.env("PATH", crate::platform::augmented_path())
+        .stdin(Stdio::null());
+    cmd
+}
+
+/// `agy plugin list --json` (1.5.20): `[{"name", "enabled", "source", "path", "hooks"}]`.
+/// A disabled copy runs no hooks, so it counts as absent.
+fn parse_agy_plugin_list(raw: &str) -> Result<bool, String> {
+    let list: Vec<Value> = serde_json::from_str(raw.trim())
+        .map_err(|e| format!("parse `agy plugin list --json`: {e}"))?;
+    Ok(list.iter().any(|p| {
+        p.get("name").and_then(Value::as_str) == Some(AGY_PLUGIN_NAME)
+            && p.get("enabled").and_then(Value::as_bool) != Some(false)
+    }))
+}
+
+fn agy_plugin_installed(bin: &str) -> Result<bool, String> {
+    let out = agy_command(bin)
+        .args(["plugin", "list", "--json"])
+        .output()
+        .map_err(|e| format!("run `agy plugin list --json`: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if err.is_empty() {
+            format!("`agy plugin list --json` exited with {}", out.status)
+        } else {
+            err
+        });
+    }
+    parse_agy_plugin_list(&String::from_utf8_lossy(&out.stdout))
+}
+
+fn write_agy_plugin_dir(dir: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("create plugin dir: {e}"))?;
+    std::fs::write(dir.join("plugin.json"), AGY_PLUGIN_JSON)
+        .map_err(|e| format!("write plugin.json: {e}"))?;
+    std::fs::write(dir.join("hooks.json"), AGY_HOOKS_JSON)
+        .map_err(|e| format!("write hooks.json: {e}"))?;
+    let hook = dir.join("hook.sh");
+    std::fs::write(&hook, AGY_HOOK_SH).map_err(|e| format!("write hook.sh: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("chmod hook.sh: {e}"))?;
+    }
+    Ok(())
+}
+
+fn drop_activity_if_uninstalled(
+    provider: &str,
+    plugin_installed: bool,
+    capabilities: &mut Vec<String>,
+) {
+    if provider == "antigravity" && !plugin_installed {
+        capabilities.retain(|c| c != "activity");
+    }
+}
+
+/// Without the opt-in hooks plugin, Antigravity reports no tool or file activity; drop the
+/// capability so the inspector shows its unsupported fallback rather than an empty list.
+pub(crate) fn adjust_capabilities(
+    provider: &str,
+    bin: Option<&str>,
+    capabilities: &mut Vec<String>,
+) {
+    if provider != "antigravity" {
+        return;
+    }
+    // Never shell out to the host `agy` CLI during unit tests.
+    #[cfg(test)]
+    let installed = {
+        let _ = bin;
+        false
+    };
+    #[cfg(not(test))]
+    let installed = bin.is_some_and(|b| agy_plugin_installed(b).unwrap_or(false));
+    drop_activity_if_uninstalled(provider, installed, capabilities);
+}
+
+#[tauri::command(async)]
+pub(crate) fn antigravity_plugin_status() -> Result<bool, String> {
+    let Some(bin) = crate::pty::resolve_cli("agy") else {
+        return Ok(false);
+    };
+    agy_plugin_installed(&bin)
+}
+
+#[tauri::command(async)]
+pub(crate) fn antigravity_plugin_install(app: AppHandle) -> Result<(), String> {
+    // agy runs a plugin hook through `cmd /c` there, and the hook is a POSIX script.
+    if cfg!(windows) {
+        return Err("The Episko plugin for Antigravity CLI runs on macOS and Linux only".into());
+    }
+    let bin = crate::pty::resolve_cli("agy")
+        .ok_or_else(|| "Antigravity CLI isn't installed".to_string())?;
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("app data dir: {e}"))?
+        .join("antigravity-plugin");
+    write_agy_plugin_dir(&dir)?;
+
+    let validate = agy_command(&bin)
+        .args(["plugin", "validate"])
+        .arg(&dir)
+        .arg("--json")
+        .output()
+        .map_err(|e| format!("run `agy plugin validate`: {e}"))?;
+    let val_stdout = String::from_utf8_lossy(&validate.stdout);
+    let json_invalid = serde_json::from_str::<Value>(val_stdout.trim())
+        .ok()
+        .and_then(|v| v.get("valid").and_then(Value::as_bool))
+        == Some(false);
+    if !validate.status.success() || json_invalid {
+        let detail = String::from_utf8_lossy(&validate.stderr).trim().to_string();
+        let fallback = val_stdout.trim().to_string();
+        return Err(if !detail.is_empty() {
+            format!("plugin validation failed: {detail}")
+        } else if !fallback.is_empty() {
+            format!("plugin validation failed: {fallback}")
+        } else {
+            format!("plugin validation exited with {}", validate.status)
+        });
+    }
+
+    let install = agy_command(&bin)
+        .args(["plugin", "install"])
+        .arg(&dir)
+        .output()
+        .map_err(|e| format!("run `agy plugin install`: {e}"))?;
+    if !install.status.success() {
+        let detail = String::from_utf8_lossy(&install.stderr).trim().to_string();
+        return Err(if detail.is_empty() {
+            format!("`agy plugin install` exited with {}", install.status)
+        } else {
+            detail
+        });
+    }
+    log::info!("antigravity: installed episko plugin from {}", dir.display());
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub(crate) fn antigravity_plugin_uninstall() -> Result<(), String> {
+    let bin = crate::pty::resolve_cli("agy")
+        .ok_or_else(|| "Antigravity CLI isn't installed".to_string())?;
+    let out = agy_command(&bin)
+        .args(["plugin", "uninstall", AGY_PLUGIN_NAME])
+        .output()
+        .map_err(|e| format!("run `agy plugin uninstall`: {e}"))?;
+    if !out.status.success() {
+        let detail = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if detail.is_empty() {
+            format!("`agy plugin uninstall` exited with {}", out.status)
+        } else {
+            detail
+        });
+    }
+    log::info!("antigravity: uninstalled episko plugin");
+    Ok(())
 }
 
 /// Whitelist from Episko's Codex policy ids to CLI primitives; the mode string itself never
@@ -1269,5 +1588,158 @@ mod tests {
                 "thread-1",
             ]
         );
+    }
+
+    #[test]
+    fn antigravity_launch_policies_are_whitelisted_and_precede_resume_and_settings() {
+        assert_eq!(antigravity_permission_args(None), &[] as &[&str]);
+        assert_eq!(antigravity_permission_args(Some("")), &[] as &[&str]);
+        assert_eq!(antigravity_permission_args(Some("default")), &[] as &[&str]);
+        assert_eq!(
+            antigravity_permission_args(Some("accept-edits")),
+            &["--mode", "accept-edits"]
+        );
+        assert_eq!(
+            antigravity_permission_args(Some("auto")),
+            &["--mode", "auto"]
+        );
+        assert_eq!(
+            antigravity_permission_args(Some("plan")),
+            &["--mode", "plan"]
+        );
+        for hostile in ["auto; rm -rf /", "--yolo", "$(id)", "AUTO", "bypass"] {
+            assert!(antigravity_permission_args(Some(hostile)).is_empty());
+        }
+
+        let args = antigravity_launch_args(Some("conv-42"), Some("auto"));
+        assert_eq!(&args[..4], ["--mode", "auto", "--conversation", "conv-42"]);
+        assert_eq!(args[4], "--settings");
+        let parsed: Value = serde_json::from_str(&args[5]).expect("valid inline settings JSON");
+        assert_eq!(parsed["statusLine"]["type"], "command");
+        assert_eq!(parsed["statusLine"]["stack_with_default"], true);
+        let cmd = parsed["statusLine"]["command"].as_str().unwrap();
+        assert!(cmd.contains("EPISKO_URL"));
+        assert!(cmd.contains("EPISKO_TOKEN"));
+        assert!(cmd.contains("kind=status"));
+        assert!(parsed.get("hooks").is_none());
+    }
+
+    #[test]
+    fn antigravity_email_is_stripped_and_hashed_to_opaque_scope() {
+        let mut a = json!({ "email": "alice@example.com", "agent_state": "working" });
+        let mut b = json!({ "email": "bob@example.com", "agent_state": "working" });
+        let mut a2 = json!({ "email": " alice@example.com ", "agent_state": "idle" });
+        scrub_antigravity_payload(&mut a);
+        scrub_antigravity_payload(&mut b);
+        scrub_antigravity_payload(&mut a2);
+
+        assert!(a.get("email").is_none());
+        let scope_a = a["accountScope"].as_str().expect("accountScope set");
+        assert!(scope_a.starts_with("antigravity:"));
+        assert!(!scope_a.contains("example.com"));
+        assert_eq!(scope_a, a2["accountScope"].as_str().unwrap());
+        assert_ne!(scope_a, b["accountScope"].as_str().unwrap());
+
+        let mut blank = json!({ "email": "  " });
+        scrub_antigravity_payload(&mut blank);
+        assert!(blank.get("email").is_none());
+        assert!(blank.get("accountScope").is_none());
+    }
+
+    #[test]
+    fn antigravity_plugin_bundle_is_valid_and_registers_no_pre_tool_use() {
+        let manifest: Value =
+            serde_json::from_str(AGY_PLUGIN_JSON).expect("plugin.json must be valid JSON");
+        assert_eq!(manifest["name"], AGY_PLUGIN_NAME);
+        assert!(manifest["description"].as_str().is_some_and(|s| !s.is_empty()));
+        assert_eq!(manifest["homepage"], "https://episko.dev");
+
+        let hooks_doc: Value =
+            serde_json::from_str(AGY_HOOKS_JSON).expect("hooks.json must be valid JSON");
+        let root = hooks_doc
+            .as_object()
+            .and_then(|m| m.get(AGY_PLUGIN_NAME))
+            .and_then(Value::as_object)
+            .expect("hooks.json must have top-level episko object");
+        assert!(!root.contains_key("PreToolUse"), "PreToolUse must never be registered");
+
+        for flat in ["SessionStart", "PreInvocation", "PostInvocation", "Stop"] {
+            let entries = root
+                .get(flat)
+                .and_then(Value::as_array)
+                .unwrap_or_else(|| panic!("missing flat hook array for {flat}"));
+            assert!(!entries.is_empty(), "{flat} must register at least one hook");
+            for h in entries {
+                assert_eq!(h["type"], "command", "{flat}");
+                assert_eq!(h["command"], "./hook.sh", "{flat} must invoke ./hook.sh");
+            }
+        }
+
+        let post_tool = root
+            .get("PostToolUse")
+            .and_then(Value::as_array)
+            .expect("PostToolUse matcher groups");
+        assert!(!post_tool.is_empty());
+        for group in post_tool {
+            assert_eq!(group["matcher"], "*");
+            let entries = group["hooks"].as_array().expect("matcher hooks array");
+            assert!(!entries.is_empty());
+            for h in entries {
+                assert_eq!(h["type"], "command");
+                assert_eq!(h["command"], "./hook.sh");
+            }
+        }
+
+        let dir = crate::testutil::scratch_dir();
+        write_agy_plugin_dir(&dir).expect("write plugin dir");
+        assert!(dir.join("plugin.json").is_file());
+        assert!(dir.join("hooks.json").is_file());
+        assert!(dir.join("hook.sh").is_file());
+
+        #[cfg(unix)]
+        {
+            let out = Command::new("/bin/sh")
+                .arg(dir.join("hook.sh"))
+                .env_remove("EPISKO_URL")
+                .env_remove("EPISKO_TOKEN")
+                .stdin(Stdio::null())
+                .output()
+                .expect("run hook.sh");
+            assert!(out.status.success(), "hook.sh must never fail outside Episko");
+            assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "{}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn antigravity_plugin_list_counts_only_an_enabled_episko_plugin() {
+        assert!(!parse_agy_plugin_list("[]").unwrap());
+        assert!(!parse_agy_plugin_list(r#"[{"name":"other","enabled":true}]"#).unwrap());
+        // Measured shape, agy 1.5.20.
+        assert!(parse_agy_plugin_list(
+            r#"[{"name":"episko","enabled":true,"source":"antigravity","path":"/p/episko","hooks":["episko"]}]"#
+        )
+        .unwrap());
+        assert!(!parse_agy_plugin_list(r#"[{"name":"episko","enabled":false}]"#).unwrap());
+        assert!(parse_agy_plugin_list("not json").is_err());
+    }
+
+    #[test]
+    fn antigravity_drops_activity_capability_when_plugin_is_not_installed() {
+        let mut caps = vec![
+            "session-state".to_string(),
+            "activity".to_string(),
+            "context".to_string(),
+        ];
+        drop_activity_if_uninstalled("antigravity", false, &mut caps);
+        assert_eq!(caps, ["session-state", "context"]);
+
+        let mut with_plugin = vec!["session-state".to_string(), "activity".to_string()];
+        drop_activity_if_uninstalled("antigravity", true, &mut with_plugin);
+        assert_eq!(with_plugin, ["session-state", "activity"]);
+
+        let mut codex = vec!["session-state".to_string(), "activity".to_string()];
+        drop_activity_if_uninstalled("codex", false, &mut codex);
+        assert_eq!(codex, ["session-state", "activity"]);
     }
 }

@@ -270,6 +270,7 @@ setSettingsHost({
   setPaneLow,
   openDevtools, reloadUi, resetCompositor: () => { void resetCompositor(); },
   setUpdateChannel: switchChannel,
+  refreshAgents: () => refreshAgents(false),
   vitalsDrift: currentDrift,
   // The rail's doors, and whether a release intro has been read (`@new`).
   openUsage, openWhatsNew: () => openChangelog(), versionUnread,
@@ -1059,16 +1060,19 @@ setInterval(() => beatPresence([...sessions.values()].filter((s) => isAgent(s) &
 
 FAVORITES.forEach((f) => probeIcon(f.path));
 
-// Which terminals and agents this machine has, probed once per run. The whole agent
-// list, not just the hits: a picker that hides Codex cannot say why it is missing.
-const agentDiscovery = invoke<AgentCli[]>("list_agents").then((list) => {
-  setAvailAgents(list);
-  const on = list.filter((a) => a.path !== null).map((a) => a.id);
-  dlog("info", `agents on PATH: ${on.length ? on.join(", ") : "none"} (of ${list.length} known)`);
-}).catch((e) => {
-  setAvailAgents([]); // release launch/adoption even when the probe itself failed
-  dlog("warn", `agent discovery failed: ${e}`);
-});
+// Which terminals and agents this machine has, probed at startup and after a plugin change.
+// The whole agent list, not just the hits: a picker that hides Codex cannot say why it is missing.
+function refreshAgents(initial = false): Promise<void> {
+  return invoke<AgentCli[]>("list_agents").then((list) => {
+    setAvailAgents(list);
+    const on = list.filter((a) => a.path !== null).map((a) => a.id);
+    dlog("info", `agents on PATH: ${on.length ? on.join(", ") : "none"} (of ${list.length} known)`);
+  }).catch((e) => {
+    if (initial) setAvailAgents([]); // release launch/adoption even when the probe itself failed
+    dlog("warn", `agent discovery failed: ${e}`);
+  });
+}
+const agentDiscovery = refreshAgents(true);
 
 invoke<string[]>("available_terminals").then((ids) => {
   setAvailEngines(ALL_ENGINES.map((e) => e.id).filter((id) => id === "embedded" || ids.includes(id)));

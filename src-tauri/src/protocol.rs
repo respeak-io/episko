@@ -16,7 +16,7 @@ use crate::telemetry::{header_value, query_param};
 use crate::AppState;
 
 /// An extension batches; it never needs a transcript's worth of bytes in one POST.
-const MAX_BODY: u64 = 1 << 20;
+pub(crate) const MAX_BODY: u64 = 1 << 20;
 const MAX_EVENTS: usize = 500;
 /// The `method` the frontend's protocol adapter is registered under.
 pub(crate) const METHOD: &str = "protocol/v1";
@@ -72,7 +72,7 @@ fn spec(provider: &str) -> Option<Spec> {
 }
 
 /// Pasted into a folder name: uuid characters only, so `..` can never leave `cc-launcher`.
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 128 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
@@ -99,6 +99,32 @@ fn mode_args(provider: &str, modes: &[Mode], mode: Option<&str>) -> Vec<String> 
             }
         },
     }
+}
+
+/// Mint a per-pane bearer token and register it so `forget_session` revokes it on close.
+pub(crate) fn mint_token(
+    state: &AppState,
+    session_id: &str,
+    provider: &str,
+) -> Result<String, String> {
+    let token = crate::mcp::token()?;
+    state.agent_tokens.lock().unwrap().insert(
+        session_id.to_string(),
+        AgentToken {
+            token: token.clone(),
+            provider: provider.to_string(),
+        },
+    );
+    Ok(token)
+}
+
+/// Look up the provider registered for `sid` if `presented` matches in constant time.
+pub(crate) fn authorize_token(state: &AppState, sid: &str, presented: &str) -> Option<String> {
+    let tokens = state.agent_tokens.lock().unwrap();
+    tokens
+        .get(sid)
+        .filter(|t| same(&t.token, presented))
+        .map(|t| t.provider.clone())
 }
 
 /// Writes the extension and returns how to load it, or `None` for an agent that does not
@@ -131,14 +157,7 @@ pub(crate) fn prepare(
     }
     std::fs::write(&file, source).map_err(|e| format!("write {provider} extension: {e}"))?;
 
-    let token = crate::mcp::token()?;
-    state.agent_tokens.lock().unwrap().insert(
-        session_id.to_string(),
-        AgentToken {
-            token: token.clone(),
-            provider: provider.to_string(),
-        },
-    );
+    let token = mint_token(state, session_id, provider)?;
 
     let dir_s = dir.to_string_lossy().to_string();
     let file_s = file.to_string_lossy().to_string();
@@ -164,11 +183,11 @@ pub(crate) fn forget_session(state: &AppState, session_id: &str) {
 }
 
 /// Length is not secret; content is. A token compared byte by byte leaks its prefix.
-fn same(a: &str, b: &str) -> bool {
+pub(crate) fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-fn respond(request: tiny_http::Request, status: u16, error: &str) {
+pub(crate) fn respond(request: tiny_http::Request, status: u16, error: &str) {
     let mut res = tiny_http::Response::from_string(if error.is_empty() {
         String::new()
     } else {
@@ -204,14 +223,8 @@ pub(crate) fn handle<R: Runtime>(mut request: tiny_http::Request, url: &str, app
     let presented = header_value(&request, "Authorization")
         .and_then(|v| v.strip_prefix("Bearer ").map(str::to_string))
         .unwrap_or_default();
-    let provider = {
-        let state = app.state::<AppState>();
-        let tokens = state.agent_tokens.lock().unwrap();
-        tokens
-            .get(&sid)
-            .filter(|t| same(&t.token, &presented))
-            .map(|t| t.provider.clone())
-    };
+    let provider = authorize_token(&app.state::<AppState>(), &sid, &presented)
+        .filter(|p| spec(p).is_some());
     let Some(provider) = provider else {
         // Also every POST still in flight when a pane closes, so not a warning.
         log::debug!("agent protocol: 401 for sid {}", sid.get(..8).unwrap_or(&sid));

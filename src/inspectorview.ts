@@ -7,7 +7,7 @@ import { FILE_MANAGER } from "./dom";
 import { glyphIcon, icon } from "./svgicons";
 import { fileLabel, GROUP_ORDER, groupTouches, otherTools, shortTool } from "./files";
 import {
-  actKey, apiErrText, bgWaiting, fanoutTally, fanoutText, hasSessionState, integrationOf,
+  actKey, apiErrText, bgWaiting, fanoutTally, fanoutText, hasAgentCapability, hasSessionState, integrationOf,
   liveCount, liveFanout, orphanAgents, statusKey,
   type Act, type DiffStat, type FileTouch, type Prompt, type Risk, type Sess, type TouchKind,
 } from "./types";
@@ -517,6 +517,12 @@ export type CtxMode = "files" | "tools";
 // The Context card. `open` is the unfolded Files groups, view state owned by ./inspector
 // and passed in so this stays a pure function. A Tools row opens ./callsheet; no fold.
 export function contextHtml(s: Sess, open: ReadonlySet<string>, mode: CtxMode): string {
+  if (!hasAgentCapability(s, "activity")) {
+    const msg = mode === "tools"
+      ? "Tool calls are not reported for this session."
+      : "Touched files are not reported for this session.";
+    return ctxHead(mode, "", "") + `<div class="insp-empty" style="padding:14px 0">${msg}</div>`;
+  }
   if (mode === "tools") {
     const hint = s.activity.length ? "Click a row to see what ran and what came back." : "";
     return ctxHead(mode, "last 8 calls", hint) + timelineHtml(s);
