@@ -15,6 +15,7 @@ Markers: `+` new · `~` changed · `!` fixed
 
 + Antigravity CLI panes show their phase, context and Gemini limits; an opt-in plugin
   (*Settings › Launching*) adds tool calls, files and questions.
++ The New session dialog's agent chip picks the agent for that one session; the project keeps its own.
 
 ## 0.41.0 — 2026-11-18
 Sessions now run below your other apps, so a fleet running its tests at once no longer freezes the
