@@ -29,7 +29,7 @@ import {
 } from "./providers";
 import { allProjects, dormantBusy } from "./grouping";
 import {
-  hasAgentCapability, isAgent, isClaudeRow, providerSessionKey,
+  hasAgentCapability, isAgent, isClaude, isClaudeRow, providerSessionKey,
   type DiffStat, type ExtSession, type LiveSess, type Prompt, type Restorable, type Sess,
 } from "./types";
 import {
@@ -67,7 +67,11 @@ export function rosterEntry(s: Sess): Restorable {
 export let rosterReady = false;
 function saveRoster() {
   if (!rosterReady) return;
-  const open = [...sessions.values()].filter((s) => hasAgentCapability(s, "resume") && s.workdir).map(rosterEntry);
+  // Only Claude takes the id we launch it with; any other provider's resumeId is still the pane's
+  // own until its first thread names one, and a row for that would resume nothing.
+  const open = [...sessions.values()]
+    .filter((s) => hasAgentCapability(s, "resume") && s.workdir && (isClaude(s) || s.resumeId !== s.id))
+    .map(rosterEntry);
   // Undismissed dormant rows stay, so a partial restore does not quietly discard the rest.
   const live = new Set(open.map((r) => r.id));
   const keep = dormants.filter((d) => !live.has(d.id));

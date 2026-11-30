@@ -9,7 +9,9 @@ import {
   agentInstalled, CLAUDE_CLI, type AgentCli, type AgentPermissionMode, type Restorable,
 } from "../types";
 import { CODEX_PERMISSION_MODES, codexEvents, codexHistoryEntries, codexHistoryMessages } from "./codex";
+import { ANTIGRAVITY_PERMISSION_MODES, antigravityEvents, forget as forgetAntigravity } from "./antigravity";
 import { protocolEvents, protocolPermissionModes, protocolProviders } from "./protocol";
+import { IS_WIN } from "../dom";
 import { account, accountName, forecast5h, forecast7d, hasH5Window, otherAccounts, scopedForecasts, type Forecast } from "../rl";
 
 const CLAUDE_PERMISSION_MODES: readonly AgentPermissionMode[] = [
@@ -44,12 +46,24 @@ export interface ProviderHistory {
   reconcile(entries: Restorable[]): Promise<Restorable[]>;
 }
 
+export interface ProviderPlugin {
+  label: string;
+  hint: string;
+  more: string;
+  aliases: string[];
+  status(): Promise<boolean>;
+  install(): Promise<void>;
+  uninstall(): Promise<void>;
+}
+
 export interface AgentProviderAdapter {
   id: string;
   label: string;
   events?: (event: ProviderEvent) => AgentEvent[];
+  forget?: (sessionId: string) => void;
   history?: ProviderHistory;
   permissionModes?: readonly AgentPermissionMode[];
+  plugin?: ProviderPlugin;
   // `label`/`sub` override the window's name where its length cannot say what it is: two
   // weekly windows differ by the model they cover, not by their span.
   rateLimitForecasts?: () => { windowMins: number; forecast: Forecast; label?: string; sub?: string; note?: string }[];
@@ -127,6 +141,16 @@ const codexHistory: ProviderHistory = {
   },
 };
 
+const antigravityPlugin: ProviderPlugin = {
+  label: "Episko plugin in Antigravity CLI",
+  hint: "Adds tool calls, touched files and your questions to the inspector. Written into Antigravity CLI's own plugin folder, so it is opt-in.",
+  more: "Without this plugin, Episko passes a per-launch statusLine flag and writes nothing to Antigravity's configuration. Turning it on validates and installs the bundled Episko hooks plugin via `agy plugin install`; turning it off removes it. New sessions pick up the change.",
+  aliases: ["antigravity", "agy", "plugin", "hooks", "tools", "files", "questions"],
+  status: () => invoke<boolean>("antigravity_plugin_status"),
+  install: () => invoke<void>("antigravity_plugin_install"),
+  uninstall: () => invoke<void>("antigravity_plugin_uninstall"),
+};
+
 export const PROVIDER_ADAPTERS: readonly AgentProviderAdapter[] = [
   { id: "claude", label: "Claude", history: claudeHistory, permissionModes: CLAUDE_PERMISSION_MODES, rateLimitForecasts: () => [
     ...(hasH5Window() ? [{ windowMins: 300, forecast: forecast5h() }] : []),
@@ -145,6 +169,8 @@ export const PROVIDER_ADAPTERS: readonly AgentProviderAdapter[] = [
     })),
   } },
   { id: "codex", label: "Codex", events: codexEvents, history: codexHistory, permissionModes: CODEX_PERMISSION_MODES },
+  // No plugin row on Windows: agy runs a plugin hook through `cmd`, and the hook is a POSIX script.
+  { id: "antigravity", label: "Antigravity CLI", events: antigravityEvents, forget: forgetAntigravity, permissionModes: ANTIGRAVITY_PERMISSION_MODES, plugin: IS_WIN ? undefined : antigravityPlugin },
   // Community integrations, vendored from episko-integrations: the extension translates.
   ...protocolProviders().map(({ id, label }) => ({ id, label, events: protocolEvents, permissionModes: protocolPermissionModes(id) })),
 ];
@@ -152,6 +178,16 @@ export const PROVIDER_ADAPTERS: readonly AgentProviderAdapter[] = [
 const PROVIDERS = new Map(PROVIDER_ADAPTERS.map((provider) => [provider.id, provider]));
 
 export const providerAdapter = (id: string) => PROVIDERS.get(id);
+
+/** Installed providers that ship an opt-in hooks plugin managed from Settings › Launching. */
+export function installedPluginProviders(
+  installed: readonly AgentCli[],
+): (AgentProviderAdapter & { plugin: ProviderPlugin })[] {
+  const ids = new Set(installed.filter(agentInstalled).map((a) => a.id));
+  return PROVIDER_ADAPTERS.filter(
+    (p): p is AgentProviderAdapter & { plugin: ProviderPlugin } => !!p.plugin && ids.has(p.id),
+  );
+}
 
 export function providerPermissionMode(provider: string, id: string): AgentPermissionMode | null {
   const modes = providerAdapter(provider)?.permissionModes;
