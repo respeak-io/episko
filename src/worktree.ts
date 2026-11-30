@@ -204,9 +204,11 @@ function openWtAgentPicker() {
   const cur = wtAgent();
   openMenu($("wtAgent"), {
     title: "Agent for this session", sub: `${wtCtx.project} runs ${own.label}; the project keeps it`,
+    // A logo takes the mark's slot in ./menu, so the sub line is what says which one is chosen.
     groups: [{ items: allAgents().map((a) => ({
-      id: a.id, logo: agentLogo(a.id), label: a.label, mark: a.id === cur.id ? "✓" : "",
-      sub: a.id === own.id ? "the project's agent" : agentCapabilitySummary(a),
+      id: a.id, logo: agentLogo(a.id), label: a.label,
+      sub: [a.id === cur.id ? "starts this session" : "", a.id === own.id ? "the project's agent" : "",
+        a.id !== cur.id && a.id !== own.id ? agentCapabilitySummary(a) : ""].filter(Boolean).join(" · "),
     })) }],
     onPick: (id) => {
       wtAgentPick = id === own.id ? null : id;
