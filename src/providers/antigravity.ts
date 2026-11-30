@@ -17,6 +17,10 @@ interface SessionMemory {
   state: AgyState;
   conversationId: string;
   pendingFailure: string | null;
+  // What may end the turn: an `idle` statusLine counts only after a `working` one or a Stop, since a
+  // turn opened by a hook can still be followed by a late `idle` from before it.
+  sawWorking: boolean;
+  stopped: boolean;
   // agy reports one call's usage at a time; the cumulative totals are summed here, per call.
   lastCall: string;
   total: AgentTokenBreakdown;
@@ -25,7 +29,7 @@ interface SessionMemory {
 const memory = new Map<string, SessionMemory>();
 const getMemory = (sid: string): SessionMemory => {
   let m = memory.get(sid);
-  if (!m) memory.set(sid, m = { state: "idle", conversationId: "", pendingFailure: null, lastCall: "", total: { ...ZERO } });
+  if (!m) memory.set(sid, m = { state: "idle", conversationId: "", pendingFailure: null, sawWorking: false, stopped: false, lastCall: "", total: { ...ZERO } });
   return m;
 };
 
@@ -56,7 +60,7 @@ const QUOTA_WINDOWS: readonly [string, number][] = [
   ["gemini-weekly", 10080],
 ];
 
-function mapUsage(mem: SessionMemory, raw: unknown): AgentTokenUsage | null {
+function mapUsage(mem: SessionMemory, raw: unknown, inTurn: boolean): AgentTokenUsage | null {
   if (!raw || typeof raw !== "object") return null;
   const cw = obj(raw);
   // agy's own context figure (its used_percentage) is total_input_tokens: the context now, not a sum.
@@ -78,11 +82,12 @@ function mapUsage(mem: SessionMemory, raw: unknown): AgentTokenUsage | null {
       cachedInputTokens: cRead, cacheWriteInputTokens: cWrite,
       outputTokens: cOut, reasoningOutputTokens: 0,
     };
-    // Every statusLine repeats the last call until the next one lands, so a call counts once.
+    // Every statusLine repeats the last call until the next one lands, so a call counts once; one
+    // seen outside a turn is an earlier pane's (a resume), already booked under this conversation.
     const key = `${cIn}/${cOut}/${cRead}/${cWrite}`;
     if (key !== mem.lastCall) {
       mem.lastCall = key;
-      for (const k of Object.keys(ZERO) as (keyof AgentTokenBreakdown)[]) mem.total[k] += last[k];
+      if (inTurn) for (const k of Object.keys(ZERO) as (keyof AgentTokenBreakdown)[]) mem.total[k] += last[k];
     }
   }
   const winSize = count(cw.context_window_size);
@@ -120,7 +125,8 @@ function mapTool(name: string, args: Record<string, any>): {
         files: filePath ? [{ path: filePath, kind: "read" }] : [],
       };
     case "write_file": {
-      const kind: TouchKind = args.Overwrite === false ? "created" : "edited";
+      // write_file refuses an existing file unless Overwrite or Append is set (its tool description).
+      const kind: TouchKind = args.Overwrite === true || args.Append === true ? "edited" : "created";
       return {
         tool: "Write", arg: leaf(filePath), input: filePath,
         inputData: { file_path: filePath }, desc: "",
@@ -159,6 +165,15 @@ function mapTool(name: string, args: Record<string, any>): {
   }
 }
 
+function openTurn(mem: SessionMemory, out: AgentEvent[]): void {
+  if (mem.state !== "idle") return;
+  mem.state = "working";
+  mem.pendingFailure = null;
+  mem.sawWorking = false;
+  mem.stopped = false;
+  out.push({ type: "turn-started" });
+}
+
 /** True when `id` starts a new conversation (/clear, a resume), which restarts the per-call sum. */
 function noteConversation(mem: SessionMemory, id: string): boolean {
   if (!id || id === mem.conversationId) return false;
@@ -175,30 +190,30 @@ function statusEvents(sid: string, p: Record<string, any>): AgentEvent[] {
   noteConversation(mem, convId);
   if (convId || model) out.push({ type: "thread", id: convId, model: model || undefined });
 
+  // The idle statusLine that ends a turn often carries its last call, so that one counts too.
+  const wasInTurn = mem.state !== "idle";
   const rawState = text(p.agent_state);
   if (KNOWN_STATES.has(rawState)) {
     const next = rawState as AgyState;
     if (next === "working") {
-      if (mem.state === "idle") {
-        mem.pendingFailure = null;
-        out.push({ type: "turn-started" });
-      }
+      openTurn(mem, out);
       mem.state = "working";
+      mem.sawWorking = true;
     } else if (next === "waiting") {
       if (mem.state === "working") mem.state = "waiting";
     } else if (next === "idle") {
-      if (mem.state === "working" || mem.state === "waiting") {
+      if (mem.state !== "idle" && (mem.sawWorking || mem.stopped)) {
         out.push({
           type: "turn-completed", failed: mem.pendingFailure !== null,
           detail: mem.pendingFailure ?? "", durationMs: null,
         });
         mem.pendingFailure = null;
+        mem.state = "idle";
       }
-      mem.state = "idle";
     }
   }
 
-  const u = mapUsage(mem, p.context_window);
+  const u = mapUsage(mem, p.context_window, wasInTurn || mem.state !== "idle");
   if (u) out.push({ type: "usage", usage: u });
   const rl = mapRateLimits(p.quota, text(p.accountScope) || null);
   if (rl) out.push(rl);
@@ -212,6 +227,9 @@ function hookEvents(sid: string, p: Record<string, any>): AgentEvent[] {
   if (noteConversation(mem, convId)) out.push({ type: "thread", id: convId });
   switch (text(p.hookEventName)) {
     case "PreInvocation":
+      // Hooks reach us before the statusLine says `working` (measured), so a turn opens on
+      // whichever comes first; the other then finds it open.
+      openTurn(mem, out);
       if (p.invocationNum === 0) {
         const prompt = text(p.lastUserInput).trim();
         if (prompt) out.push({ type: "prompt", text: prompt });
@@ -225,6 +243,12 @@ function hookEvents(sid: string, p: Record<string, any>): AgentEvent[] {
       const err = text(p.error).trim();
       const failed = err.length > 0;
       const m = mapTool(rawName, obj(tc.args));
+      // After the turn ended (a background task's tool), opening a row would set `working` with
+      // nothing left to close it: keep the files and the tally, leave the phase alone.
+      if (mem.state === "idle") {
+        out.push({ type: "activity-completed", id, tool: m.tool, input: m.input, inputData: m.inputData, output: err, failed: false, files: failed ? [] : m.files });
+        break;
+      }
       // No PreToolUse hook (fact: `{}` denies tools), so a completed tool emits both halves at once.
       out.push({ type: "activity-started", id, tool: m.tool, arg: m.arg, input: m.input, desc: m.desc });
       out.push({
@@ -236,8 +260,12 @@ function hookEvents(sid: string, p: Record<string, any>): AgentEvent[] {
     case "Stop": {
       const reason = text(p.terminationReason);
       const err = text(p.error).trim();
-      if (reason && !NORMAL_STOP.has(reason)) mem.pendingFailure = err || reason;
+      const failure = reason && !NORMAL_STOP.has(reason) ? err || reason : null;
+      // The turn-ending statusLine may have landed first; then the failure has no edge left to ride.
+      if (failure && mem.state === "idle") out.push({ type: "error", detail: failure });
+      else if (failure) mem.pendingFailure = failure;
       else if (NORMAL_STOP.has(reason)) mem.pendingFailure = null;
+      if (mem.state !== "idle") mem.stopped = true;
       break;
     }
   }

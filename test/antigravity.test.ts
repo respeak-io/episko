@@ -150,6 +150,56 @@ describe("Antigravity provider adapter", () => {
     expect(totals({ ...STATUS_WORKING, conversation_id: "other", session_id: "other" })[0].totalTokens).toBe(10713);
   });
 
+  it("books nothing for the call a resumed conversation shows before its first turn", () => {
+    const resumed = { ...STATUS_WORKING, agent_state: "idle" };
+    const usage = antigravityEvents(raw("status", resumed)).find((e) => e.type === "usage");
+    expect(usage?.type === "usage" && usage.usage.total.totalTokens).toBe(0);
+    expect(usage?.type === "usage" && usage.usage.last.totalTokens).toBe(14714); // the gauge still reads
+  });
+
+  // The orders below are the ones two independent curl POSTs can arrive in.
+  const feed = (s: Sess, method: "status" | "hook", p: object) => {
+    for (const ev of antigravityEvents(raw(method, p))) applyAgentEvent(s, ev);
+  };
+  const idle = { ...STATUS_WORKING, agent_state: "idle" };
+
+  it("opens a turn on the first hook and lets no stale idle statusLine end it", () => {
+    const s = sess();
+    feed(s, "hook", { hookEventName: "PreInvocation", invocationNum: 0, lastUserInput: "go" });
+    expect(s.phase).toBe("thinking");
+    feed(s, "status", idle); // rendered before the turn began
+    expect(s.phase).toBe("thinking");
+    feed(s, "status", STATUS_WORKING);
+    feed(s, "status", idle);
+    expect(s.phase).toBe("done");
+  });
+
+  it("keeps a tool that reports after the turn ended out of the phase", () => {
+    const s = sess();
+    feed(s, "status", STATUS_WORKING);
+    feed(s, "status", idle);
+    feed(s, "hook", { hookEventName: "PostToolUse", error: "", toolCall: { id: "late", name: "read_file", args: { Path: "/w/late.txt" } } });
+    expect(s.phase).toBe("done");
+    expect(s.files.map((f) => f.path)).toEqual(["/w/late.txt"]);
+  });
+
+  it("reports a failed Stop that lands after the idle statusLine", () => {
+    const s = sess();
+    feed(s, "status", STATUS_WORKING);
+    feed(s, "status", idle);
+    feed(s, "hook", { hookEventName: "Stop", terminationReason: "ERROR", error: "model quota exceeded" });
+    expect(s.phase).toBe("error");
+    expect(s.apiErr?.detail).toContain("model quota exceeded");
+  });
+
+  it("files a write_file without Overwrite as created, since agy refuses an existing file then", () => {
+    const s = sess();
+    feed(s, "status", STATUS_WORKING);
+    feed(s, "hook", { hookEventName: "PostToolUse", error: "", toolCall: { id: "w1", name: "write_file", args: { Path: "/w/new.ts", Content: "x" } } });
+    feed(s, "hook", { hookEventName: "PostToolUse", error: "", toolCall: { id: "w2", name: "write_file", args: { Path: "/w/log.txt", Content: "x", Append: true } } });
+    expect(s.files.map((f) => [f.path, f.kind])).toEqual([["/w/new.ts", "created"], ["/w/log.txt", "edited"]]);
+  });
+
   it("translates hook prompts, tool calls, touched files and failures", () => {
     const s = sess();
     const hooks = [

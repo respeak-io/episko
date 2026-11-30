@@ -1706,9 +1706,10 @@ function refreshProviderPlugins() {
   for (const p of installedPluginProviders(installedAgents())) {
     const st = pluginState(p.id);
     if (st.busy) continue;
+    // A toggle started meanwhile owns the row; this answer predates it.
     void p.plugin.status()
-      .then((on) => { st.installed = on; st.err = null; })
-      .catch((e) => { st.err = String(e); })
+      .then((on) => { if (!st.busy) { st.installed = on; st.err = null; } })
+      .catch((e) => { if (!st.busy) st.err = String(e); })
       .finally(() => { if (settingsOpen()) renderSettings(); });
   }
 }

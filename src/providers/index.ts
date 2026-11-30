@@ -11,6 +11,7 @@ import {
 import { CODEX_PERMISSION_MODES, codexEvents, codexHistoryEntries, codexHistoryMessages } from "./codex";
 import { ANTIGRAVITY_PERMISSION_MODES, antigravityEvents, forget as forgetAntigravity } from "./antigravity";
 import { protocolEvents, protocolPermissionModes, protocolProviders } from "./protocol";
+import { IS_WIN } from "../dom";
 import { account, accountName, forecast5h, forecast7d, hasH5Window, otherAccounts, scopedForecasts, type Forecast } from "../rl";
 
 const CLAUDE_PERMISSION_MODES: readonly AgentPermissionMode[] = [
@@ -168,7 +169,8 @@ export const PROVIDER_ADAPTERS: readonly AgentProviderAdapter[] = [
     })),
   } },
   { id: "codex", label: "Codex", events: codexEvents, history: codexHistory, permissionModes: CODEX_PERMISSION_MODES },
-  { id: "antigravity", label: "Antigravity CLI", events: antigravityEvents, forget: forgetAntigravity, permissionModes: ANTIGRAVITY_PERMISSION_MODES, plugin: antigravityPlugin },
+  // No plugin row on Windows: agy runs a plugin hook through `cmd`, and the hook is a POSIX script.
+  { id: "antigravity", label: "Antigravity CLI", events: antigravityEvents, forget: forgetAntigravity, permissionModes: ANTIGRAVITY_PERMISSION_MODES, plugin: IS_WIN ? undefined : antigravityPlugin },
   // Community integrations, vendored from episko-integrations: the extension translates.
   ...protocolProviders().map(({ id, label }) => ({ id, label, events: protocolEvents, permissionModes: protocolPermissionModes(id) })),
 ];

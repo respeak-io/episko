@@ -860,9 +860,10 @@ fn antigravity_permission_args(mode: Option<&str>) -> &'static [&'static str] {
 fn antigravity_statusline_settings() -> String {
     #[cfg(windows)]
     // Unverified on Windows: mirrors telemetry.rs's System32 curl form with cmd env expansion.
-    let cmd = r#"C:/Windows/System32/curl.exe -s -o NUL --max-time 1 -X POST "%EPISKO_URL%&kind=status" -H "Authorization: Bearer %EPISKO_TOKEN%" --data-binary @-"#;
+    let cmd = r#"C:/Windows/System32/curl.exe -s -o NUL --max-time 1 -X POST "%EPISKO_URL%&kind=status" -H @"%EPISKO_AUTH%" --data-binary @-"#;
+    // The header comes from a file: a token on curl's command line is readable to every user via `ps`.
     #[cfg(not(windows))]
-    let cmd = r#"/usr/bin/curl -s -o /dev/null --max-time 1 -X POST "$EPISKO_URL&kind=status" -H "Authorization: Bearer $EPISKO_TOKEN" --data-binary @-"#;
+    let cmd = r#"/usr/bin/curl -s -o /dev/null --max-time 1 -X POST "$EPISKO_URL&kind=status" -H @"$EPISKO_AUTH" --data-binary @-"#;
     json!({
         "statusLine": {
             "type": "command",
@@ -896,18 +897,36 @@ pub(crate) fn start_antigravity(
     }
     let port = state.port.load(Ordering::Relaxed);
     let token = crate::protocol::mint_token(state, session_id, "antigravity")?;
+    // In the pane's launch folder, which `forget_session` deletes with the token.
+    let auth = write_auth_header(&crate::protocol::launch_dir(session_id), &token)?;
     let env = vec![
         (
             "EPISKO_URL".to_string(),
             format!("http://127.0.0.1:{port}/agy?sid={session_id}"),
         ),
-        ("EPISKO_TOKEN".to_string(), token),
+        ("EPISKO_AUTH".to_string(), auth.to_string_lossy().to_string()),
     ];
     log::info!("antigravity · {session_id} · statusLine on 127.0.0.1:{port}");
     Ok(ProviderStart {
         args: antigravity_launch_args(resume, mode),
         env,
     })
+}
+
+/// curl's `-H @file` form of the bearer header, readable by this user only.
+fn write_auth_header(dir: &std::path::Path, token: &str) -> Result<std::path::PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("create launch folder: {e}"))?;
+    let path = dir.join("auth.header");
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(&path).map_err(|e| format!("write auth header: {e}"))?;
+    writeln!(file, "Authorization: Bearer {token}").map_err(|e| format!("write auth header: {e}"))?;
+    Ok(path)
 }
 
 fn antigravity_account_scope(email: &str) -> Option<String> {
@@ -1003,14 +1022,19 @@ fn agy_command(bin: &str) -> Command {
     cmd
 }
 
-/// `agy plugin list --json` (1.5.20): `[{"name", "enabled", "source", "path", "hooks"}]`.
-/// A disabled copy runs no hooks, so it counts as absent.
+/// `agy plugin list --json` (1.5.20): `[{"name", "enabled", "version", "source", "path", "hooks"}]`.
+/// A disabled copy runs no hooks and an older one may speak an older contract, so both count as
+/// absent, and switching the row on reinstalls this build's.
 fn parse_agy_plugin_list(raw: &str) -> Result<bool, String> {
     let list: Vec<Value> = serde_json::from_str(raw.trim())
         .map_err(|e| format!("parse `agy plugin list --json`: {e}"))?;
+    let bundled = serde_json::from_str::<Value>(AGY_PLUGIN_JSON)
+        .ok()
+        .and_then(|v| v.get("version").and_then(Value::as_str).map(str::to_string));
     Ok(list.iter().any(|p| {
         p.get("name").and_then(Value::as_str) == Some(AGY_PLUGIN_NAME)
             && p.get("enabled").and_then(Value::as_bool) != Some(false)
+            && p.get("version").and_then(Value::as_str) == bundled.as_deref()
     }))
 }
 
@@ -1030,7 +1054,7 @@ fn agy_plugin_installed(bin: &str) -> Result<bool, String> {
     parse_agy_plugin_list(&String::from_utf8_lossy(&out.stdout))
 }
 
-fn write_agy_plugin_dir(dir: &std::path::Path) -> Result<(), String> {
+pub(crate) fn write_agy_plugin_dir(dir: &std::path::Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("create plugin dir: {e}"))?;
     std::fs::write(dir.join("plugin.json"), AGY_PLUGIN_JSON)
         .map_err(|e| format!("write plugin.json: {e}"))?;
@@ -1133,6 +1157,19 @@ pub(crate) fn antigravity_plugin_install(app: AppHandle) -> Result<(), String> {
         let detail = String::from_utf8_lossy(&install.stderr).trim().to_string();
         return Err(if detail.is_empty() {
             format!("`agy plugin install` exited with {}", install.status)
+        } else {
+            detail
+        });
+    }
+    // A reinstall over a disabled copy leaves it disabled (agy 1.5.20), so switch it on explicitly.
+    let enable = agy_command(&bin)
+        .args(["plugin", "enable", AGY_PLUGIN_NAME])
+        .output()
+        .map_err(|e| format!("run `agy plugin enable`: {e}"))?;
+    if !enable.status.success() {
+        let detail = String::from_utf8_lossy(&enable.stderr).trim().to_string();
+        return Err(if detail.is_empty() {
+            format!("`agy plugin enable` exited with {}", enable.status)
         } else {
             detail
         });
@@ -1619,7 +1656,7 @@ mod tests {
         assert_eq!(parsed["statusLine"]["stack_with_default"], true);
         let cmd = parsed["statusLine"]["command"].as_str().unwrap();
         assert!(cmd.contains("EPISKO_URL"));
-        assert!(cmd.contains("EPISKO_TOKEN"));
+        assert!(cmd.contains("EPISKO_AUTH") && !cmd.contains("TOKEN"));
         assert!(cmd.contains("kind=status"));
         assert!(parsed.get("hooks").is_none());
     }
@@ -1701,7 +1738,7 @@ mod tests {
             let out = Command::new("/bin/sh")
                 .arg(dir.join("hook.sh"))
                 .env_remove("EPISKO_URL")
-                .env_remove("EPISKO_TOKEN")
+                .env_remove("EPISKO_AUTH")
                 .stdin(Stdio::null())
                 .output()
                 .expect("run hook.sh");
@@ -1712,15 +1749,20 @@ mod tests {
     }
 
     #[test]
-    fn antigravity_plugin_list_counts_only_an_enabled_episko_plugin() {
+    fn antigravity_plugin_list_counts_only_this_builds_enabled_plugin() {
+        let version = serde_json::from_str::<Value>(AGY_PLUGIN_JSON).unwrap()["version"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let row = |enabled: bool, v: &str| {
+            format!(r#"[{{"name":"episko","enabled":{enabled},"version":"{v}","source":"antigravity","path":"/p/episko","hooks":["episko"]}}]"#)
+        };
         assert!(!parse_agy_plugin_list("[]").unwrap());
         assert!(!parse_agy_plugin_list(r#"[{"name":"other","enabled":true}]"#).unwrap());
         // Measured shape, agy 1.5.20.
-        assert!(parse_agy_plugin_list(
-            r#"[{"name":"episko","enabled":true,"source":"antigravity","path":"/p/episko","hooks":["episko"]}]"#
-        )
-        .unwrap());
-        assert!(!parse_agy_plugin_list(r#"[{"name":"episko","enabled":false}]"#).unwrap());
+        assert!(parse_agy_plugin_list(&row(true, &version)).unwrap());
+        assert!(!parse_agy_plugin_list(&row(false, &version)).unwrap(), "disabled");
+        assert!(!parse_agy_plugin_list(&row(true, "1.0.0")).unwrap(), "an older build's plugin");
         assert!(parse_agy_plugin_list("not json").is_err());
     }
 

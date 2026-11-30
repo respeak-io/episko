@@ -76,7 +76,7 @@ pub(crate) fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 128 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
-fn launch_dir(session_id: &str) -> PathBuf {
+pub(crate) fn launch_dir(session_id: &str) -> PathBuf {
     std::env::temp_dir().join("cc-launcher").join(format!("ext-{session_id}"))
 }
 

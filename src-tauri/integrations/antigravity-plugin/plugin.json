@@ -1,6 +1,6 @@
 {
   "name": "episko",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Reports Antigravity CLI tool calls, touched files and prompts to Episko.",
   "homepage": "https://episko.dev"
 }
