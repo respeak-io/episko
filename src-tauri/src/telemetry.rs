@@ -90,9 +90,13 @@ pub(crate) fn serve_telemetry<R: Runtime>(server: tiny_http::Server, app: AppHan
 pub(crate) fn run_telemetry_server<R: Runtime>(server: tiny_http::Server, app: AppHandle<R>) {
     for mut request in server.incoming_requests() {
         let url = request.url().to_string();
-        // Before the shared read: that route caps its own body.
+        // Before the shared read: these routes cap their own bodies.
         if url.starts_with("/agent") {
             crate::protocol::handle(request, &url, &app);
+            continue;
+        }
+        if url.starts_with("/agy") {
+            crate::agent::handle_antigravity(request, &url, &app);
             continue;
         }
         let stable_sid = header_value(&request, "X-CC-Session").or_else(|| query_param(&url, "sid"));
@@ -1145,5 +1149,133 @@ mod tests {
         assert!(!dir.exists(), "the launch folder outlived its pane");
         assert!(crate::protocol::prepare(&state, "amp", port, &sid, None).unwrap().is_none(), "a terminal-only agent");
         assert!(crate::protocol::prepare(&state, "omp", port, "../escape", None).is_err());
+    }
+
+    #[test]
+    fn antigravity_route_checks_auth_provider_size_and_strips_email() {
+        use tauri::Listener;
+        let (app, port) = mock_telemetry_app();
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.listen("agent-event", move |e| {
+            let _ = tx.send(e.payload().to_string());
+        });
+        let state = app.state::<AppState>();
+        let sid = format!("agy-{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::SeqCst));
+        let start = crate::agent::start_antigravity(&state, &sid, Some("conv-1"), Some("plan"))
+            .expect("start_antigravity");
+        let env: HashMap<_, _> = start.env.iter().cloned().collect();
+        let url = env["EPISKO_URL"].clone();
+        let header = std::fs::read_to_string(&env["EPISKO_AUTH"]).expect("auth header file");
+        let token = header.trim().strip_prefix("Authorization: Bearer ").expect("bearer header").to_string();
+        assert!(!start.env.iter().any(|(_, v)| v.contains(&token)), "the token stays in its file");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&env["EPISKO_AUTH"]).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "the header file is the user's alone");
+        }
+        assert_eq!(url, format!("http://127.0.0.1:{port}/agy?sid={sid}"));
+        assert!(
+            !start.args.iter().any(|a| a.contains(&token)),
+            "token must never appear in argv"
+        );
+        let path = format!("/agy?sid={sid}&kind=status");
+        let bearer = format!("Bearer {token}");
+        let wait = std::time::Duration::from_secs(5);
+        let body = r#"{"agent_state":"working","email":"user@example.com","conversation_id":"conv-1"}"#;
+
+        // Wrong or missing token -> 401.
+        let res = read_response(open_post(port, &path, &[], body), wait);
+        assert!(res.starts_with("HTTP/1.1 401"), "missing token: {res}");
+        let res = read_response(open_post(port, &path, &[("Authorization", "Bearer wrong")], body), wait);
+        assert!(res.starts_with("HTTP/1.1 401"), "wrong token: {res}");
+
+        // Valid token registered for another provider -> 401 on /agy.
+        let other_sid = format!("omp-{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::SeqCst));
+        let omp = crate::protocol::prepare(&state, "omp", port, &other_sid, None).unwrap().unwrap();
+        let omp_tok = omp.env.iter().find(|(k, _)| k == "EPISKO_TOKEN").unwrap().1.clone();
+        let res = read_response(
+            open_post(port, &format!("/agy?sid={other_sid}&kind=status"), &[("Authorization", &format!("Bearer {omp_tok}"))], body),
+            wait,
+        );
+        assert!(res.starts_with("HTTP/1.1 401"), "wrong provider: {res}");
+        crate::protocol::forget_session(&state, &other_sid);
+
+        // Bad kind or bad JSON -> 400.
+        let res = read_response(open_post(port, &format!("/agy?sid={sid}&kind=other"), &[("Authorization", &bearer)], body), wait);
+        assert!(res.starts_with("HTTP/1.1 400"), "unknown kind: {res}");
+        let res = read_response(open_post(port, &path, &[("Authorization", &bearer)], "not json"), wait);
+        assert!(res.starts_with("HTTP/1.1 400"), "non-JSON: {res}");
+
+        // Oversized body -> 413.
+        let big = format!(r#"{{"pad":"{}"}}"#, "x".repeat((1 << 20) + 10));
+        let res = read_response(open_post(port, &path, &[("Authorization", &bearer)], &big), std::time::Duration::from_secs(10));
+        assert!(res.starts_with("HTTP/1.1 413"), "oversized: {}", &res[..res.len().min(200)]);
+        assert!(rx.try_recv().is_err(), "refused requests must not emit events");
+
+        // Valid status POST -> 204, email stripped and replaced by opaque accountScope.
+        let res = read_response(open_post(port, &path, &[("Authorization", &bearer)], body), wait);
+        assert!(res.starts_with("HTTP/1.1 204"), "valid status: {res}");
+        let ev: serde_json::Value =
+            serde_json::from_str(&rx.recv_timeout(std::time::Duration::from_secs(10)).expect("agent-event")).unwrap();
+        assert_eq!(ev["sessionId"], sid.as_str());
+        assert_eq!(ev["provider"], "antigravity");
+        assert_eq!(ev["method"], "status");
+        assert!(ev["params"].get("email").is_none(), "email must never reach the webview");
+        let scope = ev["params"]["accountScope"].as_str().expect("accountScope set");
+        assert!(scope.starts_with("antigravity:") && !scope.contains("example.com"));
+
+        // Revoked on close, and the header file goes with the launch folder.
+        crate::protocol::forget_session(&state, &sid);
+        assert!(!std::path::Path::new(&env["EPISKO_AUTH"]).exists());
+        let res = read_response(open_post(port, &path, &[("Authorization", &bearer)], body), wait);
+        assert!(res.starts_with("HTTP/1.1 401"), "revoked token: {res}");
+    }
+
+    // Reading the generated command proves only that it says what we meant; running it is what
+    // catches quoting (the statusLine rule above). agy runs both through `sh`.
+    #[cfg(unix)]
+    #[test]
+    fn antigravity_statusline_and_hook_post_when_executed() {
+        use tauri::Listener;
+        let (app, _port) = mock_telemetry_app();
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.listen("agent-event", move |e| {
+            let _ = tx.send(e.payload().to_string());
+        });
+        let state = app.state::<AppState>();
+        let sid = format!("agyx-{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::SeqCst));
+        let start = crate::agent::start_antigravity(&state, &sid, None, None).unwrap();
+        let settings: serde_json::Value = serde_json::from_str(start.args.last().unwrap()).unwrap();
+        let status_cmd = settings["statusLine"]["command"].as_str().unwrap().to_string();
+        let plugin = crate::testutil::scratch_dir();
+        crate::agent::write_agy_plugin_dir(&plugin).unwrap();
+
+        let run = |program: &str, args: &[&str], body: &str| {
+            let mut child = std::process::Command::new(program)
+                .args(args)
+                .envs(start.env.iter().cloned())
+                .current_dir(&plugin)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            child.stdin.take().unwrap().write_all(body.as_bytes()).unwrap();
+            let out = child.wait_with_output().unwrap();
+            assert!(out.status.success(), "{program} {args:?}");
+            String::from_utf8_lossy(&out.stdout).to_string()
+        };
+        let wait = std::time::Duration::from_secs(10);
+
+        assert_eq!(run("/bin/sh", &["-c", &status_cmd], r#"{"agent_state":"working"}"#), "", "agy shows what it prints");
+        let ev: serde_json::Value = serde_json::from_str(&rx.recv_timeout(wait).expect("statusLine event")).unwrap();
+        assert_eq!((ev["method"].as_str(), ev["params"]["agent_state"].as_str()), (Some("status"), Some("working")));
+
+        let answer = run("/bin/sh", &["./hook.sh"], r#"{"hookEventName":"Stop","terminationReason":"NO_TOOL_CALL"}"#);
+        assert_eq!(answer.trim(), "{}");
+        let ev: serde_json::Value = serde_json::from_str(&rx.recv_timeout(wait).expect("hook event")).unwrap();
+        assert_eq!((ev["method"].as_str(), ev["params"]["hookEventName"].as_str()), (Some("hook"), Some("Stop")));
+        crate::protocol::forget_session(&state, &sid);
+        let _ = std::fs::remove_dir_all(&plugin);
     }
 }

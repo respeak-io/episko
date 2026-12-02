@@ -13,6 +13,9 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
++ Antigravity CLI panes show their phase, context and Gemini limits; an opt-in plugin
+  (*Settings › Launching*) adds tool calls, files and questions.
++ The New session dialog's agent chip picks the agent for that one session; the project keeps its own.
 ~ A running task's card names everything its dev stack brought up: the other panes with their
   addresses, the Compose containers with their health and ports, and any page the stack declares.
   A server that never prints its address, such as uvicorn under its own logging, now shows the port
