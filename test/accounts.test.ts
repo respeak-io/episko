@@ -87,6 +87,7 @@ describe("pickAcct — which account a new session takes", () => {
   });
   it("tells the quota from a passing 429", () => {
     expect(quotaHit("You've hit your limit · resets 8pm", null)).toBe(true);
+    expect(quotaHit("You've hit your monthly spend limit", null)).toBe(true);
     expect(quotaHit("API Error: 429 rate_limit_error", reading({ h5: 40, d7: 20 }))).toBe(false);
     expect(quotaHit("API Error: 429 rate_limit_error", reading({ d7: 95 }))).toBe(true);
     expect(hitUntil(reading({ h5Reset: S + 2 * HOUR }), NOW, false)).toBe(NOW + 15 * 60_000);

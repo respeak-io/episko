@@ -12,6 +12,7 @@ import { apiErrText, hasSessionState, isAgent, phaseText, runElapsed, statusKey,
 import { runnableIn, pinnedIds, togglePin } from "./tasks";
 import { activeId, dirtyByFolder, outlinePrefs, revivePrefs, sessions } from "./state";
 import { reviveStatus } from "./revive";
+import { quotaText } from "./accounts";
 import { rerunTask, revealSource, sendOutputToSession } from "./taskrun";
 import {
   contextHtml, type CtxMode, driftHtml, trackedHtml, dwellText, fanoutHtml, outlineHtml,
@@ -109,7 +110,9 @@ export function renderInspector(s: Sess | null) {
     const rev = reviveStatus(s, revivePrefs, Date.now());
     const note = rev ?? (creds
       ? "The agent can't reach its API with these credentials. Fix them in the terminal, then send the prompt again."
-      : "The turn ended early, and the conversation is intact. Send the prompt again to pick it back up.");
+      : quotaText(s.apiErr.detail)
+        ? "This quota is used up, so nothing is retried. Claude Code carries on by itself at the reset, or /model picks a model with room left."
+        : "The turn ended early, and the conversation is intact. Send the prompt again to pick it back up.");
     html.push(`<div class="attn err"><div class="attn-h">${icon("triangleAlert", "solo")}${esc(apiErrText(s.apiErr))}</div>${s.apiErr.detail ? `<code>${esc(s.apiErr.detail)}</code>` : ""}<div class="attn-note${rev ? " revive" : ""}">${esc(note)}</div></div>`);
   }
   // Above everything that reads the launch folder, which is not where the work is going.

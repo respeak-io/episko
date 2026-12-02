@@ -357,6 +357,12 @@ decides nothing.
   Anthropic added after this build costs the night, silently, on the failure nobody
   anticipated. `TERMINAL_KINDS` (auth, billing, org, invalid request, model, and
   `max_output_tokens`) is the part no preference can switch back on.
+- **A used-up quota is terminal too, though it arrives as `rate_limit`.** A monthly spend
+  cap or a model's usage limit is a 429 to the API, so Claude Code files it under the same
+  enum as a passing one; only `error_details` tells them apart (`quotaText` in ./accounts: a
+  reset time, a usage or spend limit). Its reset is hours out, past any sane ladder, and
+  Claude Code schedules its own continue for it ("set to continue automatically at 4am"),
+  so every continue typed before then was one more refusal on the screen.
 - **`ReviveState.attempts` survives the turns a continue starts.** It is cleared in exactly
   one place — `endTurn`'s success branch in `phase.ts` — and deliberately *not* in
   `newTurn`, which is where it looks like it belongs. Clear it there and a down API (each

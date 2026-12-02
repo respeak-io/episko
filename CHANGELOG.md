@@ -17,6 +17,12 @@ Markers: `+` new · `~` changed · `!` fixed
   (*Settings › Launching*) adds tool calls, files and questions.
 + The New session dialog's agent chip picks the agent for that one session; the project keeps its own.
 
+! A session that had already finished no longer turns red when Claude Code reports a failed request
+  of its own between turns, and the revive watchdog no longer types continues into it.
+! A used-up spend or usage limit is no longer retried. Claude Code files it as a rate limit, so the
+  watchdog kept sending continues that were refused until the limit reset hours later. The
+  inspector now says the quota is used up, and that `/model` can switch to a model with room left.
+
 ## 0.41.0 — 2026-11-18
 Sessions now run below your other apps, so a fleet running its tests at once no longer freezes the
 machine. A pull request under review gets its own row in the sidebar, issues and pull requests read

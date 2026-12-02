@@ -64,8 +64,10 @@ export function pickAcct(list: ClaudeAcct[], readingOf: (label: string) => AcctR
  * the message gives a reset time, or a window was nearly full already.
  */
 export function quotaHit(detail: string, r: AcctReading | null): boolean {
-  return /\bresets?\b|usage limit/i.test(detail) || Math.max(r?.h5 ?? 0, r?.d7 ?? 0) >= 90;
+  return quotaText(detail) || Math.max(r?.h5 ?? 0, r?.d7 ?? 0) >= 90;
 }
+/** The refusal's own words say it is a quota (a reset time, a usage or spend limit), not a passing 429. */
+export const quotaText = (detail: string): boolean => /\bresets?\b|\b(usage|spend) limit/i.test(detail);
 
 const SHORT_HOLD_MS = 15 * 60_000;
 /** How long a refused turn keeps an account out of the pick: the quota to its 5h reset (an hour if unknown), a passing 429 a quarter of an hour. */
