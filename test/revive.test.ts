@@ -54,6 +54,12 @@ describe("reviveKind — what kind of failure this was", () => {
     expect(reviveKind("quantum_flux")).toBe("other");
     expect(reviveKind("")).toBe("other");
   });
+  it("refuses a used-up quota, which Claude Code also files as `rate_limit`", () => {
+    // Its reset is hours out and Claude Code resumes at it by itself; a continue before then is one more refusal.
+    expect(reviveKind("rate_limit", "You've hit your monthly spend limit · raise it at https://claude.ai/settings/usage · your Fable limit resets 4am (Europe/Berlin)")).toBeNull();
+    expect(reviveKind("rate_limit", "You've hit your usage limit")).toBeNull();
+    expect(reviveKind("rate_limit", "API Error: 429 rate_limit_error")).toBe("rate_limit");
+  });
   it("does not care about case or stray whitespace", () => {
     expect(reviveKind("  OVERLOADED  ")).toBe("overloaded");
     expect(reviveKind("Authentication_Failed")).toBeNull();
