@@ -12,6 +12,7 @@ import { CODEX_PERMISSION_MODES, codexEvents, codexHistoryEntries, codexHistoryM
 import { ANTIGRAVITY_PERMISSION_MODES, antigravityEvents, forget as forgetAntigravity } from "./antigravity";
 import { protocolEvents, protocolPermissionModes, protocolProviders } from "./protocol";
 import { IS_WIN } from "../dom";
+import { refiled } from "../gitwatch";
 import { account, accountName, forecast5h, forecast7d, hasH5Window, otherAccounts, scopedForecasts, type Forecast } from "../rl";
 
 const CLAUDE_PERMISSION_MODES: readonly AgentPermissionMode[] = [
@@ -92,6 +93,7 @@ const claudeHistory: ProviderHistory = {
       if (group) group.push(entry); else byDir.set(entry.workdir, [entry]);
     }
     const found: Restorable[] = [];
+    const missed: Restorable[] = [];
     await Promise.all([...byDir.entries()].map(async ([workdir, group]) => {
       const past = await invoke<{ session_id: string; title: string; last_active: number }[]>(
         "list_past_sessions", { workdir },
@@ -99,7 +101,7 @@ const claudeHistory: ProviderHistory = {
       const byId = new Map(past.map((row) => [row.session_id.toLowerCase(), row]));
       for (const entry of group) {
         const hit = byId.get(entry.resumeId.toLowerCase());
-        if (!hit) continue;
+        if (!hit) { missed.push(entry); continue; }
         found.push({
           ...entry,
           title: hit.title || entry.title || "",
@@ -107,6 +109,18 @@ const claudeHistory: ProviderHistory = {
         });
       }
     }));
+    // A row its folder does not hold is looked for by id before it is dropped for good:
+    // a followed `cd` once re-pointed rows at a checkout the transcript never went to.
+    if (missed.length) {
+      const at = await invoke<{ session_id: string; workdir: string; title: string; last_active: number }[]>(
+        "locate_transcripts", { ids: missed.map((entry) => entry.resumeId) },
+      ); // a failure throws, and reconcileProviderRestorables then keeps every row
+      const byId = new Map(at.map((row) => [row.session_id.toLowerCase(), row]));
+      for (const entry of missed) {
+        const hit = byId.get(entry.resumeId.toLowerCase());
+        if (hit) found.push(refiled(entry, hit));
+      }
+    }
     return found;
   },
 };

@@ -1,7 +1,7 @@
 // What a session's tool activity implies about git: re-read now (`gitMutates`), and which
 // checkout its work lands in (drift). A trigger, not an authority, so `VERBS` leans inclusive.
 
-import type { Drift, DriftSeen } from "./types";
+import type { Drift, DriftSeen, Home, Restorable } from "./types";
 
 const VERBS ="checkout|switch|worktree|branch|merge|rebase|reset|pull|stash";
 
@@ -16,9 +16,9 @@ export function gitMutates(cmd: unknown): boolean {
 }
 
 // ---------- drift: the agent is working in a checkout it wasn't launched in ----------
-// Two signals (docs/worktrees.md): `cwd` follows Claude's own EnterWorktree and may only
-// SET a drift; a write (or a shell-only agent's `cd`) catches the sibling worktree Claude
-// pins cwd away from, and LATCHES, since the agent keeps reading its old checkout.
+// Two signals (docs/worktrees.md): `cwd` follows EnterWorktree and a `cd` into a folder Claude
+// may work in, and may only SET a drift; a write (or a shell-only agent's `cd`) catches the
+// worktree Claude pins cwd away from, and LATCHES, since the agent keeps reading its old checkout.
 const WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 
 // Levels the raw side (`cwd`, `file_path`, `workdir`) against Rust's `norm_path`. Case is
@@ -159,6 +159,33 @@ export function driftRepair(
   return d.via === "cwd" ? "follow" : "track";
 }
 
+// The folder name Claude files a conversation under: usage.rs's `transcript_slug`, per code point.
+export function transcriptSlug(path: string): string {
+  return path.normalize("NFC").replace(/[^A-Za-z0-9]/gu, "-");
+}
+const slugDir = (transcriptPath: string) =>
+  transcriptPath.replace(/\\/g, "/").split("/").slice(-2, -1)[0]?.toLowerCase() ?? "";
+
+// Following a cwd drift moves the pane; whether the conversation went too is the transcript's to
+// say. Kept where it was filed unless transcript_path now sits under `dir`, or `dir` is that folder.
+export function filedAfterFollow(filed: Home, dir: string, transcriptPath?: string): Home | null {
+  const slug = transcriptSlug(dir).toLowerCase();
+  if (transcriptPath && slugDir(transcriptPath) === slug) return null;
+  return transcriptSlug(filed.workdir).toLowerCase() === slug ? null : filed;
+}
+
+// A roster row moved back to the folder its transcript is filed in (locate_transcripts). The
+// branch was the other checkout's, so it is left for the launch to read; the main one is no worktree.
+export function refiled(r: Restorable, at: { workdir: string; title: string; last_active: number }): Restorable {
+  if (sameDir(r.workdir, at.workdir)) return { ...r, title: at.title || r.title };
+  return {
+    ...r, workdir: at.workdir, branch: "",
+    worktree: sameDir(at.workdir, r.colorKey) ? null : at.workdir.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || null,
+    title: at.title || r.title,
+    lastActivity: at.last_active ? at.last_active * 1000 : r.lastActivity,
+  };
+}
+
 export function driftTarget(
   workdir: string, tool: string, input: unknown, cwd: unknown, roster: readonly Checkout[],
 ): Drift | null {
@@ -167,7 +194,7 @@ export function driftTarget(
   return d ? { ...d, via: "write" } : null;
 }
 
-// `cwd` first: Claude stating where the session, transcript included (see `via`), now lives.
+// `cwd` first: Claude stating where the session's shell now stands (its transcript: filedAfterFollow).
 // `runsIn` is the process's own folder on a tracked pane (Sess.home): a cwd there is no news.
 export function driftUpdate(
   prev: Drift | null, workdir: string, tool: string, input: unknown, cwd: unknown,

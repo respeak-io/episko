@@ -13,7 +13,7 @@ import { dlog } from "./debug";
 import { basename, cleanTitle, esc } from "./format";
 import { icon } from "./svgicons";
 import {
-  canShelve, CLAUDE_CLI, hasAgentCapability, hasSessionState, isAgent, isExited,
+  canShelve, CLAUDE_CLI, filedAt, hasAgentCapability, hasSessionState, isAgent, isExited,
   isClaude, liveFanout, phaseText, providerCapabilities, providerSessionKey, resumeAgent,
   statusKey, taskStateText, type AgentCli, type DiffStat, type GitActionResult,
   type InstallFile, type LiveSess, type Restorable, type Runnable, type Sess,
@@ -251,7 +251,7 @@ const SEED_READ = 200; // what the outline would keep anyway (PROMPT_CAP)
 async function seedOutline(s: Sess, resumeId: string) {
   if (!s.provider) return;
   try {
-    const msgs = await readProviderAsked(s.provider, resumeId, s.home?.workdir ?? s.workdir, SEED_READ);
+    const msgs = await readProviderAsked(s.provider, resumeId, filedAt(s).workdir, SEED_READ);
     if (sessions.get(s.id) !== s) return; // closed while we read
     if (seedPrompts(s.prompts, msgs).length) renderAll();
   } catch (e) {
@@ -886,6 +886,7 @@ export function noteGitCommand(cmd: unknown) {
 // A write says WHERE the agent works, which a HEAD re-read in the session's own folder can
 // never discover. driftUpdate owns the rule; this owns the repaint (docs/worktrees.md).
 export function noteDrift(s: Sess, tool: string, data: any) {
+  if (typeof data?.transcript_path === "string") s.transcriptPath = data.transcript_path;
   if (!hasAgentCapability(s, "activity") || !s.workdir) return;
   const roster = worktreesByRepo.get(s.colorKey);
   if (!roster?.length) return;   // no roster yet — the 4s poll seeds it, then this works
