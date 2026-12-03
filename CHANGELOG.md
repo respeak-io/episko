@@ -16,6 +16,8 @@ Markers: `+` new · `~` changed · `!` fixed
 + Antigravity CLI panes show their phase, context and Gemini limits; an opt-in plugin
   (*Settings › Launching*) adds tool calls, files and questions.
 + The New session dialog's agent chip picks the agent for that one session; the project keeps its own.
++ *Kill N orphaned* in the servers popover kills every orphaned port and left-behind tree in one go.
+! Windows services (svchost, TeamViewer, …) no longer show up as a closed pane's orphaned servers.
 
 ## 0.41.0 — 2026-11-18
 Sessions now run below your other apps, so a fleet running its tests at once no longer freezes the
