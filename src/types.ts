@@ -104,8 +104,8 @@ export interface HealthReport {
   prefs: HealthPolicy;
 }
 export interface WtHead { path: string; branch: string; is_main: boolean; exists: boolean }
-// A checkout other than the launch one (./gitwatch). via decides the repair: "cwd" means Claude moved
-// the session itself, so the dir is adopted; "write" means only its writes moved, so it relaunches there.
+// A checkout other than the launch one (./gitwatch). via decides the repair: "cwd" means the shell moved,
+// so the dir is adopted (the transcript need not follow: Sess.filed); "write" means only its writes did.
 export interface Drift { dir: string; branch: string; via: "cwd" | "write" }
 // The last change an observation made to `drift`: when, under which fan-out (its `since`),
 // and whether that fan-out had moved it before (./gitwatch's driftMoved).
@@ -234,6 +234,10 @@ export function resumeAgent(provider: string | undefined, catalogue: AgentCli[])
 // where the PTY's window lives; instrumentation is the same for all
 export type Engine = "embedded" | "ghostty" | "terminal" | "iterm";
 export const isAgent = (s: Sess) => s.kind === "agent";
+// The one folder `claude --resume` finds the conversation in; never the checkout the pane shows.
+export function filedAt(s: Pick<Sess, "filed" | "home" | "workdir" | "branch" | "worktree">): Home {
+  return s.filed ?? s.home ?? { workdir: s.workdir, branch: s.branch, worktree: s.worktree };
+}
 export const isClaude = (s: Sess) => isAgent(s) && s.provider === "claude";
 /** A shelved row's twin of isClaude: only Claude's transcript can be handed over (docs/handoff.md). */
 export const isClaudeProvider = (provider: string) => provider === "claude";
@@ -418,6 +422,8 @@ export interface Sess {
   drift: Drift | null;
   driftSeen?: DriftSeen | null;
   home?: Home | null;
+  filed?: Home | null; // where the conversation stays after a followed `cd` (docs/worktrees.md § Drift); via filedAt
+  transcriptPath?: string; // the newest hook's transcript_path; what says a transcript did move
   account?: string; // the setup-token account it launched on (./accounts); absent follows the login
   model: string; effort: string | null; ctxPct: number | null; ctxTokens: number | null; cost: number | null; durMs: number | null;
   apiMs: number | null; apiMsSince: number; // the API's own clock and when it last moved (./phase)

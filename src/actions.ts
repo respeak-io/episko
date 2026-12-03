@@ -19,7 +19,7 @@ import { discoverTasks, waitForExit } from "./tasks";
 import { checkProposal, proposalText, stackSummary, type StackCfg, type StackProposal } from "./stack";
 import { checkRun, describePrompt, runSummaryText, taskCmd, type RunInfo } from "./runinfo";
 import { queueRosterSave } from "./mirror";
-import { sameCheckout } from "./gitwatch";
+import { filedAfterFollow, sameCheckout } from "./gitwatch";
 import {
   activeId, attnPrefs, autoFetchPrefs, dashMirror, FAVORITES, fleetMirror, reviewMirror, footPrefs, keyPrefs,
   markWorkdirStale, worktreesByRepo,
@@ -73,7 +73,7 @@ import type { AttnPrefs } from "./attn";
 import type { PeekPrefs } from "./peek";
 import { cleanTitle, type TitlePrefs } from "./format";
 import type { SoundPrefs } from "./sound";
-import { canShelve, CLAUDE_CLI, isAgent, midWork, phaseText, type Sess } from "./types";
+import { canShelve, CLAUDE_CLI, filedAt, isAgent, midWork, phaseText, type Sess } from "./types";
 import { resolveProviderPermission } from "./providers/control";
 import { removePermission } from "./permissions";
 import { providerAdapter, providerPermissionMode } from "./providers";
@@ -726,7 +726,8 @@ export async function followSessionDrift(id: string, mode: "follow" | "track" | 
   const { dir, branch, via } = drift;
 
   if (via === "cwd") {
-    // No confirm: Claude re-homed process and transcript itself; Episko only catches up.
+    // No confirm: the shell is already there and nothing is killed. The conversation may not be.
+    s.filed = filedAfterFollow(filedAt(s), dir, s.transcriptPath);
     s.home = null;
     adoptCheckout(s, dir, branch);
     toast(`Now following ${branch}`);
@@ -759,7 +760,7 @@ export async function followSessionDrift(id: string, mode: "follow" | "track" | 
 
   // Captured before the close: the fallback relaunch rebuilds the session as it was.
   const { project, colorKey, resumeId } = s;
-  const { workdir, worktree: wasWt, branch: wasBranch } = s.home ?? s;   // where it really runs
+  const { workdir, worktree: wasWt, branch: wasBranch } = filedAt(s);   // where the conversation is
   await stopForTranscript(id);
   // The neighbour the close hands the stage to is a hop, not a place you went (./nav).
   const release = holdNav();
@@ -987,7 +988,7 @@ export async function resumeOnAccount(id: string, label: string) {
   const s = sessions.get(id);
   if (!s) return;
   const { project, colorKey, resumeId } = s;
-  const { workdir, worktree, branch } = s.home ?? s;
+  const { workdir, worktree, branch } = filedAt(s);
   await stopForTranscript(id);
   const release = holdNav();
   try {

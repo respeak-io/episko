@@ -69,9 +69,11 @@ pub(crate) fn list_past_sessions(workdir: String) -> Result<Vec<PastSession>, St
 
 fn list_past_sessions_in(base: &Path, workdir: &str) -> Result<Vec<PastSession>, String> {
     let dir = project_transcript_dir(base, workdir);
+    // Only a missing folder means "no sessions": restore drops every row this omits, for good.
     let entries = match std::fs::read_dir(&dir) {
         Ok(e) => e,
-        Err(_) => return Ok(vec![]), // project never had a session — not an error
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) => return Err(format!("can't read {}: {e}", dir.display())),
     };
 
     let mut out: Vec<PastSession> = Vec::new();
@@ -110,6 +112,62 @@ fn list_past_sessions_in(base: &Path, workdir: &str) -> Result<Vec<PastSession>,
 
     out.sort_by_key(|s| std::cmp::Reverse(s.last_active));
     Ok(out)
+}
+
+/// A conversation found by id alone, with the folder `claude --resume` must run in to find it.
+#[derive(serde::Serialize)]
+pub(crate) struct FiledSession {
+    session_id: String,
+    workdir: String,
+    title: String,
+    last_active: u64,
+}
+
+/// Where each of `ids` is filed, for a roster row its own folder no longer holds: a followed
+/// `cd` re-pointed the row and never the transcript (docs/worktrees.md § Drift). An id whose
+/// transcript records no cwd naming its folder is left out, since a resume could not find it.
+#[tauri::command(async)]
+pub(crate) fn locate_transcripts(ids: Vec<String>) -> Result<Vec<FiledSession>, String> {
+    let base = claude_dir().ok_or_else(|| "no home directory".to_string())?;
+    locate_transcripts_in(&base, &ids)
+}
+
+// An unreadable `projects/` is an error, not an empty answer: the caller drops what this omits.
+fn locate_transcripts_in(base: &Path, ids: &[String]) -> Result<Vec<FiledSession>, String> {
+    let projects = base.join("projects");
+    std::fs::read_dir(&projects).map_err(|e| format!("can't read {}: {e}", projects.display()))?;
+    let dirs = project_dir_names(base);
+    Ok(ids
+        .iter()
+        .filter(|id| check_session_id(id).is_ok())
+        .filter_map(|id| {
+            dirs.iter().find_map(|name| {
+                let path = projects.join(name).join(format!("{id}.jsonl"));
+                let workdir = if path.is_file() { filed_cwd(&path, name)? } else { return None };
+                let meta = transcript_meta(&path).unwrap_or_default();
+                Some(FiledSession { session_id: id.clone(), workdir, title: meta.title, last_active: meta.last_active })
+            })
+        })
+        .collect())
+}
+
+/// How far into a transcript its folder is looked for: its first records carry the cwd it began in.
+const FILED_CWD_LINES: usize = 2000;
+
+/// The first `cwd` a transcript records whose slug names `dir`, the folder it is filed in.
+fn filed_cwd(path: &Path, dir: &str) -> Option<String> {
+    let file = std::fs::File::open(path).ok()?;
+    BufReader::new(file).lines().map_while(Result::ok).take(FILED_CWD_LINES).find_map(|line| {
+        if !line.contains("\"cwd\"") {
+            return None;
+        }
+        let v: serde_json::Value = serde_json::from_str(&line).ok()?;
+        let cwd = v.get("cwd")?.as_str()?;
+        [nfc(cwd), cwd.to_string()]
+            .iter()
+            .any(|c| slug_match(dir, &transcript_slug(c), true))
+            .then(|| cwd.to_string())
+    })
 }
 
 /// What a tail scan recovers from a transcript: its label and when it was last used.
@@ -2878,6 +2936,37 @@ mod tests {
         assert_eq!(out[1].session_id, "older");
         assert_eq!(out[1].title, "The older one");
         assert!(out[0].last_active > out[1].last_active);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn locate_transcripts_finds_the_folder_a_followed_cd_left_behind() {
+        // The shape the roster bug left: the agent cd'd into a worktree, Episko followed, and
+        // the transcript stayed filed under the folder the session began in.
+        let cwd = "/Users/tim/dev/proj";
+        let (base, proj) = fixture(cwd);
+        let id = "afd57a98-904b-402c-9bc0-5e253b9d8b45";
+        std::fs::write(
+            proj.join(format!("{id}.jsonl")),
+            "{\"type\":\"mode\"}\n\
+             {\"type\":\"user\",\"cwd\":\"/Users/tim/dev/proj/.wt/feat\",\"timestamp\":\"2026-12-02T18:15:47Z\"}\n\
+             {\"type\":\"user\",\"cwd\":\"/Users/tim/dev/proj\",\"timestamp\":\"2026-12-02T18:16:00Z\"}\n\
+             {\"type\":\"ai-title\",\"aiTitle\":\"Release prep\"}\n",
+        )
+        .unwrap();
+        // A transcript whose records never name its own folder cannot be resumed from anywhere.
+        let stray = "0edf7ca4-b8cb-4363-a8b0-4f86137e1b6b";
+        std::fs::write(proj.join(format!("{stray}.jsonl")), "{\"cwd\":\"/elsewhere\"}\n").unwrap();
+
+        let ids = [id, stray, "11111111-2222-3333-4444-555555555555", "../escape"].map(String::from);
+        let out = locate_transcripts_in(&base, &ids).expect("a readable projects folder");
+        assert_eq!(out.len(), 1, "only the transcript whose folder its records name");
+        assert_eq!(out[0].session_id, id);
+        assert_eq!(out[0].workdir, cwd, "the folder it is filed under, not the worktree it went to");
+        assert_eq!(out[0].title, "Release prep");
+        assert!(out[0].last_active > 0);
+        assert!(locate_transcripts_in(&base.join("nowhere"), &ids).is_err(), "no answer is not an empty one");
 
         let _ = std::fs::remove_dir_all(&base);
     }
