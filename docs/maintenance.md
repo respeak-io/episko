@@ -68,6 +68,15 @@ A test reads the source of those four functions and fails if any of them reaches
 
 A scan asks `maint_read` for **every** detected source the machine does not skip, not only the ones `runnable` offers: for a class the scan may not run, Rust's gate answers `notRun` (or the result a click left, kept 24 h) without running anything, so no facet waits forever on a read nobody makes. `maint_detect` and `maint_read` share the six slots, and a person's click goes ahead of whatever a scan still has queued.
 
+## Switching it on
+
+**Maintenance reads nothing until somebody answers whether it may.** Some of its sources leave the machine (the forge on every check; public services, audit tools and your servers on a click), and an update must not start doing that unasked. So the feature ships off and offers itself instead:
+
+- **The answer lives in two stores, both local.** `cc-maint-prefs.on` is this machine's global half, `null` until answered (which reads as off); `cc-proj-prefs[key].maint` is a project's own, set from the setup sheet's *Only the projects I tick* or from Project settings › *Read by Maintenance*. `maintOnFor` (./maintsetup) takes a repo's root first, then each of its checkouts, else the global half. Neither syncs: like every other row here, it decides what leaves the machine.
+- **Off is total.** `maintOn` gates `scanOne`, `runSource`, `runSweep` and `checkSweep` in ./maintscan, so no surface can ask Rust for a project that is off, whatever it was handed. With nothing on (`maintAny`), the fleet's view switch, the dashboard's tab bar and the header chip are gone, and Today drops its CI rows; a project that is off loses its tab and leaves the board and the chip's tally. A kept scan from an earlier session stays in the cache, unread by anything.
+- **The offer** (`#mtPromo`, beside where the chip goes) stands until the setup is answered, a project is switched on by hand, or its × is pressed (`promoHidden`, for good; Settings still has the switch). It is a chip rather than a line in *What's new*, which is read in a scroll and closed.
+- **The setup sheet** (./maintsetupui, ./maintsetupview) asks two things: all projects or the ticked ones, and what it may ask, grouped by cost class (`SEND_GROUPS`: this machine, your forge account, public services, audit tools, your servers). A group switched off skips all of its sources in `off`; one left on keeps the sources Settings › *Sources to read* skipped one by one (`offAfter`), and says so. *Switch on* lands on the board, which is the first ask. *Switch off* there also clears every project's own yes (`switchOff`), while Settings' toggle moves only the global half, as the agent-tools toggle does.
+
 ## Detection
 
 `maint_detect(root)` reads the remote, the files and `.episko/episko.toml`, and spawns nothing beyond the git remote read `project_facts` already does (plus, with no `origin`, the `git remote` listing that finds the primary remote, so the forge and the trunk come from one remote). It is cached per root for 30 s, so `maint_read`'s own applicability check (a stale frontend list must not run a source that no longer applies) does not walk the tree once per source.

@@ -4394,10 +4394,10 @@ describe("nothing scans until a person asks", () => {
   };
 
   const fleet = callGraph("fleetui.ts",
-    ["maintOf", "maintInput", "maintSnap", "maintWeek", "maintPrefs", "fleetCheckedAt", "fleetScanning", "fleetProgress", "projectProgress", "askingFor", "maintStale", "maintChip", "maintEarlier", "maintPicked", "maintAdv", "quietOpen",
+    ["maintOf", "maintInput", "maintSnap", "maintWeek", "maintPrefs", "maintOn", "maintAny", "fleetCheckedAt", "fleetScanning", "fleetProgress", "projectProgress", "askingFor", "maintStale", "maintChip", "maintEarlier", "maintPicked", "maintAdv", "quietOpen",
       "MaintHost", "sweeps", "shownSweep", "SweepRun"],
     ["maint_read", "maint_detect"]);
-  const dash = callGraph("dashboard.ts", ["maintOf", "maintInput", "maintSnap", "maintStale", "projectProgress", "askingFor", "maintAdv", "MaintHost"], ["loadMaint", "maint_read", "maint_detect"]);
+  const dash = callGraph("dashboard.ts", ["maintOf", "maintInput", "maintSnap", "maintOn", "maintStale", "projectProgress", "askingFor", "maintAdv", "MaintHost"], ["loadMaint", "maint_read", "maint_detect"]);
 
   it("finds the functions it is about, and a walk that can see a scan", () => {
     for (const f of ["openFleet", "loadFleet", "renderFleet", "buildView", "buildMaint"]) expect(fleet.bodies.has(f), f).toBe(true);
@@ -4433,7 +4433,7 @@ describe("nothing scans until a person asks", () => {
 
   // The header chip paints on every renderAll pass and its popover opens on a glance: neither is an ask.
   // The chip's (i) only opens and closes ./maintui's guide.
-  const pop = callGraph("maintpop.ts", ["maintOf", "maintInput", "maintSnap", "maintGen", "fleetCheckedAt", "fleetProgress", "projectProgress",
+  const pop = callGraph("maintpop.ts", ["maintOf", "maintInput", "maintSnap", "maintOn", "maintAny", "maintPrefs", "maintGen", "fleetCheckedAt", "fleetProgress", "projectProgress",
     "toggleGuide", "closeMaintGuide"], []);
   it("never reaches a scan from the header chip or from opening its popover, only from its Check", () => {
     for (const f of ["renderMaintBadge", "current", "paintPop", "openMaintPop", "closeMaintPop"]) {

@@ -444,7 +444,7 @@ describe("Maintenance's own dispatcher", () => {
     const esc = FLEETUI.slice(from, FLEETUI.indexOf("\n}", from));
     expect(esc, "Escape must widen the filter").toContain("maintFilter = null");
     // The guard asks what is drawn: a lapsed filter must not swallow the first Escape.
-    expect(esc).toMatch(/fleetView === "maint" && liveFilter\(\) !== null/);
+    expect(esc).toMatch(/onMaint\(\) && liveFilter\(\) !== null/);
     expect(esc.indexOf("maintFilter = null")).toBeLessThan(esc.indexOf("closeFleet()"));
   });
 

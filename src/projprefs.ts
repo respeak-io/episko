@@ -10,6 +10,7 @@ export interface ProjPref {
   fetch?: boolean;
   fetchEvery?: number;
   tools?: boolean;                 // the Episko MCP tools in a new Claude session (docs/mcp.md)
+  maint?: boolean;                 // whether Maintenance reads this project (docs/maintenance.md § Switching it on)
 }
 export type ProjPrefStore = Record<string, ProjPref>;
 
@@ -26,6 +27,7 @@ function clampOne(v: unknown): ProjPref | null {
   if (typeof o.fetch === "boolean") out.fetch = o.fetch;
   if (isEvery(o.fetchEvery)) out.fetchEvery = o.fetchEvery;
   if (typeof o.tools === "boolean") out.tools = o.tools;
+  if (typeof o.maint === "boolean") out.maint = o.maint;
   return Object.keys(out).length ? out : null;
 }
 
@@ -50,6 +52,12 @@ export function fetchFor(global: AutoFetchPrefs, s: ProjPrefStore, key: string):
 }
 
 export const toolsFor = (global: boolean, s: ProjPrefStore, key: string): boolean => s[key]?.tools ?? global;
+
+/** Maintenance for a repo: the first of its keys (root, then each checkout) that answers, else Settings. */
+export function maintFor(global: boolean, s: ProjPrefStore, keys: readonly string[]): boolean {
+  for (const k of keys) if (s[k]?.maint !== undefined) return s[k].maint!;
+  return global;
+}
 
 // Mutations return a new store, so state.ts's setter stays an assignment.
 function put(s: ProjPrefStore, key: string, next: ProjPref): ProjPrefStore {
@@ -79,12 +87,19 @@ export function withTools(s: ProjPrefStore, key: string, on: boolean | null): Pr
   return put(s, key, next);
 }
 
-export type OverrideKind = "perm" | "fetch" | "tools";
+export function withMaint(s: ProjPrefStore, key: string, on: boolean | null): ProjPrefStore {
+  const next: ProjPref = { ...s[key] };
+  if (on === null) delete next.maint; else next.maint = on;
+  return put(s, key, next);
+}
+
+export type OverrideKind = "perm" | "fetch" | "tools" | "maint";
 
 /** The projects that answer this one themselves, so a global row can say who ignores it. */
 export function overriders(s: ProjPrefStore, kind: OverrideKind, provider = ""): string[] {
   return Object.entries(s).filter(([, p]) => kind === "perm" ? !!p.perm?.[provider]
     : kind === "tools" ? p.tools !== undefined
+    : kind === "maint" ? p.maint !== undefined
     : p.fetch !== undefined || p.fetchEvery !== undefined).map(([k]) => k);
 }
 

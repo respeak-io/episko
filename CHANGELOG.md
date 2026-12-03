@@ -12,6 +12,12 @@ somebody read.
 Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
++ Maintenance starts switched off and reads nothing until you say so. A *Set up Maintenance* chip in
+  the top bar opens one sheet: every project or only the ones you tick, and what it may ask, grouped by
+  where each question goes (this machine, your GitHub or GitLab account, public services, audit tools,
+  your servers). Its × hides the offer for good. *Settings › Maintenance* has the same switch and
+  sheet, and a project's own settings can switch it on or off for that project alone. Switched off,
+  the board, the dashboard's Maintenance tab and the top bar chip are gone.
 + A *Maintenance* view beside *Activity* on the all-projects screen, and *Today | Maintenance* tabs
   on a project's dashboard, show what is rotting while nobody looks: CI and flaky jobs, security
   advisories, dependencies and packages behind their newest major, releases and deployments, git,

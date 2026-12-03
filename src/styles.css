@@ -2598,6 +2598,13 @@ select.in-ctl { cursor: pointer; }
 .mt-badge.t-ok, .mt-badge.busy { color: var(--muted); }
 .mt-badge.t-warn { color: var(--st-working); background: color-mix(in srgb, var(--st-working) 11%, transparent); border-color: color-mix(in srgb, var(--st-working) 30%, transparent); }
 .mt-badge.t-bad { color: var(--st-error); background: color-mix(in srgb, var(--st-error) 12%, transparent); border-color: color-mix(in srgb, var(--st-error) 32%, transparent); }
+/* the offer that stands in for the chip until Maintenance is set up: accent, with its own × */
+.mt-promo { display: flex; align-items: center; height: 24px; border-radius: 999px; border: 1px solid var(--accent-line); background: var(--accent-wash); }
+.mt-promo-go { display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 4px 0 9px; border: 0; background: none; cursor: pointer; font: 650 11px var(--font-ui); color: var(--accent-ink); --ic: 12px; }
+.mt-promo-go:hover { color: var(--text); }
+.mt-new { font: 700 8.5px var(--font-ui); letter-spacing: .08em; text-transform: uppercase; padding: 1px 5px; border-radius: 999px; color: #16121f; background: var(--accent); }
+.mt-promo-x { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; margin-right: 1px; border: 0; border-radius: 50%; background: none; cursor: pointer; color: var(--muted-2); --ic: 11px; }
+.mt-promo-x:hover { color: var(--text); background: color-mix(in srgb, var(--muted) 14%, transparent); }
 
 /* Its popover: the facets as two columns of cells, what to do, then every project in a line. */
 .mtpop { width: 392px; max-height: min(72vh, 620px); overflow-y: auto; padding: 8px; gap: 3px; }
@@ -2945,11 +2952,22 @@ select.in-ctl { cursor: pointer; }
 .hand-g .brck { flex: none; margin-top: 0; }
 .hand-g .brck.on { border-color: var(--accent-line); background: color-mix(in srgb, var(--accent-ink) 26%, transparent); }
 .hand-g .brck.on::after { content: "✓"; font: 700 10px/1 var(--font-ui); color: var(--accent-ink); }
-.hand-g .brck.rd { border-radius: 50%; }
+.hand-g .brck.rd { border-radius: 50%; grid-template-columns: none; } /* not the review rail's .rd grid */
 .hand-g .brck.rd.on::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-ink); }
 .hand-g .hand-md { display: block; font-size: 10.5px; margin-top: 1px; }
 .hand-ul { margin: 0; padding-left: 18px; font-size: 11.5px; color: var(--text); }
 .hand-pickdir { align-self: flex-start; margin-top: 2px; }
+/* the Maintenance setup sheet (./maintsetupview): the send sheet's rows and foot */
+.cfm.mts { width: min(600px, 94vw); }
+.mts #mtsClose { top: 13px; right: 13px; padding: 0; }
+.mts-lead { margin: 0 0 4px; color: var(--muted); }
+.mts .hand-g { padding: 4px; }
+.mts-l { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 7px; min-width: 0; }
+.mts-l b { font-weight: 650; }
+.mts-when { font: 9.5px var(--font-mono); color: var(--accent-ink); }
+.mts-sub { flex-basis: 100%; font-size: 10.5px; line-height: 1.45; color: var(--muted-2); }
+.mts-projs { flex: none; margin: 2px 0 0 22px; max-height: 190px; overflow-y: auto; }
+.mts-fine { margin: 4px 0 0; font-size: 10.5px; color: var(--muted-2); }
 .hand-priv { margin-top: 6px; padding: 7px 9px; border-radius: 8px; font-size: 11px; color: var(--text); background: color-mix(in srgb, var(--st-attention) 10%, transparent); border: 1px solid color-mix(in srgb, var(--st-attention) 35%, transparent); }
 
 /* ---------- debug console ---------- */

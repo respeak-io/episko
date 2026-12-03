@@ -38,7 +38,7 @@ import {
   ciRows, clampMaint, coverRows, coverSetups, domainStates, errorSummary, FACET_TAB, facetCells, findings, forgeText, hostSummary, offers, outdatedText, probeRows, prodChecks, projectBand,
   tabFindings, tabModel, type BoardId, type Door, type MaintInput,
 } from "./maint";
-import { askingFor, maintInput, maintOf, maintSnap, maintStale, projectProgress, scanProject } from "./maintscan";
+import { askingFor, maintInput, maintOf, maintOn, maintSnap, maintStale, projectProgress, scanProject } from "./maintscan";
 import { progressText, readingNow } from "./maintbadge";
 import { findSource, type Facet } from "./maintsources";
 import { maintAdv, maintClick, maintKey, type MaintHost } from "./maintui";
@@ -340,6 +340,8 @@ let maintSeq = 0;             // a rescan over a running one: only the newest cl
 let dashSub: MaintSub = "overview";
 
 const root = () => dashMirror()?.root ?? "";
+// Maintenance switched off for this project (Settings › Maintenance, or its own settings): no tab, no CI rows.
+const maintHere = () => !!root() && maintOn(root());
 const name = () => dashMirror()?.name ?? "";
 
 // What ＋ Session needs when the dashboard holds the stage: `requestLaunch`'s zero-IPC
@@ -437,6 +439,7 @@ export function reloadDashGh(r: string): void {
 // fleet and this tab re-reads nothing just read. ⟳ and an account switch go to `loadMaint` direct.
 function lookMaint(): void {
   const r = root();
+  if (!maintHere()) return;
   maintFor = r;
   if (r && maintStale(r)) void loadMaint();
 }
@@ -997,7 +1000,7 @@ export function renderDash(): void {
     threads: gh.threads, stale, adv: dn.adv, prs: dn.prs, out: dn.out,
     notes: noteList(root()), shared: theirs, holder, now,
     // The cache and the snapshot only: Today never scans, and a scan kept from last session dates its row.
-    ci: ciRows(maintOf(root())?.kept ? null : maintInput(root()), maintSnap(root()), now),
+    ci: maintHere() ? ciRows(maintOf(root())?.kept ? null : maintInput(root()), maintSnap(root()), now) : [],
   });
   // The search is the pool and the chips narrow it: the tally is of everything the search
   // left, never of what the filter left, so a chip still says what it would reveal.
@@ -1184,6 +1187,7 @@ export function openDashboard(project: string, path: string, tab?: DashTab, door
   }
   maintFor = "";   // the first look at Maintenance per open asks; a scan in flight keeps its own guard
   if (tab) dashTab = tab;
+  if (!maintHere()) dashTab = "today";
   showTab();
   host.renderAll();
   void loadDash();
@@ -1264,6 +1268,7 @@ function openDashView(v: string): void {
 // ---------- the Maintenance tab ----------
 // The columns are hidden, never rebuilt, so the draft in #dashJot and Landed's fit both survive.
 function showTab(): void {
+  $("dashTabs").hidden = !maintHere();   // Today alone is not a choice
   $("dashPane").classList.toggle("tab-maint", dashTab === "maint");
   for (const b of $("dashTabs").querySelectorAll<HTMLElement>("[data-dashtab]")) {
     const on = b.dataset.dashtab === dashTab;
@@ -1273,7 +1278,7 @@ function showTab(): void {
 }
 
 function setDashTab(tab: DashTab): void {
-  dashTab = tab;
+  dashTab = tab === "maint" && !maintHere() ? "today" : tab;
   showTab();   // now, not on the coalesced pass: ⌘I and the tour read the class straight after
   if (tab === "maint" && maintFor !== root()) lookMaint();
   host.renderAll();   // ◨ is greyed or lit from the truth by the pass
@@ -1356,7 +1361,12 @@ function maintNow(now: number): MaintDash {
 
 // The tab's count is the card's red and amber lines, from whatever the cache holds; it never asks.
 function paintMaint(now: number): void {
-  const r = root(), inp = maintInput(r);
+  // Switched off while the pane is up: the tab goes, and the pane falls back to Today.
+  if ($("dashTabs").hidden === maintHere() || (dashTab === "maint" && !maintHere())) {
+    if (!maintHere()) dashTab = "today";
+    showTab();
+  }
+  const r = root(), inp = maintHere() ? maintInput(r) : null;
   const fs = inp ? findings(r, inp, clampMaint(inp.det?.config.thresholds), now) : [];
   const bad = fs.filter((f) => f.level === "bad").length, n = bad + fs.filter((f) => f.level === "warn").length;
   const badge = $("dashMaintN");

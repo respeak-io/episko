@@ -24,7 +24,8 @@ import {
 } from "./maint";
 import { findSource, type Facet, type MaintCap } from "./maintsources";
 import {
-  askingFor, fleetCheckedAt, fleetProgress, fleetScanning, maintInput, maintOf, maintPrefs, maintStale, maintSnap, maintWeek, projectProgress, scanFleet, shownSweep, sweeps, type SweepRun,
+  askingFor, fleetCheckedAt, fleetProgress, fleetScanning, maintAny, maintInput, maintOf, maintOn, maintPrefs, maintStale, maintSnap, maintWeek,
+  projectProgress, scanFleet, shownSweep, sweeps, type SweepRun,
 } from "./maintscan";
 import { progressText, readingNow, readingSub } from "./maintbadge";
 import { maintClick, maintChip, maintEarlier, maintKey, maintAdv, maintPicked, quietOpen, type MaintHost, type PickRow } from "./maintui";
@@ -130,19 +131,21 @@ export function setFleetRange(n: number) {
 // Activity by default: a home stage that reshuffles itself on upgrade is a bug report. Choosing the
 // view is the ask, and so is a boot that lands on it (`maintOnBoot`, docs/maintenance.md).
 export let fleetView: FleetViewKind = localStorage.getItem("cc-fleet-view") === "maint" ? "maint" : "activity";
+// Switched off, Maintenance is not a view at all; the stored choice waits for it to come back.
+const onMaint = () => fleetView === "maint" && maintAny();
 export function setFleetView(v: FleetViewKind) {
   fleetView = v === "maint" ? "maint" : "activity";
   localStorage.setItem("cc-fleet-view", fleetView);
-  if (fleetView === "maint") checkStale();
+  if (onMaint()) checkStale();
   renderFleet();
   host.renderAll();   // the pass is what records the switch for back/forward
 }
-const maintRoots = () => [...new Set(allProjects().map((p) => p.repoRoot ?? p.path))];
+const maintRoots = () => [...new Set(allProjects().map((p) => p.repoRoot ?? p.path))].filter(maintOn);
 
 /** main.ts, once, after the boot picked its stage: Maintenance on screen re-reads what is older than the window.
  *  Not from `openFleet`, which every exit from the stage runs too. */
 export function maintOnBoot(): void {
-  if (fleetView === "maint" && fleetMirror()) checkStale();
+  if (onMaint() && fleetMirror()) checkStale();
 }
 /** A look at the view reads only the projects older than the window, so a project's tab just read is not read twice. */
 function checkStale(): void {
@@ -181,7 +184,7 @@ export function showFleetMaint(sub: MaintSub, root: string | null = null): void 
 // ---------- back/forward's place (./nav) ----------
 /** Where on this screen the stage is: what main.ts's `here()` records. */
 export function fleetPlace(): Place {
-  if (fleetView !== "maint") return { tab: "activity" };
+  if (!onMaint()) return { tab: "activity" };
   const only = liveFilter();
   return only ? { tab: "maint", sub: maintSub, only } : { tab: "maint", sub: maintSub };
 }
@@ -394,7 +397,7 @@ function buildView(now: number): FleetView {
   // own line is what says a refresh is running over figures you can already read.
   const firstLoad = loading && !fetchedAt;
   return {
-    sections, extra, shared: sharedNames(projects),
+    sections, extra, shared: sharedNames(projects), maint: maintAny(),
     sort: fleetSort, layout: fleetLayout, range: days,
     grouped: fleetGroup && canGroup, canGroup,
     firstLoad, tokenWait: tokenScanning && !tokenDays.length, resumeWait: !rosterReady,
@@ -430,7 +433,7 @@ const busyFacets = (live?: ReadonlySet<string>): Facet[] =>
 // One card per repo: worktrees collapse to their root, the first project of it naming the card.
 function maintProjects(): Map<string, ProjGroup> {
   const byRoot = new Map<string, ProjGroup>();
-  for (const p of allProjects()) if (!byRoot.has(p.repoRoot ?? p.path)) byRoot.set(p.repoRoot ?? p.path, p);
+  for (const p of allProjects()) if (!byRoot.has(p.repoRoot ?? p.path) && maintOn(p.repoRoot ?? p.path)) byRoot.set(p.repoRoot ?? p.path, p);
   return byRoot;
 }
 
@@ -576,7 +579,7 @@ function paint(id: string, html: string): void {
   // The sweep's box is typed into while answers land: its text, caret and focus survive a repaint.
   const kept = q && { v: q.value, on: document.activeElement === q, a: q.selectionStart, b: q.selectionEnd };
   // The scroller is rebuilt too: a tick or an answer landing keeps your place, and a new tab starts at its top.
-  if (fleetView === "maint") holdMaintPlace(el, html, paintedSub === maintSub); else el.innerHTML = html;
+  if (onMaint()) holdMaintPlace(el, html, paintedSub === maintSub); else el.innerHTML = html;
   if (id === "fleetBody") paintedSub = maintSub;
   const nq = kept && el.querySelector<HTMLInputElement>(".mt-sweepq");
   if (!kept || !nq) return;
@@ -586,7 +589,7 @@ function paint(id: string, html: string): void {
 
 export function renderFleet(): void {
   if (!fleetMirror()) return;
-  if (fleetView === "maint") {
+  if (onMaint()) {
     const now = Date.now(), mv = buildMaint(now), n = maintRoots().length;
     const sub = `${fmtDayLong(now)} · ${n} project${n === 1 ? "" : "s"}`;
     paint("fleetHead", fleetTopHtml("maint", sub, maintWhenHtml(mv)) + maintTilesHtml(mv));
@@ -644,7 +647,7 @@ export function openFleet(force = false): void {
 
 // Escape steps out of a project filter before it steps off the stage; ✕ always leaves.
 export function fleetEscape(): void {
-  if (fleetView === "maint" && liveFilter() !== null) { maintFilter = null; renderFleet(); host.renderAll(); return; }
+  if (onMaint() && liveFilter() !== null) { maintFilter = null; renderFleet(); host.renderAll(); return; }
   closeFleet();
 }
 

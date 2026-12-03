@@ -45,7 +45,7 @@ import {
   setCmpBase, shelveSessionAsked, closeSessionAsked, tickRevive,
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setCopyChord, setCloseAskIdle,
   setPaneLow, syncPanePriority,
-  openDevtools, onProposeStep, openTeamFile, proposeDeploy, stopProposal, proposeMaint, proposeStack, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
+  openDevtools, onProposeStep, openTeamFile, proposeDeploy, stopProposal, proposeMaint, proposeStack, saveMaintSetup, maintSwitchOff, hideMaintPromo, setProjectMaint, setMaintGlobal, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
   toggleInsp, toggleProjGroup, toggleRail,
   onLimitHit, syncShownAccount, launchTogether,
   saveClaudeAccts, listClaudeTokens, checkClaudeAcct, addClaudeToken, setupClaudeToken, removeClaudeAcct,
@@ -116,6 +116,7 @@ import { MAINT_SUBS, tabName, type MaintSub } from "./maintview";
 import { setMaintRender } from "./maintscan";
 import { closeMaintPop, maintPopOpen, renderMaintBadge, setMaintPopHost, wireMaintPop } from "./maintpop";
 import { closeMaintGuide, maintGuideOpen } from "./maintui";
+import { closeMaintSetup, maintSetupOpen, openMaintSetup, setMaintSetupHost } from "./maintsetupui";
 import {
   closePrReview, closeReviewRow, openPrLink, openPrReview, prReviewEscape, renderReviewHeader, setReviewHost, wireReview,
 } from "./reviewui";
@@ -249,7 +250,7 @@ setProjMenuHost({
   setShareMode: setProjectShareMode, openProjectSettings,
 });
 setProjSetHost({
-  setAgent: setProjectAgent, setPerm: setProjectPerm, setFetch: setProjectFetch, setTools: setProjectTools, setGh: setProjectGhAccount,
+  setAgent: setProjectAgent, setPerm: setProjectPerm, setFetch: setProjectFetch, setTools: setProjectTools, setMaint: setProjectMaint, setGh: setProjectGhAccount,
   setShare: setProjectShareMode, moveLog: moveWorkLogToServer, refreshGh: refreshGhAccounts,
   hasDigest: (root) => invoke<boolean>("has_digest", { root }).catch(() => false),
   setupStack: (root) => void proposeStack(root), openStackFile: (root) => void openFileOrRead(`${root}/.episko/episko.toml`),
@@ -270,6 +271,7 @@ setMirrorRenderAll(renderAll);
 setSettingsHost({
   setSort, setEngine, bumpFont, applyFontSize,
   setWtGroup, setPermMode, setDefaultAgent, setPeekPrefs, setTitlePrefs, setSoundPrefs, setKeyPrefs, setAttnPrefs, setAutoFetchPrefs, setAgentTools,
+  setMaintOn: setMaintGlobal, openMaintSetup,
   setRevivePrefs,
   startTour: startChapter,
   setFootSeg, setFx,
@@ -380,8 +382,15 @@ setMaintPopHost({
   openProject: (name, root, sub, board) => openDashboardMaint(name, root, sub, board),
   openBoard: () => { showFleetMaint("overview"); if (!fleetMirror()) openFleet(); },
   closeMenus: () => closeFootMenus(),
+  openSetup: () => { closeMaintPop(); openMaintSetup(); },
+  hidePromo: hideMaintPromo,
 });
 wireMaintPop();
+// Switched on, the board is where it lands: looking at it is the first ask (docs/maintenance.md).
+setMaintSetupHost({
+  save: saveMaintSetup, off: maintSwitchOff,
+  after: () => { showFleetMaint("overview"); if (!fleetMirror()) openFleet(); },
+});
 // The review stage's host: the same one-object seam, so ./reviewui imports neither main.ts nor ./panes.
 setPrLinkOpener((url, s) => openPrLink(url, s ? { project: s.project, root: s.colorKey } : undefined));
 setReviewHost({
@@ -959,7 +968,7 @@ $("btnClose").addEventListener("click", () => {
   if (activeId) void closeSessionAsked(activeId);
 });
 
-$("scrim").addEventListener("click", () => { closePalette(); closeWt(); closeDiff(); closeExplorer(); closeGraph(); closeSettings(); closeUsage(); closeRunPicker(); closeInputPrompt(); closeTaskManager(); closeHistory(); closeChangelog(); closeCallSheet(); closeQuestions(); closeMdReader(); closeProjectSettings(); closeHandoff(); });
+$("scrim").addEventListener("click", () => { closePalette(); closeWt(); closeDiff(); closeExplorer(); closeGraph(); closeSettings(); closeUsage(); closeRunPicker(); closeInputPrompt(); closeTaskManager(); closeHistory(); closeChangelog(); closeCallSheet(); closeQuestions(); closeMdReader(); closeProjectSettings(); closeHandoff(); closeMaintSetup(); });
 // The verb behind each bindable action; the chords live in keyPrefs (./keys). One entry
 // per KeyAction, so an action without a body is a compile error, not a dead shortcut.
 const KEY_ACTIONS_RUN: Record<KeyAction, (e: KeyboardEvent) => void> = {
@@ -999,6 +1008,7 @@ window.addEventListener("keydown", (e) => {
   else if (e.key === "Escape" && maintPopOpen()) { e.preventDefault(); closeMaintPop(); }
   else if (e.key === "Escape" && histOpen()) { e.preventDefault(); closeHistory(); }
   else if (e.key === "Escape" && handoffOpen()) { e.preventDefault(); closeHandoff(); }
+  else if (e.key === "Escape" && maintSetupOpen()) { e.preventDefault(); closeMaintSetup(); }
   else if (e.key === "Escape" && ctxMenuOpen()) { e.preventDefault(); closeColorPop(); closeCtxMenu(); }
   else if (e.key === "Escape" && explorerOpen) { e.preventDefault(); closeExplorer(); }
   else if (e.key === "Escape" && diffOpen) { e.preventDefault(); closeDiff(); }

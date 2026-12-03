@@ -70,7 +70,7 @@ import type { GhAccount, GhAccounts } from "./ghwork";
 import { ALL_FX_CLASSES, motionPrefsJson, rootFxClasses, toggleFx, type VisualFx } from "./motion";
 import { vitalsPrefsJson, type VitalsPrefs } from "./perf";
 import type { AutoFetchPrefs } from "./autofetch";
-import { withFetch, withPerm, withTools } from "./projprefs";
+import { withFetch, withMaint, withPerm, withTools } from "./projprefs";
 import type { OutlinePrefs } from "./outline";
 import {
   assignGroup, cleanGroupName, collapseAll, createGroup, deleteGroup, groupById,
@@ -92,7 +92,8 @@ import { openFileOrRead, renderMdReader } from "./mdreader";
 import type { MdPrefs } from "./markdown";
 import { projectIdOf, publishDigest, publishShare, serverHandoff, status as syncStatus } from "./synclink";
 import { onCaps, reduce, type HandoffEv, type HandoffRec } from "./handoff";
-import { forgetMaint, forgetTokenReads, maintInput, maintOf, scanProject } from "./maintscan";
+import { forgetMaint, forgetTokenReads, maintInput, maintOf, maintPrefs, maintProjectList, scanProject, setMaintPrefs } from "./maintscan";
+import { applySetup, switchOff, type SetupChoice } from "./maintsetup";
 
 let renderAll: () => void = () => {};
 export function setActionsRenderAll(fn: typeof renderAll) { renderAll = fn; }
@@ -664,6 +665,38 @@ export function setProjectTools(colorKey: string, on: boolean | null) {
   renderAll();
 }
 
+// Maintenance's switch (docs/maintenance.md § Switching it on): this machine's answer and each
+// project's own, written together so the board, its tabs and the header chip agree on the next paint.
+function saveMaint(r: { prefs: typeof maintPrefs; proj: typeof projPrefs }) {
+  setProjPrefs(r.proj);
+  localStorage.setItem("cc-proj-prefs", JSON.stringify(projPrefs));
+  setMaintPrefs(r.prefs);
+  renderSettings();
+  renderAll();
+}
+export function saveMaintSetup(c: SetupChoice) {
+  saveMaint(applySetup(maintPrefs, projPrefs, maintProjectList(), c));
+  const n = maintProjectList().filter((p) => c.scope === "all" || c.projects.includes(p.root)).length;
+  toast(c.scope === "all" ? "Maintenance reads every project" : `Maintenance reads ${n} project${n === 1 ? "" : "s"}`);
+}
+export function maintSwitchOff() {
+  saveMaint(switchOff(maintPrefs, projPrefs));
+  toast("Maintenance is off. Nothing is read; Settings › Maintenance switches it back on");
+}
+/** Settings' switch: the global half only, so a project's own answer outlives it (as it does for tools). */
+export function setMaintGlobal(on: boolean) {
+  saveMaint({ prefs: { ...maintPrefs, on }, proj: projPrefs });
+}
+export function hideMaintPromo() {
+  setMaintPrefs({ ...maintPrefs, promoHidden: true });
+  toast("Hidden. Settings › Maintenance can switch it on whenever you like");
+}
+/** One project's own answer; `null` follows Settings again. */
+export function setProjectMaint(colorKey: string, on: boolean | null) {
+  saveMaint({ prefs: maintPrefs.on === null && on ? { ...maintPrefs, on: false } : maintPrefs, proj: withMaint(projPrefs, colorKey, on) });
+  if (on === null) return;
+  toast(on ? `Maintenance reads ${basename(colorKey)}` : `Maintenance skips ${basename(colorKey)}`);
+}
 export function setSort(m: SortMode, announce = true) {
   setSortMode(m);
   localStorage.setItem("cc-sort", m);

@@ -41,7 +41,7 @@ export function actToast(m: string, actions: ToastAction[] = [], ms = 9000) {
 
 // Overlays sharing #scrim; the last one to close clears it. ./confirm has its own
 // backdrop and must stay off this list.
-const SCRIM_DLGS = ["palette", "wtDlg", "diffDlg", "expDlg", "graphDlg", "setDlg", "usageDlg", "projDlg", "histDlg", "callDlg", "qDlg", "mdDlg", "handoffDlg"];
+const SCRIM_DLGS = ["palette", "wtDlg", "diffDlg", "expDlg", "graphDlg", "setDlg", "usageDlg", "projDlg", "histDlg", "callDlg", "qDlg", "mdDlg", "handoffDlg", "mtsDlg"];
 export function dropScrim() {
   if (!SCRIM_DLGS.some((id) => $(id).classList.contains("show"))) $("scrim").classList.remove("show");
 }

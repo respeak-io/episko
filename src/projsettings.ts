@@ -17,6 +17,7 @@ import { projectIdOf, serverDigest, serverNotes, status as syncStatus, teamShare
 import { btnCtl, nilCtl, projSettingsHtml, segCtl, type PsRow, type PsSeg } from "./projsetview";
 import { stackSummary, type StackCfg } from "./stack";
 import { deploySummary, maintCfgSummary, narrowDeploy, narrowMaintCfg, type DeployCfg, type MaintCfg } from "./deploy";
+import { maintPrefs } from "./maintscan";
 import { invoke } from "@tauri-apps/api/core";
 
 export interface ProjSetHost {
@@ -24,6 +25,7 @@ export interface ProjSetHost {
   setPerm: (key: string, provider: string, mode: string | null) => void;
   setFetch: (key: string, patch: { fetch?: boolean | null; fetchEvery?: number | null }) => void;
   setTools: (key: string, on: boolean | null) => void;
+  setMaint: (key: string, on: boolean | null) => void;
   setGh: (key: string, login: string | null) => void;
   setShare: (key: string, m: ShareMode) => void;
   moveLog: (key: string) => Promise<void>;
@@ -38,7 +40,7 @@ export interface ProjSetHost {
   trust: (key: string) => void;
 }
 let host: ProjSetHost = {
-  setAgent: () => {}, setPerm: () => {}, setFetch: () => {}, setTools: () => {}, setGh: () => {}, setShare: () => {},
+  setAgent: () => {}, setPerm: () => {}, setFetch: () => {}, setTools: () => {}, setMaint: () => {}, setGh: () => {}, setShare: () => {},
   moveLog: () => Promise.resolve(), hasDigest: () => Promise.resolve(false), refreshGh: () => Promise.resolve(),
   setupStack: () => {}, openStackFile: () => {}, openTeamFile: () => {}, setupDeploy: () => Promise.resolve(), setupMaint: () => Promise.resolve(), stopPropose: () => {}, trust: () => {},
 };
@@ -145,6 +147,19 @@ function toolsRow(k: string): PsRow {
     id: "tools", label: "Let agents run tasks through Episko", hint: "A new Claude session here can run this project's tasks in their own panes.",
     cur: own !== undefined ? `${on ? "On" : "Off"} here; Settings says ${agentTools ? "on" : "off"}` : `${on ? "On" : "Off"}, from Settings`,
     overridden: own !== undefined, ctl: segCtl("tools", "Agent tools", opts, own === undefined ? "" : own ? "on" : "off"),
+  };
+}
+
+// This machine's say over whether Maintenance reads the project; what it reads is the team's row below.
+function maintOnRow(k: string): PsRow {
+  const own = projPrefs[k]?.maint, all = maintPrefs.on === true, on = own ?? all;
+  const g = maintPrefs.on === null ? "not set up" : all ? "every project" : "only projects switched on";
+  const opts: PsSeg[] = [{ value: "", label: "Settings", sub: `Follow Settings › Maintenance (${g})` },
+    { value: "on", label: "On" }, { value: "off", label: "Off" }];
+  return {
+    id: "maintOn", label: "Read by Maintenance", hint: "Whether Maintenance checks this project's CI, advisories, dependencies, releases and branches from this machine.",
+    cur: own !== undefined ? `${on ? "On" : "Off"} here; Settings says ${all ? "on" : "off"}` : `${on ? "On" : "Off"}, from Settings`,
+    overridden: own !== undefined, ctl: segCtl("maintOn", "Read by Maintenance", opts, own === undefined ? "" : own ? "on" : "off"),
   };
 }
 
@@ -258,7 +273,7 @@ function trustRow(k: string): PsRow {
   };
 }
 
-const mineRows = (k: string): PsRow[] => [agentRow(k), permRow(k), toolsRow(k), ...fetchRows(k), ghRow(k), stopRow(k), trustRow(k)];
+const mineRows = (k: string): PsRow[] => [agentRow(k), permRow(k), toolsRow(k), ...fetchRows(k), ghRow(k), maintOnRow(k), stopRow(k), trustRow(k)];
 /** How many of this project's own rows answer for themselves: the panel's lead and the menu's sub. */
 export const overrideCount = (k: string): number => mineRows(k).filter((r) => r.overridden).length;
 
@@ -285,6 +300,7 @@ function act(verb: string, val: string) {
   else if (verb === "fetch") host.setFetch(k, { fetch: val === "" ? null : val === "on" });
   else if (verb === "every") host.setFetch(k, { fetchEvery: val ? Number(val) : null });
   else if (verb === "tools") host.setTools(k, val === "" ? null : val === "on");
+  else if (verb === "maintOn") host.setMaint(k, val === "" ? null : val === "on");
   else if (verb === "gh") host.setGh(k, val || null);
   else if (verb === "unstop") clearStopRule(k);
   else if (verb === "share") host.setShare(k, val as ShareMode);

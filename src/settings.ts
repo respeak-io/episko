@@ -117,6 +117,8 @@ export interface SettingsHost {
   setAttnPrefs: (p: AttnPrefs) => void;
   setAutoFetchPrefs: (p: AutoFetchPrefs) => void;
   setAgentTools: (on: boolean) => void;
+  setMaintOn: (on: boolean) => void;
+  openMaintSetup: () => void;
   setFootSeg: (id: FootSeg) => void;
   setFx: (id: VisualFx) => void;
   setRevivePrefs: (p: RevivePrefs) => void;
@@ -198,7 +200,7 @@ let host: SettingsHost = {
   bumpFont: () => {}, applyFontSize: () => {},
   setWtGroup: () => {}, setPermMode: () => {}, setDefaultAgent: () => {}, setPeekPrefs: () => {}, setSoundPrefs: () => {},
   setTitlePrefs: () => {},
-  setKeyPrefs: () => {}, setAttnPrefs: () => {}, setAutoFetchPrefs: () => {}, setAgentTools: () => {}, setFootSeg: () => {}, setFx: () => {}, setRevivePrefs: () => {},
+  setKeyPrefs: () => {}, setAttnPrefs: () => {}, setAutoFetchPrefs: () => {}, setAgentTools: () => {}, setMaintOn: () => {}, openMaintSetup: () => {}, setFootSeg: () => {}, setFx: () => {}, setRevivePrefs: () => {},
   setVitalsPrefs: () => {}, setOutlinePrefs: () => {}, setMdPrefs: () => {}, setScrollback: () => {}, openDevtools: () => {}, reloadUi: () => {}, resetCompositor: () => {},
   fullDiskAccess: () => Promise.resolve(false), openPrivacyPane: () => Promise.resolve(),
   resetAppDataPrompts: () => Promise.resolve(), privacyAsks: () => Promise.resolve([]),
@@ -687,6 +689,15 @@ const SET_TABS: SetTab[] = [
     controls: () => [
       { kind: "note", label: "This machine's half",
         hint: "Nothing here syncs, since it decides what leaves this machine. What a project tracks and when something counts as drifting are the team's, in its .episko/episko.toml: [maintenance], which Project settings › Maintenance sets up, and [maintenance.thresholds]." },
+      { kind: "toggle", set: "maint:on", key: "cc-maint-prefs", label: "Read every project",
+        hint: "Maintenance checks each project's CI, security advisories, dependencies, releases, branches and production. Off, it reads nothing.",
+        more: "Off by default, since some of its sources leave this machine. A project's own settings can switch it on or off for that project alone; with this off and none switched on, the board, the dashboard's Maintenance tab and the header chip are gone.",
+        aliases: ["maintenance", "enable", "disable", "switch off", "turn off", "hide", "board", "opt in"], since: "0.42.0",
+        on: () => maintPrefs.on === true, elsewhere: () => overriders(projPrefs, "maint"),
+        isDefault: () => maintPrefs.on !== true, reset: () => host.setMaintOn(false) },
+      { kind: "action", set: "maint:setup", label: "Projects and sources", btn: "Choose…",
+        hint: "One sheet for which projects Maintenance reads and what it may ask, grouped by where each question goes.",
+        aliases: ["maintenance", "setup", "set up", "projects", "which projects", "onboarding"], since: "0.42.0" },
       { kind: "multi", set: "maintread", key: "cc-maint-prefs", label: "Sources to read",
         hint: "Everything Maintenance can read. Switch one off and this machine never asks it, on a check or on a click.",
         more: "A skipped source reads as skipped here on its cards and in Coverage, never as healthy, and the next check reads it again once it is back on. A project can switch a whole facet off for the team in its own file; this list is yours.",
@@ -1981,6 +1992,8 @@ function applySetting(set: string, val: string) {
   else if (set === "md:images") host.setMdPrefs({ ...mdPrefs, images: val === "1" });
   else if (set === "md:remote") host.setMdPrefs({ ...mdPrefs, remote: val === "1" });
   else if (set === "agenttools") host.setAgentTools(val === "1");
+  else if (set === "maint:on") host.setMaintOn(val === "1");
+  else if (set === "maint:setup") { closeSettings(); host.openMaintSetup(); return; }
   else if (set === "maintpub") setMaintPublic(val, !maintPrefs.public.includes(val));
   else if (set === "maintread") setMaintOff(maintPrefs.off.includes(val) ? maintPrefs.off.filter((x) => x !== val) : [...maintPrefs.off, val]);
   else if (set === "mainthost") setMaintHost(val, !maintPrefs.hosts.includes(val));
