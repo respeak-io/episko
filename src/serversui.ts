@@ -371,8 +371,12 @@ function renderServersPop() {
     ? `<div class="sv-h">Stacks<span class="sv-hn">${stacks.length}</span></div>`
       + stacks.map((st) => stackHtml(st, downLabel(st))).join("")
     : "";
+  const strays = strayRows(shown).length;
+  const sweep = strays
+    ? `<button class="sv-hact" data-svsweep="1" title="Kill every orphaned port and left-behind tree listed here">Kill ${strays} orphaned</button>`
+    : "";
   const html = stackPart + (shown.length
-    ? `<div class="sv-h${stackPart ? " sv-h2" : ""}">Running servers<span class="sv-hn">${servers.length}</span></div>`
+    ? `<div class="sv-h${stackPart ? " sv-h2" : ""}">Running servers${sweep}<span class="sv-hn">${servers.length}</span></div>`
       + servers.map((r) => rowHtml(r, rowKey(r) === openRow)).join("")
       + (jobs.length
         ? `<div class="sv-h sv-h2">Background jobs<span class="sv-hn">${jobs.length}</span></div>`
@@ -667,6 +671,8 @@ $("svrPop").addEventListener("click", (e) => {
   if (port) { e.stopPropagation(); void killPort(port.dataset.svsid!, port.dataset.svport!); return; }
   const left = t.closest<HTMLElement>("[data-svleft]");
   if (left) { e.stopPropagation(); void killLeft(left.dataset.svleft!); return; }
+  const sweep = t.closest<HTMLElement>("[data-svsweep]");
+  if (sweep) { e.stopPropagation(); void killStrays(); return; }
   const one = t.closest<HTMLElement>("[data-svproc]");
   if (one) { e.stopPropagation(); void killProc(one.dataset.svproc!); return; }
   const all = t.closest<HTMLElement>("[data-svall]");
@@ -761,6 +767,47 @@ async function killLeft(key: string) {
   );
   if (!ok) return;
   await killTree(g.pid, g.started);
+}
+
+// What nothing in Episko is attached to any more: a port whose pane closed, a left-behind tree.
+type Stray = Extract<Row, { kind: "port" | "left" }>;
+const strayRows = (shown: Row[]): Stray[] =>
+  shown.filter((r): r is Stray => r.kind === "left" || (r.kind === "port" && r.orphan));
+
+// One question for the lot; each kill keeps the backend's own re-check, so a row that went
+// stale since the poll is refused alone rather than stopping the sweep.
+async function killStrays() {
+  const list = strayRows(rows());
+  if (!list.length) { toast("Nothing orphaned left"); return; }
+  const line = (r: Stray) => r.kind === "port"
+    ? `• ${r.name || "a process"} (pid ${r.pid}) on :${r.port} · ${r.project}`
+    : `• ${procLabel(leftLead(r.g), 60)} (pid ${r.g.pid}, ${fmtMb(leftMem(r.g) / 1048576)}) · ${r.project}`;
+  const shownLines = list.slice(0, 12).map(line);
+  if (list.length > 12) shownLines.push(`• … and ${list.length - 12} more`);
+  const ok = await ask(
+    `Kill ${list.length === 1 ? "this process" : `these ${list.length}`} and everything each started?\n\n${shownLines.join("\n")}`,
+    { title: "Kill everything orphaned", kind: "warning", okLabel: "Kill all", cancelLabel: "Cancel" },
+  );
+  if (!ok) return;
+  let done = 0;
+  const failed: string[] = [];
+  const pids = new Set<number>();
+  for (const r of list) {
+    const pid = r.kind === "port" ? r.pid : r.g.pid;
+    if (pids.has(pid)) continue; // one server on several ports is one kill
+    pids.add(pid);
+    try {
+      if (r.kind === "port") await invoke<boolean>("kill_listener", { pid, port: r.port });
+      else await invoke<boolean>("kill_proc_tree", { pid, started: r.g.started });
+      done++;
+    } catch (err) {
+      failed.push(`pid ${pid}: ${err}`);
+    }
+  }
+  toast(failed.length ? `Killed ${done}; ${failed.length} refused (${failed[0]})` : `Killed ${done} orphaned process${done === 1 ? "" : "es"}`);
+  lastPop = "";
+  await pollServers();
+  repaint();
 }
 
 // The backend kills only what its last poll reported with this very start time.

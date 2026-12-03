@@ -66,6 +66,8 @@ impl ProcTable {
 
     /// `pid`'s parent, or None at the root. Windows keeps a dead parent's pid as the ppid, so a
     /// parent that started AFTER its child is a reused pid: an unrelated process, not an ancestor.
+    /// A child whose start time is hidden (wininit, services) cannot prove the order, so its
+    /// dead ppid reused by a pane once made every Windows service that pane's "server".
     fn parent(&self, pid: u32) -> Option<u32> {
         let ppid = self.procs.get(&pid)?.0?;
         if ppid <= 1 || ppid == pid {
@@ -73,6 +75,7 @@ impl ProcTable {
         }
         match (self.started.get(&pid), self.started.get(&ppid)) {
             (Some(child), Some(parent)) if parent > child => None,
+            (None, Some(_)) => None,
             _ => Some(ppid),
         }
     }
@@ -271,6 +274,10 @@ impl ProcTable {
 
     /// Lost its parent: the recorded ppid is dead or reused, or (POSIX) init adopted it.
     fn orphaned(&self, pid: u32) -> bool {
+        // No start time means no way to tell a dead parent from an unprovable one.
+        if !self.started.contains_key(&pid) {
+            return false;
+        }
         match self.procs.get(&pid).and_then(|p| p.0) {
             Some(ppid) if ppid <= 1 => cfg!(not(windows)),
             Some(_) => self.parent(pid).is_none_or(|pp| !self.procs.contains_key(&pp)),
@@ -832,6 +839,20 @@ mod tests {
         assert!(!t.orphaned(1000), "no recorded parent at all is a root, not an orphan");
     }
 
+    /// wininit's ppid is a long-dead smss; once a pane's root reused that pid, every service
+    /// under services.exe walked up to the pane, because wininit hides its start time.
+    #[test]
+    fn a_hidden_start_time_never_walks_up_into_a_reused_pid() {
+        let mut t = timed(&[(1616, None, 900), (1896, Some(1812), 0), (5000, Some(1896), 0)]);
+        t.procs.insert(1812, (Some(1616), "wininit.exe".into()));
+        for pid in [1812, 1896, 5000] {
+            t.started.remove(&pid);
+        }
+        assert!(!t.is_descendant_of(5000, 1616), "a service is not the pane's child");
+        assert!(t.is_descendant_of(5000, 1812), "hidden start times on both sides still chain");
+        assert!(!t.orphaned(1812), "unprovable is not orphaned");
+    }
+
     #[test]
     fn only_runtimes_are_matched_by_folder() {
         for n in ["node.exe", "node", "python3", "bun.exe", "uv", "uvx", "just", "make"] {
@@ -1005,8 +1026,9 @@ mod tests {
         t.started = [(74328, 100), (27252, 100), (55464, 900), (89368, 895)].into_iter().collect();
         assert!(!t.is_descendant_of(74328, 89368), "a reused pid is not an ancestor");
         assert!(t.is_descendant_of(55464, 89368));
-        t.started.remove(&55464); // an unknown start time proves nothing either way
-        assert!(t.is_descendant_of(74328, 89368));
+        t.started.remove(&55464);
+        assert!(!t.is_descendant_of(55464, 89368), "a hidden child cannot prove it is the younger");
+        assert!(t.is_descendant_of(27252, 55464), "a hidden parent still takes a child it predates");
     }
 
     #[test]

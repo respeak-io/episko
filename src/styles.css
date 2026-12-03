@@ -2569,6 +2569,9 @@ select.in-ctl { cursor: pointer; }
 .svrpop .sv-h { display: flex; align-items: center; gap: 6px; font: 700 10px var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted-2); padding: 2px 4px 5px; }
 .svrpop .sv-h.sv-h2 { margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--hair); }
 .svrpop .sv-hn { margin-left: auto; font-family: var(--font-mono); color: var(--muted); }
+.svrpop .sv-hact { margin-left: auto; padding: 1px 7px; border: 1px solid color-mix(in srgb, var(--st-error) 45%, transparent); border-radius: 6px; background: transparent; color: var(--st-error); font: 600 10px var(--font-mono); letter-spacing: .04em; text-transform: none; cursor: pointer; }
+.svrpop .sv-hact:hover { background: color-mix(in srgb, var(--st-error) 14%, transparent); }
+.svrpop .sv-hact + .sv-hn { margin-left: 6px; }
 /* A grid so the buttons keep their columns however long the command is. Six columns (head /
    url / ⌂ / ⧉ / ◨ / ✕), and every row draws all six (see .sv-none) or the column drifts. */
 .svrpop .sv-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto auto auto; align-items: center; gap: 4px; padding: 2px; border-radius: 9px; }
