@@ -907,6 +907,21 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
 @keyframes ckup{from{opacity:0;transform:translateY(18px)}}
 @keyframes tin{from{opacity:0}}
 
+/* the care: Maintenance */
+#maint{border-top:1px solid var(--rule)}
+.maintgrid{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:56px;align-items:center}
+@media (max-width:900px){.maintgrid{grid-template-columns:minmax(0,1fr);gap:36px}}
+.maint-lede{color:var(--muted);font-size:18px;margin:14px 0 0;max-width:28em}
+.msteps{list-style:none;margin:26px 0 0;padding:0;counter-reset:ms;font-size:16px;color:var(--muted)}
+.msteps li{position:relative;padding:12px 0 12px 40px;border-top:1px solid var(--rule);counter-increment:ms}
+.msteps li::before{content:counter(ms);position:absolute;left:0;top:13px;width:24px;height:24px;border-radius:50%;
+  border:1px solid var(--rule);display:grid;place-items:center;font:600 12px var(--f-mono);color:var(--accent)}
+.msteps b{display:block;color:var(--ink);font-weight:600;font-size:17px;margin-bottom:2px}
+.mshot{position:relative;display:block;width:100%;padding:0;border:0;background:none;cursor:pointer;aspect-ratio:16/10}
+.mshot .sheet{transform:rotate(.8deg)}
+.mshot:hover .sheet,.mshot:focus-visible .sheet{transform:rotate(0) scale(1.01)}
+.mshot .play{opacity:1}
+
 /* sections after the bento: the house, the time, the questions */
 code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule);border-radius:4px;padding:1px 5px}
 #local{border-top:1px solid var(--rule)}
@@ -1090,7 +1105,7 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
         <p class="kicker"><span class="gk" lang="grc">ὅρασις</span><span>horasis · the view</span></p>
         <h2>See it working before you install it</h2>
         <p class="tour-lede">A short tour through the real app, one part of the screen at a time.</p>
-        <div class="tour-cta"><button type="button" class="btn btn-solid" id="tourOpen">Take the tour</button><span class="fine">11 stops · about a minute</span></div>
+        <div class="tour-cta"><button type="button" class="btn btn-solid" id="tourOpen">Take the tour</button><span class="fine">13 stops · about a minute</span></div>
       </div>
       <button type="button" class="stack" id="stack" aria-label="Take the tour">
         <span class="sheet"><img src="shots/shot-cockpit.webp" width="2400" height="1500" alt=""></span>
@@ -1198,6 +1213,25 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
     </div>
   </section>
 
+  <section id="maint">
+    <div class="wrap maintgrid">
+      <div>
+        <p class="kicker"><span class="gk" lang="grc">ἐπιμέλεια</span><span>epimeleia · the care</span></p>
+        <h2>What goes stale while nobody looks</h2>
+        <p class="maint-lede">Maintenance checks every project at once: failing CI, security advisories, outdated dependencies, unreleased work, forgotten branches and production. Every finding comes with a fix that an agent can make.</p>
+        <ol class="msteps">
+          <li><b>It starts switched off.</b> Nothing is read until you set it up from the chip in the top bar or from Settings.</li>
+          <li><b>You pick the projects.</b> All of them, or only the ones you tick. Each project can also be switched on or off in its own settings.</li>
+          <li><b>You pick what it may ask.</b> Your checkout, your GitHub or GitLab account, public services like OSV.dev, audit tools or your own servers. Each is grouped by where the question goes.</li>
+        </ol>
+      </div>
+      <button type="button" class="mshot" id="maintShot" aria-label="Tour the Maintenance board">
+        <span class="sheet"><img src="shots/shot-maint.webp" width="2400" height="1500" alt="The Maintenance board: four projects, the worst first, with CI, security, dependencies, release, git and production for each" loading="lazy"></span>
+        <span class="play" aria-hidden="true"><span>▶</span>Tour the board</span>
+      </button>
+    </div>
+  </section>
+
   <section id="local">
     <div class="wrap localgrid">
       <div>
@@ -1207,6 +1241,7 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
           <li><b>No account, no Episko server.</b> There is nothing of ours to sign in to.</li>
           <li><b>Your Claude settings stay as they are.</b> Each launch gets its own throwaway settings file with the hooks in it.</li>
           <li><b>Telemetry only goes to 127.0.0.1.</b> The hooks post to a port Episko opened on your machine.</li>
+          <li><b>Maintenance asks only what you allowed.</b> It is off until you switch it on, and you choose the projects and the services. Public services get package or domain names, never your code.</li>
           <li><b>Your repo gets one folder.</b> Episko writes inside <code>.episko/</code> and asks before it creates a file you would commit.</li>
         </ul>
       </div>
@@ -1259,7 +1294,8 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
         <details><summary>Is it free?</summary><p>Yes. Episko is open source under the MIT license, and there's no paid tier and no account.</p></details>
         <details><summary>Which agents does it work with?</summary><p>Claude Code and Codex get the full cockpit: status, approvals, context and usage. OMP and OpenCode report status, tools, context and cost through community integrations, extensions Episko ships and loads into each session. About twenty other CLIs run in a terminal pane next to them. You need at least one of them installed, because Episko starts the real CLI.</p></details>
         <details><summary>Which systems?</summary><p>macOS on Apple silicon (signed and notarized) and Windows 10 and 11. Intel Macs and Linux aren't packaged yet.</p></details>
-        <details><summary>Does it send my code anywhere?</summary><p>No. Your agents talk to their own APIs with your own login, as they would in a terminal. Episko listens on 127.0.0.1 and has no server of its own. The only thing it fetches is the list of releases on GitHub, to tell you about updates.</p></details>
+        <details><summary>Does it send my code anywhere?</summary><p>No. Your agents talk to their own APIs with your own login, as they would in a terminal. Episko listens on 127.0.0.1 and has no server of its own. It fetches the list of releases on GitHub, to tell you about updates. Maintenance, once you switch it on, reads CI and alerts through your own GitHub or GitLab login. It asks public services like OSV.dev only for the services you allowed, and sends them package names, never code.</p></details>
+        <details><summary>Can I switch Maintenance off?</summary><p>It starts off. When you set it up, you choose which projects it reads and what it may ask. Settings › Maintenance switches it off again for everything, and a project's own settings can do that for one project.</p></details>
         <details><summary>Will an update kill my running sessions?</summary><p>Not without asking. Episko tells you a new version is out and waits, because a restart would end the sessions you have open.</p></details>
         <details><summary>Can I use it on two machines, or with a team?</summary><p>Yes, through a small sync server you run yourself: one binary and one SQLite file, or <code>docker compose up</code>. Settings, spend and limits follow you, and you can hand a session to the other machine. Without the server everything works the same, just locally.</p></details>
         <details><summary>Who makes it?</summary><p>Respeak, a small company in Karlsruhe. It's written in Rust and TypeScript on Tauri, and we use it every day to build it.</p></details>
@@ -2039,7 +2075,7 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
 
   // The tour: one region of a screenshot stays sharp, the rest is blurred, and a card explains it.
   var SHOTS={cockpit:['shots/shot-cockpit.webp',1.6],permission:['shots/shot-permission.webp',1.6],palette:['shots/shot-palette.webp',1.6],
-    dashboard:['shots/shot-dashboard.webp',2880/1720],run:['shots/shot-run.webp',1.6],usage:['shots/shot-usage.webp',1.6]};
+    dashboard:['shots/shot-dashboard.webp',2880/1720],run:['shots/shot-run.webp',1.6],usage:['shots/shot-usage.webp',1.6],maint:['shots/shot-maint.webp',1.6]};
   var STEPS=[
     {k:'cockpit',at:'bl',kick:'the window',t:'This is Episko',d:'Eight sessions across four projects, all in one window.'},
     {k:'cockpit',r:[0,5.2,19.4,61.5],kick:'the flock',t:'Whoever needs you comes first',d:'Sessions are grouped by project. ◆ is waiting on you, ● is working, ✓ is done.'},
@@ -2051,7 +2087,9 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
     {k:'dashboard',crop:[16.1,4.6,83.9,92.6],at:'br',kick:'the project',t:'A page for every project',d:'Its sessions and checkouts, what moved since you last looked, the working set and the commit graph.'},
     {k:'dashboard',r:[78.3,11.7,21.7,85.3],kick:"what's next",t:'One list of open work',d:'Issues, pull requests, Dependabot advisories and notes, ranked together. ▶ hands one to an agent.'},
     {k:'run',at:'bl',kick:'the tasks',t:"Your project's tasks",d:'Scripts, a justfile and VS Code tasks run in panes next to the agents.'},
-    {k:'usage',at:'br',kick:'the ledger',t:'Where the money went',d:"What you spent, how many tokens it took, and whether you'll hit a limit before it resets."}
+    {k:'usage',at:'br',kick:'the ledger',t:'Where the money went',d:"What you spent, how many tokens it took, and whether you'll hit a limit before it resets."},
+    {k:'maint',crop:[19.3,5.2,80.7,91.4],at:'bl',kick:'the care',t:'What goes stale',d:'Every project on one board, worst first: CI, security, dependencies, releases, git and production. It reads only what you switched on.'},
+    {k:'maint',r:[20.7,43,77.5,53.5],kick:'the fix',t:'A fix for every line',d:'Fix, Patch or Upgrade prefills a brief for an agent, and you send it. Tick several lines to start one agent per line.'}
   ];
   var tour=document.getElementById('tour'), vp=document.getElementById('vp'), ring=document.getElementById('ring'), card=document.getElementById('tcard');
   var bg=document.getElementById('tBg'), sharp=document.getElementById('tSharp'), dots=document.getElementById('dots');
@@ -2168,10 +2206,10 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
       autoT=setTimeout(function(){ go(cur+1) },STEP_MS);
     }
   }
-  function openTour(){
+  function openTour(at){
     opener=document.activeElement; auto=true; tour.hidden=false; stackRun(false);
     Object.keys(SHOTS).forEach(loaded);
-    document.documentElement.style.overflow='hidden'; go(0); document.getElementById('tClose').focus();
+    document.documentElement.style.overflow='hidden'; go(typeof at==='number'?at:0); document.getElementById('tClose').focus();
   }
   function closeTour(){
     clearTimeout(autoT); clearTimeout(panT); tour.hidden=true; document.documentElement.style.overflow='';
@@ -2179,6 +2217,7 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
   }
   stack.addEventListener('click',openTour);
   document.getElementById('tourOpen').addEventListener('click',openTour);
+  document.getElementById('maintShot').addEventListener('click',function(){ openTour(STEPS.findIndex(function(s){ return s.k==='maint' })) });
   document.getElementById('tClose').addEventListener('click',closeTour);
   document.getElementById('tPrev').addEventListener('click',function(){ auto=false; go(cur-1) });
   document.getElementById('tNext').addEventListener('click',function(){ auto=false; go(cur+1) });

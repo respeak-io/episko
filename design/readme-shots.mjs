@@ -10,6 +10,9 @@ import { openRunPicker } from "/src/taskui.ts";
 import { openWt } from "/src/worktree.ts";
 import { openUsage } from "/src/usagedlg.ts";
 import { openDashboard } from "/src/dashboard.ts";
+import { openFleet, showFleetMaint } from "/src/fleetui.ts";
+import { runSource } from "/src/maintscan.ts";
+import WIRE from "/test/fixtures/maint-wire.json";
 const S = window.__stub;
 const H = S.handlers;
 const now = () => Math.floor(Date.now() / 1000);
@@ -315,6 +318,41 @@ if (shot === "permission") {
 else if (shot === "run") await openRunPicker();
 else if (shot === "newsession") await openWt("episko", E);
 else if (shot === "dashboard") openDashboard("episko", E);
+else if (shot === "maint") {
+  // The wire fixture's answers, moved to now and dealt out so the four projects land in different bands.
+  const delta = Math.floor(Date.now() / 1000) - 1793020000;
+  const shift = (v) => Array.isArray(v) ? v.map(shift) : v && typeof v === "object"
+    ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shift(x)]))
+    : typeof v === "number" && v > 1.78e9 && v < 1.8e9 ? v + delta : typeof v === "number" && v > 1.78e12 && v < 1.8e12 ? v + delta * 1000 : v;
+  const ok = (id) => shift(WIRE.reports.find((r) => r.source === id && r.coverage.state === "ok"));
+  const green = (r) => ({ ...r, facts: { ...r.facts, runs: r.facts.runs.map((x) => ({ ...x, status: "pass", raw: "success" })) } });
+  const LOCAL = ["git-local", "git-tags", "changelog"];
+  const DEAL = {
+    "billing-api": [...LOCAL, "github-actions", "github-actions-reruns", "osv", "runtime-eol", "renovate-prs", "npm-registry", "github-releases", "github-deployments", "github-work", "http-probe", "ssh-host", "rdap-domain", "sentry-issues"],
+    episko: [...LOCAL, "github-actions", "renovate-prs", "npm-registry", "github-releases", "github-work"],
+    "docs-site": [...LOCAL, "github-actions", "github-releases", "github-work"],
+    "garden-planner": [...LOCAL, "github-work"],
+  };
+  const QUIET = new Set(["docs-site", "garden-planner"]);
+  H["maint_detect"] = ({ root }) => {
+    const n = nameOf(root), det = shift(WIRE.detection);
+    return { ...det, repoRoot: root, sources: DEAL[n] ?? LOCAL, markers: [],
+      forge: { ...det.forge, path: `acme/${n}` }, deploy: n === "billing-api" ? det.deploy : null,
+      config: { ...det.config, off: [], sources: {}, params: {}, bots: [], sarif: [] } };
+  };
+  H["maint_read"] = ({ root, source, mode }) => {
+    const r = ok(source);
+    if (!r) return { source, facet: null, cost: null, coverage: { state: "unsupported" }, at: null, truncated: false, gaps: [], facts: null };
+    if (r.cost === "remote" && mode !== "explicit") return { ...r, coverage: { state: "notRun" }, facts: null, at: null };
+    if (QUIET.has(nameOf(root)) && source === "github-actions") return green(r);
+    if (QUIET.has(nameOf(root)) && source === "git-local") return { ...r, facts: { ...r.facts, branches: [], gone: [], merged: [], localOnly: [], unpushed: 0, worktrees: [] } };
+    return r;
+  };
+  showFleetMaint("overview");
+  openFleet();
+  await wait(2500);
+  for (const id of ["http-probe", "ssh-host", "sentry-issues"]) await runSource(S.P("billing-api"), id);
+}
 else if (shot === "usage") {
   openUsage();
   await wait(1200);
