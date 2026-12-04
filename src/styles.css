@@ -1586,6 +1586,9 @@ select.in-ctl { cursor: pointer; }
 .chip-opt { display: inline-flex; align-items: center; gap: 5px; font: 11px var(--font-ui); border: 1px solid var(--hair-strong); border-radius: 7px; padding: 4px 9px; color: var(--muted); background: var(--surface); cursor: pointer; }
 .chip-opt:hover { color: var(--text); border-color: var(--accent-line); }
 .chip-opt.on { background: var(--accent-wash); border-color: var(--accent-line); color: var(--accent-ink); font-weight: 600; }
+/* A chip's source icon (Settings › Maintenance's Sources to read): a mark or a Lucide glyph, in the chip's own colour. */
+.chip-logo { display: inline-flex; margin-left: -2px; }
+.chip-logo .ic { --ic: 12px; }
 .set-empty { font-size: 11px; color: var(--muted-2); font-style: italic; }
 /* Small option buttons, reused by the task panel's edit form. */
 .s-ctl { display: flex; gap: 3px; flex-wrap: wrap; }
@@ -1643,6 +1646,8 @@ select.in-ctl { cursor: pointer; }
 .wt-chip { cursor: pointer; }
 .wt-chip:hover { border-color: var(--hair-strong); color: var(--text); }
 .wt-chip.spin { color: var(--accent-ink); border-color: var(--accent-line); }
+.wt-agent.on { color: var(--accent-ink); border-color: var(--accent-line); }
+.wt-agent .ic { --ic: 10px; opacity: .7; }
 
 .wt-q { flex: none; display: flex; align-items: center; gap: 9px; padding: 0 14px; height: 44px; border-bottom: 1px solid var(--hair); }
 .wt-caret { flex: none; display: flex; color: var(--accent); --ic: 14px; }
@@ -2409,7 +2414,7 @@ select.in-ctl { cursor: pointer; }
 
 .cfm-head { display: flex; align-items: center; gap: 9px; }
 /* the sync review: a list of settings, so wider than a question */
-.cfm.srv { width: min(560px, 94vw); }
+.cfm.srv, .cfm.wide { width: min(560px, 94vw); }
 .srv-body { display: flex; flex-direction: column; gap: 6px; }
 .srv-item { display: flex; flex-direction: column; gap: 2px; padding: 6px 9px; border-radius: 8px; background: var(--surface); border: 1px solid var(--hair); }
 .srv-item.off { opacity: .55; }
@@ -2438,6 +2443,11 @@ select.in-ctl { cursor: pointer; }
 .cfm-body li::before { content: "•"; position: absolute; left: 2px; color: var(--muted-2); }
 .cfm-body code { font: 10.5px var(--font-mono); color: var(--text); background: var(--surface-2); border-radius: 4px; padding: 1px 4px; }
 .cfm-body b { color: var(--text); font-weight: 650; }
+/* A bullet's small print (./format dialogBody): the reason under a proposed value. */
+.cfm-body ul:has(.cfm-note) { gap: 9px; }
+.cfm-body .cfm-note { display: block; margin-top: 2px; font-size: 10.5px; line-height: 1.5; color: var(--muted-2); }
+.cfm-body .cfm-note code { font-size: 10px; color: var(--muted); background: transparent; padding: 0; }
+.cfm-body li code { overflow-wrap: anywhere; }
 
 .cfm-opt { display: flex; align-items: center; gap: 7px; margin-top: 12px; font: 11px var(--font-ui); color: var(--muted); cursor: pointer; user-select: none; }
 .cfm-opt[hidden] { display: none; }
@@ -2590,6 +2600,13 @@ select.in-ctl { cursor: pointer; }
 .mt-badge.t-ok, .mt-badge.busy { color: var(--muted); }
 .mt-badge.t-warn { color: var(--st-working); background: color-mix(in srgb, var(--st-working) 11%, transparent); border-color: color-mix(in srgb, var(--st-working) 30%, transparent); }
 .mt-badge.t-bad { color: var(--st-error); background: color-mix(in srgb, var(--st-error) 12%, transparent); border-color: color-mix(in srgb, var(--st-error) 32%, transparent); }
+/* the offer that stands in for the chip until Maintenance is set up: accent, with its own × */
+.mt-promo { display: flex; align-items: center; height: 24px; border-radius: 999px; border: 1px solid var(--accent-line); background: var(--accent-wash); }
+.mt-promo-go { display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 4px 0 9px; border: 0; background: none; cursor: pointer; font: 650 11px var(--font-ui); color: var(--accent-ink); --ic: 12px; }
+.mt-promo-go:hover { color: var(--text); }
+.mt-new { font: 700 8.5px var(--font-ui); letter-spacing: .08em; text-transform: uppercase; padding: 1px 5px; border-radius: 999px; color: #16121f; background: var(--accent); }
+.mt-promo-x { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; margin-right: 1px; border: 0; border-radius: 50%; background: none; cursor: pointer; color: var(--muted-2); --ic: 11px; }
+.mt-promo-x:hover { color: var(--text); background: color-mix(in srgb, var(--muted) 14%, transparent); }
 
 /* Its popover: the facets as two columns of cells, what to do, then every project in a line. */
 .mtpop { width: 392px; max-height: min(72vh, 620px); overflow-y: auto; padding: 8px; gap: 3px; }
@@ -2937,11 +2954,22 @@ select.in-ctl { cursor: pointer; }
 .hand-g .brck { flex: none; margin-top: 0; }
 .hand-g .brck.on { border-color: var(--accent-line); background: color-mix(in srgb, var(--accent-ink) 26%, transparent); }
 .hand-g .brck.on::after { content: "✓"; font: 700 10px/1 var(--font-ui); color: var(--accent-ink); }
-.hand-g .brck.rd { border-radius: 50%; }
+.hand-g .brck.rd { border-radius: 50%; grid-template-columns: none; } /* not the review rail's .rd grid */
 .hand-g .brck.rd.on::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-ink); }
 .hand-g .hand-md { display: block; font-size: 10.5px; margin-top: 1px; }
 .hand-ul { margin: 0; padding-left: 18px; font-size: 11.5px; color: var(--text); }
 .hand-pickdir { align-self: flex-start; margin-top: 2px; }
+/* the Maintenance setup sheet (./maintsetupview): the send sheet's rows and foot */
+.cfm.mts { width: min(600px, 94vw); }
+.mts #mtsClose { top: 13px; right: 13px; padding: 0; }
+.mts-lead { margin: 0 0 4px; color: var(--muted); }
+.mts .hand-g { padding: 4px; }
+.mts-l { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 7px; min-width: 0; }
+.mts-l b { font-weight: 650; }
+.mts-when { font: 9.5px var(--font-mono); color: var(--accent-ink); }
+.mts-sub { flex-basis: 100%; font-size: 10.5px; line-height: 1.45; color: var(--muted-2); }
+.mts-projs { flex: none; margin: 2px 0 0 22px; max-height: 190px; overflow-y: auto; }
+.mts-fine { margin: 4px 0 0; font-size: 10.5px; color: var(--muted-2); }
 .hand-priv { margin-top: 6px; padding: 7px 9px; border-radius: 8px; font-size: 11px; color: var(--text); background: color-mix(in srgb, var(--st-attention) 10%, transparent); border: 1px solid color-mix(in srgb, var(--st-attention) 35%, transparent); }
 
 /* ---------- debug console ---------- */
@@ -3205,9 +3233,14 @@ select.in-ctl { cursor: pointer; }
 .mt-chip { display: inline-flex; align-items: center; gap: 6px; }
 .mt-cards { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .mt-card { display: grid; grid-template-columns: minmax(0, 230px) minmax(0, 1fr); gap: 4px 16px; align-items: center; padding: 10px 12px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--hair); }
-.mt-card.b-needs { border-color: color-mix(in srgb, var(--st-error) 30%, transparent); box-shadow: inset 3px 0 0 var(--st-error); }
-.mt-card.b-drifting { box-shadow: inset 3px 0 0 var(--st-working); }
 .mt-card.quiet { padding: 5px 12px; background: transparent; }
+/* A band is a wash from the top (.fl-card's lift, tinted) and a dot on the icon, which stays in view on a long card. */
+.mt-card.b-needs { --band: var(--st-error); background: linear-gradient(180deg, color-mix(in srgb, var(--band) 8%, transparent), transparent 45%), var(--panel); }
+.mt-card.b-drifting { --band: var(--st-working); background: linear-gradient(180deg, color-mix(in srgb, var(--band) 7%, transparent), transparent 45%), var(--panel); }
+.mt-card.b-needs .mt-id .fc-av, .mt-card.b-drifting .mt-id .fc-av { position: relative; }
+.mt-card.b-needs .mt-id .fc-av::after, .mt-card.b-drifting .mt-id .fc-av::after {
+  content: ""; position: absolute; right: -3px; bottom: -3px; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--band); border: 2px solid var(--panel); }
 /* An earlier answer while its re-read is out: still legible, plainly not this moment's. */
 .mt-card.stale .mt-cells .mt-v, .mt-card.stale .mt-finds, .mt-body.stale > :not(.mt-tabs) { opacity: .5; transition: opacity .3s; }
 /* A scan while it runs (./maintview progressHtml): its words, a share, and what holds a slot right now.
@@ -3226,6 +3259,22 @@ select.in-ctl { cursor: pointer; }
 .mt-cell.busy .fk { color: var(--accent-ink); }
 .mt-cell .fk .u-spin { width: 8px; height: 8px; border-width: 1.2px; margin: 0 4px 0 0; vertical-align: -1px; }
 .mt-dhead + .mt-prog { margin: -2px 2px 2px; }
+/* A headless proposal while it reads (./proposing): where its button was, the steps it took and a Stop. */
+.pp { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 6%, transparent); border: 1px solid var(--accent-line); }
+.pp-h { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 11px; color: var(--muted); }
+.pp-h .u-spin { flex: none; margin: 0; }
+.pp-h .t { flex: none; font-weight: 600; color: var(--text); white-space: nowrap; }
+.pp-h .now { flex: 1; min-width: 0; font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pp-h .gap { flex: 1; }
+.pp-h .pc { flex: none; font-size: 10.5px; color: var(--muted-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pp-h .pp-stop { flex: none; font-size: 11px; }
+.pp-trail { list-style: none; margin: 0; padding: 0 0 0 19px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pp-trail li { font-size: 10.5px; line-height: 1.45; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pp-trail li.cur { color: var(--muted); }
+.pp.compact { flex-direction: row; padding: 4px 9px; min-height: 30px; max-width: 420px; }
+.pp.compact .pp-h { flex: 1; }
+.mt-dc > .pp { margin: 8px 4px 2px; }
+.mt-cv .pp.compact { justify-self: end; }
 .sb-held { font-style: italic; }
 .mt-card.quiet .fc-av { width: 18px; height: 18px; font-size: 9.5px; }
 .mt-id { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 10px; align-items: center; min-width: 0; cursor: pointer; }
@@ -3413,8 +3462,6 @@ span.mt-chip.res:hover { color: var(--muted); border-color: var(--hair-strong); 
 .mt-flag.l-warn { color: var(--st-working); background: color-mix(in srgb, var(--st-working) 14%, transparent); }
 .mt-ok { --ic: 12px; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); white-space: nowrap; }
 .mt-ok .ic { color: var(--st-done); }
-.mt-sec.l-bad { box-shadow: inset 3px 0 0 var(--st-error); }
-.mt-sec.l-warn { box-shadow: inset 3px 0 0 var(--st-working); }
 .mt-sec.l-bad .mt-hi { color: var(--st-error); background: color-mix(in srgb, var(--st-error) 14%, transparent); }
 .mt-sec.l-warn .mt-hi { color: var(--st-working); background: color-mix(in srgb, var(--st-working) 14%, transparent); }
 .mt-board.clear { padding-bottom: 10px; }

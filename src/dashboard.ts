@@ -38,7 +38,7 @@ import {
   ciRows, clampMaint, coverRows, coverSetups, domainStates, errorSummary, FACET_TAB, facetCells, findings, forgeText, hostSummary, offers, outdatedText, probeRows, prodChecks, projectBand,
   tabFindings, tabModel, type BoardId, type Door, type MaintInput,
 } from "./maint";
-import { askingFor, maintInput, maintOf, maintSnap, maintStale, projectProgress, scanProject } from "./maintscan";
+import { askingFor, maintInput, maintOf, maintOn, maintSnap, maintStale, projectProgress, scanProject } from "./maintscan";
 import { progressText, readingNow } from "./maintbadge";
 import { findSource, type Facet } from "./maintsources";
 import { maintAdv, maintClick, maintKey, type MaintHost } from "./maintui";
@@ -83,7 +83,7 @@ import {
 } from "./synclink";
 import {
   accentFor, cmpBase, dashMirror, dirtyByFolder, effectiveAgent, externals, ghAccountFor, ghLogins, ghOutdated,
-  permissionModeFor, removingWt, sessions, setActiveId, setMirror, shareModeOf,
+  permissionModeFor, proposals, removingWt, sessions, setActiveId, setMirror, shareModeOf,
 } from "./state";
 import { providerPermissionMode } from "./providers";
 import { copyText, refreshGhAccounts } from "./actions";
@@ -132,6 +132,7 @@ export interface DashHost {
   // The Runs on card's doors: the `[deploy]` proposal (actions.ts) and the committed file itself.
   proposeDeploy: (root: string) => void;
   proposeMaint: (root: string) => void; // a Coverage row's: the `[maintenance]` proposal
+  stopPropose: (root: string) => void; // either one's Stop while it reads
   openConfig: (root: string) => void;
   openSettings: (section: string, row?: string) => void; // Maintenance's doors to Settings › Maintenance
 }
@@ -142,7 +143,7 @@ let host: DashHost = {
   copyPath: () => {}, copyText: () => {},
   openAgentPicker: () => {}, openGhPicker: () => {}, openProjectSettings: () => {}, setActive: () => {}, renderAll: () => {},
   refreshGit: async () => {}, openReview: () => {}, handToTerminal: () => {}, saveTrunk: () => {},
-  setGhAccount: () => {}, openFleetMaint: () => {}, proposeDeploy: () => {}, proposeMaint: () => {}, openConfig: () => {},
+  setGhAccount: () => {}, openFleetMaint: () => {}, proposeDeploy: () => {}, proposeMaint: () => {}, stopPropose: () => {}, openConfig: () => {},
   openSettings: () => {},
 };
 export function setDashHost(h: DashHost) { host = h; }
@@ -339,6 +340,8 @@ let maintSeq = 0;             // a rescan over a running one: only the newest cl
 let dashSub: MaintSub = "overview";
 
 const root = () => dashMirror()?.root ?? "";
+// Maintenance switched off for this project (Settings › Maintenance, or its own settings): no tab, no CI rows.
+const maintHere = () => !!root() && maintOn(root());
 const name = () => dashMirror()?.name ?? "";
 
 // What ＋ Session needs when the dashboard holds the stage: `requestLaunch`'s zero-IPC
@@ -436,6 +439,7 @@ export function reloadDashGh(r: string): void {
 // fleet and this tab re-reads nothing just read. ⟳ and an account switch go to `loadMaint` direct.
 function lookMaint(): void {
   const r = root();
+  if (!maintHere()) return;
   maintFor = r;
   if (r && maintStale(r)) void loadMaint();
 }
@@ -846,9 +850,12 @@ export function dashKey(e: KeyboardEvent): boolean {
 
 // One derivation for the card and the overlay: grouping and the verdict are the same work,
 // and two call sites computing it separately is how two surfaces start disagreeing.
-function depsNow(): { adv: Advisory[]; prs: DepPr[]; out: OutRow[] } {
+// An advisory its lockfiles already clear is no work, so it leaves the queue and the tally.
+function depsNow(): { adv: Advisory[]; cleared: Advisory[]; prs: DepPr[]; out: OutRow[] } {
+  const all = groupAdvisories(depReport?.alerts ?? [], depManifests);
   return {
-    adv: groupAdvisories(depReport?.alerts ?? [], depManifests),
+    adv: all.filter((a) => !a.cleared),
+    cleared: all.filter((a) => a.cleared),
     prs: depReport?.prs ?? [],
     out: outRows(depRun, depManifests),
   };
@@ -996,7 +1003,7 @@ export function renderDash(): void {
     threads: gh.threads, stale, adv: dn.adv, prs: dn.prs, out: dn.out,
     notes: noteList(root()), shared: theirs, holder, now,
     // The cache and the snapshot only: Today never scans, and a scan kept from last session dates its row.
-    ci: ciRows(maintOf(root())?.kept ? null : maintInput(root()), maintSnap(root()), now),
+    ci: maintHere() ? ciRows(maintOf(root())?.kept ? null : maintInput(root()), maintSnap(root()), now) : [],
   });
   // The search is the pool and the chips narrow it: the tally is of everything the search
   // left, never of what the filter left, so a chip still says what it would reveal.
@@ -1057,7 +1064,7 @@ export function renderDash(): void {
   }
   else if (openView === "deps") {
     paintOverlay(openView, depsOverlay({
-      tab: depTab, adv: dn.adv, prs: dn.prs, out: dn.out,
+      tab: depTab, adv: dn.adv, cleared: dn.cleared, prs: dn.prs, out: dn.out,
       manifests: depManifests, tools: depTools, tally: dtally,
       picked: depSel.picked, outPicked: depOutSel.picked,
       headState: pickState(pickCtx("advisories"), depSel.picked),
@@ -1183,6 +1190,7 @@ export function openDashboard(project: string, path: string, tab?: DashTab, door
   }
   maintFor = "";   // the first look at Maintenance per open asks; a scan in flight keeps its own guard
   if (tab) dashTab = tab;
+  if (!maintHere()) dashTab = "today";
   showTab();
   host.renderAll();
   void loadDash();
@@ -1263,6 +1271,7 @@ function openDashView(v: string): void {
 // ---------- the Maintenance tab ----------
 // The columns are hidden, never rebuilt, so the draft in #dashJot and Landed's fit both survive.
 function showTab(): void {
+  $("dashTabs").hidden = !maintHere();   // Today alone is not a choice
   $("dashPane").classList.toggle("tab-maint", dashTab === "maint");
   for (const b of $("dashTabs").querySelectorAll<HTMLElement>("[data-dashtab]")) {
     const on = b.dataset.dashtab === dashTab;
@@ -1272,7 +1281,7 @@ function showTab(): void {
 }
 
 function setDashTab(tab: DashTab): void {
-  dashTab = tab;
+  dashTab = tab === "maint" && !maintHere() ? "today" : tab;
   showTab();   // now, not on the coalesced pass: ⌘I and the tour read the class straight after
   if (tab === "maint" && maintFor !== root()) lookMaint();
   host.renderAll();   // ◨ is greyed or lit from the truth by the pass
@@ -1343,6 +1352,7 @@ function maintNow(now: number): MaintDash {
       dash: {
         outdated: quiet ? null : outdatedText(depScanned !== "", tally.outdated, depTools.find((x) => !x.blocked)?.label ?? null),
         deps: !quiet,
+        proposing: proposals.get(r) ?? null,
         fixes: Object.fromEntries(dn.adv.flatMap((a) => [a.ghsa, a.cve ?? ""].filter(Boolean).map((k) => [k.toUpperCase(), FIX_TEXT[a.worst]]))),
       },
     },
@@ -1354,7 +1364,12 @@ function maintNow(now: number): MaintDash {
 
 // The tab's count is the card's red and amber lines, from whatever the cache holds; it never asks.
 function paintMaint(now: number): void {
-  const r = root(), inp = maintInput(r);
+  // Switched off while the pane is up: the tab goes, and the pane falls back to Today.
+  if ($("dashTabs").hidden === maintHere() || (dashTab === "maint" && !maintHere())) {
+    if (!maintHere()) dashTab = "today";
+    showTab();
+  }
+  const r = root(), inp = maintHere() ? maintInput(r) : null;
   const fs = inp ? findings(r, inp, clampMaint(inp.det?.config.thresholds), now) : [];
   const bad = fs.filter((f) => f.level === "bad").length, n = bad + fs.filter((f) => f.level === "warn").length;
   const badge = $("dashMaintN");
@@ -1392,8 +1407,8 @@ const maintHost: MaintHost = {
   render: () => renderDash(),
   openView: (v) => openDashView(v),
   openAcross: (sub) => host.openFleetMaint(sub, root()),
-  deploy: (r, what) => { if (what === "file") host.openConfig(r); else host.proposeDeploy(r); },
-  setup: (r, what) => { if (what === "file") host.openConfig(r); else host.proposeMaint(r); },
+  deploy: (r, what) => { if (what === "file") host.openConfig(r); else if (what === "stop") host.stopPropose(r); else host.proposeDeploy(r); },
+  setup: (r, what) => { if (what === "file") host.openConfig(r); else if (what === "stop") host.stopPropose(r); else host.proposeMaint(r); },
   roots: () => [root()],
   openSettings: (section, row) => host.openSettings(section, row),
 };

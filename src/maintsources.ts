@@ -71,9 +71,10 @@ export interface MarkerDef { facet: Facet; label: string; forge: string[]; detec
 export interface BotDef { id: string; logins: string[]; branch: string; dashboard: string | null; config: string[] }
 
 /** Which public sources this machine may call, which it skips, and which `[deploy]` hosts it may ssh
- *  to (none until ticked here: a teammate's commit never chooses where this machine connects). */
-export interface MaintPrefs { public: string[]; off: string[]; hosts: string[] }
-export const MAINT_PREFS_DEFAULT: MaintPrefs = { public: [], off: [], hosts: [] };
+ *  to (none until ticked here: a teammate's commit never chooses where this machine connects).
+ *  `on` is null until the setup was answered, which reads as off; `promoHidden` is the header offer's ×. */
+export interface MaintPrefs { public: string[]; off: string[]; hosts: string[]; on: boolean | null; promoHidden: boolean }
+export const MAINT_PREFS_DEFAULT: MaintPrefs = { public: [], off: [], hosts: [], on: null, promoHidden: false };
 
 const among = <T extends string>(all: readonly T[], v: string, what: string): T => {
   if (!(all as readonly string[]).includes(v)) throw new Error(`maintmanifest.json: unknown ${what} ${JSON.stringify(v)}`);

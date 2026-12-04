@@ -12,7 +12,9 @@ import {
 } from "./maint";
 import { DETECT, scanProgress, scanStale, type ScanProgress } from "./maintbadge";
 import { findSource, MAINT_PREFS_DEFAULT, SOURCES, type MaintPrefs, type Mode } from "./maintsources";
-import { ghAccountFor } from "./state";
+import { allProjects } from "./grouping";
+import { maintAnyOn, maintOnFor, type SetupProject } from "./maintsetup";
+import { ghAccountFor, projPrefs } from "./state";
 import { readObj } from "./store";
 
 /** One project's answers so far, keyed by `repoRoot ?? path`. */
@@ -61,7 +63,38 @@ export function projectProgress(root: string): ScanProgress | null {
 // Which public sources this machine may call and which it skips. Never synced: it changes what runs.
 const strs = (v: unknown) => Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 const stored = readObj<unknown>("cc-maint-prefs");
-export let maintPrefs: MaintPrefs = { ...MAINT_PREFS_DEFAULT, public: strs(stored.public), off: strs(stored.off), hosts: strs(stored.hosts) };
+export let maintPrefs: MaintPrefs = {
+  ...MAINT_PREFS_DEFAULT, public: strs(stored.public), off: strs(stored.off), hosts: strs(stored.hosts),
+  on: typeof stored.on === "boolean" ? stored.on : null, promoHidden: stored.promoHidden === true,
+};
+
+/** The whole of this machine's answer at once: the setup dialog's and Settings' switch (./actions). */
+export function setMaintPrefs(p: MaintPrefs): void {
+  maintPrefs = p;
+  localStorage.setItem("cc-maint-prefs", JSON.stringify(maintPrefs));
+  paint();
+}
+
+/** Every key a project setting for this repo may sit under: the root first, then each checkout of it. */
+export function maintKeys(root: string): string[] {
+  const keys = new Set([root]);
+  for (const p of allProjects()) if (p.path === root || p.repoRoot === root) { keys.add(p.repoRoot ?? p.path); keys.add(p.path); }
+  return [...keys];
+}
+/** Whether Maintenance reads this repo at all. Nothing below asks Rust for one it does not. */
+export const maintOn = (root: string): boolean => maintOnFor(maintPrefs, projPrefs, maintKeys(root));
+/** Whether any repo is read: what keeps the board, the dashboard's tab and the header chip. */
+export const maintAny = (): boolean => maintAnyOn(maintPrefs, projPrefs);
+/** One row per repo, as the setup dialog lists them. */
+export function maintProjectList(): SetupProject[] {
+  const by = new Map<string, SetupProject>();
+  for (const p of allProjects()) {
+    const root = p.repoRoot ?? p.path, row = by.get(root);
+    if (row) { if (!row.keys.includes(p.path)) row.keys.push(p.path); }
+    else by.set(root, { root, name: p.name, keys: [...new Set([root, p.path])] });
+  }
+  return [...by.values()];
+}
 
 /** Settings' switch for one public source. The next scan reads it; nothing is asked now. */
 export function setMaintPublic(id: string, on: boolean): void {
@@ -172,6 +205,7 @@ function readOne(root: string, id: string, mode: Mode, force: boolean): Promise<
 // A host not allowed here is asked too (the gate connects nowhere), so Allow offers it at once.
 // `save` false: a fleet sweep writes the snapshot once, when the last of its projects is in.
 async function scanOne(root: string, force: boolean, save = true): Promise<void> {
+  if (!maintOn(root)) return;
   const prev = cache.get(root);
   const e: ProjectMaint = {
     root, det: prev?.det ?? null, reports: { ...prev?.reports }, detecting: true, out: 0, total: 0, live: new Set(),
@@ -220,7 +254,7 @@ export const scanProject = (root: string, force: boolean): Promise<void> => scan
 /** Every project; at most six reads in flight across all of them. */
 export async function scanFleet(roots: readonly string[], force: boolean): Promise<void> {
   const seq = ++maintSeq;
-  fleetRoots = [...new Set(roots)];
+  fleetRoots = [...new Set(roots)].filter(maintOn);
   // The band compares finished sweeps: marks landing one project at a time would count it up mid-check.
   weeksHeld ??= weeks;
   fleetScanning = true;
@@ -244,6 +278,7 @@ export const askingFor = (root: string, ids?: readonly string[]): boolean =>
 
 /** A click-only source, run once on a person's ask (`explicit`, the class that may execute). */
 export async function runSource(root: string, id: string): Promise<SourceReport> {
+  if (!maintOn(root)) return failed(id, "Maintenance is switched off for this project");
   const g = forgotten.get(root) ?? 0;
   const k = askKey(root, id);
   asking.set(k, (asking.get(k) ?? 0) + 1);
@@ -325,7 +360,7 @@ export function showSweep(n: number): void { sweepShown = n; paint(); }
 /** A person's submit: an id is looked up (that id is all that leaves), then every lockfile is read here. */
 export async function runSweep(query: string, roots: readonly string[]): Promise<void> {
   const s: SweepRun = {
-    n: ++sweepN, query, at: Date.now(), roots: [...new Set(roots)], state: "resolving", err: null, adv: null, facts: [], agents: {},
+    n: ++sweepN, query, at: Date.now(), roots: [...new Set(roots)].filter(maintOn), state: "resolving", err: null, adv: null, facts: [], agents: {},
   };
   sweeps = [s, ...sweeps].slice(0, SWEEPS_KEPT);
   sweepShown = s.n;
@@ -349,7 +384,7 @@ export async function runSweep(query: string, roots: readonly string[]): Promise
 /** One unsure project, asked of the read-only agent; a second click while it reads is ignored. */
 export async function checkSweep(n: number, root: string, prompt: string): Promise<void> {
   const s = sweeps.find((x) => x.n === n);
-  if (!s || s.agents[root]?.state === "running") return;
+  if (!s || s.agents[root]?.state === "running" || !maintOn(root)) return;
   s.agents[root] = { state: "running" };
   paint();
   try {

@@ -45,6 +45,7 @@ export interface FleetView {
   sections: FleetSection[];          // fleetSorted's output, in the order it is drawn; one run when flat
   extra: Record<string, FleetExtra>; // keyed by FleetCard.path; a missing entry draws no spark
   shared: string[];                  // project names whose spend is merged with another basename
+  maint: boolean;                    // Maintenance is on for some project, so its view is offered
   sort: FleetSort; layout: FleetLayout; range: number;
   grouped: boolean; canGroup: boolean; // the switch, and whether there is anything to group by
   // A skeleton stands in for what is NOT KNOWN YET, never for what is on screen: a reload over
@@ -98,9 +99,9 @@ const viewSeg = (cur: FleetViewKind) => `<div class="db-seg">`
   + segBtn(`data-flview="maint"`, cur === "maint", "Maintenance", "What is rotting while nobody looks") + `</div>`;
 
 /** The title row both views share; `right` is the view's own note and controls. */
-export const fleetTopHtml = (kind: FleetViewKind, sub: string, right: string) =>
+export const fleetTopHtml = (kind: FleetViewKind, sub: string, right: string, maint = true) =>
   `<div class="fl-top"><span class="t">All projects</span>
-    <span class="fl-sub mono">${esc(sub)}</span><span class="sp"></span>${right}${viewSeg(kind)}</div>`;
+    <span class="fl-sub mono">${esc(sub)}</span><span class="sp"></span>${right}${maint ? viewSeg(kind) : ""}</div>`;
 
 // Value then label, with the sub under both: the band answers "how much" before "of what".
 const tile = (label: string, value: string, sub: string, cls = "") =>
@@ -126,7 +127,7 @@ export function fleetHeadHtml(v: FleetView): string {
     + tile("Week used", pct,
       wk.resetTs != null ? `resets in ${fmtUntil(wk.resetTs)}` : "no active window",
       wk.used == null ? "" : `s-${wk.status}`);
-  return fleetTopHtml("activity", sub, (v.when ? `<span class="fl-when mono">${esc(v.when)}</span>` : "") + rangeSeg(v.range))
+  return fleetTopHtml("activity", sub, (v.when ? `<span class="fl-when mono">${esc(v.when)}</span>` : "") + rangeSeg(v.range), v.maint)
     + `<div class="fl-tiles">${tiles}</div>`;
 }
 

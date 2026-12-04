@@ -320,7 +320,7 @@ fn kind_of(file: &str) -> Option<(&'static str, bool)> {
 }
 
 /// npm names are exact; crates.io and PyPI fold case and treat `-` and `_` alike.
-fn same_name(eco: &str, a: &str, b: &str) -> bool {
+pub(crate) fn same_name(eco: &str, a: &str, b: &str) -> bool {
     let fold = |s: &str| s.to_ascii_lowercase().replace('_', "-");
     if eco == "npm" { a == b } else { fold(a) == fold(b) }
 }
@@ -476,7 +476,7 @@ pub(crate) async fn sweep_match(roots: Vec<String>, packages: Vec<SweepAsk>) -> 
 /// `deploy::propose_toml`'s agent in one project: Read, Glob and Grep, nothing else.
 #[tauri::command]
 pub(crate) async fn sweep_check(dir: String, prompt: String) -> Result<SweepCheck, String> {
-    tauri::async_runtime::spawn_blocking(move || parse_check(&crate::deploy::propose_toml(&dir, &prompt)?))
+    tauri::async_runtime::spawn_blocking(move || parse_check(&crate::deploy::propose_toml(&dir, &prompt, None)?))
         .await
         .map_err(|e| e.to_string())?
 }

@@ -60,9 +60,10 @@ own*), never for the feature that shipped it: the old rail read as a changelog.
 - **Maintenance** is this machine's half of the Maintenance view, all of it local
   (docs/maintenance.md § Surfaces). A note says what is the team's instead (`[maintenance]`
   and its thresholds, per project); then *Sources to read*, a `multi` over every manifest
-  source that is on by default (`cc-maint-prefs.off`); *Public services every check may ask*,
-  one row whose fold holds a switch per public source with its mark (`sourceLogo`, bundled,
-  never fetched) and its disclosure beside it, one dimmed while that source is skipped
+  source that is on by default (`cc-maint-prefs.off`), each chip with its source's icon
+  (`sourceLogo`: the mark of the service its label names, bundled and never fetched, else a
+  glyph for what a local read or a protocol reads); *Public services every check may ask*,
+  one row whose fold holds a switch per public source with the same icon and its disclosure beside it, one dimmed while that source is skipped
   (`switches`, below); *Servers this machine may check*, the `[deploy]` hosts a project in the cache
   names plus any already allowed, a trust list with no reset like *Trusted projects*; and one
   *<label> tokens* row per kind of service token the manifest names (`tokenKinds`, row id
@@ -98,7 +99,7 @@ One project's own settings, in a dialog of its own. It opens from the dashboard'
 
 - **Two headed groups, *Yours* and *The team's*.** *Yours* holds overrides that stay on this
   machine and affect nobody else: agent, permission mode, agent tools, auto-fetch and its
-  cadence, GitHub account, run-on-stop, and whether its task files may be run to list them. *The team's* holds the sharing channel, which switches teammates too, and three committed tables of `.episko/episko.toml`: the dev stack's `[stack]` (docs/stack.md), *Where it runs* (`[deploy]`) and *Maintenance* (`[maintenance]`'s trunk, tag pattern, SARIF paths and bots; docs/maintenance.md). Each row shows what is set, opens the file and starts an agent to propose it, and nothing is written until its Apply.
+  cadence, GitHub account, whether Maintenance reads it, run-on-stop, and whether its task files may be run to list them. *The team's* holds the sharing channel, which switches teammates too, and three committed tables of `.episko/episko.toml`: the dev stack's `[stack]` (docs/stack.md), *Where it runs* (`[deploy]`) and *Maintenance* (`[maintenance]`'s trunk, tag pattern, SARIF paths and bots; docs/maintenance.md). Each row shows what is set, opens the file and starts an agent to propose it, and nothing is written until its Apply.
   Changing a team setting while believing it is personal is the mistake the split exists to
   prevent, so a new row has to choose a group.
 - **Every override row offers *Settings* as its first option**, and that is the only way back:

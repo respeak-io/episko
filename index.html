@@ -31,6 +31,12 @@
           <!-- Always there, muted when nothing needs you: Maintenance is otherwise two clicks deep. It
                speaks for the project on the stage, or for every project on the fleet (maintpop.ts). -->
           <button class="mt-badge" id="mtBadge" aria-label="Maintenance" aria-haspopup="dialog"></button>
+          <!-- Until Maintenance is set up: an offer to, which × hides for good (maintpop.ts, docs/maintenance.md). -->
+          <span class="mt-promo" id="mtPromo" hidden>
+            <button class="mt-promo-go" id="mtPromoGo" aria-haspopup="dialog"
+              title="Maintenance: failing CI, advisories, outdated dependencies, releases and stale branches for every project. Click to choose what it reads."><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>Set up Maintenance<span class="mt-new">new</span></button>
+            <button class="mt-promo-x" id="mtPromoX" title="Hide this offer. Settings › Maintenance can still switch it on" aria-label="Hide the Maintenance offer"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+          </span>
           <button class="svr-badge" id="svrBadge" aria-label="Running servers"><span class="svr-ic"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.247 7.761a6 6 0 0 1 0 8.478"/><path d="M19.075 4.933a10 10 0 0 1 0 14.134"/><path d="M4.925 19.067a10 10 0 0 1 0-14.134"/><path d="M7.753 16.239a6 6 0 0 1 0-8.478"/><circle cx="12" cy="12" r="2"/></svg></span><span id="svrBadgeTxt"></span></button>
           <button class="attn-badge" id="attnBadge"><span class="bdot"></span><span id="attnBadgeTxt"></span></button>
           <div class="caf" id="caf">
@@ -282,9 +288,8 @@
         <div class="wt-title"><b id="wtTitle">New session</b><span class="wt-proj" id="wtProj"></span></div>
         <div class="wt-headrow">
           <span class="wt-path" id="wtPath"></span>
-          <!-- Only shown when a launch here is NOT Claude Code (see openWt): the chip
-               means "something about this launch is different", not furniture. -->
-          <span class="wt-eng wt-agent" id="wtAgent" hidden></span>
+          <!-- The agent this launch starts; a pick holds for this session only (paintWtChips). -->
+          <button class="wt-chip wt-agent" id="wtAgent" type="button" hidden></button>
           <span class="wt-eng" id="wtEng"></span>
           <!-- Only shown when the launch is NOT the standard ask-me mode (see openWt). -->
           <span class="wt-eng" id="wtMode" hidden></span>
@@ -491,6 +496,13 @@
     <div class="projdlg" id="projDlg" role="dialog" aria-modal="true" aria-label="Project settings">
       <button class="set-x" id="projClose" title="Close (Esc)" aria-label="Close project settings"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       <div class="ps-wrap" id="projBody"></div>
+    </div>
+
+    <!-- Switching Maintenance on (src/maintsetupui.ts): on the shared #scrim, below ./confirm. -->
+    <div class="cfm hand mts k-info" id="mtsDlg" role="dialog" aria-modal="true" aria-labelledby="mtsTitle">
+      <div class="cfm-head"><span class="cfm-ic" aria-hidden="true"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></span><b id="mtsTitle">Maintenance</b>
+        <button class="set-x" id="mtsClose" title="Close (Esc)" aria-label="Close"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <div class="cfm-body hand-body" id="mtsBody"></div>
     </div>
 
     <!-- Handing a session to another machine (src/handoffui.ts): on the shared #scrim, below ./confirm. -->

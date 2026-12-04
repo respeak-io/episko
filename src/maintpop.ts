@@ -14,11 +14,12 @@ import {
   fleetChip, popLines, progressText, projectChip, readingNow, worstProjects, type ChipModel, type FleetTally, type ScanProgress,
 } from "./maintbadge";
 import { chipClass, chipHtml } from "./maintguide";
-import { fleetCheckedAt, fleetProgress, maintGen, maintInput, maintOf, maintSnap, projectProgress, scanProject } from "./maintscan";
+import { fleetCheckedAt, fleetProgress, maintAny, maintGen, maintInput, maintOf, maintOn, maintPrefs, maintSnap, projectProgress, scanProject } from "./maintscan";
+import { offerSetup } from "./maintsetup";
 import { facetDef, type Facet } from "./maintsources";
 import { closeMaintGuide, toggleGuide } from "./maintui";
 import { progressHtml, tabName, type MaintSub } from "./maintview";
-import { activeId, dashMirror, dormants, externals, extMirrorId, pastMirrorId, reviewMirror, sessions } from "./state";
+import { activeId, dashMirror, dormants, externals, extMirrorId, pastMirrorId, projPrefs, reviewMirror, sessions } from "./state";
 import { icon } from "./svgicons";
 
 /** What a click here opens, which this module does not own (CLAUDE.md's host-object seam). */
@@ -26,8 +27,10 @@ export interface MaintPopHost {
   openProject: (name: string, root: string, sub?: MaintSub, board?: BoardId | null) => void; // its dashboard's Maintenance tab
   openBoard: () => void; // the fleet's Maintenance overview; choosing it is the fleet's ask
   closeMenus: () => void; // one floating menu at a time
+  openSetup: () => void; // the offer's click: the setup dialog (./maintsetupui)
+  hidePromo: () => void; // the offer's ×, for good
 }
-let host: MaintPopHost = { openProject: () => {}, openBoard: () => {}, closeMenus: () => {} };
+let host: MaintPopHost = { openProject: () => {}, openBoard: () => {}, closeMenus: () => {}, openSetup: () => {}, hidePromo: () => {} };
 export function setMaintPopHost(h: MaintPopHost) { host = h; }
 
 const LINES = 5, PROJECTS = 4;
@@ -43,13 +46,13 @@ interface ProjRead {
 // The project the stage is about, whatever holds it; null on the fleet and with nothing open.
 function stageProject(): { root: string; name: string } | null {
   const d = dashMirror() ?? reviewMirror();
-  if (d) return { root: d.root, name: d.name };
+  if (d) return maintOn(d.root) ? { root: d.root, name: d.name } : null;
   const s = activeId ? sessions.get(activeId) : undefined;
   const ext = externals.find((x) => x.session_id === extMirrorId());
   const key = s?.colorKey ?? dormants.find((x) => x.id === pastMirrorId())?.colorKey ?? (ext ? ext.repo_root || ext.cwd : undefined);
   if (!key) return null;
-  const p = allProjects().find((x) => x.path === key);
-  return { root: p?.repoRoot ?? key, name: p?.name ?? s?.project ?? basename(key) };
+  const p = allProjects().find((x) => x.path === key), root = p?.repoRoot ?? key;
+  return maintOn(root) ? { root, name: p?.name ?? s?.project ?? basename(key) } : null;
 }
 
 // The fleet's own rule (./fleetui buildMaint): a live answer, else the last boot's snapshot, else unread.
@@ -77,9 +80,10 @@ interface Model {
 // the cache, the stage's project, the project list or the minute changed.
 let memo: { key: string; m: Model } | null = null;
 function current(now: number): Model | null {
-  const at = stageProject(), projects = allProjects();
+  if (!maintAny()) return null;
+  const at = stageProject(), projects = allProjects().filter((p) => maintOn(p.repoRoot ?? p.path));
   if (!projects.length && !at) return null;
-  const key = [maintGen, at?.root ?? "", projects.length, fleetCheckedAt, Math.floor(now / 60_000)].join("\n");
+  const key = [maintGen, at?.root ?? "", projects.map((p) => p.path).join("\t"), fleetCheckedAt, Math.floor(now / 60_000)].join("\n");
   if (memo?.key === key) return memo.m;
   const names = new Map<string, string>();
   for (const p of projects) if (!names.has(p.repoRoot ?? p.path)) names.set(p.repoRoot ?? p.path, p.name);
@@ -106,6 +110,8 @@ let lastChip = "";
 
 /** On renderAll's path: guarded, so an unchanged chip is never rewritten under the pointer. */
 export function renderMaintBadge(): void {
+  const promo = $("mtPromo"), offer = offerSetup(maintPrefs, projPrefs);
+  if (promo.hidden === offer) promo.hidden = !offer;
   const el = $("mtBadge"), m = current(Date.now());
   if (!m) { el.className = "mt-badge"; closeMaintPop(); return; }
   const c = m.chip, cls = chipClass(c), tip = c.tip.join("\n");
@@ -216,6 +222,8 @@ export function wireMaintPop(): void {
   });
   // Check stays: you watch it read. Everything else goes somewhere, so the popover closes behind it.
   $("mtPop").addEventListener("click", popClick);
+  $("mtPromoGo").addEventListener("click", (e) => { e.stopPropagation(); host.openSetup(); });
+  $("mtPromoX").addEventListener("click", (e) => { e.stopPropagation(); host.hidePromo(); });
 }
 
 function popClick(e: MouseEvent): void {

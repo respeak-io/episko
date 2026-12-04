@@ -12,6 +12,16 @@ somebody read.
 Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
++ Maintenance starts switched off and reads nothing until you say so. A *Set up Maintenance* chip in
+  the top bar opens one sheet: every project or only the ones you tick, and what it may ask, grouped by
+  where each question goes (this machine, your GitHub or GitLab account, public services, audit tools,
+  your servers). Its × hides the offer for good. *Settings › Maintenance* has the same switch and
+  sheet, and a project's own settings can switch it on or off for that project alone. Switched off,
+  the board, the dashboard's Maintenance tab and the top bar chip are gone.
+! A Dependabot alert whose fix is already in the project's lockfile no longer reads as open work.
+  GitHub closes an alert only when it scans the lockfile again, and never while the repository's
+  dependency graph is off; the Dependencies overlay and the Maintenance board now check the
+  lockfile themselves, set such an alert aside, and say which version is already installed.
 + A *Maintenance* view beside *Activity* on the all-projects screen, and *Today | Maintenance* tabs
   on a project's dashboard, show what is rotting while nobody looks: CI and flaky jobs, security
   advisories, dependencies and packages behind their newest major, releases and deployments, git,
@@ -73,7 +83,17 @@ Markers: `+` new · `~` changed · `!` fixed
 ~ Every tooltip in the app is drawn in Episko's own style, next to the control it explains, instead
   of the system's plain box. Moving along a row of buttons shows the next one at once, and a click
   puts it away until you move on.
+~ While an agent reads a project to propose settings (*Propose with an agent*, *Re-check…*,
+  *Describe tasks…*), the button that started it shows what it is doing: the files it has read and
+  the searches it has run, with a *Stop* that ends the read and writes nothing.
 ! The usage heatmap and bar chart show one tooltip again, not two.
+! A proposal's review dialog lists each value on a line of its own with its reason in small print
+  underneath, in a wider dialog. A reason under a list of addresses used to collapse the whole list
+  into one paragraph of literal dashes.
+
++ Antigravity CLI panes show their phase, context and Gemini limits; an opt-in plugin
+  (*Settings › Launching*) adds tool calls, files and questions.
++ The New session dialog's agent chip picks the agent for that one session; the project keeps its own.
 
 ## 0.41.0 — 2026-11-18
 Sessions now run below your other apps, so a fleet running its tests at once no longer freezes the

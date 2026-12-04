@@ -80,6 +80,30 @@ const reg = (items: PkgLatest[], current = 0, o: Partial<SourceReport> = {}): So
   ({ ...ok("npm-registry", { kind: "packages", items, current }, o), cost: "public" });
 const cell = (f: Facet, inp: MaintInput) => facetCell(f, inp, MAINT_DEFAULTS, NOW);
 
+describe("an alert GitHub never rescanned", () => {
+  const db = (o: Partial<Advisory>) => adv({ tool: "dependabot", location: "pnpm-lock.yaml", version: null, ranges: ["< 4.17.21"], ...o });
+  const read = (...items: Advisory[]) => narrowMaint(ok("dependabot-alerts", { kind: "advisories", items }), "dependabot-alerts");
+  const stale = db({ id: "GHSA-old", installed: ["4.17.21"] });
+  const live = db({ id: "GHSA-new", installed: ["4.17.20"] });
+
+  it("is set aside by its own lockfile, and only by it", () => {
+    const f = read(stale, live, db({ id: "GHSA-unread", installed: null }), adv({ id: "OSV-1" })).facts as Extract<Facts, { kind: "advisories" }>;
+    expect(f.items.map((a) => a.id)).toEqual(["GHSA-new", "GHSA-unread", "OSV-1"]);
+    expect(f.cleared?.map((a) => a.id)).toEqual(["GHSA-old"]);
+    const again = narrowMaint(ok("dependabot-alerts", f), "dependabot-alerts").facts;
+    expect(again, "a kept scan read back is the same answer").toEqual(f);
+    const junk = narrowMaint(ok("dependabot-alerts", { ...f, cleared: [null, { id: 1 }] as unknown as Advisory[] }), "dependabot-alerts");
+    expect((junk.facts as typeof f).cleared, "a hand-edited kept list is narrowed").toBeUndefined();
+  });
+
+  it("leaves the security cell, which still says why in its tip", () => {
+    const only = cell("security", input(read(stale)));
+    expect(only).toMatchObject({ level: "ok", text: "" });
+    expect(only.tip.join("\n")).toMatch(/1 alert from dependabot still open but out of range here \(pnpm-lock.yaml: lodash 4.17.21\)/);
+    expect(cell("security", input(read(stale, live)))).toMatchObject({ level: "bad", text: "1 high" });
+  });
+});
+
 describe("the wire", () => {
   it("narrowMaint accepts every report the backend writes, unchanged", () => {
     for (const r of wire.reports) expect(narrowMaint(r, r.source as string)).toEqual(r);
@@ -4394,10 +4418,10 @@ describe("nothing scans until a person asks", () => {
   };
 
   const fleet = callGraph("fleetui.ts",
-    ["maintOf", "maintInput", "maintSnap", "maintWeek", "maintPrefs", "fleetCheckedAt", "fleetScanning", "fleetProgress", "projectProgress", "askingFor", "maintStale", "maintChip", "maintEarlier", "maintPicked", "maintAdv", "quietOpen",
+    ["maintOf", "maintInput", "maintSnap", "maintWeek", "maintPrefs", "maintOn", "maintAny", "fleetCheckedAt", "fleetScanning", "fleetProgress", "projectProgress", "askingFor", "maintStale", "maintChip", "maintEarlier", "maintPicked", "maintAdv", "quietOpen",
       "MaintHost", "sweeps", "shownSweep", "SweepRun"],
     ["maint_read", "maint_detect"]);
-  const dash = callGraph("dashboard.ts", ["maintOf", "maintInput", "maintSnap", "maintStale", "projectProgress", "askingFor", "maintAdv", "MaintHost"], ["loadMaint", "maint_read", "maint_detect"]);
+  const dash = callGraph("dashboard.ts", ["maintOf", "maintInput", "maintSnap", "maintOn", "maintStale", "projectProgress", "askingFor", "maintAdv", "MaintHost"], ["loadMaint", "maint_read", "maint_detect"]);
 
   it("finds the functions it is about, and a walk that can see a scan", () => {
     for (const f of ["openFleet", "loadFleet", "renderFleet", "buildView", "buildMaint"]) expect(fleet.bodies.has(f), f).toBe(true);
@@ -4433,7 +4457,7 @@ describe("nothing scans until a person asks", () => {
 
   // The header chip paints on every renderAll pass and its popover opens on a glance: neither is an ask.
   // The chip's (i) only opens and closes ./maintui's guide.
-  const pop = callGraph("maintpop.ts", ["maintOf", "maintInput", "maintSnap", "maintGen", "fleetCheckedAt", "fleetProgress", "projectProgress",
+  const pop = callGraph("maintpop.ts", ["maintOf", "maintInput", "maintSnap", "maintOn", "maintAny", "maintPrefs", "maintGen", "fleetCheckedAt", "fleetProgress", "projectProgress",
     "toggleGuide", "closeMaintGuide"], []);
   it("never reaches a scan from the header chip or from opening its popover, only from its Check", () => {
     for (const f of ["renderMaintBadge", "current", "paintPop", "openMaintPop", "closeMaintPop"]) {

@@ -45,7 +45,7 @@ import {
   setCmpBase, shelveSessionAsked, closeSessionAsked, tickRevive,
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setCopyChord, setCloseAskIdle,
   setPaneLow, syncPanePriority,
-  openDevtools, openTeamFile, proposeDeploy, proposeMaint, proposeStack, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
+  openDevtools, onProposeStep, openTeamFile, proposeDeploy, stopProposal, proposeMaint, proposeStack, saveMaintSetup, maintSwitchOff, hideMaintPromo, setProjectMaint, setMaintGlobal, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
   toggleInsp, toggleProjGroup, toggleRail,
   onLimitHit, syncShownAccount, launchTogether,
   saveClaudeAccts, listClaudeTokens, checkClaudeAcct, addClaudeToken, setupClaudeToken, removeClaudeAcct,
@@ -116,6 +116,7 @@ import { MAINT_SUBS, tabName, type MaintSub } from "./maintview";
 import { setMaintRender } from "./maintscan";
 import { closeMaintPop, maintPopOpen, renderMaintBadge, setMaintPopHost, wireMaintPop } from "./maintpop";
 import { closeMaintGuide, maintGuideOpen } from "./maintui";
+import { closeMaintSetup, maintSetupOpen, openMaintSetup, setMaintSetupHost } from "./maintsetupui";
 import {
   closePrReview, closeReviewRow, openPrLink, openPrReview, prReviewEscape, renderReviewHeader, setReviewHost, wireReview,
 } from "./reviewui";
@@ -249,11 +250,11 @@ setProjMenuHost({
   setShareMode: setProjectShareMode, openProjectSettings,
 });
 setProjSetHost({
-  setAgent: setProjectAgent, setPerm: setProjectPerm, setFetch: setProjectFetch, setTools: setProjectTools, setGh: setProjectGhAccount,
+  setAgent: setProjectAgent, setPerm: setProjectPerm, setFetch: setProjectFetch, setTools: setProjectTools, setMaint: setProjectMaint, setGh: setProjectGhAccount,
   setShare: setProjectShareMode, moveLog: moveWorkLogToServer, refreshGh: refreshGhAccounts,
   hasDigest: (root) => invoke<boolean>("has_digest", { root }).catch(() => false),
   setupStack: (root) => void proposeStack(root), openStackFile: (root) => void openFileOrRead(`${root}/.episko/episko.toml`),
-  openTeamFile: (root) => void openTeamFile(root), setupDeploy: proposeDeploy, setupMaint: proposeMaint,
+  openTeamFile: (root) => void openTeamFile(root), setupDeploy: proposeDeploy, setupMaint: proposeMaint, stopPropose: stopProposal,
   trust: (root) => void askTrust(root, basename(root), "just", renderProjSettings),
 });
 // ./signoff must not import ./panes: that would close a cycle through ./footer.
@@ -270,6 +271,7 @@ setMirrorRenderAll(renderAll);
 setSettingsHost({
   setSort, setEngine, bumpFont, applyFontSize,
   setWtGroup, setPermMode, setDefaultAgent, setPeekPrefs, setTitlePrefs, setSoundPrefs, setKeyPrefs, setAttnPrefs, setAutoFetchPrefs, setAgentTools,
+  setMaintOn: setMaintGlobal, openMaintSetup,
   setRevivePrefs,
   startTour: startChapter,
   setFootSeg, setFx,
@@ -277,6 +279,7 @@ setSettingsHost({
   setPaneLow,
   openDevtools, reloadUi, resetCompositor: () => { void resetCompositor(); },
   setUpdateChannel: switchChannel,
+  refreshAgents: () => refreshAgents(false),
   vitalsDrift: currentDrift,
   // The rail's doors, and whether a release intro has been read (`@new`).
   openUsage, openWhatsNew: () => openChangelog(), versionUnread,
@@ -335,6 +338,7 @@ setDashHost({
   openFleetMaint: (sub, root) => { showFleetMaint(sub, root); openFleet(); },
   proposeDeploy: (root) => { void proposeDeploy(root); },
   proposeMaint: (root) => { void proposeMaint(root); },
+  stopPropose: (root) => { stopProposal(root); },
   openConfig: (root) => { void openTeamFile(root); },
   openSettings: openSettingsOn,
   openHistory: () => { void openHistory(true); },
@@ -379,8 +383,15 @@ setMaintPopHost({
   openProject: (name, root, sub, board) => openDashboardMaint(name, root, sub, board),
   openBoard: () => { showFleetMaint("overview"); if (!fleetMirror()) openFleet(); },
   closeMenus: () => closeFootMenus(),
+  openSetup: () => { closeMaintPop(); openMaintSetup(); },
+  hidePromo: hideMaintPromo,
 });
 wireMaintPop();
+// Switched on, the board is where it lands: looking at it is the first ask (docs/maintenance.md).
+setMaintSetupHost({
+  save: saveMaintSetup, off: maintSwitchOff,
+  after: () => { showFleetMaint("overview"); if (!fleetMirror()) openFleet(); },
+});
 // The review stage's host: the same one-object seam, so ./reviewui imports neither main.ts nor ./panes.
 setPrLinkOpener((url, s) => openPrLink(url, s ? { project: s.project, root: s.colorKey } : undefined));
 setReviewHost({
@@ -483,6 +494,7 @@ function renderAllNow() {
   }
   renderCallSheet(); // no-op when closed; guarded inside against reassigning a selection
   renderQuestions(); // likewise
+  renderProjSettings(); // likewise: its rows carry a proposal while one is out
   updateTray();
   reconcileCaf(); // agent-aware mode follows the fleet's phases; no-op otherwise
   tourTick(); // last: it re-measures the anchor the renderers above just replaced
@@ -778,6 +790,7 @@ listen<ProviderEvent>("agent-event", (e) => {
   renderAll();
 });
 listen<Parameters<typeof onMcpCall>[0]>("mcp-call", (e) => void onMcpCall(e.payload));
+listen<Parameters<typeof onProposeStep>[0]>("propose-step", (e) => onProposeStep(e.payload));
 listen<string>("tray-select", (e) => { const id = e.payload; if (sessions.has(id)) setActive(id); });
 // Blocking permission request: Claude waits until resolve_permission answers.
 listen<{ id: string; data: any }>("permission", (e) => {
@@ -956,7 +969,7 @@ $("btnClose").addEventListener("click", () => {
   if (activeId) void closeSessionAsked(activeId);
 });
 
-$("scrim").addEventListener("click", () => { closePalette(); closeWt(); closeDiff(); closeExplorer(); closeGraph(); closeSettings(); closeUsage(); closeRunPicker(); closeInputPrompt(); closeTaskManager(); closeHistory(); closeChangelog(); closeCallSheet(); closeQuestions(); closeMdReader(); closeProjectSettings(); closeHandoff(); });
+$("scrim").addEventListener("click", () => { closePalette(); closeWt(); closeDiff(); closeExplorer(); closeGraph(); closeSettings(); closeUsage(); closeRunPicker(); closeInputPrompt(); closeTaskManager(); closeHistory(); closeChangelog(); closeCallSheet(); closeQuestions(); closeMdReader(); closeProjectSettings(); closeHandoff(); closeMaintSetup(); });
 // The verb behind each bindable action; the chords live in keyPrefs (./keys). One entry
 // per KeyAction, so an action without a body is a compile error, not a dead shortcut.
 const KEY_ACTIONS_RUN: Record<KeyAction, (e: KeyboardEvent) => void> = {
@@ -996,6 +1009,7 @@ window.addEventListener("keydown", (e) => {
   else if (e.key === "Escape" && maintPopOpen()) { e.preventDefault(); closeMaintPop(); }
   else if (e.key === "Escape" && histOpen()) { e.preventDefault(); closeHistory(); }
   else if (e.key === "Escape" && handoffOpen()) { e.preventDefault(); closeHandoff(); }
+  else if (e.key === "Escape" && maintSetupOpen()) { e.preventDefault(); closeMaintSetup(); }
   else if (e.key === "Escape" && ctxMenuOpen()) { e.preventDefault(); closeColorPop(); closeCtxMenu(); }
   else if (e.key === "Escape" && explorerOpen) { e.preventDefault(); closeExplorer(); }
   else if (e.key === "Escape" && diffOpen) { e.preventDefault(); closeDiff(); }
@@ -1118,16 +1132,19 @@ setInterval(() => beatPresence([...sessions.values()].filter((s) => isAgent(s) &
 
 FAVORITES.forEach((f) => probeIcon(f.path));
 
-// Which terminals and agents this machine has, probed once per run. The whole agent
-// list, not just the hits: a picker that hides Codex cannot say why it is missing.
-const agentDiscovery = invoke<AgentCli[]>("list_agents").then((list) => {
-  setAvailAgents(list);
-  const on = list.filter((a) => a.path !== null).map((a) => a.id);
-  dlog("info", `agents on PATH: ${on.length ? on.join(", ") : "none"} (of ${list.length} known)`);
-}).catch((e) => {
-  setAvailAgents([]); // release launch/adoption even when the probe itself failed
-  dlog("warn", `agent discovery failed: ${e}`);
-});
+// Which terminals and agents this machine has, probed at startup and after a plugin change.
+// The whole agent list, not just the hits: a picker that hides Codex cannot say why it is missing.
+function refreshAgents(initial = false): Promise<void> {
+  return invoke<AgentCli[]>("list_agents").then((list) => {
+    setAvailAgents(list);
+    const on = list.filter((a) => a.path !== null).map((a) => a.id);
+    dlog("info", `agents on PATH: ${on.length ? on.join(", ") : "none"} (of ${list.length} known)`);
+  }).catch((e) => {
+    if (initial) setAvailAgents([]); // release launch/adoption even when the probe itself failed
+    dlog("warn", `agent discovery failed: ${e}`);
+  });
+}
+const agentDiscovery = refreshAgents(true);
 
 invoke<string[]>("available_terminals").then((ids) => {
   setAvailEngines(ALL_ENGINES.map((e) => e.id).filter((id) => id === "embedded" || ids.includes(id)));
