@@ -7,7 +7,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { $, stageGen, toast } from "./dom";
 import { esc, escAttr, tilde } from "./format";
 import { icon } from "./svgicons";
-import { pageName } from "./servers";
+import { pageName, procStat, setStat, splitLaunch } from "./servers";
 import { apiErrText, hasSessionState, isAgent, phaseText, runElapsed, statusKey, type Sess } from "./types";
 import { runnableIn, pinnedIds, togglePin } from "./tasks";
 import { activeId, dirtyByFolder, outlinePrefs, revivePrefs, sessions } from "./state";
@@ -15,7 +15,7 @@ import { reviveStatus } from "./revive";
 import { rerunTask, revealSource, sendOutputToSession } from "./taskrun";
 import {
   contextHtml, type CtxMode, driftHtml, trackedHtml, dwellText, fanoutHtml, outlineHtml,
-  planHtml, RISK_LABEL, vitalHtml, wsetHtml, wsetSkeleton,
+  planHtml, procsHtml, RISK_LABEL, vitalHtml, wsetHtml, wsetSkeleton,
 } from "./inspectorview";
 import { anchoredPrompts, scrollToPrompt } from "./terminal";
 
@@ -117,6 +117,7 @@ export function renderInspector(s: Sess | null) {
   else if (s.home) html.push(trackedHtml(s));
   html.push(vitalHtml(s));
   html.push(fanoutHtml(s));
+  html.push(procsHtml(s));
   // Above the plan and the Context card: what you asked and what the tree looks like are
   // both read far more often than the file set, which is the card you scroll to.
   if (s.git) html.push(wsetHtml(s));
@@ -129,6 +130,7 @@ export function renderInspector(s: Sess | null) {
   paintInspector(html.join(""));
   // After the assignment, so a fresh #iDwell has its text before the frame paints.
   tickDwell(s);
+  tickProcs(s);
 }
 
 // Assign #inspector only when the markup changed: replacing a node between mousedown and
@@ -142,6 +144,24 @@ function paintInspector(html: string) {
   lastInspHtml = html;
   lastInspGen = stageGen;
   $("inspector").innerHTML = html;
+}
+
+/** The Processes card's figures, written into markup the guard keeps; main.ts's 1s tick too. */
+export function tickProcs(s: Sess | null | undefined) {
+  const box = document.getElementById("iProcs");
+  if (!box || !s?.procs) return;
+  const { pane, cores } = s.procs;
+  const now = Date.now();
+  const all = pane.root ? [pane.root, ...pane.procs] : pane.procs;
+  const by = new Map(all.map((p) => [p.pid, p]));
+  for (const el of box.querySelectorAll<HTMLElement>("[data-pstat]")) {
+    const p = by.get(Number(el.dataset.pstat));
+    el.textContent = p ? procStat(p, cores, now) : "exited";
+  }
+  const launch = splitLaunch(pane, isAgent(s)).launch;
+  for (const el of box.querySelectorAll<HTMLElement>("[data-psum]")) {
+    el.textContent = setStat(el.dataset.psum === "launch" ? launch : all, cores);
+  }
 }
 // The one field the render path leaves blank; main.ts's one-second tick calls this too.
 export function tickDwell(s: Sess) {
@@ -159,7 +179,8 @@ function renderShellInspector(s: Sess) {
       <div class="ext-meta"><span class="label">Project</span><span>${esc(s.project)}</span></div>
       <div class="ext-meta"><span class="label">Path</span><span class="ell" title="${esc(tilde(s.workdir))}">${esc(tilde(s.workdir))}</span></div>
       <div class="ext-note">A regular login shell running inside Episko, with no coding-agent telemetry. Handy for commands you don't want to run inside a session.</div>
-    </div>`);
+    </div>${procsHtml(s)}`);
+  tickProcs(s);
 }
 
 // Terminal-only provider fallback: says why a provider without an adapter gets no phase or usage.
@@ -211,6 +232,7 @@ function renderTaskInspector(s: Sess) {
       <div class="ext-meta"><span class="label">${running ? "Running" : "Took"}</span><span class="mono">${esc(runElapsed(r))}</span></div>
       ${r.exitCode != null ? `<div class="ext-meta"><span class="label">Exit</span><span class="mono ${failed ? "bad" : "ok"}">${r.exitCode}</span></div>` : ""}
     </div>
+    ${procsHtml(s)}
     <div class="tacts">
       ${handoff}
       <button class="tact" data-rerun="1">${icon("rotateCw")}Re-run</button>
@@ -220,6 +242,7 @@ function renderTaskInspector(s: Sess) {
       ${running ? `<button class="tact" data-kill="1">${icon("squareSolid")}Stop</button>` : ""}
     </div>`;
 
+  tickProcs(s);
   const insp = $("inspector");
   insp.querySelectorAll<HTMLElement>("[data-taskurl]").forEach((el) => el.addEventListener("click", () => {
     void openUrl(el.dataset.taskurl!).catch((err) => toast("open failed: " + err));

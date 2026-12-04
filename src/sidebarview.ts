@@ -19,6 +19,7 @@ import {
 import { openReviewTag, type OpenReview } from "./review";
 import { peekStaysOpen } from "./peek";
 import { glyphIcon, icon } from "./svgicons";
+import { branchLabels, nameList, paneLoad, type PaneLoad } from "./servers";
 import type { GroupDef } from "./projgroups";
 
 // ---------- the header of a user-defined project group ----------
@@ -111,14 +112,24 @@ function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
     ? `<span class="sdrift" title="${esc(`Writing to ${s.drift.dir}`)}">${icon("route")}${esc(s.drift.branch)}</span>`
     : s.home ? `<span class="sdrift tracked" title="${esc(`Started in ${s.home.workdir}`)}">from ${esc(s.home.branch || basename(s.home.workdir))}</span>` : "";
   const fanHtml = fan ? `<span class="sfan" title="${esc(`${fan.done} of ${fan.total} background agents done`)}">${fan.done}/${fan.total}</span>` : "";
+  const load = sessLoad(s);
+  // Empty on purpose: the figures move every poll and are patched in (./sidebar `applyLoads`),
+  // or the row's markup would change every 4s and defeat #projects' innerHTML guard.
+  const loadHtml = load
+    ? `<span class="sload" data-sload="${s.id}" title="${escAttr(`Running ${nameList(branchLabels(load.work), 3)}. The inspector lists each process.`)}">${icon("cpu")}<b></b></span>`
+    : "";
   // One cell for every tag: `.srow`'s columns are fixed by CSS (`.o3` adds the fourth).
-  const tags = drift + fanHtml + chipHtml;
+  const tags = drift + fanHtml + loadHtml + chipHtml;
   return `<div class="srow${tags ? " o3" : ""}${s.drift ? " drifted" : ""} ${s.id === activeId ? "active" : ""}" data-sel="${s.id}">
     <span class="sglyph ${gcls}">${glyphIcon(glyph)}</span>
     <span class="sbranch" title="${esc(tip)}">${labelHtml(rowParts(s, nested))}</span>${tags ? `<span class="stags">${tags}</span>` : ""}
     <span class="sctx">${s.kind === "task" ? esc(taskStateText(s)) : s.ctxPct != null ? Math.round(s.ctxPct) + "%" : ""}</span>
     <span class="sclose" data-close="${s.id}" title="Close session">${icon("x", "solo")}</span></div>`;
 }
+/** What a pane runs beyond itself, as of the last servers poll; null while nothing works. */
+export const sessLoad = (s: Sess): PaneLoad | null =>
+  s.procs && s.phase !== "ended" ? paneLoad(s.procs.pane, isAgent(s), s.procs.cores) : null;
+
 // One `dependsOn` launch as a block: the header carries the aggregate phase and tiles the
 // members; the ▸ is its own hit target, since "show all" and "show the steps" differ.
 function runGroupRow(it: Extract<RunItem, { kind: "group" }>, chip?: WtCluster): string {

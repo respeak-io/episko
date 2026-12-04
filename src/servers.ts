@@ -2,7 +2,9 @@
 // log text in, facts out. Pure; ./serversui owns the DOM, IPC and timers. Every backgrounded
 // shell is a record, only a URL makes it a server, and no rule reads the command text.
 
-import type { BgEnd, BgKind, BgMissReason, BgServer } from "./types";
+import type { BgEnd, BgKind, BgMissReason, BgServer, PaneProcs, ProcInfo } from "./types";
+import { fmtDur, fmtMb } from "./format";
+export type { PaneProcs, ProcInfo } from "./types";
 
 const NOT_A_START = new Set(["TaskStop", "TaskOutput"]); // their responses carry the same id; not a start
 
@@ -383,13 +385,9 @@ export function cmdLabel(cmd: string, max = 52): string {
 
 // ---------- what panes run, and what they left running ----------
 
-/** One process `process_poll` reported: `mem` in bytes, `started` in epoch seconds. */
-export interface ProcInfo { pid: number; ppid: number | null; started: number; name: string; cmd: string[]; cwd: string; mem: number }
 /** `sessionId` null: no poll saw it under a pane; it was found by the folder it runs in (`root`). */
 export interface LeftBehind { pid: number; started: number; sessionId: string | null; root: string | null; procs: ProcInfo[] }
-/** Everything under one live pane, its root left out; `started` is the root's. */
-export interface PaneProcs { sessionId: string; started: number; procs: ProcInfo[] }
-export interface ProcPoll { ports: SessionPort[]; panes: PaneProcs[]; left: LeftBehind[] }
+export interface ProcPoll { ports: SessionPort[]; panes: PaneProcs[]; left: LeftBehind[]; cores: number }
 
 export const LEFT_GRACE_MS = 8_000; // a closing pane's tree takes a beat to die; never flash it
 // An agent starts its MCP servers with itself: measured up to 35s after the agent on a busy
@@ -545,3 +543,34 @@ export function procRows(procs: ProcInfo[], all = false): { p: ProcInfo; depth: 
   walk(null, 0);
   return out;
 }
+
+// ---------- what a pane's work costs ----------
+
+/** CPU as a share of the whole machine, the way Task Manager and Activity Monitor total it. */
+export const machineCpu = (procs: ProcInfo[], cores: number) =>
+  procs.reduce((n, p) => n + p.cpu, 0) / Math.max(1, cores);
+
+export function cpuText(pct: number): string {
+  if (pct <= 0) return "0%";
+  return pct < 1 ? "<1%" : `${Math.round(pct)}%`;
+}
+
+/** A pane's own work: what it started since it opened, never the MCP servers an agent launched
+ *  with itself (those are the agent). Null while nothing but wrappers runs. */
+export interface PaneLoad { work: ProcInfo[]; launch: ProcInfo[]; n: number; cpu: number; mem: number }
+export function paneLoad(pane: PaneProcs, agent: boolean, cores: number): PaneLoad | null {
+  const { launch, later } = splitLaunch(pane, agent);
+  if (!hasWork(later)) return null;
+  return { work: later, launch, n: later.filter((p) => !isPlumbing(p)).length, cpu: machineCpu(later, cores), mem: memOf(later) };
+}
+
+/** The sidebar chip: how many processes and what they burn. */
+export const loadText = (l: PaneLoad) => `${l.n} · ${cpuText(l.cpu)}`;
+
+/** One process's live figures: how long it has run, its CPU share, its memory. */
+export function procStat(p: ProcInfo, cores: number, now: number): string {
+  return `${fmtDur(Math.max(0, now - p.started * 1000))} · ${cpuText(p.cpu / Math.max(1, cores))} · ${fmtMb(p.mem / 1048576)}`;
+}
+
+/** A set's total, for a heading. */
+export const setStat = (procs: ProcInfo[], cores: number) => `${cpuText(machineCpu(procs, cores))} · ${fmtMb(memOf(procs) / 1048576)}`;

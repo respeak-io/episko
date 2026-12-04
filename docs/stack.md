@@ -87,6 +87,29 @@ The same poll lists what every live pane is running now, as a table per pane wit
 - **Wrappers** (`isPlumbing`: shells, console hosts, `npx`/`pnpm`/`uvx`/`just`/`make` launchers, npm under its macOS title `npm exec …`) are hidden and their children lifted to their depth (`procRows`), so `cmd /c npx vite` reads as `vite`. *Show wrappers* puts them back. A package manager's own work (`npm ci`, `pnpm install`: `PM_WORK`) is never a wrapper, on any OS or argv shape, since it has no child to lift. That list names the work because `pnpm dev` is a bare script name, so wrapper verbs cannot be listed.
 - **A retitled process's argv is not sysinfo's `cmd()` on macOS.** `process.title` blanks the argv area while argc still counts, and sysinfo skips the blanks and reads on into the environment, `CLAUDE_CODE_MESSAGING_TOKEN` included. So macOS reads `KERN_PROCARGS2` itself (`macos_argv`, `parse_procargs`) and takes exactly argc strings, blanks counted, which leaves a real `make FOO=1` whole. Telling env strings apart by their shape is what this replaced. A title too long for its argv area leaves no blanks, so a process whose argv[0] is not named after its exec path is also cut at its first non-flag `=`. That costs a real `python app.py FOO=1` its tail in the row, since `python` runs as `Python`.
 
+## On the session itself: the sidebar chip and the Processes card
+
+The poll also puts each pane's tree on its session (`Sess.procs`, with the machine's core count),
+so the session's own row and inspector say what it runs without opening the popover.
+
+- **The sidebar chip** (`sload`) appears only while the pane runs work (`paneLoad`: the same
+  `splitLaunch` as above, so an agent's MCP servers never light it) and reads `2 · 14%`:
+  processes doing work, and their CPU as a share of the whole machine, as Task Manager and
+  Activity Monitor total it. Its tooltip names them.
+- **The Processes card** in the inspector (agent, shell and task panes) lists the session's own
+  process, the work as a tree with wrappers hidden, each with a ✕ (`killProc`, the popover's
+  own kill, confirm included), and the MCP servers as one line.
+- **Every figure is patched, never painted.** CPU, memory and runtime move every poll, and both
+  surfaces sit behind an `innerHTML` guard that would otherwise reassign every 4s and drop the
+  click under the pointer. The markup holds names and empty `data-sload`/`data-pstat`/`data-psum`
+  slots; `applyLoads` (./sidebar) and `tickProcs` (./inspector) fill them after a paint and on
+  main.ts's one-second tick, which is also what makes the runtime count up.
+- **CPU needs a kept `System`** (`AppState.proc_sys`): a figure is the difference between two
+  readings of one process, and with `ProcessesToUpdate::Some` it is ~0 until a process's
+  *third* reading on Windows (measured: `a_busy_process_reads_as_busy_by_its_third_poll`), so
+  a new process reads 0% for about eight seconds. Only the wanted pids are refreshed, so the
+  `System` is replaced once it holds far more processes than the poll asks for.
+
 ## Toasts
 
 - **Closing or shelving a pane** says what went with it, from the last poll's view of its tree (`paneClosing`, before `kill_session`). Only work started since the pane opened is named; the agent's MCP servers are expected to go.
