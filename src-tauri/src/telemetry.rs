@@ -364,6 +364,7 @@ mod tests {
             seen_ports: Mutex::new(HashMap::new()),
             seen_procs: Mutex::new(HashMap::new()),
             proc_last: Mutex::new(HashMap::new()),
+            proc_sys: Mutex::new(sysinfo::System::new()),
             bg_root: Mutex::new(crate::pty::BgRootState::default()),
             pending: Mutex::new(HashMap::new()),
             next_perm: std::sync::atomic::AtomicU64::new(1),

@@ -5,6 +5,7 @@ import {
   failedServers, forgetServer, isJob, markKilled, liveServers, logLines, logTail, serverUrl,
   foldPages, pageName, portOf, reconcilePorts, servingUrls, shownServers, usefulPort,
   AT_LAUNCH_S, branchLabels, isDaemon, LEFT_GRACE_MS, leftLead, leftMem, leftShown, nameList, newlyLeft, procLabel, procRows, splitLaunch,
+  cpuText, isPlumbing, loadText, paneLoad, procStat,
   type BgRead, type LeftBehind, type PaneProcs, type ProcInfo,
 } from "../src/servers";
 import type { BgMissReason, BgServer } from "../src/types";
@@ -701,8 +702,8 @@ describe("cmdLabel", () => {
 
 // ---------- left behind ----------
 
-const proc = (pid: number, name: string, cmd: string[], mem = 1e6, ppid: number | null = null, started = 0): ProcInfo =>
-  ({ pid, ppid, started, name, cmd, cwd: "", mem });
+const proc = (pid: number, name: string, cmd: string[], mem = 1e6, ppid: number | null = null, started = 0, cpu = 0): ProcInfo =>
+  ({ pid, ppid, started, name, cmd, cwd: "", mem, cpu });
 
 // Captured off the real leak: `scripts/dev.mjs` → `cmd /c` → vite, one worktree of PuttyParty.
 const WATCHER = proc(55028, "node.exe", ["node", String.raw`E:\Programming\projects\.cc-worktrees\PuttyParty\feat-playable\node_modules\.bin\\..\vite\bin\vite.js`, "build", "--config", "src/app-spa/vite.config.ts", "--watch"], 1.7e9, 34832);
@@ -773,7 +774,7 @@ const DEV = [
   proc(20, "bash.exe", ["bash", "-c", "pnpm dev"], 5e6, 1, 2200),
   proc(21, "node.exe", ["node", "E:/app/node_modules/vite/bin/vite.js", "--port", "5173"], 300e6, 20, 2201),
 ];
-const PANE: PaneProcs = { sessionId: "s", started: 1000, procs: [...MCP, ...DEV] };
+const PANE: PaneProcs = { sessionId: "s", started: 1000, procs: [...MCP, ...DEV], root: null };
 
 describe("splitLaunch", () => {
   it("files what began with the agent apart from what came later, by the branch's start", () => {
@@ -857,5 +858,44 @@ describe("newlyLeft", () => {
     expect(newlyLeft([g, stray], told)).toEqual([]);
     expect(newlyLeft([], told)).toEqual([]);
     expect(newlyLeft([g], told)).toEqual([g]); // back again after it went is news again
+  });
+});
+
+// ---------- what a pane's work costs ----------
+
+describe("paneLoad", () => {
+  it("counts the work an agent started, never the MCP servers it launched with, as a share of the machine", () => {
+    const busy: PaneProcs = {
+      ...PANE,
+      procs: [...MCP.map((p) => ({ ...p, cpu: 90 })), { ...DEV[0], cpu: 4 }, { ...DEV[1], cpu: 196 }],
+    };
+    const l = paneLoad(busy, true, 8)!;
+    expect(l.n).toBe(1); // bash is a wrapper; vite is the work
+    expect(l.cpu).toBe(25); // (4 + 196) of one core, over 8
+    expect(l.mem).toBe(305e6);
+    expect(loadText(l)).toBe("1 · 25%");
+  });
+
+  it("is null while only the agent's own MCP servers run", () => {
+    expect(paneLoad({ ...PANE, procs: MCP }, true, 8)).toBeNull();
+  });
+
+  it("calls a shell pane's every process work", () => {
+    expect(paneLoad({ ...PANE, procs: MCP }, false, 8)?.n).toBe(MCP.filter((p) => !isPlumbing(p)).length);
+  });
+});
+
+describe("cpuText", () => {
+  it("never rounds a busy process down to zero, and never says <1% of nothing", () => {
+    expect(cpuText(0)).toBe("0%");
+    expect(cpuText(0.3)).toBe("<1%");
+    expect(cpuText(12.6)).toBe("13%");
+  });
+});
+
+describe("procStat", () => {
+  it("says how long it has run, what it burns of the machine and what it holds", () => {
+    const p = proc(1, "node.exe", [], 512 * 1048576, null, 1000, 50);
+    expect(procStat(p, 4, 1000 * 1000 + 125_000)).toBe("2m 05s · 13% · 512 MiB");
   });
 });
