@@ -501,6 +501,7 @@ pub fn run() {
             git::create_worktree,
             platform::set_caffeinate,
             priority::set_pane_priority,
+            priority::set_quit_kills,
             platform::play_wav,
             telemetry::resolve_permission,
             mcp::resolve_mcp,
@@ -642,14 +643,17 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         // A log that ends without one of these lines is an abnormal termination.
-        .run(|_app, event| match event {
+        .run(|app, event| match event {
             tauri::RunEvent::ExitRequested { code, .. } => {
                 log::info!(
                     "exit requested{}",
                     code.map(|c| format!(" (code {c})")).unwrap_or_default()
                 );
             }
-            tauri::RunEvent::Exit => log::info!("exit · clean shutdown"),
+            tauri::RunEvent::Exit => {
+                pty::end_all_on_quit(&app.state::<AppState>());
+                log::info!("exit · clean shutdown");
+            }
             _ => {}
         });
 }

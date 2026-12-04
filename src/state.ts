@@ -302,6 +302,9 @@ export function setCloseAskIdle(on: boolean) { closeAskIdle = on; }
 // What a pane starts runs below the desktop (on) or at normal priority; the backend applies it.
 export let paneLow: boolean = localStorage.getItem("cc-pane-priority") !== "0";
 export function setPaneLow(on: boolean) { paneLow = on; }
+// Quitting Episko ends what every pane started (on) or leaves it running; the backend applies it.
+export let quitKills: boolean = localStorage.getItem("cc-quit-kills") !== "0";
+export function setQuitKills(on: boolean) { quitKills = on; }
 export let driftAuto: boolean = localStorage.getItem("cc-drift-auto") !== "0";
 export function setDriftAuto(on: boolean) { driftAuto = on; }
 // Ctrl+Shift+C copies the selection (on) or is left to the webview, whose inspector it opens.

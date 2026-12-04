@@ -79,7 +79,7 @@ Three hard constraints shape this code:
 | `usage.rs` | transcripts (incl. History's whole-machine scan) + the token ledger; everything read out of `~/.claude`, plus what a finished conversation left behind (`transcript_facts`: recap, cost, context, PRs, files written; docs/sessions.md), plus the project memory folder handoff and the memory stream carry (`memory_dir`, list, `strip_origin`, `memory_scan`/`memory_write`: handoff's write is absent-only, the stream's replaces or removes only the copy last agreed (`if_sha`); either only ever appends to `MEMORY.md`), plus the account facts that tree does not hold: who is logged in (`current_account`, `oauthAccount` in `~/.claude.json`, stamped onto every statusLine) and the per-model plan limits, asked of the CLI (`claude_usage_limits`) |
 | `pty.rs` | the four launch engines, Claude's permission-mode whitelist, app-wide disk I/O (incl. `read_bg_log`, the tail of a background shell's output, and `bg_log_roots`/`bg_log_path`, where to find it), `stream_pty_session`, the PTY lifecycle |
 | `agent.rs` | provider control planes beside a PTY: Codex App Server observer, Antigravity per-launch statusLine + `/agy` route + opt-in hooks plugin commands, launch-policy/approval routing and public history calls |
-| `priority.rs` | everything a pane starts runs below the desktop (Settings › Launching): one Windows job object every spawner adopts its child into, so a switch reaches running trees; `setpriority` at launch on macOS (docs/sessions.md § Priority) |
+| `priority.rs` | everything a pane starts runs below the desktop (Settings › Launching): one Windows job object every spawner adopts its child into, so a switch reaches running trees; `setpriority` at launch on macOS (docs/sessions.md § Priority). Also each pane's own nested job, which closing the pane terminates and quitting ends by `KILL_ON_JOB_CLOSE` (§ Closing a pane) |
 | `telemetry.rs` | `write_instrument_settings`, `run_telemetry_server` (plus `/agent`, `/agy` and `/mcp` dispatch) + the `serve_telemetry` supervisor that re-binds it, `resolve_permission` |
 | `accounts.rs` | setup-token accounts (docs/accounts.md): store, list, check and forget a token by label through `platform::seal_secret`, and `token_for`, which only `spawn_claude` calls; no command returns a token |
 | `mcp.rs` | the Episko MCP server a Claude pane is launched with: the per-launch `--mcp-config` and its bearer token, the JSON-RPC handshake on the telemetry listener's `/mcp`, and `resolve_mcp`, which answers a held `tools/call` (docs/mcp.md) |
@@ -623,7 +623,8 @@ And the things that hold however the files are arranged:
   with no port to find it by; nine of them held 13 GB once. Each poll records every process under
   a pane by pid **and start time** (`seen_procs`), and one no live pane holds any more is shown
   under *Left behind*. A folder match only ever accuses a runtime, never an editor's process.
-  Closing a pane on Windows kills its tree first (`kill_session`). What a live pane runs is listed
+  Closing a pane ends its job on Windows, then anything a poll recorded under it that survived
+  (`end_pane`; docs/sessions.md § Closing a pane). What a live pane runs is listed
   too, with the agent's own MCP servers and every wrapper folded, or each pane is thirty rows.
 - **The header lists three sources on different rules, because it is for what is
   otherwise invisible.** An agent's background shell has no pane, no row, nothing on screen, so
