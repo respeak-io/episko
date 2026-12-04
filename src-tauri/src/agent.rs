@@ -1269,7 +1269,7 @@ fn start_codex(
         .spawn()
         .map_err(|e| format!("start Codex App Server: {e}"))?;
     // The app server, not the TUI, runs the agent's commands, so it is what must yield.
-    state.pane_priority.adopt(Some(child.id()));
+    state.pane_priority.adopt(session_id, Some(child.id()));
 
     let mut last_error = String::new();
     let mut socket = None;

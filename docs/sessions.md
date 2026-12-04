@@ -58,7 +58,8 @@ overnight fleet nobody is competing with).
   (Chromium sets its renderers' class; it is ignored). Because it is a job, the switch
   reaches running trees: off sets the class to normal, then drops the limit so programs
   may choose again. `BREAKAWAY_OK` stays set, since a program that asks to leave a job
-  fails to start without it. No `KILL_ON_JOB_CLOSE`: quitting kills nothing new.
+  fails to start without it. The priority job never kills on close; each pane's own job
+  does (below).
 - **macOS: `setpriority` to nice 10 at launch**, inherited by everything forked after.
   Only new sessions follow a change: raising a process back takes root, so lowering the
   running ones would be a switch with no way back.
@@ -66,6 +67,30 @@ overnight fleet nobody is competing with).
   even a `.cmd` shim takes milliseconds to start its target), Docker's VM, and system
   services a command calls into — `tasklist` and `wmic` are served by WMI's host.
 - The executed tests (`priority.rs`) spawn real processes and read the class back.
+
+## Closing a pane ends what it started (`end_pane` in `pty.rs`)
+
+Closing or shelving a pane ends **everything it started**, not just its process. The hard case
+is Windows, which kills no child with its parent: a dev script that exits leaves its
+`vite --watch` running with a ppid that names a dead process, so `taskkill /T` on the pane's
+root no longer reaches it (nine of these once held 13 GB).
+
+- **Windows: one job per pane**, nested inside the priority job (`PanePriority::adopt`
+  assigns the priority job first; assigned second, it would nest above the pane's). A job
+  holds a process however its parents died, so `TerminateJobObject` is the close. The Codex
+  App Server joins its session's job. The job outlives the pane's own exit and goes only when
+  the pane is closed, so a pane that ended on its own still takes its leftovers with it.
+- **Every OS, after a 1.5s grace**: whatever a poll recorded under the pane
+  (`external::recorded_under`, pid *and* start time, so a reused pid is never hit) and is
+  still alive is killed too. That covers macOS, where the pane's root gets the PTY's own
+  kill, and a Windows process that broke away from its job (`BREAKAWAY_OK` stays set).
+  What started and escaped between two polls (4s) is the gap left.
+- **Quitting** follows `cc-quit-kills` (Settings › Launching, on by default, `local`). On
+  Windows that is each pane job's `KILL_ON_JOB_CLOSE`, so the kernel ends them as Episko's
+  handles close, after a crash too; elsewhere `end_all_on_quit` runs on `RunEvent::Exit`.
+  Off, servers outlive Episko and the next start finds the ones in a known folder under
+  *Left behind*. A webview reload is not a quit and ends nothing.
+- **Sleep ends nothing and is not a leak**: every process is frozen and resumes as it was.
 
 ## A terminal beside the session (⌘T)
 

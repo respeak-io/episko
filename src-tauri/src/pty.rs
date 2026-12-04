@@ -177,7 +177,7 @@ pub(crate) fn spawn_claude(
     let killer = child.clone_killer();
     // Recorded so the session is still recognisable on disk after Claude rotates its id.
     let child_pid = child.process_id();
-    state.pane_priority.adopt(child_pid);
+    state.pane_priority.adopt(&session_id, child_pid);
     if let Some(p) = child_pid {
         state.owned_pids.lock().unwrap().insert(p);
     }
@@ -466,7 +466,7 @@ pub(crate) fn spawn_shell(
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
     let killer = child.clone_killer();
     let child_pid = child.process_id();
-    state.pane_priority.adopt(child_pid);
+    state.pane_priority.adopt(&session_id, child_pid);
     // Not added to owned_pids: not a claude process, so it cannot leak as "external".
     let scroll = Arc::new(Mutex::new(ScrollBuf::new()));
     let win32 = Arc::new(AtomicBool::new(false));
@@ -640,7 +640,7 @@ pub(crate) fn spawn_task(
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
     let killer = child.clone_killer();
     let child_pid = child.process_id();
-    state.pane_priority.adopt(child_pid);
+    state.pane_priority.adopt(&session_id, child_pid);
     let scroll = Arc::new(Mutex::new(ScrollBuf::new()));
     let win32 = Arc::new(AtomicBool::new(false));
     state.sessions.lock().unwrap().insert(
@@ -997,7 +997,7 @@ pub(crate) fn spawn_agent(
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
     let killer = child.clone_killer();
     let child_pid = child.process_id();
-    state.pane_priority.adopt(child_pid);
+    state.pane_priority.adopt(&session_id, child_pid);
     let scroll = Arc::new(Mutex::new(ScrollBuf::new()));
     let win32 = Arc::new(AtomicBool::new(false));
     state.sessions.lock().unwrap().insert(
@@ -1311,29 +1311,58 @@ pub(crate) fn resize_pty(
 }
 
 #[tauri::command]
-pub(crate) fn kill_session(state: State<AppState>, session_id: String) -> Result<(), String> {
+pub(crate) fn kill_session(app: AppHandle, state: State<AppState>, session_id: String) -> Result<(), String> {
     let killed = state.sessions.lock().unwrap().remove(&session_id);
-    if let Some(mut s) = killed {
+    if let Some(s) = &killed {
         log::info!("kill session · {session_id}");
         if let Some(p) = s.pid {
             state.owned_pids.lock().unwrap().remove(&p);
         }
-        // Windows kills no child with its parent, so the tree goes first, while the root still
-        // links it; off the main thread, since taskkill takes a beat (docs/stack.md).
-        #[cfg(windows)]
-        std::thread::spawn(move || {
-            if let Some(p) = s.pid {
-                crate::platform::kill_pid_tree(p);
-            }
-            let _ = s.killer.kill();
-        });
-        #[cfg(not(windows))]
-        let _ = s.killer.kill();
         agent::stop_runtime(&state, &session_id);
         crate::mcp::forget_session(&state, &session_id);
         crate::protocol::forget_session(&state, &session_id);
     }
+    // Also after the pane exited on its own: what it started may not have. Off the main
+    // thread, since taskkill and the process snapshot each take a beat.
+    std::thread::spawn(move || end_pane(&app.state::<AppState>(), &session_id, killed));
     Ok(())
+}
+
+/// Everything a pane started, ended (docs/sessions.md § Closing a pane): its job on Windows,
+/// else its process tree, then after a grace whatever a poll recorded under it and survived,
+/// which is a child whose parent died first, or one that broke away from the job.
+fn end_pane(state: &AppState, session_id: &str, session: Option<Session>) {
+    let jobbed = state.pane_priority.end_pane(session_id);
+    if let Some(mut s) = session {
+        // Windows kills no child with its parent, so without a job the tree goes first.
+        #[cfg(windows)]
+        if !jobbed {
+            if let Some(p) = s.pid {
+                crate::platform::kill_pid_tree(p);
+            }
+        }
+        let _ = s.killer.kill();
+    }
+    let _ = jobbed;
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    for pid in crate::external::recorded_under(state, Some(session_id)) {
+        log::info!("kill session · {session_id} · survivor pid {pid}");
+        crate::platform::kill_pid_tree(pid);
+    }
+}
+
+/// Quitting with Settings › Launching's switch on. Windows needs nothing here: every pane's
+/// job carries `KILL_ON_JOB_CLOSE`, so the kernel ends them as Episko's handles close.
+pub(crate) fn end_all_on_quit(state: &AppState) {
+    if cfg!(windows) || !state.pane_priority.quit_kills() {
+        return;
+    }
+    for (_, mut s) in state.sessions.lock().unwrap().drain() {
+        let _ = s.killer.kill();
+    }
+    for pid in crate::external::recorded_under(state, None) {
+        crate::platform::kill_pid_tree(pid);
+    }
 }
 
 #[derive(serde::Serialize)]

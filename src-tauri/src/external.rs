@@ -302,6 +302,22 @@ fn track_left(table: &ProcTable, roster: &[(String, u32)], seen: &mut HashMap<u3
     tops
 }
 
+/// Pids a poll recorded under pane `session` (every pane for None) that are still that very
+/// process: what survives once its tree and its job have been ended (docs/sessions.md).
+pub(crate) fn recorded_under(state: &AppState, session: Option<&str>) -> Vec<u32> {
+    let table = ProcTable::snapshot();
+    let us = std::process::id();
+    let seen = state.seen_procs.lock().unwrap();
+    seen.iter()
+        .filter(|(pid, s)| {
+            session.is_none_or(|id| s.session_id == id)
+                && **pid != us
+                && table.started.get(pid).is_some_and(|&t| t == s.started)
+        })
+        .map(|(pid, _)| *pid)
+        .collect()
+}
+
 /// The servers popover's one poll (docs/stack.md): the ports panes listen on, what each pane
 /// runs, and what panes left running, all off one process snapshot. `async` keeps its ~100ms
 /// on Windows off the main thread, which is the one that moves and paints the window.

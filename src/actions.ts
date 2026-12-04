@@ -41,7 +41,7 @@ import {
   setShelvedInTree as setShelvedInTreeState,
   setCopyChord as setCopyChordState,
   closeAskIdle, setCloseAskIdle as setCloseAskIdleState,
-  paneLow, setPaneLow as setPaneLowState,
+  paneLow, setPaneLow as setPaneLowState, quitKills, setQuitKills as setQuitKillsState,
   outlinePrefs, setOutlinePrefs as setOutlinePrefsState,
   mdPrefs, setMdPrefs as setMdPrefsState,
   termScrollback, setTermScrollback as setTermScrollbackState,
@@ -328,6 +328,18 @@ export function setPaneLow(on: boolean) {
 /** The backend boots lowered; boot and every change tell it what the setting says. */
 export function syncPanePriority() {
   invoke("set_pane_priority", { low: paneLow }).catch((e) => dlog("warn", `pane priority: ${e}`));
+}
+
+export function setQuitKills(on: boolean) {
+  setQuitKillsState(on);
+  localStorage.setItem("cc-quit-kills", on ? "1" : "0");
+  syncQuitKills();
+  renderSettings();
+}
+
+/** The backend boots killing on quit; boot and every change tell it what the setting says. */
+export function syncQuitKills() {
+  invoke("set_quit_kills", { on: quitKills }).catch((e) => dlog("warn", `quit kills: ${e}`));
 }
 
 export function setCloseAskIdle(on: boolean) {
