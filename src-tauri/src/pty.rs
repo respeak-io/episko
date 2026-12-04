@@ -894,16 +894,21 @@ pub(crate) fn list_agents() -> Vec<AgentInfo> {
     let providers = provider_manifest();
     AGENTS
         .iter()
-        .map(|a| AgentInfo {
-            id: a.id,
-            label: a.label,
-            mark: a.mark,
-            bin: a.bin,
-            path: resolve_cli(a.bin),
-            capabilities: providers
+        .map(|a| {
+            let path = resolve_cli(a.bin);
+            let mut capabilities = providers
                 .get(a.id)
                 .map(|p| p.capabilities.clone())
-                .unwrap_or_default(),
+                .unwrap_or_default();
+            crate::agent::adjust_capabilities(a.id, path.as_deref(), &mut capabilities);
+            AgentInfo {
+                id: a.id,
+                label: a.label,
+                mark: a.mark,
+                bin: a.bin,
+                path,
+                capabilities,
+            }
         })
         .collect()
 }

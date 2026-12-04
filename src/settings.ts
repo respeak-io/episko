@@ -15,7 +15,7 @@ import {
 import { agentLogo } from "./providers/logos";
 import {
   allAgents, attnPrefs, autoFetchPrefs, availEngines, defaultAgentDef, engineDef, footPrefs,
-  motionPrefs,
+  installedAgents, motionPrefs,
   keyPrefs, missingAgents,
   mdPrefs, outlinePrefs, peekPrefs, permissionModeFor, revivePrefs, sessions, termScrollback, titlePrefs, vitalsPrefs,
   setTermFontSize, TERM_FONT_DEFAULT,
@@ -69,7 +69,7 @@ import { isDone, parseTourState, pickerChapters, TOUR_KEY } from "./tour";
 import { costPopHtml, ioPopHtml, usageRow } from "./usageview";
 import { enginePopHtml, popGoHtml, shortPopHtml } from "./footerview";
 import { acctReading, accountName, loginAcct, TOKEN_ID, type Forecast } from "./rl";
-import { providerAdapter, providerPermissionMode } from "./providers";
+import { installedPluginProviders, providerAdapter, providerPermissionMode } from "./providers";
 import { ask } from "./confirm";
 import {
   activity as syncActivity, devices as syncDevices, excluded as syncExcluded, health as syncHealthNow, invite as syncInvite,
@@ -162,6 +162,8 @@ export interface SettingsHost {
   removeMaintToken: (kind: string, host: string) => Promise<void>;
   // Keeps the choice and checks at once (./update), so a switch is offered from here.
   setUpdateChannel: (c: Channel) => void;
+  // Re-probe the agent catalogue after installing/removing a provider plugin so capabilities update.
+  refreshAgents: () => Promise<void>;
 }
 // Computed rather than fixed: with one agent installed, the useful half is that others
 // exist and where to look for them.
@@ -214,6 +216,7 @@ let host: SettingsHost = {
   listMaintTokens: () => Promise.resolve([]), addMaintToken: () => Promise.resolve(false), checkMaintToken: () => Promise.resolve(),
   removeMaintToken: () => Promise.resolve(),
   setUpdateChannel: () => {},
+  refreshAgents: () => Promise.resolve(),
 };
 export function setSettingsHost(h: SettingsHost) { host = h; }
 
@@ -245,7 +248,7 @@ type SetShape =
   // peek, sound, attn, revive, keys and title are each one control with a panel under it:
   // they are one decision, and the panel folds behind its summary.
   | { kind: "peek" } | { kind: "sound" } | { kind: "keys" } | { kind: "attn" } | { kind: "revive" } | { kind: "title" }
-  | { kind: "toggle"; set: string; on: () => boolean; preview?: () => string; cadence?: SetCadence }
+  | { kind: "toggle"; set: string; on: () => boolean; preview?: () => string; cadence?: SetCadence; disabled?: () => boolean; note?: () => string }
   // Prose with no control under it: a rule governing the group below.
   | { kind: "note"; hint: string }
   | { kind: "guide" }
@@ -539,6 +542,7 @@ const SET_TABS: SetTab[] = [
         dim: () => termEngine !== "embedded",
         on: () => agentTools, elsewhere: () => overriders(projPrefs, "tools"),
         isDefault: () => !agentTools, reset: () => host.setAgentTools(false) },
+      ...providerPluginControls(),
       { kind: "toggle", set: "panelow", key: "cc-pane-priority", label: "Run sessions below your other apps",
         hint: "What agents, tasks and shells start gives way to the apps you are using, so a fleet running its tests at once cannot freeze the machine.",
         more: "They still get every core nothing else wants, so on an idle machine nothing runs slower; only while you work alongside them do builds and tests wait their turn. On Windows a change reaches sessions already running; on macOS it applies to the next one started, since only an administrator can raise a process back. A Docker container or a system service a command talks to keeps its own priority.",
@@ -876,7 +880,7 @@ const LIT_MS = 3200;                    // styles.css's `set-lit`
 
 export function settingsOpen() { return $("setDlg").classList.contains("show"); }
 export function openSettings() {
-  $("scrim").classList.add("show"); $("setDlg").classList.add("show"); refreshAccess(); renderSettings();
+  $("scrim").classList.add("show"); $("setDlg").classList.add("show"); refreshAccess(); refreshProviderPlugins(); renderSettings();
   void host.listClaudeTokens(); // a token added by hand since shows up without a restart
   void host.listMaintTokens();
   $("setQ").focus(); // typing filters at once
@@ -1677,11 +1681,13 @@ function renderSetControl(c: SetControl, hit: SearchHit | null, words: string[])
     case "toggle": {
       const on = c.on();
       const cad = c.cadence;
+      const disabled = c.disabled?.() ?? false;
       ctl = (c.preview ? fold(c.previewLabel ?? "preview") : "")
-        + `<button class="sw${on ? " on" : ""}" data-set="${c.set}" data-val="${on ? "0" : "1"}" role="switch" aria-checked="${on}"></button>`
+        + `<button class="sw${on ? " on" : ""}" data-set="${c.set}" data-val="${on ? "0" : "1"}" role="switch" aria-checked="${on}"${disabled ? " disabled" : ""}></button>`
         // Dimmed rather than disabled while the switch is off: the stored choice is still there.
         + (cad ? `<span class="set-cad${on ? "" : " off"}"><span class="set-cadl">${esc(cad.label)}</span>`
           + `${segInline({ set: cad.set, label: `${c.label} · ${cad.label}` }, cad.segs(), cad.active())}</span>` : "");
+      if (c.note) note = c.note();
       if (c.preview && open) panel = c.preview();
       break;
     }
@@ -1800,6 +1806,65 @@ let scanning = false;
 export function refreshAccess() {
   if (!IS_MAC) return;
   void host.fullDiskAccess().then((ok) => { fdaHeld = ok; renderSettings(); });
+}
+
+interface PluginRowState { installed: boolean | null; busy: boolean; verb: string; err: string | null }
+const pluginStates = new Map<string, PluginRowState>();
+const pluginState = (id: string): PluginRowState => {
+  let st = pluginStates.get(id);
+  if (!st) pluginStates.set(id, st = { installed: null, busy: false, verb: "", err: null });
+  return st;
+};
+
+function refreshProviderPlugins() {
+  for (const p of installedPluginProviders(installedAgents())) {
+    const st = pluginState(p.id);
+    if (st.busy) continue;
+    // A toggle started meanwhile owns the row; this answer predates it.
+    void p.plugin.status()
+      .then((on) => { if (!st.busy) { st.installed = on; st.err = null; } })
+      .catch((e) => { if (!st.busy) st.err = String(e); })
+      .finally(() => { if (settingsOpen()) renderSettings(); });
+  }
+}
+
+function providerPluginControls(): SetControl[] {
+  return installedPluginProviders(installedAgents()).map((p): SetControl => {
+    const st = pluginState(p.id);
+    return {
+      kind: "toggle", id: `plugin:${p.id}`, set: `plugin:${p.id}`,
+      label: p.plugin.label, hint: p.plugin.hint, more: p.plugin.more, aliases: p.plugin.aliases,
+      on: () => st.installed === true,
+      disabled: () => st.busy || (st.installed === null && !st.err),
+      note: () => st.busy ? st.verb : st.err ? st.err : st.installed === null ? "Checking\u2026" : "",
+    };
+  });
+}
+
+function toggleProviderPlugin(id: string, want: boolean) {
+  const adapter = providerAdapter(id);
+  if (!adapter?.plugin) return;
+  const st = pluginState(id);
+  if (st.busy) return;
+  st.busy = true; st.verb = want ? "Installing\u2026" : "Removing\u2026"; st.err = null;
+  renderSettings();
+  const op = want ? adapter.plugin.install() : adapter.plugin.uninstall();
+  void op
+    .then(async () => {
+      st.installed = want;
+      await host.refreshAgents();
+      toast(want
+        ? `${adapter.plugin!.label} installed — new sessions will report tools and files`
+        : `${adapter.plugin!.label} removed`);
+    })
+    .catch((e) => {
+      st.err = String(e);
+      toast(String(e));
+    })
+    .finally(() => {
+      st.busy = false; st.verb = "";
+      if (settingsOpen()) renderSettings();
+    });
 }
 
 function fdaPreview(): string {
@@ -1997,6 +2062,7 @@ function applySetting(set: string, val: string) {
   else if (set === "maintpub") setMaintPublic(val, !maintPrefs.public.includes(val));
   else if (set === "maintread") setMaintOff(maintPrefs.off.includes(val) ? maintPrefs.off.filter((x) => x !== val) : [...maintPrefs.off, val]);
   else if (set === "mainthost") setMaintHost(val, !maintPrefs.hosts.includes(val));
+  else if (set.startsWith("plugin:")) { toggleProviderPlugin(set.slice("plugin:".length), val === "1"); return; }
   else if (set === "fetch:on") host.setAutoFetchPrefs({ ...autoFetchPrefs, enabled: val === "1" });
   else if (set === "fetch:every") host.setAutoFetchPrefs({ ...autoFetchPrefs, everyMs: +val });
   else if (set === "perf:vitals") host.setVitalsPrefs({ ...vitalsPrefs, enabled: val === "1" });

@@ -1646,6 +1646,8 @@ select.in-ctl { cursor: pointer; }
 .wt-chip { cursor: pointer; }
 .wt-chip:hover { border-color: var(--hair-strong); color: var(--text); }
 .wt-chip.spin { color: var(--accent-ink); border-color: var(--accent-line); }
+.wt-agent.on { color: var(--accent-ink); border-color: var(--accent-line); }
+.wt-agent .ic { --ic: 10px; opacity: .7; }
 
 .wt-q { flex: none; display: flex; align-items: center; gap: 9px; padding: 0 14px; height: 44px; border-bottom: 1px solid var(--hair); }
 .wt-caret { flex: none; display: flex; color: var(--accent); --ic: 14px; }
