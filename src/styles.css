@@ -2962,6 +2962,8 @@ select.in-ctl { cursor: pointer; }
 /* the Maintenance setup sheet (./maintsetupview): the send sheet's rows and foot */
 .cfm.mts { width: min(700px, 94vw); }
 .mts .cfm-body { max-height: 74vh; }
+/* The body is a flex column that scrolls; anything clipping its own overflow would shrink to nothing in a short window. */
+.mts-peek, .mts-wall { flex-shrink: 0; }
 /* a sneak preview: the board's own card, inert, shrunk and faded at its foot */
 .mts-peek { position: relative; margin: 6px 0 10px; padding: 22px 10px 0; border-radius: 10px; overflow: hidden; pointer-events: none; user-select: none;
   background: radial-gradient(120% 90% at 50% 0%, var(--accent-wash), transparent 70%), var(--surface); border: 1px solid var(--hair); }
