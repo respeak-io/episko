@@ -225,8 +225,8 @@ pub(crate) struct LeftBehind {
     procs: Vec<ProcInfo>,
 }
 
-/// Everything running under one live pane, its own root process left out. `started` is the
-/// root's, so the frontend can tell what the agent launched with itself from what came later.
+/// Everything running under one live pane: `procs` its descendants, `root` the pane's own process.
+/// `started` is the root's, so the frontend can tell what the agent launched with itself from what came later.
 #[derive(serde::Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PaneProcs {
@@ -321,8 +321,16 @@ pub(crate) fn process_poll(state: State<AppState>, roots: Vec<String>) -> ProcPo
     let table = ProcTable::snapshot();
     let ports = session_ports(&state, &roster, &table);
     let (panes, left) = pane_procs(&state, &roster, &table, &roots);
-    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-    ProcPoll { ports, panes, left, cores }
+    ProcPoll { ports, panes, left, cores: logical_cpus() }
+}
+
+/// The machine's logical CPUs, read once: `available_parallelism` would follow affinity and cgroups.
+fn logical_cpus() -> usize {
+    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *N.get_or_init(|| {
+        use sysinfo::{CpuRefreshKind, RefreshKind, System};
+        System::new_with_specifics(RefreshKind::nothing().with_cpu(CpuRefreshKind::nothing())).cpus().len().max(1)
+    })
 }
 
 /// `KERN_PROCARGS2`'s argv: argc, the exec path and its padding, then exactly argc strings.

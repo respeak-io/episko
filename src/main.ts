@@ -573,6 +573,7 @@ listen<{ sessionId: string; code: number }>("pty-exit", (e) => {
   if (isClaude(s)) void syncMemory(); // a session's last memories are written by now
   const code = e.payload.code;
   s.attention = null;
+  s.ptyExited = true;
   delete s.procs; // the tree is gone; the next poll would say so up to 4s late
   if (s.kind === "task") {
     // The exit code is the phase: that is what gives tasks glyphs, badge and tray for free.

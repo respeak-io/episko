@@ -793,6 +793,12 @@ describe("splitLaunch", () => {
   it("calls everything under a shell later work: only an agent launches helpers with itself", () => {
     expect(splitLaunch(PANE, false).launch).toEqual([]);
   });
+  it("still folds the MCP servers when the OS gave the root no start time", () => {
+    const { launch, later } = splitLaunch({ ...PANE, started: 0 }, true);
+    expect(launch.map((p) => p.pid)).toEqual([10, 11, 12, 13]);
+    expect(later.map((p) => p.pid)).toEqual([20, 21]);
+    expect(paneLoad({ ...PANE, started: 0, procs: MCP }, true, 8)).toBeNull();
+  });
 });
 
 describe("procRows", () => {
@@ -836,8 +842,15 @@ describe("procRows", () => {
 });
 
 describe("branchLabels and nameList", () => {
-  it("names each branch by its biggest worker, biggest branch first", () => {
-    expect(branchLabels([...MCP, ...DEV])).toEqual(["vite --port 5173", "@sentry/mcp-server"]);
+  it("names each branch by its topmost worker, oldest branch first", () => {
+    expect(branchLabels([...MCP, ...DEV])).toEqual(["@sentry/mcp-server", "vite --port 5173"]);
+  });
+  it("reads the same when memory moves, since the sidebar's guarded markup carries it", () => {
+    const vite2 = proc(22, "node.exe", ["node", "E:/app/node_modules/vite/bin/vite.js", "build", "--watch"], 9e6, 20, 2202);
+    const a = [...MCP, ...DEV, vite2];
+    const b = a.map((p) => ({ ...p, mem: p.pid === 22 ? 9e9 : p.pid === 13 ? 1 : p.mem }));
+    expect(branchLabels(b)).toEqual(branchLabels(a));
+    expect(nameList(branchLabels(b), 3)).toBe("@sentry/mcp-server and vite --port 5173");
   });
   it("drops a branch of wrappers alone", () => {
     expect(branchLabels([proc(1, "cmd.exe", ["cmd"]), proc(2, "conhost.exe", [], 1, 1)])).toEqual([]);
@@ -897,5 +910,8 @@ describe("procStat", () => {
   it("says how long it has run, what it burns of the machine and what it holds", () => {
     const p = proc(1, "node.exe", [], 512 * 1048576, null, 1000, 50);
     expect(procStat(p, 4, 1000 * 1000 + 125_000)).toBe("2m 05s · 13% · 512 MiB");
+  });
+  it("says no runtime for a process the OS gave no start time, rather than 56 years", () => {
+    expect(procStat(proc(1, "node.exe", [], 512 * 1048576, null, 0, 50), 4, Date.now())).toBe("13% · 512 MiB");
   });
 });

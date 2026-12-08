@@ -94,11 +94,17 @@ so the session's own row and inspector say what it runs without opening the popo
 
 - **The sidebar chip** (`sload`) appears only while the pane runs work (`paneLoad`: the same
   `splitLaunch` as above, so an agent's MCP servers never light it) and reads `2 · 14%`:
-  processes doing work, and their CPU as a share of the whole machine, as Task Manager and
-  Activity Monitor total it. Its tooltip names them.
+  processes doing work, and their CPU as a share of the whole machine, as Task Manager shows it.
+  Each process's figure is a percent of one core (Activity Monitor's column), so the chip sums
+  them and divides by the logical CPUs, sysinfo's count read once (`logical_cpus`), since
+  `available_parallelism` follows affinity and cgroups. Its tooltip names the branches oldest
+  first, each after its topmost worker (`branchLabels`). It sits in guarded markup, so an order
+  by memory would rewrite the row on every poll.
 - **The Processes card** in the inspector (agent, shell and task panes) lists the session's own
   process, the work as a tree with wrappers hidden, each with a ✕ (`killProc`, the popover's
-  own kill, confirm included), and the MCP servers as one line.
+  own kill, confirm included), and the MCP servers as one line. A process the OS gave no start
+  time (ProcTable's 0) shows no runtime, and an agent whose own process has none dates its launch
+  from its earliest non-shell branch, so its MCP servers still fold.
 - **Every figure is patched, never painted.** CPU, memory and runtime move every poll, and both
   surfaces sit behind an `innerHTML` guard that would otherwise reassign every 4s and drop the
   click under the pointer. The markup holds names and empty `data-sload`/`data-pstat`/`data-psum`
@@ -113,9 +119,10 @@ so the session's own row and inspector say what it runs without opening the popo
 - **Each poll reads a fresh `System`** holding only the processes it wants, and `proc_cpu` is
   rebuilt from exactly those, so nothing that exited keeps an entry, or on Windows an open
   process handle. Two polls under 500ms apart keep the last figure, since a few clock ticks are noise.
-- **A pane that exited shows no tree.** pty-exit drops `Sess.procs` at once, and `isExited`
-  gates the row, the inspector and the popover's pane rows, since the next poll is up to four
-  seconds away and every one of them carries a ✕.
+- **A pane that exited shows no tree.** pty-exit drops `Sess.procs` at once and sets
+  `Sess.ptyExited`, and `ptyGone` gates the row, the inspector and the popover's pane rows, since
+  the next poll is up to four seconds away and every one of them carries a ✕. `isExited` cannot
+  do this: SessionEnd marks a Claude pane `ended` on `/clear` and `/compact` while its REPL runs on.
 
 ## Toasts
 

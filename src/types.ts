@@ -250,6 +250,7 @@ export const paneDir = (s: Sess) => (s.kind === "task" ? s.run?.root || s.workdi
 // Nothing behind an exited pane can change (pollers skip it, the quit guard ignores it); a task's
 // exit sets done/error, so its exit code decides.
 export const isExited = (s: Sess) => (s.kind === "task" ? s.run?.exitCode != null : s.phase === "ended");
+export const ptyGone = (s: Sess) => !!s.ptyExited || (s.kind === "task" && s.run?.exitCode != null); // not isExited: /clear "ends" a REPL
 // Whether work is in flight, asked before switching the folder's branch. shell: never. task: while it
 // runs. integrated agent: mid-turn or holding a permission. terminal-only agent: never, since nothing
 // could report it idle again, and a checkout that can never be switched is the worse failure.
@@ -436,6 +437,7 @@ export interface Sess {
   files: FileTouch[]; tally: Record<string, number>;
   servers: BgServer[]; // background shells still up, from PostToolUse; display-only like files
   procs?: { pane: PaneProcs; cores: number }; // what the pane runs, as of the servers poll (every 4s)
+  ptyExited?: boolean; // set by pty-exit alone; SessionEnd's "ended" also fires on /clear (`ptyGone`)
   kind: SessKind; external: boolean; term?: Terminal; fit?: FitAddon; gl?: WebglAddon; pane: HTMLElement;
   // ./terminal's; xterm disposes an entry when its line scrolls out, so a jump expires here.
   promptMarks?: Map<string, IMarker>;

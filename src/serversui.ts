@@ -15,7 +15,7 @@ import {
   markKilled, memOf, nameList, newlyLeft, portOf, procLabel, procRows, reconcilePorts, servingUrls, shownServers,
   splitLaunch, usefulPort, type BgRead, type LeftBehind, type PaneProcs, type ProcInfo, type ProcPoll, type SessionPort,
 } from "./servers";
-import { isAgent, isClaude, isExited, type BgServer, type Sess } from "./types";
+import { isAgent, isClaude, isExited, ptyGone, type BgServer, type Sess } from "./types";
 import { buildStacks, stackTally, type Checkout, type Container, type PaneIn, type Stack, type StackCfg } from "./stack";
 import { stackHtml } from "./stackview";
 import { icon, type IconName } from "./svgicons";
@@ -72,7 +72,7 @@ function paneRows(): Row[] {
   const out: Row[] = [];
   for (const t of paneTrees) {
     const s = sessions.get(t.sessionId);
-    if (!s || isExited(s)) continue; // the poll that drops it is up to 4s away
+    if (!s || ptyGone(s)) continue; // the poll that drops it is up to 4s away
     const { later } = paneSplit(t);
     const busy = hasWork(later);
     if (!busy && !(showQuiet && hasWork(t.procs))) continue;
@@ -82,7 +82,7 @@ function paneRows(): Row[] {
   return out;
 }
 
-const livePane = (id: string) => { const s = sessions.get(id); return !!s && !isExited(s); };
+const livePane = (id: string) => { const s = sessions.get(id); return !!s && !ptyGone(s); };
 const quietPanes = () => paneTrees.filter((t) => livePane(t.sessionId) && !hasWork(paneSplit(t).later) && hasWork(t.procs));
 
 function taskRows(): Row[] {
@@ -619,7 +619,7 @@ async function refreshProcs(): Promise<boolean> {
   const byPane = new Map(got.panes.map((t) => [t.sessionId, t]));
   for (const s2 of sessions.values()) {
     const t = byPane.get(s2.id);
-    if (t && !isExited(s2)) s2.procs = { pane: t, cores: got.cores || 1 };
+    if (t && !ptyGone(s2)) s2.procs = { pane: t, cores: got.cores || 1 };
     else delete s2.procs;
   }
   for (const g of newlyLeft(leftTrees, leftTold)) announceLeft(g);
