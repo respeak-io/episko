@@ -29,10 +29,6 @@
 <style>
 /* sync and handoff: a story in five panels, each a small dark piece of the app */
 main>section{border-top:1px solid var(--rule)}
-main>section.hero{border-top:0;padding-block:44px 80px}
-.lede{margin:16px 0 0;max-width:34em;font-size:19px;color:var(--muted)}
-.hero .ctas{margin-top:26px;align-items:center}
-.hero .fine{margin-left:6px}
 
 .row{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:56px;align-items:center}
 .row.flip{grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr)}
@@ -84,7 +80,7 @@ main>section.hero{border-top:0;padding-block:44px 80px}
 .priv{padding:10px 12px;border-radius:6px;background:rgba(251,111,146,.07);box-shadow:inset 3px 0 0 var(--at);font-family:var(--f-body);font-size:13px;line-height:1.45}
 
 /* hero: a session walks from one machine to the other */
-.duo{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,190px) minmax(0,1fr);align-items:center;gap:0;margin:44px 0 0}
+.duo{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,190px) minmax(0,1fr);align-items:center;gap:0;margin:0}
 .win{padding:0 0 10px}
 .wbar{display:flex;align-items:center;gap:7px;padding:10px 14px;border-bottom:1px solid var(--a-ln);color:var(--a-mu);font-size:12px}
 .wbar i{width:10px;height:10px;border-radius:50%;background:#3a3446}
@@ -193,6 +189,20 @@ main>section.hero{border-top:0;padding-block:44px 80px}
 .close .ctas{justify-content:center;margin-top:28px}
 .close .fine{margin-top:18px}
 .close .fine a{color:var(--ink)}
+/* header scene: settings travel laptop → your server → studio, then a session walks the same way */
+.sc-sy .p1{--dx:47;--dy:2}.sc-sy .p2{--dx:45;--dy:-4}
+@media (prefers-reduced-motion:no-preference){
+  .sc-sy .led{animation:blink 1.2s steps(1) infinite}
+  .sc-sy .p1{animation:sy-a1 2.6s ease-in-out infinite}
+  .sc-sy .p2{animation:sy-a1 2.6s ease-in-out 1.3s infinite}
+  .sc-sy .wk{animation:sy-walk 10s linear infinite}
+  .sc-sy .wk svg{animation:ph-bob .32s steps(2) infinite}
+  .sc-sy .came{animation:sy-came 10s steps(1) infinite}
+}
+@keyframes blink{50%{opacity:.2}}
+@keyframes sy-a1{0%{opacity:0;translate:0 0}8%{opacity:1}50%{translate:calc(var(--dx) * var(--u) * .5) calc((var(--dy) + 12) * var(--u) * -1)}92%{opacity:1}100%{opacity:0;translate:calc(var(--dx) * var(--u)) calc(var(--dy) * var(--u) * -1)}}
+@keyframes sy-walk{0%,30%{opacity:0;translate:calc(-77 * var(--u)) calc(-9 * var(--u));scale:.2}33%{opacity:1;translate:calc(-77 * var(--u)) calc(-11 * var(--u));scale:1}36%{translate:calc(-74 * var(--u)) 0}82%,92%{opacity:1;translate:0 0;scale:1}97%,100%{opacity:0;translate:0 0}}
+@keyframes sy-came{0%,82%{opacity:0}82.5%,97%{opacity:1}97.5%,100%{opacity:0}}
 </style>
 </head>
 <body>
@@ -215,15 +225,34 @@ main>section.hero{border-top:0;padding-block:44px 80px}
 </header>
 
 <main>
-  <section class="hero">
-    <div class="wrap">
-      <p class="kicker"><span class="gk" lang="grc">κοινωνία</span><span>koinōnia · the sharing</span></p>
-      <h1>Pick up on the other machine where you left off.</h1>
-      <p class="lede">Run a small sync server of your own, and your settings, spend and projects follow you between machines. A Claude session can go to another machine or a teammate, with a brief and its code.</p>
-      <div class="ctas">
-        <a class="btn btn-solid" href="/#gather">Download Episko</a>
-        <a class="btn btn-line" href="https://github.com/respeak-io/episko/tree/main/episko-server">The sync server</a>
+  <section class="phead">
+    <div class="ph-sky" aria-hidden="true"><i class="ph-star" style="left:8%;top:22%"></i><i class="ph-star" style="left:21%;top:10%"></i><i class="ph-star" style="left:37%;top:30%"></i><i class="ph-star" style="left:52%;top:14%"></i><i class="ph-star" style="left:66%;top:34%"></i><i class="ph-star" style="left:79%;top:8%"></i><i class="ph-star" style="left:91%;top:26%"></i><i class="ph-orb"></i></div>
+    <div class="ph-hills" data-seed="9"></div>
+    <div class="ph-ground"></div>
+    <div class="wrap ph-in">
+      <div class="ph-words">
+        <ol class="crumbs"><li><a href="/">Episko</a></li><li><a href="/#features">Features</a></li><li aria-current="page">Sync and handoff</li></ol>
+        <p class="kicker"><span class="gk" lang="grc">κοινωνία</span><span>koinōnia · the sharing</span></p>
+        <h1>Pick up on the other machine where you left off.</h1>
+        <p class="lede">Run a small <a href="https://github.com/respeak-io/episko/tree/main/episko-server">sync server</a> of your own, and your settings, spend and projects follow you between machines. A Claude session can go to another machine or a teammate, with a brief and its code.</p>
       </div>
+      <div class="scene sc-sy" aria-hidden="true">
+        <span class="sp" data-sp="flower" style="--x:30"></span><span class="sp" data-sp="flower" style="--x:76"></span><span class="sp" data-sp="flower" style="--x:86"></span>
+        <span class="sp" data-sp="laptop" style="--x:4"></span>
+        <i class="px" style="--x:8;--y:6;--pw:6;--ph:1;--c:#a78bfa"></i><i class="px" style="--x:8;--y:4;--pw:8;--ph:1;--c:#6d6a78"></i>
+        <span class="sp" data-sp="server" style="--x:55"></span><i class="px led" style="--x:61;--y:7;--pw:1;--ph:1;--c:#f6c34a"></i>
+        <span class="sp" data-sp="monitor" style="--x:96"></span>
+        <i class="px" style="--x:99;--y:10;--pw:9;--ph:1;--c:#6d6a78"></i><i class="px" style="--x:99;--y:8;--pw:12;--ph:1;--c:#6d6a78"></i>
+        <i class="px came" style="--x:99;--y:5;--pw:7;--ph:1;--c:#a78bfa"></i>
+        <i class="px fly p1" style="--x:12;--y:10;--pw:2;--ph:2;--c:var(--accent)"></i>
+        <i class="px fly p2" style="--x:59;--y:12;--pw:2;--ph:2;--c:var(--accent)"></i>
+        <span class="sp wk" data-sp="agent" style="--x:83"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="show">
+    <div class="wrap">
 
       <figure class="duo" id="duo" aria-label="Illustration: a session on the MacBook is sent through your sync server and picked up on the Studio">
         <div class="app win" aria-hidden="true">

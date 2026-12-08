@@ -22,13 +22,9 @@
 <style>
 /* page sections */
 main section{border-top:1px solid var(--rule)}
-main section.hero{border-top:0;padding-top:56px}
-.lede{color:var(--muted);font-size:19px;margin:16px 0 0;max-width:34em}
-.hero h1{margin-top:18px}
-.hero .ctas{margin-top:28px}
 
 /* screenshots, framed as the landing page frames them */
-.board{margin:52px 0 0;position:relative}
+.board{margin:0;position:relative}
 .frame{display:block;border-radius:10px;overflow:hidden;background:#0c0b11;border:1px solid var(--rule);
   box-shadow:0 30px 60px -30px rgba(0,0,0,.55);transform:rotate(.5deg);transition:transform .6s cubic-bezier(.2,.7,.2,1)}
 .frame img{display:block;width:100%;height:auto}
@@ -155,6 +151,28 @@ main section.hero{border-top:0;padding-top:56px}
 .end .ctas{justify-content:center;margin-top:28px}
 
 @media (prefers-reduced-motion:reduce){.frame{transition:none;transform:none!important}}
+/* header scene: a fence breaks, its row on the board goes red, an agent walks over and mends it */
+.sc-mt .brk,.sc-mt .bad,.sc-mt .spark{opacity:0}
+@media (prefers-reduced-motion:no-preference){
+  .sc-mt .brk{animation:mt-brk 10s steps(1) infinite}
+  .sc-mt .fix{animation:mt-fix 10s steps(1) infinite}
+  .sc-mt .bad{animation:mt-bad 10s ease-out infinite}
+  .sc-mt .ok{animation:mt-ok 10s ease-out infinite}
+  .sc-mt .r1{animation:mt-row 10s steps(1) infinite}
+  .sc-mt .wk{animation:mt-walk 10s linear infinite}
+  .sc-mt .wk svg{animation:mt-step 10s linear infinite}
+  .sc-mt .k1{animation:mt-spark 10s steps(1) infinite}
+  .sc-mt .k2{animation:mt-spark 10s steps(1) -.25s infinite}
+}
+@keyframes mt-brk{0%,55%{opacity:1}55.5%,97%{opacity:0}97.5%,100%{opacity:1}}
+@keyframes mt-fix{0%,55%{opacity:0}55.5%,97%{opacity:1}97.5%,100%{opacity:0}}
+@keyframes mt-bad{0%{opacity:1;translate:0 0}55%{opacity:1}55.5%,97%{opacity:0;translate:0 0}97.5%{opacity:0;translate:0 calc(2 * var(--u))}100%{opacity:1;translate:0 0}}
+@keyframes mt-ok{0%,55%{opacity:0;translate:0 calc(2 * var(--u))}57%{opacity:1;translate:0 0}80%{opacity:1}84%,100%{opacity:0}}
+@keyframes mt-row{0%,55%{background:var(--st-err)}55.5%,97%{background:var(--st-done)}97.5%,100%{background:var(--st-err)}}
+@keyframes mt-walk{0%,8%{translate:calc(52 * var(--u)) 0}32%,74%{translate:0 0}96%,100%{translate:calc(52 * var(--u)) 0}}
+@keyframes mt-step{0%,8%{transform:none}9%,11%,13%,15%,17%,19%,21%,23%,25%,27%,29%,31%,75%,77%,79%,81%,83%,85%,87%,89%,91%,93%,95%{transform:translateY(calc(-.5 * var(--u)))}10%,12%,14%,16%,18%,20%,22%,24%,26%,28%,30%,32%,76%,78%,80%,82%,84%,86%,88%,90%,92%,94%,96%,100%{transform:none}
+  35%,39%,43%,47%,51%{transform:translateY(calc(-2 * var(--u)))}37%,41%,45%,49%,53%{transform:none}}
+@keyframes mt-spark{0%,36%{opacity:0}36.5%,38%{opacity:1}38.5%,40%{opacity:0}40.5%,42%{opacity:1}42.5%,44%{opacity:0}44.5%,46%{opacity:1}46.5%,48%{opacity:0}48.5%,50%{opacity:1}50.5%,100%{opacity:0}}
 </style>
 </head>
 <body>
@@ -176,15 +194,37 @@ main section.hero{border-top:0;padding-top:56px}
 </header>
 
 <main>
-  <section class="hero">
-    <div class="wrap">
-      <p class="kicker"><span class="gk" lang="grc">ἐπιμέλεια</span><span>epimeleia · the care</span></p>
-      <h1>Everything going stale in your projects, on one board</h1>
-      <p class="lede">Maintenance checks every project you pick for failing and flaky CI, security advisories, outdated dependencies, unreleased work and forgotten branches, and checks production when you click. The worst project stands first, and a line you can fix comes with a brief for an agent.</p>
-      <div class="ctas">
-        <a class="btn btn-solid" href="/#gather">Download Episko</a>
-        <a class="btn btn-line" href="https://github.com/respeak-io/episko">View on GitHub</a>
+  <section class="phead">
+    <div class="ph-sky" aria-hidden="true"><i class="ph-star" style="left:8%;top:22%"></i><i class="ph-star" style="left:21%;top:10%"></i><i class="ph-star" style="left:37%;top:30%"></i><i class="ph-star" style="left:52%;top:14%"></i><i class="ph-star" style="left:66%;top:34%"></i><i class="ph-star" style="left:79%;top:8%"></i><i class="ph-star" style="left:91%;top:26%"></i><i class="ph-orb"></i></div>
+    <div class="ph-hills" data-seed="7"></div>
+    <div class="ph-ground"></div>
+    <div class="wrap ph-in">
+      <div class="ph-words">
+        <ol class="crumbs"><li><a href="/">Episko</a></li><li><a href="/#features">Features</a></li><li aria-current="page">Maintenance</li></ol>
+        <p class="kicker"><span class="gk" lang="grc">ἐπιμέλεια</span><span>epimeleia · the care</span></p>
+        <h1>Everything going stale in your projects, on one board</h1>
+        <p class="lede">Maintenance checks every project you pick for failing and flaky CI, security advisories, outdated dependencies, unreleased work and forgotten branches, and checks production when you click. The worst project stands first, and a line you can fix comes with a brief for an agent.</p>
       </div>
+      <div class="scene sc-mt" aria-hidden="true">
+        <span class="sp" data-sp="flower" style="--x:15"></span><span class="sp" data-sp="flower" style="--x:58"></span><span class="sp" data-sp="flower" style="--x:71"></span>
+        <span class="sp" data-sp="fencew" style="--x:2"></span>
+        <span class="sp brk" data-sp="fence" style="--x:19"></span><span class="sp fix" data-sp="fenceok" style="--x:19"></span>
+        <span class="sp" data-sp="fencew" style="--x:36"></span>
+        <i class="bub bad" style="--x:29.5;--y:16;--c:var(--st-attn)">!</i><i class="bub ok" style="--x:29.5;--y:16;--c:var(--st-done)">✓</i>
+        <i class="px" style="--x:93;--pw:2;--ph:22;--c:#6b4a2e"></i><i class="px" style="--x:111;--pw:2;--ph:22;--c:#6b4a2e"></i>
+        <i class="px" style="--x:90;--y:12;--pw:26;--ph:22;--c:#a8875a"></i>
+        <i class="px" style="--x:92;--y:14;--pw:22;--ph:18;--c:#211c29"></i>
+        <i class="px rw r1" style="--x:95;--y:27;--pw:2;--ph:2;--c:var(--st-done)"></i><i class="px" style="--x:99;--y:27;--pw:12;--ph:2;--c:#8c869b"></i>
+        <i class="px" style="--x:95;--y:22;--pw:2;--ph:2;--c:var(--st-work)"></i><i class="px" style="--x:99;--y:22;--pw:9;--ph:2;--c:#8c869b"></i>
+        <i class="px" style="--x:95;--y:17;--pw:2;--ph:2;--c:var(--st-done)"></i><i class="px" style="--x:99;--y:17;--pw:11;--ph:2;--c:#8c869b"></i>
+        <i class="px spark k1" style="--x:22;--y:6;--pw:1;--ph:1;--c:#fff4c2"></i><i class="px spark k2" style="--x:20;--y:9;--pw:1;--ph:1;--c:#f6c34a"></i>
+        <span class="sp wk" data-sp="agent" style="--x:24"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="show">
+    <div class="wrap">
       <figure class="board">
         <span class="frame"><img src="/shots/shot-maint.webp" width="2400" height="1500" alt="The Maintenance board on the all-projects screen: tiles counting one project that needs you, two drifting and one quiet, then a card per project with its CI, security, dependencies, release, git, production and work, and lines such as CI failing 2d with a Fix button and a high advisory in lodash with a Patch button"></span>
         <figcaption>The board beside Activity on the all-projects screen. Each project also has a Maintenance tab on its own dashboard.</figcaption>

@@ -40,13 +40,31 @@
 .cap+.app{margin-bottom:0}
 .frame .cap:not(:first-child){margin-top:18px}
 
-/* hero */
-.hero{padding-block:56px 80px}
-.herogrid{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:56px;align-items:center}
-@media (max-width:900px){.herogrid{grid-template-columns:minmax(0,1fr);gap:40px}}
-.hero h1{margin-top:18px}
-.lede{color:var(--muted);font-size:19px;margin:18px 0 0;max-width:28em}
-.hero .ctas{margin-top:28px}
+/* the popover, right under the header */
+.show .frame{max-width:640px;margin:0 auto}
+
+/* header scene: three campfires report to one board; the third goes out, its row turns red, and it is lit again */
+.sc-srv .spark{opacity:0}
+.sc-srv .s1{--dx:88;--dy:15}.sc-srv .s2{--dx:58;--dy:10}.sc-srv .s3{--dx:28;--dy:5;--lift:10}
+.sc-srv .smk{opacity:0}
+@media (prefers-reduced-motion:no-preference){
+  .sc-srv .spark{animation:sv-s1 9s ease-in-out infinite}
+  .sc-srv .s2{animation-name:sv-s2}.sc-srv .s3{animation-name:sv-s3}
+  .sc-srv .r1{animation:sv-r1 9s steps(1) infinite}.sc-srv .r2{animation:sv-r2 9s steps(1) infinite}.sc-srv .r3{animation:sv-r3 9s steps(1) infinite}
+  .sc-srv .f3 svg{transform-origin:50% 100%;animation:ph-flick .45s steps(1) infinite,sv-out 9s steps(1) infinite}
+  .sc-srv .g3{animation:sv-glow 9s steps(1) infinite}
+  .sc-srv .smk{animation:sv-smoke 9s linear infinite}
+}
+@keyframes sv-s1{0%{opacity:0;translate:0 0}2%{opacity:1}8%{translate:calc(44 * var(--u)) calc(-29 * var(--u))}14%{opacity:1;translate:calc(88 * var(--u)) calc(-15 * var(--u))}15%,100%{opacity:0;translate:calc(88 * var(--u)) calc(-15 * var(--u))}}
+@keyframes sv-s2{0%,13%{opacity:0;translate:0 0}15%{opacity:1}21%{translate:calc(29 * var(--u)) calc(-24 * var(--u))}27%{opacity:1;translate:calc(58 * var(--u)) calc(-10 * var(--u))}28%,100%{opacity:0;translate:calc(58 * var(--u)) calc(-10 * var(--u))}}
+@keyframes sv-s3{0%,26%{opacity:0;translate:0 0}28%{opacity:1}34%{translate:calc(14 * var(--u)) calc(-15 * var(--u))}40%{opacity:1;translate:calc(28 * var(--u)) calc(-5 * var(--u))}41%,76%{opacity:0;translate:calc(28 * var(--u)) calc(-5 * var(--u))}
+  76.1%{opacity:0;translate:0 0}78%{opacity:1}84%{translate:calc(14 * var(--u)) calc(-15 * var(--u))}90%{opacity:1;translate:calc(28 * var(--u)) calc(-5 * var(--u))}91%,100%{opacity:0;translate:calc(28 * var(--u)) calc(-5 * var(--u))}}
+@keyframes sv-r1{0%,14%{background:#4a4458}14.5%,18%{background:#fff}18.5%,100%{background:var(--st-done)}}
+@keyframes sv-r2{0%,27%{background:#4a4458}27.5%,31%{background:#fff}31.5%,100%{background:var(--st-done)}}
+@keyframes sv-r3{0%,40%{background:#4a4458}40.5%,44%{background:#fff}44.5%,52%{background:var(--st-done)}52.5%,90%{background:var(--st-err)}90.5%,94%{background:#fff}94.5%,100%{background:var(--st-done)}}
+@keyframes sv-out{0%,51%{scale:1}51.5%,76%{scale:0}76.5%{scale:.5}78%,100%{scale:1}}
+@keyframes sv-glow{0%,51%{opacity:calc(.35 + var(--night) * .65)}51.5%,76%{opacity:0}76.5%,100%{opacity:calc(.35 + var(--night) * .65)}}
+@keyframes sv-smoke{0%,51%{opacity:0;translate:0 0}53%{opacity:.8}62%{opacity:0;translate:calc(1 * var(--u)) calc(-5 * var(--u))}62.1%{opacity:0;translate:0 0}64%{opacity:.8}74%,100%{opacity:0;translate:calc(1 * var(--u)) calc(-5 * var(--u))}}
 
 /* the header bar and its open popover */
 .bar{display:flex;align-items:center;gap:7px;padding:11px 16px;border-bottom:1px solid var(--a-ln);color:var(--a-mu);font-size:12px}
@@ -79,7 +97,7 @@
 .tail .e{color:var(--er)}
 @media (max-width:540px){.row{grid-template-columns:8px minmax(0,1fr) auto;padding-inline:12px}.row>.btn-i{display:none}.url{max-width:none}.pop{margin-left:8px;margin-right:8px}
   .stk .row{grid-template-columns:8px minmax(0,1fr) auto;padding-left:30px}.chips{padding-left:30px}
-  .src .l1{flex-wrap:wrap;gap:4px 10px}.src .l1 .url{margin-left:0}.toml{font-size:12px}.tail{white-space:pre-wrap;overflow-wrap:anywhere}}
+ .toml{font-size:12px}.tail{white-space:pre-wrap;overflow-wrap:anywhere}}
 
 /* a stack inside the popover */
 .mstk{margin:2px 10px 6px;border:1px solid var(--a-ln);border-left:3px solid var(--dn);border-radius:9px}
@@ -97,16 +115,38 @@
 @media (max-width:900px){.fgrid,.feat.flip .fgrid{grid-template-columns:minmax(0,1fr);gap:36px}.feat.flip .txt{order:0}}
 .say{color:var(--muted);font-size:18px;margin:16px 0 0;max-width:28em}
 
-/* how each row got there */
-.src{display:grid;gap:10px}
-.src .app{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;align-items:center;padding:14px 16px}
-.src .tag{grid-row:span 2;display:grid;place-items:center;width:34px;height:34px;border-radius:8px;background:rgba(255,255,255,.06);color:var(--a-tx)}
-.src .tag .ic{width:16px;height:16px}
-.src .l1{display:flex;align-items:center;gap:10px;min-width:0}
-.src .l1 code{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.src .l1 .url{margin-left:auto;flex:none}
-.src .l2{font-size:12.5px;color:var(--a-mu)}
 
+/* how each row got there: three panes feed the one list */
+.wide .txt{max-width:46em}
+.flow{display:grid;grid-template-columns:minmax(0,1fr) 150px minmax(0,.95fr);align-items:center;margin:40px 0 0;padding:28px;border-radius:22px;
+  background:radial-gradient(90% 120% at 100% 50%,color-mix(in srgb,var(--accent) 12%,transparent),transparent 60%),var(--paper);border:1px solid var(--rule)}
+.srcs{display:grid;gap:14px}
+.pane{border-radius:14px;padding:12px 14px 12px 16px;box-shadow:inset 3px 0 0 var(--k),inset 0 0 0 1px rgba(255,255,255,.05),0 14px 30px -18px rgba(0,0,0,.5)}
+.pane .ph{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:12.5px}
+.pane .gl{display:grid;place-items:center;width:20px;height:20px;border-radius:6px;background:color-mix(in srgb,var(--k) 22%,transparent);color:var(--k);font:700 12px var(--f-mono)}
+.pane .gl .ic{width:10px;height:10px}
+.pane .ph b{font-weight:600}
+.pane .pj{margin-left:auto;font-size:11px;color:var(--a-mu)}
+.pane .ln{font:12px/1.65 var(--f-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pane .mu,.pane .dim{color:var(--a-mu)}
+.pane u{text-decoration:none;color:var(--ac)}
+.wires{position:relative;align-self:stretch}
+.wires svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.wires path{fill:none;stroke:var(--accent);stroke-opacity:.55;stroke-width:2;stroke-dasharray:2 7;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.via{position:absolute;left:50%;transform:translate(-50%,-50%);padding:3px 10px;border-radius:999px;font:12px var(--f-mono);white-space:nowrap;color:var(--ink);background:var(--paper);border:1px solid var(--rule)}
+.list{border-radius:14px}
+.list .pop{margin:12px;max-width:none}
+.list .row{grid-template-columns:8px minmax(0,1fr) auto}
+@media (prefers-reduced-motion:no-preference){.wires path{animation:march 1s linear infinite}}
+@keyframes march{to{stroke-dashoffset:-9}}
+@media (max-width:900px){
+  .flow{grid-template-columns:minmax(0,1fr);padding:16px;gap:0;max-width:640px}
+  .wires{height:64px}
+  .wires svg{display:none}
+  .wires::before{content:"";position:absolute;left:50%;top:6px;bottom:6px;border-left:2px dotted color-mix(in srgb,var(--accent) 60%,transparent)}
+  .via{display:none}
+  .wires::after{content:"its log · its output · the port";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:3px 10px;border-radius:999px;font:12px var(--f-mono);white-space:nowrap;background:var(--paper);border:1px solid var(--rule)}
+}
 /* asked, then killed */
 .term{padding:14px 16px;font:12.5px/1.6 var(--f-mono)}
 .term .prev{color:var(--a-mu)}
@@ -171,7 +211,7 @@
 .fin .ctas{justify-content:center;margin-top:28px}
 .fin .fine{margin:18px 0 0}
 
-@media (max-width:540px){section{padding-block:64px}.hero{padding-block:40px 64px}.frame{padding:12px}.lede,.say{font-size:17px}}
+@media (max-width:540px){section{padding-block:64px}.show{padding-block:40px 56px}.frame{padding:12px}.say{font-size:17px}}
 </style>
 </head>
 <body>
@@ -204,46 +244,102 @@
 </header>
 
 <main>
-  <section class="hero">
-    <div class="wrap herogrid">
-      <div>
+  <section class="phead">
+    <div class="ph-sky" aria-hidden="true"><i class="ph-star" style="left:8%;top:22%"></i><i class="ph-star" style="left:21%;top:10%"></i><i class="ph-star" style="left:37%;top:30%"></i><i class="ph-star" style="left:52%;top:14%"></i><i class="ph-star" style="left:66%;top:34%"></i><i class="ph-star" style="left:79%;top:8%"></i><i class="ph-star" style="left:91%;top:26%"></i><i class="ph-orb"></i></div>
+    <div class="ph-hills" data-seed="5"></div>
+    <div class="ph-ground"></div>
+    <div class="wrap ph-in">
+      <div class="ph-words">
+        <ol class="crumbs"><li><a href="/">Episko</a></li><li><a href="/#features">Features</a></li><li aria-current="page">Dev servers</li></ol>
         <p class="kicker"><span class="gk" lang="grc">ἑστία</span><span>hestia · the hearth</span></p>
         <h1>Every dev server your agents started, in one list</h1>
         <p class="lede">An agent starts <code>pnpm dev</code> in the background and moves on. Episko puts it in the header with its address, next to the tasks that serve one and anything else listening in your panes.</p>
-        <div class="ctas">
-          <a class="btn btn-solid" href="/#gather">Download Episko</a>
-          <a class="btn btn-line" href="https://github.com/respeak-io/episko">View on GitHub</a>
-        </div>
       </div>
-      <div class="frame" role="img" aria-label="Episko's header with a green pill counting three servers, and its list open: a dev task as a stack, a server an agent started, a port opened by hand, and one background job.">
-        <div class="app" aria-hidden="true">
-          <p class="bar"><i></i><i></i><i></i><span class="nm">Episko</span><span class="fill-l"></span><span class="pill"><svg class="ic"><use href="#i-radio"/></svg>3</span></p>
-          <div class="pop">
-            <p class="sh">Stacks <b>1</b></p>
-            <div class="mstk"><div class="mh"><i class="sd"></i><span class="who"><span>billing · worker: dev</span><small>ready</small></span><span class="btn-i"><svg class="ic"><use href="#i-x"/></svg></span></div>
-              <div class="row"><i class="d up"></i><span class="who"><span>worker: dev</span></span><span class="url">localhost:8787</span><span class="btn-i go"><svg class="ic"><use href="#i-panel"/></svg></span></div></div>
-            <p class="sh h2">Running servers <b>2</b></p>
-            <div class="row"><i class="d up"></i><span class="who"><small>shop</small><span>pnpm dev</span></span><span class="url">localhost:5173</span><span class="btn-i go"><svg class="ic"><use href="#i-panel"/></svg></span><span class="btn-i"><svg class="ic"><use href="#i-x"/></svg></span></div>
-            <div class="row"><i class="d up"></i><span class="who"><small>notes</small><span><svg class="ic"><use href="#i-plug"/></svg>python</span></span><span class="url">localhost:8080</span><span class="btn-i go"><svg class="ic"><use href="#i-panel"/></svg></span><span class="btn-i"><svg class="ic"><use href="#i-x"/></svg></span></div>
-            <p class="sh h2">Background jobs <b>1</b></p>
-            <div class="row"><i class="d"></i><span class="who"><small>shop</small><span>pnpm test</span></span><span class="mut">starting…</span><span class="btn-i go"><svg class="ic"><use href="#i-panel"/></svg></span><span class="btn-i"><svg class="ic"><use href="#i-x"/></svg></span></div>
-          </div>
-        </div>
+      <div class="scene sc-srv" aria-hidden="true">
+        <i class="glow g1" style="--x:10.5"></i><i class="glow g2" style="--x:40.5"></i><i class="glow g3" style="--x:70.5"></i>
+        <i class="px" style="--x:95;--pw:2;--ph:22;--c:#6b4a2e"></i><i class="px" style="--x:113;--pw:2;--ph:22;--c:#6b4a2e"></i>
+        <i class="px" style="--x:92;--y:12;--pw:26;--ph:22;--c:#a8875a"></i>
+        <i class="px" style="--x:94;--y:14;--pw:22;--ph:18;--c:#211c29"></i>
+        <i class="px rw r1" style="--x:97;--y:27;--pw:2;--ph:2;--c:var(--st-done)"></i><i class="px" style="--x:101;--y:27;--pw:12;--ph:2;--c:#8c869b"></i>
+        <i class="px rw r2" style="--x:97;--y:22;--pw:2;--ph:2;--c:var(--st-done)"></i><i class="px" style="--x:101;--y:22;--pw:9;--ph:2;--c:#8c869b"></i>
+        <i class="px rw r3" style="--x:97;--y:17;--pw:2;--ph:2;--c:var(--st-done)"></i><i class="px" style="--x:101;--y:17;--pw:11;--ph:2;--c:#8c869b"></i>
+        <i class="px" style="--x:101;--y:33;--pw:8;--ph:3;--c:var(--st-done)"></i>
+        <span class="sp" data-sp="logs" style="--x:4"></span><span class="sp flick f1" data-sp="fire" style="--x:6;--y:2"></span>
+        <span class="sp" data-sp="logs" style="--x:34"></span><span class="sp flick f2" data-sp="fire" style="--x:36;--y:2"></span>
+        <span class="sp" data-sp="logs" style="--x:64"></span><span class="sp flick f3" data-sp="fire" style="--x:66;--y:2"></span><span class="sp smk" data-sp="smoke" style="--x:67;--y:5"></span>
+        <span class="sp bob" data-sp="agent" style="--x:19"></span>
+        <span class="sp" data-sp="shep" style="--x:49"></span>
+        <span class="sp bob" data-sp="agent" data-c="#7cc7ff" style="--x:79"></span>
+        <i class="px spark s1" style="--x:9;--y:12;--pw:2;--ph:2;--c:#f6c34a"></i>
+        <i class="px spark s2" style="--x:39;--y:12;--pw:2;--ph:2;--c:#f6c34a"></i>
+        <i class="px spark s3" style="--x:69;--y:12;--pw:2;--ph:2;--c:#f6c34a"></i>
       </div>
     </div>
   </section>
 
-  <section class="feat">
-    <div class="wrap fgrid">
+  <section class="show">
+    <div class="wrap">
+    <div class="frame" role="img" aria-label="Episko's header with a green pill counting three servers, and its list open: a dev task as a stack, a server an agent started, a port opened by hand, and one background job.">
+      <div class="app" aria-hidden="true">
+        <p class="bar"><i></i><i></i><i></i><span class="nm">Episko</span><span class="fill-l"></span><span class="pill"><svg class="ic"><use href="#i-radio"/></svg>3</span></p>
+        <div class="pop">
+          <p class="sh">Stacks <b>1</b></p>
+          <div class="mstk"><div class="mh"><i class="sd"></i><span class="who"><span>billing · worker: dev</span><small>ready</small></span><span class="btn-i"><svg class="ic"><use href="#i-x"/></svg></span></div>
+            <div class="row"><i class="d up"></i><span class="who"><span>worker: dev</span></span><span class="url">localhost:8787</span><span class="btn-i go"><svg class="ic"><use href="#i-panel"/></svg></span></div></div>
+          <p class="sh h2">Running servers <b>2</b></p>
+          <div class="row"><i class="d up"></i><span class="who"><small>shop</small><span>pnpm dev</span></span><span class="url">localhost:5173</span><span class="btn-i go"><svg class="ic"><use href="#i-panel"/></svg></span><span class="btn-i"><svg class="ic"><use href="#i-x"/></svg></span></div>
+          <div class="row"><i class="d up"></i><span class="who"><small>notes</small><span><svg class="ic"><use href="#i-plug"/></svg>python</span></span><span class="url">localhost:8080</span><span class="btn-i go"><svg class="ic"><use href="#i-panel"/></svg></span><span class="btn-i"><svg class="ic"><use href="#i-x"/></svg></span></div>
+          <p class="sh h2">Background jobs <b>1</b></p>
+          <div class="row"><i class="d"></i><span class="who"><small>shop</small><span>pnpm test</span></span><span class="mut">starting…</span><span class="btn-i go"><svg class="ic"><use href="#i-panel"/></svg></span><span class="btn-i"><svg class="ic"><use href="#i-x"/></svg></span></div>
+        </div>
+      </div>
+    </div>
+    </div>
+  </section>
+
+  <section class="feat wide">
+    <div class="wrap">
       <div class="txt">
         <h2>It doesn't matter who started it</h2>
         <p class="say">Claude Code backgrounds a server, you start one from ▶ Run, or you type one into a shell pane. Episko reads the agent's log, watches the task's output for its address, and asks the operating system which ports your panes' processes hold.</p>
       </div>
-      <div class="frame src" role="img" aria-label="Three servers and how Episko found each: from an agent's log, from a task's output, and from the port a shell pane's process listens on.">
-        <div class="app" aria-hidden="true"><span class="tag"><svg class="ic"><use href="#i-term"/></svg></span><p class="l1"><code>uvicorn app:app --reload</code><span class="url">localhost:8000</span></p><p class="l2">Claude Code put it in the background. Its log printed the address.</p></div>
-        <div class="app" aria-hidden="true"><span class="tag"><svg class="ic fill" viewBox="0 0 24 24"><path d="M6 3 20 12 6 21Z"/></svg></span><p class="l1"><code>worker: dev</code><span class="url">localhost:8787</span></p><p class="l2">You ran it from ▶ Run. Episko read the address from its output.</p></div>
-        <div class="app" aria-hidden="true"><span class="tag"><svg class="ic"><use href="#i-plug"/></svg></span><p class="l1"><code>python -m http.server 8080</code><span class="url">localhost:8080</span></p><p class="l2">Typed by hand. Nothing announced it, but a process in that pane listens on the port.</p></div>
-      </div>
+    </div>
+    <div class="wrap">
+      <figure class="flow" aria-label="Three panes, each with a server in it, feed one list in Episko's header. An agent's server is read from its log, a task's from its output, and one typed by hand from the port its process listens on.">
+        <div class="srcs" aria-hidden="true">
+          <div class="app pane" style="--k:var(--st-bg)">
+            <p class="ph"><span class="gl">»</span><b>Claude Code</b><span class="pj">shop</span></p>
+            <p class="ln"><span class="mu">⏺</span> Bash(uvicorn app:app --reload)</p>
+            <p class="ln mu">⎿ Running in the background</p>
+            <p class="ln dim">Uvicorn running on <u>http://localhost:8000</u></p>
+          </div>
+          <div class="app pane" style="--k:var(--st-done)">
+            <p class="ph"><span class="gl"><svg class="ic fill" viewBox="0 0 24 24"><path d="M6 3 20 12 6 21Z"/></svg></span><b>worker: dev</b><span class="pj">billing</span></p>
+            <p class="ln"><span class="mu">$</span> wrangler dev</p>
+            <p class="ln dim">⎔ Starting local server…</p>
+            <p class="ln dim">Ready on <u>http://localhost:8787</u></p>
+          </div>
+          <div class="app pane" style="--k:var(--muted)">
+            <p class="ph"><span class="gl">❯</span><b>shell</b><span class="pj">notes</span></p>
+            <p class="ln"><span class="mu">$</span> python -m http.server 8080</p>
+            <p class="ln dim">Serving HTTP on :: port 8080 …</p>
+            <p class="ln dim"><span class="caret"></span></p>
+          </div>
+        </div>
+        <div class="wires" aria-hidden="true">
+          <svg viewBox="0 0 100 300" preserveAspectRatio="none"><path d="M0 50 C55 50 45 147 100 147"/><path d="M0 150 C50 150 50 181 100 181"/><path d="M0 250 C55 250 45 221 100 221"/></svg>
+          <span class="via" style="top:33%">its log</span><span class="via" style="top:55%">its output</span><span class="via" style="top:78.5%">the port</span>
+        </div>
+        <div class="app list" aria-hidden="true">
+          <p class="bar"><i></i><i></i><i></i><span class="nm">Episko</span><span class="fill-l"></span><span class="pill"><svg class="ic"><use href="#i-radio"/></svg>3</span></p>
+          <div class="pop">
+            <p class="sh">Running servers <b>3</b></p>
+            <div class="row"><i class="d up"></i><span class="who"><small>shop</small><span>uvicorn app:app</span></span><span class="url">localhost:8000</span></div>
+            <div class="row"><i class="d up"></i><span class="who"><small>billing</small><span>worker: dev</span></span><span class="url">localhost:8787</span></div>
+            <div class="row"><i class="d up"></i><span class="who"><small>notes</small><span><svg class="ic"><use href="#i-plug"/></svg>python</span></span><span class="url">localhost:8080</span></div>
+          </div>
+        </div>
+      </figure>
     </div>
   </section>
 

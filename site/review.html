@@ -22,9 +22,6 @@
 <style>
 /* page: sections are ruled, the hero is not */
 main>section+section{border-top:1px solid var(--rule)}
-.hero{padding-block:56px 80px}
-.lede{color:var(--muted);font-size:19px;margin:16px 0 0;max-width:34em}
-.hero .ctas{margin-top:28px}
 .sim{margin:12px 0 0;font:13px var(--f-mono);color:var(--muted)}
 .row{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:56px;align-items:center}
 .row.flip{grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr)}
@@ -71,7 +68,7 @@ main>section+section{border-top:1px solid var(--rule)}
 .reply{margin:0 10px 10px;border:1px solid var(--a-ln);border-radius:6px;padding:6px 9px;color:var(--a-mu)}
 
 /* the hero: the review stage */
-.stage{margin-top:48px}
+.stage{margin-top:0}
 .chrome{display:flex;align-items:center;gap:7px;padding:11px 16px;border-bottom:1px solid var(--a-ln);color:var(--a-mu);font-size:12px}
 .chrome i{width:10px;height:10px;border-radius:50%;background:#3a3446}
 .chrome .nm{margin-left:10px;color:var(--a-tx);font-family:var(--f-body);font-weight:600}
@@ -174,6 +171,26 @@ main>section+section{border-top:1px solid var(--rule)}
 .end h2{margin-inline:auto}
 .end p{color:var(--muted);font-size:18px;margin:14px auto 0;max-width:30em}
 .end .ctas{justify-content:center;margin-top:28px}
+/* header scene: a pull request lands in the mailbox, the lens reads it down, two lines get a chip, and it is approved */
+.sc-rv .up,.sc-rv .letter{opacity:0}
+@media (prefers-reduced-motion:no-preference){
+  .sc-rv .up{animation:rv-up 10s steps(1) infinite}
+  .sc-rv .dn{animation:rv-dn 10s steps(1) infinite}
+  .sc-rv .up svg{animation:rv-nudge 1.3s ease-in-out infinite}
+  .sc-rv .letter{animation:rv-letter 10s ease-in infinite}
+  .sc-rv .lens{animation:rv-lens 10s ease-in-out infinite}
+  .sc-rv .c1{animation:rv-c1 10s ease-out infinite}
+  .sc-rv .c2{animation:rv-c2 10s ease-out infinite}
+  .sc-rv .ok{animation:rv-ok 10s ease-out infinite}
+}
+@keyframes rv-letter{0%{opacity:0;translate:calc(-16 * var(--u)) calc(-40 * var(--u))}2%{opacity:1}12%{opacity:1;translate:0 0}13%,100%{opacity:0;translate:0 0}}
+@keyframes rv-up{0%,12%{opacity:0}12.5%,78%{opacity:1}78.5%,100%{opacity:0}}
+@keyframes rv-dn{0%,12%{opacity:1}12.5%,78%{opacity:0}78.5%,100%{opacity:1}}
+@keyframes rv-nudge{0%,70%,100%{rotate:0deg}78%{rotate:-6deg}88%{rotate:5deg}}
+@keyframes rv-lens{0%,18%{translate:calc(-24 * var(--u)) calc(-27 * var(--u))}30%,36%{translate:calc(-6 * var(--u)) calc(-12 * var(--u))}50%,56%{translate:calc(-4 * var(--u)) calc(-4 * var(--u))}68%,100%{translate:0 0}}
+@keyframes rv-c1{0%,32%{scale:0}35%{scale:1.4}37%,92%{scale:1;opacity:1}97%,100%{opacity:0;scale:1}}
+@keyframes rv-c2{0%,52%{scale:0}55%{scale:1.4}57%,92%{scale:1;opacity:1}97%,100%{opacity:0;scale:1}}
+@keyframes rv-ok{0%,70%{opacity:0;translate:0 calc(2 * var(--u))}73%{opacity:1;translate:0 0}92%{opacity:1}97%,100%{opacity:0}}
 </style>
 </head>
 <body>
@@ -196,16 +213,43 @@ main>section+section{border-top:1px solid var(--rule)}
 </header>
 
 <main>
-  <section class="hero">
-    <div class="wrap">
-      <p class="kicker"><span class="gk" lang="grc">ἐξέτασις</span><span>exetasis · the close look</span></p>
-      <h1>Review pull requests where your agents already work</h1>
-      <p class="lede">Episko opens a GitHub pull request in a view of its own: the diff, the review threads, the checks and the merge button. When you look over the changes in your own checkout, code checks mark the lines worth a second look.</p>
-      <div class="ctas">
-        <a class="btn btn-solid" href="/#gather">Download Episko</a>
-        <a class="btn btn-line" href="https://github.com/respeak-io/episko">View on GitHub</a>
+  <section class="phead">
+    <div class="ph-sky" aria-hidden="true"><i class="ph-star" style="left:8%;top:22%"></i><i class="ph-star" style="left:21%;top:10%"></i><i class="ph-star" style="left:37%;top:30%"></i><i class="ph-star" style="left:52%;top:14%"></i><i class="ph-star" style="left:66%;top:34%"></i><i class="ph-star" style="left:79%;top:8%"></i><i class="ph-star" style="left:91%;top:26%"></i><i class="ph-orb"></i></div>
+    <div class="ph-hills" data-seed="3"></div>
+    <div class="ph-ground"></div>
+    <div class="wrap ph-in">
+      <div class="ph-words">
+        <ol class="crumbs"><li><a href="/">Episko</a></li><li><a href="/#features">Features</a></li><li aria-current="page">Review</li></ol>
+        <p class="kicker"><span class="gk" lang="grc">ἐξέτασις</span><span>exetasis · the close look</span></p>
+        <h1>Review pull requests where your agents already work</h1>
+        <p class="lede">Episko opens a GitHub pull request in a view of its own: the diff, the review threads, the checks and the merge button. When you look over the changes in your own checkout, code checks mark the lines worth a second look.</p>
       </div>
+      <div class="scene sc-rv" aria-hidden="true">
+        <span class="sp" data-sp="flower" style="--x:4"></span><span class="sp" data-sp="flower" style="--x:44"></span>
+        <span class="sp up" data-sp="mbup" style="--x:12"></span><span class="sp dn" data-sp="mbdn" style="--x:12"></span>
+        <i class="px letter" style="--x:17;--y:9;--pw:5;--ph:3;--c:#f4f1ea"></i>
+        <span class="sp" data-sp="shep" style="--x:28"></span>
+        <i class="px" style="--x:60;--pw:2;--ph:12;--c:#6b4a2e"></i><i class="px" style="--x:96;--pw:2;--ph:12;--c:#6b4a2e"></i>
+        <i class="px" style="--x:54;--y:10;--pw:50;--ph:42;--c:#a8875a"></i>
+        <i class="px" style="--x:56;--y:12;--pw:46;--ph:38;--c:#f4f1ea"></i>
+        <i class="px" style="--x:59;--y:45;--pw:18;--ph:2;--c:#6d6a78"></i>
+        <i class="px" style="--x:59;--y:40;--pw:26;--ph:2;--c:#c9c4d4"></i>
+        <i class="px" style="--x:59;--y:36;--pw:22;--ph:2;--c:#f2a3a3"></i>
+        <i class="px" style="--x:59;--y:32;--pw:30;--ph:2;--c:#8fd9b4"></i>
+        <i class="px" style="--x:59;--y:28;--pw:24;--ph:2;--c:#8fd9b4"></i>
+        <i class="px" style="--x:59;--y:24;--pw:34;--ph:2;--c:#8fd9b4"></i>
+        <i class="px" style="--x:59;--y:20;--pw:16;--ph:2;--c:#8fd9b4"></i>
+        <i class="px" style="--x:59;--y:16;--pw:12;--ph:2;--c:#c9c4d4"></i>
+        <i class="px chip c1" style="--x:95;--y:32;--pw:4;--ph:2;--c:#e0a44a"></i>
+        <i class="px chip c2" style="--x:95;--y:24;--pw:4;--ph:2;--c:#cf3a63"></i>
+        <span class="sp lens" data-sp="lens" data-s="2" style="--x:82;--y:13"></span>
+        <i class="bub ok" style="--x:79;--y:54;--c:var(--st-done)">✓</i>
+      </div>
+    </div>
+  </section>
 
+  <section class="show">
+    <div class="wrap">
       <div class="app stage" aria-hidden="true">
         <p class="chrome"><i></i><i></i><i></i><span class="nm">Episko</span></p>
         <div class="rv-head">
