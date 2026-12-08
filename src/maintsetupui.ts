@@ -8,6 +8,8 @@ import { maintAny, maintPrefs, maintProjectList } from "./maintscan";
 import { findSource, type Cost } from "./maintsources";
 import { maintSetupHtml, setupBlocked, type SetupView } from "./maintsetupview";
 import { projPrefs } from "./state";
+import { allProjects } from "./grouping";
+import { iconFor } from "./icons";
 
 export interface MaintSetupHost {
   save: (c: SetupChoice) => void; // ./actions: both stores, then renderAll
@@ -39,8 +41,10 @@ export function closeMaintSetup(): void {
 }
 
 function view(d: Draft): SetupView {
-  const projects = maintProjectList().map((p) => ({ root: p.root, name: p.name, path: tilde(p.root) }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const accent = new Map(allProjects().map((p) => [p.repoRoot ?? p.path, p.accent]));
+  const projects = maintProjectList().map((p) => ({
+    root: p.root, name: p.name, path: tilde(p.root), icon: iconFor(p.root), accent: accent.get(p.root) ?? "var(--muted-2)",
+  })).sort((a, b) => a.name.localeCompare(b.name));
   const groups = SEND_GROUPS.map((g) => ({
     // A group left on keeps the sources Settings skipped one by one (./maintsetup offAfter), so it says so.
     g, on: d.send.has(g.cost), partial: d.send.has(g.cost) && groupPartial(maintPrefs.off, g.cost),
@@ -60,8 +64,17 @@ function paint(): void {
 function act(verb: string, val: string): void {
   const d = draft;
   if (!d) return;
-  if (verb === "scope") d.scope = val === "some" ? "some" : "all";
+  if (verb === "scope") {
+    // From "all" the chips stay lit, so the pick starts from everything rather than from nothing.
+    if (val === "some" && d.scope === "all" && !d.chosen.size) d.chosen = new Set(maintProjectList().map((p) => p.root));
+    d.scope = val === "some" ? "some" : "all";
+  }
+  else if (verb === "proj" && d.scope === "all") { // every chip is lit: a click picks all but this one
+    d.scope = "some";
+    d.chosen = new Set(maintProjectList().map((p) => p.root).filter((r) => r !== val));
+  }
   else if (verb === "proj") { if (!d.chosen.delete(val)) d.chosen.add(val); }
+  else if (verb === "pick") d.chosen = new Set(val === "all" ? maintProjectList().map((p) => p.root) : []);
   else if (verb === "grp") { const c = val as Cost; if (!d.send.delete(c)) d.send.add(c); }
   else if (verb === "later") { closeMaintSetup(); return; }
   else if (verb === "off") { closeMaintSetup(); host.off(); return; }
