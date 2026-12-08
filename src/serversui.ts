@@ -67,6 +67,11 @@ function paneSplit(t: PaneProcs) {
   return splitLaunch(t, !!s && isAgent(s));
 }
 
+/** What these agents launched with themselves, as of the last poll: a close preview's noise. */
+export function launchOf(ids: string[]): ProcInfo[] {
+  return paneTrees.filter((t) => ids.includes(t.sessionId)).flatMap((t) => paneSplit(t).launch);
+}
+
 // A pane with work started since its launch is listed; a quiet one only when asked for.
 function paneRows(): Row[] {
   const out: Row[] = [];
@@ -800,16 +805,49 @@ async function killProc(v: string) {
 
 let toldClose = "";
 
-/** A pane is closing: say what went with it, from the last poll's view of its tree. Only work
- *  started since the pane opened counts; the agent's own MCP servers are expected to go. */
+/** What the backend's end of a pane did (`pane-ended`): a safe close keeps editors and daemons. */
+export interface PaneEndedEv { sessionId: string; ended: number[]; kept: [number, string][] }
+
+// The toast needs both halves: the last poll's tree (names, memory) and what the end really
+// ended. Whichever arrives second says it; a half left waiting this long is dropped.
+const JOIN_MS = 15_000;
+const closing = new Map<string, { project: string; later: ProcInfo[]; at: number }>();
+const endedFirst = new Map<string, { ev: PaneEndedEv; at: number }>();
+
+function pruneJoin(now: number) {
+  for (const [k, v] of closing) if (now - v.at > JOIN_MS) closing.delete(k);
+  for (const [k, v] of endedFirst) if (now - v.at > JOIN_MS) endedFirst.delete(k);
+}
+
+/** A pane is closing: keep the last poll's view of what it started since it opened (the
+ *  agent's own MCP servers are expected to go) until `paneEnded` says what went. */
 export function paneClosing(id: string) {
   const t = paneTrees.find((x) => x.sessionId === id), s = sessions.get(id);
   if (!t || !s) return;
   const { later } = paneSplit(t);
-  const names = branchLabels(later);
-  if (!names.length) return;
+  if (!branchLabels(later).length) return;
   toldClose = id;
-  actToast(`Closed ${s.project}, and with it ${nameList(names)} (${fmtMb(memOf(later) / 1048576)})`, [], 5000);
+  pruneJoin(Date.now());
+  const ev = endedFirst.get(id);
+  if (ev) { endedFirst.delete(id); sayClosed(s.project, later, ev.ev); }
+  else closing.set(id, { project: s.project, later, at: Date.now() });
+}
+
+export function paneEnded(ev: PaneEndedEv) {
+  pruneJoin(Date.now());
+  const c = closing.get(ev.sessionId);
+  if (c) { closing.delete(ev.sessionId); sayClosed(c.project, c.later, ev); }
+  else endedFirst.set(ev.sessionId, { ev, at: Date.now() });
+}
+
+function sayClosed(project: string, later: ProcInfo[], ev: PaneEndedEv) {
+  const kept = new Set(ev.kept.map(([pid]) => pid));
+  const gone = later.filter((p) => !kept.has(p.pid));
+  const names = branchLabels(gone);
+  if (!names.length) return;
+  const stays = branchLabels(later.filter((p) => kept.has(p.pid)));
+  const tail = stays.length ? `; ${nameList(stays)} kept running` : "";
+  actToast(`Closed ${project}, and with it ${nameList(names)} (${fmtMb(memOf(gone) / 1048576)})${tail}`, [], 5000);
 }
 
 // A tree outlived what started it: say so once, with the two things worth doing about it.

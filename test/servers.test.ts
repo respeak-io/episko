@@ -757,6 +757,15 @@ describe("leftShown", () => {
     leftShown([fsm], seen, 0);
     expect(leftShown([fsm], seen, LEFT_GRACE_MS * 2)).toEqual([]);
   });
+  it("knows every build daemon a safe close spares (external.rs is_daemon)", () => {
+    const d = (name: string, cmd: string[]) => isDaemon(tree([proc(3, name, cmd)]));
+    expect(d("node.exe", ["node", "C:\\r\\node_modules\\nx\\src\\daemon\\server\\start.js"])).toBe(true);
+    expect(d("node", ["node", "/r/node_modules/nx/src/daemon/server/start.js"])).toBe(true);
+    expect(d("java", ["java", "-cp", "k.jar", "org.jetbrains.kotlin.daemon.KotlinCompileDaemon"])).toBe(true);
+    expect(d("turbo", ["turbo", "daemon"])).toBe(true);
+    expect(d("turbod", ["turbod"])).toBe(true);
+    expect(d("turbo", ["turbo", "run", "build"])).toBe(false);
+  });
 });
 
 // ---------- what a pane runs ----------

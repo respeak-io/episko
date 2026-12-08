@@ -4,7 +4,8 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { $, dropScrim, toast } from "./dom";
-import { ask } from "./confirm";
+import { ask, askOpt } from "./confirm";
+import { closePlan, closePreviewOff, planLines, PREVIEW_OPT_OUT_MERGED } from "./closepreview";
 import { dlog } from "./debug";
 import { basename, esc } from "./format";
 import { fileSetHtml } from "./patchview";
@@ -1090,8 +1091,13 @@ export async function removeWorktreeAt(project: string, repoDir: string, path: s
     const closes = live.length === 0 ? "Nothing is running in it"
       : live.length === 1 ? "Its session closes"
       : `Its ${live.length} sessions close`;
-    if (!await ask(`Remove the worktree at ${basename(path)}/?\n\n${closes}, the folder goes, and its branch is deleted only if it's fully merged.`,
-      { title: "Remove worktree", kind: "warning", okLabel: "Remove", cancelLabel: "Cancel" })) return;
+    // What closing its sessions ends beyond them joins this question rather than adding one.
+    const plan = await closePlan(live.map((s) => s.id));
+    const list = plan ? `\n\n${planLines(plan, live.length === 1 ? "Closing it also ends" : "Closing them also ends")}` : "";
+    const a = await askOpt(`Remove the worktree at ${basename(path)}/?\n\n${closes}, the folder goes, and its branch is deleted only if it's fully merged.${list}`,
+      { title: "Remove worktree", kind: "warning", okLabel: "Remove", cancelLabel: "Cancel", optOut: plan ? PREVIEW_OPT_OUT_MERGED : undefined });
+    if (!a.ok) return;
+    if (a.optOut) closePreviewOff();
   }
   // Marked BEFORE the sessions close: the rail is drawn from them, so without this the row
   // (and sometimes its whole project) leaves the moment you confirm, seconds before git has

@@ -62,8 +62,15 @@ pub(crate) async fn check_update(
     let mut answered = false;
     for src in sources(want) {
         let url = src.parse().map_err(|e| format!("{e}"))?;
+        let app = webview.app_handle().clone();
+        // Windows installs by `process::exit`, past `RunEvent::Exit`: end the panes as a quit
+        // would, then the cleanup this replaces (the plugin's own default).
         let updater = webview
             .updater_builder()
+            .on_before_exit(move || {
+                crate::pty::end_all_on_quit(&app.state::<crate::AppState>());
+                app.cleanup_before_exit();
+            })
             .endpoints(vec![url])
             .and_then(|b| {
                 b.version_comparator(move |cur, rel| offers(build, want, &cur, &rel.version))

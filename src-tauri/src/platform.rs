@@ -232,6 +232,137 @@ pub(crate) fn kill_pid_tree(pid: u32) -> bool {
     }
 }
 
+/// What `kill_exact` sends off Windows: `Ask` is SIGTERM, `Force` SIGKILL. Windows has only
+/// `TerminateProcess`, so both end the process there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Stop {
+    #[cfg_attr(windows, allow(dead_code))]
+    Ask,
+    Force,
+}
+
+/// Signal each (pid, start time) on its own, never its tree, and only while that pid is still the
+/// process that started then: the plan it came from is a snapshot old. Returns the pids reached.
+pub(crate) fn kill_exact(targets: &[(u32, u64)], how: Stop) -> Vec<u32> {
+    let targets: Vec<(u32, u64)> = targets.iter().copied().filter(|&(pid, t)| pid > 4 && t > 0).collect();
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{TerminateProcess, PROCESS_TERMINATE};
+        let _ = how;
+        let mut out = Vec::new();
+        for (pid, started) in targets {
+            if let Some(h) = win_same_process(pid, started, PROCESS_TERMINATE) {
+                // SAFETY: `h` is a live handle to exactly this process; it is closed once.
+                unsafe {
+                    if TerminateProcess(h, 1) != 0 {
+                        out.push(pid);
+                    }
+                    CloseHandle(h);
+                }
+            }
+        }
+        out
+    }
+    #[cfg(not(windows))]
+    {
+        use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, Signal, System};
+        let pids: Vec<Pid> = targets.iter().map(|&(p, _)| Pid::from_u32(p)).collect();
+        let mut sys = System::new();
+        sys.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), true, ProcessRefreshKind::nothing());
+        let sig = if how == Stop::Ask { Signal::Term } else { Signal::Kill };
+        // A direct kill(2) each, no `kill` child: this also runs on quit, where time is short.
+        targets
+            .iter()
+            .filter(|&&(pid, started)| {
+                sys.process(Pid::from_u32(pid))
+                    .is_some_and(|p| p.start_time() == started && p.kill_with(sig) == Some(true))
+            })
+            .map(|&(pid, _)| pid)
+            .collect()
+    }
+}
+
+/// A handle to `pid` with `access`, only while it is still running as the process that started
+/// at `started`: the handle pins the pid, so what is done with it reaches that process alone.
+#[cfg(windows)]
+fn win_same_process(pid: u32, started: u64, access: u32) -> Option<windows_sys::Win32::Foundation::HANDLE> {
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, STILL_ACTIVE};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    // SAFETY: every out-pointer is a live local, and the handle is closed unless returned.
+    unsafe {
+        let h = OpenProcess(access | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let z = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let (mut c, mut e, mut k, mut u) = (z, z, z, z);
+        let ft = |f: FILETIME| ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64;
+        let mut code = 0u32;
+        // sysinfo's own conversion, so the start time compares exactly.
+        let same = GetProcessTimes(h, &mut c, &mut e, &mut k, &mut u) != 0
+            && (ft(c) / 10_000_000).saturating_sub(11_644_473_600) == started
+            && GetExitCodeProcess(h, &mut code) != 0
+            && code == STILL_ACTIVE as u32;
+        if same {
+            return Some(h);
+        }
+        CloseHandle(h);
+        None
+    }
+}
+
+#[cfg(windows)]
+fn win_denied(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ACCESS_DENIED};
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    // SAFETY: a handle that opens is closed at once; nothing else is touched.
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if !h.is_null() {
+            CloseHandle(h);
+            return false;
+        }
+        GetLastError() == ERROR_ACCESS_DENIED
+    }
+}
+
+/// Which of `targets` are still running as the process that started then (a zombie is not).
+pub(crate) fn alive_exact(targets: &[(u32, u64)]) -> Vec<(u32, u64)> {
+    #[cfg(windows)]
+    {
+        targets
+            .iter()
+            .copied()
+            .filter(|&(pid, started)| match win_same_process(pid, started, 0) {
+                Some(h) => {
+                    // SAFETY: a live handle, closed once.
+                    unsafe { windows_sys::Win32::Foundation::CloseHandle(h) };
+                    true
+                }
+                None => win_denied(pid), // a protected process cannot be looked at, so it is not gone
+            })
+            .collect()
+    }
+    #[cfg(not(windows))]
+    {
+        use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System};
+        let pids: Vec<Pid> = targets.iter().map(|&(p, _)| Pid::from_u32(p)).collect();
+        let mut sys = System::new();
+        sys.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), true, ProcessRefreshKind::nothing());
+        targets
+            .iter()
+            .copied()
+            .filter(|&(pid, started)| {
+                sys.process(Pid::from_u32(pid))
+                    .is_some_and(|p| p.start_time() == started && p.status() != ProcessStatus::Zombie)
+            })
+            .collect()
+    }
+}
+
 /// `remove_dir_all` that reports which path refused (the Restart Manager can only be
 /// asked about a file) and clears the read-only attribute first (a Windows failure
 /// with nothing holding the file). Never follows a link: a junction or symlink is

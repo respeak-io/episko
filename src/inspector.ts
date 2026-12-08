@@ -2,7 +2,6 @@
 // cards' markup is ./inspectorview's; this owns the element, the status pill and the task
 // card's per-button listeners. On renderAll's hot path.
 
-import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { $, stageGen, toast } from "./dom";
 import { esc, escAttr, tilde } from "./format";
@@ -13,6 +12,7 @@ import { runnableIn, pinnedIds, togglePin } from "./tasks";
 import { activeId, dirtyByFolder, outlinePrefs, revivePrefs, sessions } from "./state";
 import { reviveStatus } from "./revive";
 import { rerunTask, revealSource, sendOutputToSession } from "./taskrun";
+import { stopSessionAsked } from "./closepreview";
 import {
   contextHtml, type CtxMode, driftHtml, trackedHtml, dwellText, fanoutHtml, outlineHtml,
   planHtml, RISK_LABEL, vitalHtml, wsetHtml, wsetSkeleton,
@@ -228,7 +228,7 @@ function renderTaskInspector(s: Sess) {
   insp.querySelector("[data-reparams]")?.addEventListener("click", () => rerunTask(s, true));
   insp.querySelector("[data-pin]")?.addEventListener("click", () => togglePin(s.colorKey, r.id));
   insp.querySelector("[data-reveal]")?.addEventListener("click", () => revealSource(r.root, r.sourceFile));
-  insp.querySelector("[data-kill]")?.addEventListener("click", () => invoke("kill_session", { sessionId: s.id }).catch(() => {}));
+  insp.querySelector("[data-kill]")?.addEventListener("click", () => void stopSessionAsked(s.id));
   insp.querySelector("[data-send]")?.addEventListener("click", (e) => {
     sendOutputToSession(s, (e.currentTarget as HTMLElement).dataset.send!);
   });

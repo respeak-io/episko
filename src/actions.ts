@@ -8,6 +8,8 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { $, actToast, foldDashNext, holdNav, IS_MAC, toast } from "./dom";
 import { ask, askOpt } from "./confirm";
+import { closePlan, closePreviewOff, oneAtATime, planLines, PREVIEW_OPT_OUT, PREVIEW_OPT_OUT_MERGED } from "./closepreview";
+import type { PaneKill } from "./closeplan";
 import { basename, nfcPath } from "./format";
 import { glyphIcon } from "./svgicons";
 import { probeIcon } from "./icons";
@@ -42,6 +44,7 @@ import {
   setCopyChord as setCopyChordState,
   closeAskIdle, setCloseAskIdle as setCloseAskIdleState,
   paneLow, setPaneLow as setPaneLowState, quitKills, setQuitKills as setQuitKillsState,
+  paneKill, setPaneKill as setPaneKillState, setClosePreview as setClosePreviewState,
   outlinePrefs, setOutlinePrefs as setOutlinePrefsState,
   mdPrefs, setMdPrefs as setMdPrefsState,
   termScrollback, setTermScrollback as setTermScrollbackState,
@@ -155,40 +158,58 @@ export function removeFavorite(path: string) {
     renderAll();
   } }]);
 }
-// Shelve one session, asking first if it is mid-turn. The sign-off sheet calls
-// `shelveSession` directly, having already asked about the whole fleet.
-export async function shelveSessionAsked(id: string) {
+// Shelve one session, asking first if it is mid-turn or would end more than the agent. The
+// sign-off sheet calls `shelveSession` directly, having already asked about the whole fleet.
+export function shelveSessionAsked(id: string) { return oneAtATime(id, () => shelveAsked(id)); }
+async function shelveAsked(id: string) {
   const s = sessions.get(id);
   if (!s) return;
-  if (canShelve(s) && midWork(s)) {
-    const ok = await ask(
-      `${s.title || s.project} is still going — ${phaseText(s)}\n\nShelving stops it now. The conversation is kept and comes back from the sidebar, but the turn it is in the middle of will not finish.`,
-      { title: "Shelve a working session?", kind: "warning", okLabel: "Shelve it", cancelLabel: "Leave it running" },
-    );
-    if (!ok) return;
+  const plan = canShelve(s) ? await closePlan([id]) : null; // a refusal asks nothing
+  if (!sessions.has(id)) return;
+  const working = canShelve(s) && midWork(s);
+  if (working || plan) {
+    const list = plan ? planLines(plan, "Shelving it also ends") : "";
+    const msg = working
+      ? `${s.title || s.project} is still going — ${phaseText(s)}\n\nShelving stops it now. The conversation is kept and comes back from the sidebar, but the turn it is in the middle of will not finish.${list ? `\n\n${list}` : ""}`
+      : list;
+    const a = await askOpt(msg, {
+      title: working ? "Shelve a working session?" : "Shelve this session?", kind: "warning", okLabel: "Shelve it",
+      cancelLabel: working ? "Leave it running" : "Keep it",
+      optOut: plan ? (working ? PREVIEW_OPT_OUT_MERGED : PREVIEW_OPT_OUT) : undefined,
+    });
+    if (!a.ok) return;
+    if (a.optOut) closePreviewOff();
   }
   if (shelveSession(id)) toast("Shelved · resume it from the sidebar");
 }
+const CLOSE_IDLE_OPT_OUT = "Don't ask again for a session that isn't working";
 // The sidebar's and header's ✕ sit one misclick from a live agent; ending one is only
 // undone through History, so ask. Mid-turn always asks; a finished one only while `closeAskIdle`.
-export async function closeSessionAsked(id: string) {
+// What the close would end beyond the pane joins that question, never a second one.
+export function closeSessionAsked(id: string) { return oneAtATime(id, () => closeAsked(id)); }
+async function closeAsked(id: string) {
   const s = sessions.get(id);
   if (!s) return;
+  const plan = await closePlan([id]);
+  if (!sessions.has(id)) return;
   const busy = midWork(s);
-  if (isAgent(s) && !s.external && s.phase !== "ended" && (busy || closeAskIdle)) {
-    const name = s.title || s.project;
-    const lead = busy ? `${name} is still going — ${phaseText(s)}. The turn it is in will not finish.` : `The agent behind ${name} is still open (${phaseText(s)}).`;
-    const alt = canShelve(s) ? "\n\nTo stop it but keep its row, shelve it instead." : "";
-    const a = await askOpt(
-      `${lead}\n\nClosing ends the agent; the conversation comes back only from History.${alt}`,
-      { title: "Close this session?", kind: "warning", okLabel: "Close it", cancelLabel: "Keep it",
-        optOut: busy ? undefined : "Don't ask again for a session that isn't working" },
-    );
+  const asks = isAgent(s) && !s.external && s.phase !== "ended" && (busy || closeAskIdle);
+  if (asks || plan) {
+    const list = plan ? planLines(plan, "Closing it also ends") : "";
+    let msg = list, optOut: string | undefined = PREVIEW_OPT_OUT;
+    if (asks) {
+      const name = s.title || s.project;
+      const lead = busy ? `${name} is still going — ${phaseText(s)}. The turn it is in will not finish.` : `The agent behind ${name} is still open (${phaseText(s)}).`;
+      const alt = canShelve(s) ? "\n\nTo stop it but keep its row, shelve it instead." : "";
+      msg = `${lead}\n\nClosing ends the agent; the conversation comes back only from History.${alt}${list ? `\n\n${list}` : ""}`;
+      optOut = !busy ? CLOSE_IDLE_OPT_OUT : plan ? PREVIEW_OPT_OUT_MERGED : undefined; // one tick only
+    }
+    const a = await askOpt(msg, { title: "Close this session?", kind: "warning", okLabel: "Close it", cancelLabel: "Keep it", optOut });
     if (!a.ok) return;
-    if (a.optOut) {
+    if (a.optOut && optOut === CLOSE_IDLE_OPT_OUT) {
       setCloseAskIdle(false);
       toast("A finished session now closes without asking · Settings › Launching brings the question back");
-    }
+    } else if (a.optOut) closePreviewOff();
   }
   closeSession(id);
 }
@@ -340,6 +361,24 @@ export function setQuitKills(on: boolean) {
 /** The backend boots killing on quit; boot and every change tell it what the setting says. */
 export function syncQuitKills() {
   invoke("set_quit_kills", { on: quitKills }).catch((e) => dlog("warn", `quit kills: ${e}`));
+}
+
+export function setPaneKill(m: PaneKill) {
+  setPaneKillState(m);
+  localStorage.setItem("cc-pane-kill", m);
+  syncPaneKill();
+  renderSettings();
+}
+
+/** The backend boots safe; boot and every change tell it what the setting says. */
+export function syncPaneKill() {
+  invoke("set_pane_kill", { mode: paneKill }).catch((e) => dlog("warn", `pane kill: ${e}`));
+}
+
+export function setClosePreview(on: boolean) {
+  setClosePreviewState(on);
+  localStorage.setItem("cc-close-preview", on ? "1" : "0");
+  renderSettings();
 }
 
 export function setCloseAskIdle(on: boolean) {

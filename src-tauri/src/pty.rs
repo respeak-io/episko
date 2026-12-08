@@ -1312,57 +1312,162 @@ pub(crate) fn resize_pty(
 
 #[tauri::command]
 pub(crate) fn kill_session(app: AppHandle, state: State<AppState>, session_id: String) -> Result<(), String> {
+    // Several flows close one pane twice (stop, then close): the second call is a no-op.
+    if !state.pane_priority.begin_ending(&session_id) {
+        return Ok(());
+    }
     let killed = state.sessions.lock().unwrap().remove(&session_id);
     if let Some(s) = &killed {
         log::info!("kill session · {session_id}");
         if let Some(p) = s.pid {
             state.owned_pids.lock().unwrap().remove(&p);
         }
-        agent::stop_runtime(&state, &session_id);
         crate::mcp::forget_session(&state, &session_id);
         crate::protocol::forget_session(&state, &session_id);
     }
+    let runtime = agent::runtime_pid(&state, &session_id);
+    let left = killed.is_some()
+        || runtime.is_some()
+        || state.pane_priority.has_job(&session_id)
+        || crate::external::recorded_any(&state, &session_id);
+    if !left {
+        state.pane_priority.done_ending(&session_id);
+        return Ok(());
+    }
     // Also after the pane exited on its own: what it started may not have. Off the main
-    // thread, since taskkill and the process snapshot each take a beat.
-    std::thread::spawn(move || end_pane(&app.state::<AppState>(), &session_id, killed));
+    // thread, since the process snapshot (and off Windows, the grace) takes a beat.
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        let out = end_pane(&state, &session_id, killed, runtime);
+        state.pane_priority.done_ending(&session_id);
+        let _ = app.emit("pane-ended", PaneEnded { session_id, ended: out.ended, kept: out.kept });
+    });
     Ok(())
 }
 
-/// Everything a pane started, ended (docs/sessions.md § Closing a pane): its job on Windows,
-/// else its process tree, then after a grace whatever a poll recorded under it and survived,
-/// which is a child whose parent died first, or one that broke away from the job.
-fn end_pane(state: &AppState, session_id: &str, session: Option<Session>) {
-    let jobbed = state.pane_priority.end_pane(session_id);
-    if let Some(mut s) = session {
-        // Windows kills no child with its parent, so without a job the tree goes first.
-        #[cfg(windows)]
-        if !jobbed {
-            if let Some(p) = s.pid {
-                crate::platform::kill_pid_tree(p);
-            }
-        }
-        let _ = s.killer.kill();
-    }
-    let _ = jobbed;
-    std::thread::sleep(std::time::Duration::from_millis(1500));
-    for pid in crate::external::recorded_under(state, Some(session_id)) {
-        log::info!("kill session · {session_id} · survivor pid {pid}");
-        crate::platform::kill_pid_tree(pid);
+/// What a close ended and kept, so the toast names what actually went (./serversui).
+#[derive(serde::Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct PaneEnded {
+    session_id: String,
+    ended: Vec<u32>,
+    kept: Vec<(u32, String)>,
+}
+
+/// What ending pane `session` would touch, before anything is killed.
+fn pane_end(state: &AppState, session: &str, root: Option<u32>, runtime: Option<u32>) -> crate::external::PaneEnd {
+    crate::external::PaneEnd {
+        session: session.to_string(),
+        roots: root.into_iter().chain(runtime).collect(),
+        job: state.pane_priority.job_pids(session),
     }
 }
 
-/// Quitting with Settings › Launching's switch on. Windows needs nothing here: every pane's
-/// job carries `KILL_ON_JOB_CLOSE`, so the kernel ends them as Episko's handles close.
+/// Closing preview: exactly what `kill_session` would end and spare for these panes now.
+#[tauri::command(async)]
+pub(crate) fn pane_kill_plan(state: State<AppState>, session_ids: Vec<String>) -> Vec<crate::external::PlannedProc> {
+    let panes: Vec<_> = session_ids
+        .iter()
+        .map(|id| {
+            let root = state.sessions.lock().unwrap().get(id).and_then(|s| s.pid);
+            pane_end(&state, id, root, agent::runtime_pid(&state, id))
+        })
+        .collect();
+    crate::external::kill_plan(&state, &panes, !state.pane_priority.aggressive())
+}
+
+/// Off Windows: how long a hung-up or SIGTERMed process gets before SIGKILL. Quitting waits less.
+const CLOSE_GRACE: std::time::Duration = std::time::Duration::from_millis(1500);
+const QUIT_GRACE: std::time::Duration = std::time::Duration::from_millis(800);
+
+/// Everything a pane started, ended (docs/sessions.md § Closing a pane): the plan's
+/// unspared pids one by one, and in aggressive mode its whole job on Windows as well.
+fn end_pane(state: &AppState, session_id: &str, session: Option<Session>, runtime: Option<u32>) -> crate::external::Outcome {
+    let aggressive = state.pane_priority.aggressive();
+    let root = session.as_ref().and_then(|s| s.pid);
+    let plan = crate::external::kill_plan(state, &[pane_end(state, session_id, root, runtime)], !aggressive);
+    if aggressive {
+        state.pane_priority.close_job(session_id, true);
+    }
+    let mut session = session;
+    let hangup = || {
+        if let Some(mut s) = session.take() {
+            let _ = s.killer.kill(); // SIGHUP off Windows; dropping `s` closes the PTY too
+        }
+    };
+    let mut out = crate::external::carry_out(state, &plan, CLOSE_GRACE, &root.into_iter().collect::<Vec<_>>(), hangup);
+    straggle(state, &[session_id.to_string()], &plan, &mut out);
+    state.pane_priority.close_job(session_id, false);
+    agent::stop_runtime(state, session_id);
+    log::info!("pane end · {session_id} · ended {}, spared {}", out.ended.len(), out.kept.len());
+    out
+}
+
+/// Safe mode on Windows: what the work started after the plan's snapshot sits in the job and in
+/// no plan. A second look at the jobs ends it, unless it descends from something kept.
+fn straggle(state: &AppState, ids: &[String], first: &[crate::external::PlannedProc], out: &mut crate::external::Outcome) {
+    let jobbed: Vec<_> = ids.iter().filter(|id| state.pane_priority.has_job(id)).map(|id| pane_end(state, id, None, None)).collect();
+    if jobbed.is_empty() {
+        return; // aggressive closed the jobs already, and off Windows there are none
+    }
+    let fresh: Vec<_> = crate::external::kill_plan(state, &jobbed, true)
+        .into_iter()
+        .filter(|p| !first.iter().any(|q| q.key() == p.key()))
+        .collect();
+    if !fresh.is_empty() {
+        let more = crate::external::carry_out(state, &fresh, std::time::Duration::ZERO, &[], || {});
+        out.ended.extend(more.ended);
+        out.kept.extend(more.kept);
+    }
+}
+
+/// Quitting with Settings › Launching's switch on: every pane's plan, run here and now.
+/// An aggressive one on Windows has its jobs' `KILL_ON_JOB_CLOSE` too, which outlives a crash.
+/// Also the updater's `on_before_exit`, since its Windows install exits without `RunEvent::Exit`.
 pub(crate) fn end_all_on_quit(state: &AppState) {
-    if cfg!(windows) || !state.pane_priority.quit_kills() {
+    if !state.pane_priority.quit_kills() {
         return;
     }
-    for (_, mut s) in state.sessions.lock().unwrap().drain() {
-        let _ = s.killer.kill();
+    let aggressive = state.pane_priority.aggressive();
+    let sessions: Vec<(String, Session)> = state.sessions.lock().unwrap().drain().collect();
+    let mut ids: Vec<String> = sessions.iter().map(|(id, _)| id.clone()).collect();
+    for id in state.pane_priority.jobbed().into_iter().chain(crate::external::recorded_panes(state)) {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
     }
-    for pid in crate::external::recorded_under(state, None) {
-        crate::platform::kill_pid_tree(pid);
+    let panes: Vec<_> = ids
+        .iter()
+        .map(|id| {
+            let root = sessions.iter().find(|(s, _)| s == id).and_then(|(_, s)| s.pid);
+            pane_end(state, id, root, agent::runtime_pid(state, id))
+        })
+        .collect();
+    let plan = crate::external::kill_plan(state, &panes, !aggressive);
+    if aggressive {
+        for id in &ids {
+            state.pane_priority.close_job(id, true);
+        }
     }
+    let roots: Vec<u32> = sessions.iter().filter_map(|(_, s)| s.pid).collect();
+    let hangup = || {
+        for (_, mut s) in sessions {
+            let _ = s.killer.kill();
+        }
+    };
+    let mut out = crate::external::carry_out(state, &plan, QUIT_GRACE, &roots, hangup);
+    straggle(state, &ids, &plan, &mut out);
+    for id in &ids {
+        state.pane_priority.close_job(id, false);
+    }
+    log::info!("quit · ended {}, spared {}", out.ended.len(), out.kept.len());
+}
+
+/// Before the updater relaunches Episko off Windows (`relaunch` restarts without
+/// `RunEvent::Exit`): the same end a quit gets.
+#[tauri::command(async)]
+pub(crate) fn end_panes_for_update(state: State<AppState>) {
+    end_all_on_quit(&state);
 }
 
 #[derive(serde::Serialize)]

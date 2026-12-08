@@ -19,7 +19,7 @@ import {
   keyPrefs, missingAgents,
   mdPrefs, outlinePrefs, peekPrefs, permissionModeFor, revivePrefs, sessions, termScrollback, titlePrefs, vitalsPrefs,
   setTermFontSize, TERM_FONT_DEFAULT,
-  SORT_META, SORT_MODES, sortMode, soundPrefs, termEngine, termFontSize, termSplit, driftAuto, prLinksInApp, copyChord, closeAskIdle, paneLow, quitKills, wtGroup, shelvedInTree,
+  SORT_META, SORT_MODES, sortMode, soundPrefs, termEngine, termFontSize, termSplit, driftAuto, prLinksInApp, copyChord, closeAskIdle, paneLow, quitKills, paneKill, closePreview, wtGroup, shelvedInTree,
   type SortMode, type WtGroup,
   FAVORITES, projOrder, shareModeOf, agentByProject, projPrefs, agentTools,
   claudeAccts, acctChecks, foundTokens,
@@ -81,6 +81,7 @@ import { overriders } from "./projprefs";
 import { deviceName, devicesByUser, parseHeaders } from "./sync";
 import { CHANNEL, updateChannel } from "./channelhook";
 import type { Channel } from "./channel";
+import { paneKillMode, type PaneKill } from "./closeplan";
 
 // What this dialog changes but does not own; main.ts fills it at startup, no-ops until then.
 export interface SettingsHost {
@@ -96,6 +97,8 @@ export interface SettingsHost {
   setCloseAskIdle: (on: boolean) => void;
   setPaneLow: (on: boolean) => void;
   setQuitKills: (on: boolean) => void;
+  setPaneKill: (m: PaneKill) => void;
+  setClosePreview: (on: boolean) => void;
   bumpFont: (d: number) => void;
   applyFontSize: () => void;
   // The setters below must be the app-level ones (./actions), which clamp, persist and
@@ -187,7 +190,7 @@ function permissionControl(): SetControl {
 
 let host: SettingsHost = {
   startTour: () => {},
-  setSort: () => {}, setEngine: () => {}, setTermSplit: () => {}, setDriftAuto: () => {}, setPrLinks: () => {}, setShelvedTree: () => {}, setCopyChord: () => {}, setCloseAskIdle: () => {}, setPaneLow: () => {}, setQuitKills: () => {},
+  setSort: () => {}, setEngine: () => {}, setTermSplit: () => {}, setDriftAuto: () => {}, setPrLinks: () => {}, setShelvedTree: () => {}, setCopyChord: () => {}, setCloseAskIdle: () => {}, setPaneLow: () => {}, setQuitKills: () => {}, setPaneKill: () => {}, setClosePreview: () => {},
   bumpFont: () => {}, applyFontSize: () => {},
   setWtGroup: () => {}, setPermMode: () => {}, setDefaultAgent: () => {}, setPeekPrefs: () => {}, setSoundPrefs: () => {},
   setTitlePrefs: () => {},
@@ -531,9 +534,23 @@ const SET_TABS: SetTab[] = [
         more: "They still get every core nothing else wants, so on an idle machine nothing runs slower; only while you work alongside them do builds and tests wait their turn. On Windows a change reaches sessions already running; on macOS it applies to the next one started, since only an administrator can raise a process back. A Docker container or a system service a command talks to keeps its own priority.",
         aliases: ["cpu", "priority", "nice", "below normal", "slow", "freeze", "frozen", "unresponsive", "load", "100%", "background", "throttle", "limit", "tests"], since: "0.41.0",
         on: () => paneLow, isDefault: () => paneLow, reset: () => host.setPaneLow(true) },
+      { kind: "seg", set: "panekill", key: "cc-pane-kill", label: "When a session closes",
+        hint: "How much of what a session started ends when you close or shelve it.",
+        more: "Its own work ends either way: the servers, watchers and builds it ran, including one whose parent already exited, which is how a watcher outlives its script. Spare windows leaves anything with a window of its own, such as an editor started from its shell or a browser a login opened, the build daemons other sessions share (Gradle, turbo, nx, sccache), and everything those started. Everything ends the whole tree, editor and browser included. On Windows, while sessions run below your other apps, an app kept this way stays at that lower priority until you restart it.",
+        aliases: ["close", "shelve", "kill", "tree", "job", "editor", "vs code", "browser", "daemon", "gradle", "turbo", "safe", "aggressive", "everything", "spare"], since: "0.42.0",
+        active: () => paneKill, isDefault: () => paneKill === "safe", reset: () => host.setPaneKill("safe"),
+        segs: () => [
+          { value: "safe", label: "Spare windows", sub: "Editors, browsers and shared daemons stay open" },
+          { value: "aggressive", label: "Everything", sub: "The whole tree the session started" },
+        ] },
+      { kind: "toggle", set: "closepreview", key: "cc-close-preview", label: "List what a close will end",
+        hint: "Before closing or shelving a session ends more than the session itself, say what goes and what stays.",
+        more: "The list is the plan the close then carries out, so the two cannot disagree. A session's own tool servers are left off it, since they always end with it. Closing several at once, as signing off or removing a worktree does, asks once for all of them. The question's own tick turns this off.",
+        aliases: ["preview", "list", "processes", "close", "shelve", "confirm", "what ends", "don't show again"], since: "0.42.0",
+        on: () => closePreview, isDefault: () => closePreview, reset: () => host.setClosePreview(true) },
       { kind: "toggle", set: "quitkills", key: "cc-quit-kills", label: "Quitting Episko ends what sessions started",
         hint: "Dev servers, watchers and anything else a session left running stop when Episko quits.",
-        more: "Closing or shelving a session always ends what it started, including a process whose parent already exited, which is how a watcher outlives its script. This decides only what happens on quit. Off, servers keep running after Episko is gone, and the next start lists them under Left behind if they run in a project it knows. On Windows the system ends them, so they stop even if Episko crashes.",
+        more: "Closing or shelving a session always ends what it started, sparing what When a session closes says to. Quitting follows that same rule; this switch decides only whether it ends anything at all. Off, on Windows servers keep running after Episko is gone, and the next start lists them under Left behind if they run in a project it knows. On macOS quitting closes every session's terminal, so a server still running in one gets a hangup and usually stops either way. With Everything, Windows ends them even if Episko crashes; with Spare windows Episko ends them itself on the way out, so a crash leaves them running.",
         aliases: ["quit", "exit", "close", "kill", "orphan", "left behind", "dev server", "background", "process", "cleanup"], since: "0.42.0",
         on: () => quitKills, isDefault: () => quitKills, reset: () => host.setQuitKills(true) },
       { kind: "toggle", set: "closeask", key: "cc-close-ask", label: "Ask before closing a finished session",
@@ -1884,6 +1901,8 @@ function applySetting(set: string, val: string) {
   else if (set === "closeask") host.setCloseAskIdle(val === "1");
   else if (set === "panelow") host.setPaneLow(val === "1");
   else if (set === "quitkills") host.setQuitKills(val === "1");
+  else if (set === "panekill") host.setPaneKill(paneKillMode(val));
+  else if (set === "closepreview") host.setClosePreview(val === "1");
   else if (set === "sort") host.setSort(val as SortMode);
   else if (set === "channel") host.setUpdateChannel(val as Channel);
   else if (set.startsWith("permmode:")) host.setPermMode(set.slice("permmode:".length), val);

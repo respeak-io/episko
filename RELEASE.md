@@ -408,6 +408,29 @@ Needs Docker and a project whose dev task brings up Compose containers (docs/sta
       other table and comment in the file. No pane appears and nothing is committed.
 - [ ] **Project settings › The team's › Dev stack** shows the same table, and *Open file*
       opens `.episko/episko.toml`.
+### Closing a pane
+
+- [ ] **Safe spares what has a window.** With VS Code closed, run `code .` in a shell pane (or open a browser
+      with `start`/`open`) and `pnpm dev`. ✕ the pane: the question lists the dev server
+      under what ends and VS Code under *Kept running*, marked VS Code; after the close the
+      server's port is free and VS Code is still open.
+- [ ] **Everything ends it all.** Settings › Launching › *When a session closes* ›
+      *Everything*, repeat: VS Code closes with the pane.
+- [ ] **One question, never two.** ✕ a mid-turn agent that started a server: one dialog
+      carries both the mid-turn warning and the list. Sign off with several such panes:
+      one dialog for all of them. *Don't show this again* closes silently next time, and
+      Settings › Launching › *List what a close will end* brings it back.
+- [ ] **Quit follows the mode.** With a server and an editor started from panes, quit:
+      safe ends the server and keeps the editor; with quit-kills off (Windows) both survive
+      and the next start lists the server under *Left behind*.
+- [ ] **A Python server is work, not an app (macOS).** Run `python3 -m http.server` with
+      Homebrew's or the CLT's python in a shell pane, ✕ it in safe mode: the list puts it
+      under what ends, and the port is free afterwards.
+- [ ] **Stop asks too.** The inspector's Stop and the row menu's Stop and Close, and the
+      fleet ✕, show the same list a header ✕ would.
+- [ ] **An update ends what a quit would.** With a dev server in a pane, *Update & restart*:
+      after the restart its port is free.
+
 ### Identity across rotations
 
 - [ ] **`/clear` (or `/compact`) does not orphan the pane.** Claude mints a new

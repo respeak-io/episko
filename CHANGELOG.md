@@ -16,10 +16,16 @@ Markers: `+` new · `~` changed · `!` fixed
 + Antigravity CLI panes show their phase, context and Gemini limits; an opt-in plugin
   (*Settings › Launching*) adds tool calls, files and questions.
 + The New session dialog's agent chip picks the agent for that one session; the project keeps its own.
+! Closing or shelving a session ends the servers, watchers and builds it started, including a
+  watcher whose script had already exited, which used to keep running on Windows. An editor, a
+  browser or a shared build daemon it opened keeps running.
++ *Settings › Launching › When a session closes* can end everything a session started instead,
+  editor and browser included.
++ Before closing, shelving or stopping a session ends more than the session itself, Episko lists
+  what goes and what stays; *Don't show this again* turns the list off, and *Settings › Launching*
+  brings it back.
 + Quitting Episko ends the dev servers and watchers your sessions started; *Settings › Launching*
-  keeps them running instead.
-! Closing or shelving a session ends everything it started, including a watcher whose script had
-  already exited, which used to keep running on Windows.
+  keeps them running instead. Only with *Everything* does Windows end them after a crash too.
 
 ## 0.41.0 — 2026-11-18
 Sessions now run below your other apps, so a fleet running its tests at once no longer freezes the

@@ -70,26 +70,88 @@ overnight fleet nobody is competing with).
 
 ## Closing a pane ends what it started (`end_pane` in `pty.rs`)
 
-Closing or shelving a pane ends **everything it started**, not just its process. The hard case
+Closing or shelving a pane ends **the work it started**, not just its process. The hard case
 is Windows, which kills no child with its parent: a dev script that exits leaves its
-`vite --watch` running with a ppid that names a dead process, so `taskkill /T` on the pane's
-root no longer reaches it (nine of these once held 13 GB).
+`vite --watch` running with a ppid that names a dead process, so a tree walk from the pane's
+root no longer reaches it (nine of these once held 13 GB). The opposite hazard is just as
+real: everything a pane launches stays in its job, `cmd /c start` and libuv's `detached`
+included, so a close that ends the whole job also ends the VS Code a shell's `code .`
+opened, the browser `gh auth login` started, and the Gradle or turbo daemon other panes use.
 
+- **One plan, shown and carried out.** `external::kill_plan` answers what closing a set of
+  panes ends and spares; `pane_kill_plan` returns it to the frontend's close preview and
+  `end_pane` executes the same call a moment later, so the two cannot disagree. A pane's
+  set is its roots (the PTY child, plus the Codex App Server), their descendants through
+  start-time-checked parent links (`ProcTable`, never a bare ppid), on Windows every pid
+  its job holds (`JobObjectBasicProcessIdList`), and whatever a poll recorded under it
+  (`seen_procs`, pid *and* start time). Episko and its ancestors are never in it.
+- **`cc-pane-kill` decides what is spared** (Settings › Launching, *When a session closes*,
+  `local`). **`safe`, the default**, spares the top of an app's tree when it is on the known
+  list (`APPS`: editors, browsers, file managers) or is a Mac app (`app_bundle`); on Windows
+  the owner of a visible top-level window at any depth (a venv's `python.exe` is a launcher
+  whose same-named child draws the window); a shared build daemon (Gradle, Kotlin, nx, turbo,
+  sccache's server) at any depth; and **every descendant of a spared process** (VS Code's
+  extension host has no window). A browser started with `--headless` or
+  `--remote-debugging-*` is a test runner's and is never spared. A window also spares an app
+  you are developing (`pnpm tauri dev`); the preview says so. The pane's root is never
+  spared. **`aggressive`** spares nothing and terminates the job.
+- **A Mac bundle is an app only where apps live.** Every framework Python (Homebrew,
+  python.org, the CLT's `/usr/bin/python3`, and each venv made from one) runs as
+  `…/Python.framework/…/Python.app/Contents/MacOS/Python`, and Cypress runs from a bundle in
+  its cache, so "has a `.app` path" spared a pane's uvicorn. `app_bundle` takes the outermost
+  bundle only when it sits under an `Applications` folder, with no `.framework/` or
+  `node_modules/` on the way and not named for a runtime (`BUNDLE_RUNTIMES`). A real window
+  check (CGWindowList) would be better and is not done.
+- **Ended one pid at a time** (`external::carry_out`, `platform::kill_exact`): the start
+  time is re-checked right before each signal, oldest first so a supervisor cannot restart a
+  child, and a pid whose start time is unknown (0) is never touched. No `taskkill /T` on a
+  tree nobody computed. **Windows** terminates at once (it has no polite signal); **elsewhere
+  the root gets the PTY's SIGHUP and the rest SIGTERM**, and SIGKILL follows 1.5s later (0.8s
+  on quit) only for what is still the same process, so claude's exit handlers and a
+  transcript append before a move or handoff still run. A spared process stays in
+  `seen_procs` marked `kept`, which keeps it out of *Left behind* and out of the folder
+  match; a doomed one that could not be ended (an elevated child, EPERM) stays recorded,
+  so the next poll lists it there rather than nobody.
+- **Safe on Windows looks twice.** Between the plan's snapshot and the kills, the pane's
+  work can start a process that is in its job and in no plan. `straggle` re-reads the job
+  and ends what is new, unless it descends from something kept.
+- **Windows priority outlives the pane.** A process cannot leave a job, so an app a safe
+  close keeps stays in the priority job at below normal, with everything it starts later,
+  until it is restarted. The preview says so while that setting is on.
 - **Windows: one job per pane**, nested inside the priority job (`PanePriority::adopt`
-  assigns the priority job first; assigned second, it would nest above the pane's). A job
-  holds a process however its parents died, so `TerminateJobObject` is the close. The Codex
-  App Server joins its session's job. The job outlives the pane's own exit and goes only when
-  the pane is closed, so a pane that ended on its own still takes its leftovers with it.
-- **Every OS, after a 1.5s grace**: whatever a poll recorded under the pane
-  (`external::recorded_under`, pid *and* start time, so a reused pid is never hit) and is
-  still alive is killed too. That covers macOS, where the pane's root gets the PTY's own
-  kill, and a Windows process that broke away from its job (`BREAKAWAY_OK` stays set).
-  What started and escaped between two polls (4s) is the gap left.
-- **Quitting** follows `cc-quit-kills` (Settings › Launching, on by default, `local`). On
-  Windows that is each pane job's `KILL_ON_JOB_CLOSE`, so the kernel ends them as Episko's
-  handles close, after a crash too; elsewhere `end_all_on_quit` runs on `RunEvent::Exit`.
-  Off, servers outlive Episko and the next start finds the ones in a known folder under
-  *Left behind*. A webview reload is not a quit and ends nothing.
+  assigns the priority job first; assigned second, it would nest above the pane's). A pane
+  gets its job only once an assign succeeded, so a failed one leaves no empty job to trust.
+  The job outlives the pane's own exit and goes only when the pane is closed, so a pane that
+  ended on its own still takes its leftovers with it. What started and escaped the job
+  (`BREAKAWAY_OK` stays set) between two polls (4s) is the gap left.
+- **One end per pane.** Several flows close a pane twice (stop for a transcript, then
+  close; the inspector's Stop, then ✕); `begin_ending` makes the second `kill_session` a
+  no-op, a pane with nothing left returns without a snapshot, and `end_pane` takes one.
+- **The preview** (`cc-close-preview`, on by default): before a close or shelve, the
+  frontend asks for the plan (1.5s at most, then it closes unlisted) and asks only if it
+  ends something beyond the root, the agent's own MCP servers (`splitLaunch`, from the last
+  poll) and wrappers (./closeplan `shownPlan`). An existing mid-turn or idle question takes
+  the list into itself, and a bulk close (sign-off, removing a worktree) asks once for all
+  of its panes. The question's tick, or Settings, turns the list off. Every path that
+  ends a pane goes through it: the header and row ✕, the row menu's Close and Stop, the
+  fleet ✕ and the inspector's Stop. A second click while one is fetching or asking is
+  dropped (`oneAtATime`), never queued as the same question for a pane already gone. The
+  toast after a close waits for `pane-ended`, so it names only what really ended and says
+  what was kept.
+- **Quitting** follows `cc-quit-kills` (on by default, `local`), in either mode:
+  `end_all_on_quit` runs one plan over every live pane, every pane that still holds a job and
+  every pane a poll recorded, synchronously on `RunEvent::Exit`, killing directly
+  (`TerminateProcess`, `kill(2)`), never through a spawned process. An update quits by
+  neither road: the Windows installer `process::exit`s inside the updater, so its
+  `on_before_exit` (`updates.rs`) runs the same end, and elsewhere the frontend calls
+  `end_panes_for_update` before `relaunch`, which restarts without `RunEvent::Exit`. **Aggressive** also
+  terminates the jobs, which reaches a breakaway process and a pane whose job could not be
+  made, and keeps `KILL_ON_JOB_CLOSE` on them, so the kernel ends them after a crash too.
+  **Safe** cannot: the kernel cannot filter, so a safe pane job never carries the flag, and
+  **a crash of Episko in safe mode leaves the panes' work running** (the next start lists
+  it under *Left behind*). Off, Windows leaves servers running; on macOS quitting still
+  closes every pane's terminal, so a foreground server gets a hangup and usually stops
+  anyway. A webview reload is not a quit and ends nothing.
 - **Sleep ends nothing and is not a leak**: every process is frozen and resumes as it was.
 
 ## A terminal beside the session (⌘T)

@@ -111,6 +111,9 @@ async function runUpdate() {
     await pendingUpdate.downloadAndInstall((ev) => {
       if (ev.event === "Finished") toast("Installing update…");
     });
+    // Windows never gets here (its installer exits the app; the backend's hook ends the panes).
+    // A relaunch skips the quit's own end, so it is asked for first.
+    await invoke("end_panes_for_update").catch((e) => dlog("warn", `end panes for update: ${e}`));
     await relaunch();
   } catch (e) {
     updateBusy = false;

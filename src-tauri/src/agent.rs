@@ -1316,6 +1316,11 @@ fn start_codex(
     Ok(endpoint)
 }
 
+/// The provider sidecar's pid: part of its pane, so a pane's end counts it as a root.
+pub(crate) fn runtime_pid(state: &AppState, session_id: &str) -> Option<u32> {
+    state.agent_runtimes.lock().unwrap().get(session_id).map(|r| r.child.id())
+}
+
 pub(crate) fn stop_runtime(state: &AppState, session_id: &str) {
     let Some(mut runtime) = state.agent_runtimes.lock().unwrap().remove(session_id) else {
         return;

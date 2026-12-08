@@ -24,6 +24,7 @@ import { parseFootPrefs, type FootPrefs } from "./footprefs";
 import type { GhAccount } from "./ghwork";
 import { parseMotionPrefs, type MotionPrefs } from "./motion";
 import { clampAccts, type ClaudeAcct } from "./accounts";
+import { paneKillMode, type PaneKill } from "./closeplan";
 
 export interface Favorite { name: string; path: string }
 const DEFAULT_FAVORITES: Favorite[] = [];
@@ -305,6 +306,12 @@ export function setPaneLow(on: boolean) { paneLow = on; }
 // Quitting Episko ends what every pane started (on) or leaves it running; the backend applies it.
 export let quitKills: boolean = localStorage.getItem("cc-quit-kills") !== "0";
 export function setQuitKills(on: boolean) { quitKills = on; }
+// How much of what a pane started its close ends; the backend applies it (./closeplan).
+export let paneKill: PaneKill = paneKillMode(localStorage.getItem("cc-pane-kill"));
+export function setPaneKill(m: PaneKill) { paneKill = m; }
+// Before a close that ends more than the pane itself, list what goes and what is kept.
+export let closePreview: boolean = localStorage.getItem("cc-close-preview") !== "0";
+export function setClosePreview(on: boolean) { closePreview = on; }
 export let driftAuto: boolean = localStorage.getItem("cc-drift-auto") !== "0";
 export function setDriftAuto(on: boolean) { driftAuto = on; }
 // Ctrl+Shift+C copies the selection (on) or is left to the webview, whose inspector it opens.
