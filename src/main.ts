@@ -54,6 +54,7 @@ import { playSound, setSoundLogger } from "./chime";
 import { endBg, foldPages, liveServers } from "./servers";
 import {
   closeServersPop, paneClosing, paneEnded, type PaneEndedEv, pollServers, renderServers, setServersCloseMenus, setServersCloseSession,
+  setServersConfirmEnds,
   setServersRepaint, setServersSetActive,
 } from "./serversui";
 import { exitSound, hookSound, limitCrossed, soundSnap } from "./sound";
@@ -96,7 +97,7 @@ import { keyCap } from "./svgicons";
 import { account, rl, setRlLogger } from "./rl";
 import { closeCafPop, initCaf, reconcileCaf, setCafHost } from "./caffeinate";
 import { closeSignoffPop, setSignoffHost } from "./signoff";
-import { setClosePreviewOff } from "./closepreview";
+import { confirmEnds, setClosePreviewOff } from "./closepreview";
 import { closeDiff, diffOpen, openDiff, setDiffCloseFootMenus, setDiffHost } from "./diffview";
 import { closeExplorer, explorerOpen, openExplorer, setExplorerCloseFootMenus } from "./explorer";
 import { closeGraph, graphEscape, graphOpen, openGraph as openGraphFor } from "./graphview";
@@ -225,6 +226,7 @@ setServersCloseMenus(closeFootMenus);
 setServersSetActive(setActive);
 setServersRepaint(renderAll);
 setServersCloseSession(closeSession);
+setServersConfirmEnds(confirmEnds);
 // ⌘P: the explorer on whatever owns the stage, via activeCwd() so a worktree session
 // explores its own checkout rather than the repo it groups under.
 function openProjectFiles() {

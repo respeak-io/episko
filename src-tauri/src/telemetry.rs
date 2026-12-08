@@ -363,6 +363,7 @@ mod tests {
             io_retired: Mutex::new((0, 0)),
             seen_ports: Mutex::new(HashMap::new()),
             seen_procs: Mutex::new(HashMap::new()),
+            pane_dirs: Mutex::new(HashMap::new()),
             proc_last: Mutex::new(HashMap::new()),
             bg_root: Mutex::new(crate::pty::BgRootState::default()),
             pending: Mutex::new(HashMap::new()),

@@ -20,13 +20,14 @@ let turnOff: () => void = () => {};
 export function setClosePreviewOff(f: () => void) { turnOff = f; }
 export function closePreviewOff() { turnOff(); }
 
-/** What closing `ids` would end that is worth a question, or null for none (or no answer in time). */
-export async function closePlan(ids: string[]): Promise<ShownPlan | null> {
+/** What closing `ids` would end that is worth a question, or null for none (or no answer in time).
+ *  `removing` is a folder about to be deleted: what lives in it is ended, not kept. */
+export async function closePlan(ids: string[], removing?: string): Promise<ShownPlan | null> {
   const ours = ids.filter((id) => { const s = sessions.get(id); return !!s && !s.external; });
   if (!closePreview || !ours.length) return null;
   try {
     const plan = await Promise.race([
-      invoke<PlannedProc[]>("pane_kill_plan", { sessionIds: ours }),
+      invoke<PlannedProc[]>("pane_kill_plan", { sessionIds: ours, removing: removing ?? null }),
       new Promise<null>((r) => setTimeout(() => r(null), PLAN_WAIT_MS)),
     ]);
     if (!plan) { dlog("warn", "close preview: no plan in time, closing unlisted"); return null; }

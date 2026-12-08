@@ -92,9 +92,24 @@ opened, the browser `gh auth login` started, and the Gradle or turbo daemon othe
   whose same-named child draws the window); a shared build daemon (Gradle, Kotlin, nx, turbo,
   sccache's server) at any depth; and **every descendant of a spared process** (VS Code's
   extension host has no window). A browser started with `--headless` or
-  `--remote-debugging-*` is a test runner's and is never spared. A window also spares an app
-  you are developing (`pnpm tauri dev`); the preview says so. The pane's root is never
+  `--remote-debugging-*` is a test runner's and is never spared. The pane's root is never
   spared. **`aggressive`** spares nothing and terminates the job.
+- **What runs from the pane's own folder is its work.** A process whose executable lies inside
+  the pane's workdir (a `pnpm tauri dev` build in `target/debug`, an Electron in
+  `node_modules`, a venv's python) is never spared for its window, its name or its bundle, and
+  neither is the same-named child a venv launcher starts. Only the shared-daemon rule still
+  applies to it. Without this, rerunning a GUI dev task left the old app holding its exe and
+  its port. Paths compare after `norm_path`, case-insensitively on Windows, against both the
+  spelling the pane was given and its canonical one. A workdir that is a drive root, the home
+  folder or above it is nobody's project and counts for nothing, since every per-user install
+  lives under home. The backend keeps a pane's folder after the pane exits on its own
+  (`AppState.pane_dirs`), so a later close still has it.
+- **Removing a worktree ends what lives in it.** `end_panes_in` ends the worktree's panes like
+  a close, and also ends whatever the safe rule would keep whose executable or cwd is inside
+  the folder being removed, together with everything under it, shared daemons included: a
+  process left in there would keep the folder from being deleted. The removal dialog asks
+  `pane_kill_plan` with the same folder (`removing`), so those processes are listed under what
+  ends. The call returns once the end is done, and the removal waits for it.
 - **A Mac bundle is an app only where apps live.** Every framework Python (Homebrew,
   python.org, the CLT's `/usr/bin/python3`, and each venv made from one) runs as
   `…/Python.framework/…/Python.app/Contents/MacOS/Python`, and Cypress runs from a bundle in
@@ -132,19 +147,30 @@ opened, the browser `gh auth login` started, and the Gradle or turbo daemon othe
   ends something beyond the root, the agent's own MCP servers (`splitLaunch`, from the last
   poll) and wrappers (./closeplan `shownPlan`). An existing mid-turn or idle question takes
   the list into itself, and a bulk close (sign-off, removing a worktree) asks once for all
-  of its panes. The question's tick, or Settings, turns the list off. Every path that
-  ends a pane goes through it: the header and row ✕, the row menu's Close and Stop, the
-  fleet ✕ and the inspector's Stop. A second click while one is fetching or asking is
+  of its panes. The question's tick, or Settings, turns the list off. Every path a person
+  uses to end a pane goes through it: the header and row ✕, the row menu's Close and Stop,
+  the fleet ✕, the inspector's Stop, and the servers popover's ✕ on a task or a stack.
+  **Rerun is the exception**: it closes the old pane without a list, because what that close
+  ends is the run being replaced, and its app goes with it under the own-folder rule. A second click while one is fetching or asking is
   dropped (`oneAtATime`), never queued as the same question for a pane already gone. The
-  toast after a close waits for `pane-ended`, so it names only what really ended and says
-  what was kept.
+  toast after a close waits for `pane-ended`, so it names only the pids that event reports
+  as ended and says what was kept. A task stopped from the servers popover always gets a toast:
+  the joined one when there is something to name, else *Stopped* with its label, at the latest
+  5s later when no `pane-ended` comes (a pane with nothing left to end emits none).
 - **Quitting** follows `cc-quit-kills` (on by default, `local`), in either mode:
   `end_all_on_quit` runs one plan over every live pane, every pane that still holds a job and
   every pane a poll recorded, synchronously on `RunEvent::Exit`, killing directly
   (`TerminateProcess`, `kill(2)`), never through a spawned process. An update quits by
   neither road: the Windows installer `process::exit`s inside the updater, so its
   `on_before_exit` (`updates.rs`) runs the same end, and elsewhere the frontend calls
-  `end_panes_for_update` before `relaunch`, which restarts without `RunEvent::Exit`. **Aggressive** also
+  `end_panes_for_update` before `relaunch`, which restarts without `RunEvent::Exit`. On Windows
+  the hook runs before the installer is launched, and that launch can still fail (a declined
+  UAC prompt). The plugin offers no later hook, so the failure is reported instead: the
+  frontend asks `panes_ended_for_update`, which shows the window the plugin's cleanup hid and
+  says whether the panes were already ended, and the toast then says so. The panes show as
+  exited, since each one's `pty-exit` still arrives. Elsewhere the panes are ended only after
+  the install succeeded, so the step left to fail is the relaunch, and the toast says to reopen
+  Episko. **Aggressive** also
   terminates the jobs, which reaches a breakaway process and a pane whose job could not be
   made, and keeps `KILL_ON_JOB_CLOSE` on them, so the kernel ends them after a crash too.
   **Safe** cannot: the kernel cannot filter, so a safe pane job never carries the flag, and

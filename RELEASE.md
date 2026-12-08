@@ -426,10 +426,21 @@ Needs Docker and a project whose dev task brings up Compose containers (docs/sta
 - [ ] **A Python server is work, not an app (macOS).** Run `python3 -m http.server` with
       Homebrew's or the CLT's python in a shell pane, ✕ it in safe mode: the list puts it
       under what ends, and the port is free afterwards.
-- [ ] **Stop asks too.** The inspector's Stop and the row menu's Stop and Close, and the
-      fleet ✕, show the same list a header ✕ would.
+- [ ] **Stop asks too.** The inspector's Stop, the row menu's Stop and Close, the fleet ✕
+      and the servers popover's ✕ on a task or a stack show the same list a header ✕ would.
+      A task stopped from the popover always ends in a toast, *Stopped* with its label at least.
+- [ ] **Rerun ends the old app (Windows).** Run a Tauri or Electron dev task whose app opens
+      a window, then Rerun it: no dialog, the old window closes, and the rebuild does not hit a
+      locked exe or a busy port. VS Code opened from a shell pane in the same project is still
+      kept when that pane closes.
+- [ ] **Removing a worktree ends what lives in it.** In a worktree, start a dev app with a
+      window (or `code .` there), then remove the worktree: the dialog lists it under what
+      ends, not *Kept running*, and the folder is deleted.
 - [ ] **An update ends what a quit would.** With a dev server in a pane, *Update & restart*:
       after the restart its port is free.
+- [ ] **A failed update says what it did (Windows, per-machine install).** Decline the UAC
+      prompt the installer raises: the window comes back, the panes show as exited, and a
+      toast says the update did not install after the sessions were ended.
 
 ### Identity across rotations
 

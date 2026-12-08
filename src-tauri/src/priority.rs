@@ -219,7 +219,7 @@ pub(crate) fn set_quit_kills(state: State<AppState>, on: bool) {
 
 /// Settings › Launching, *When a pane closes*: "safe" (the default, and any unknown value) or
 /// "aggressive".
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn set_pane_kill(state: State<AppState>, mode: String) {
     let on = mode == "aggressive";
     if state.pane_priority.aggressive() != on {

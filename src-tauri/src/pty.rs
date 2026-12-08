@@ -389,7 +389,12 @@ fn stream_pty_session(
         let code = child.wait().map(|s| s.exit_code()).unwrap_or(0);
         log::info!("pty exit · {session_id} · code {code}");
         if let Some(st) = app.try_state::<AppState>() {
-            st.sessions.lock().unwrap().remove(&session_id);
+            // Its folder outlives it: a later close still judges what it left by it.
+            let mut live = st.sessions.lock().unwrap();
+            if let Some(gone) = live.remove(&session_id) {
+                st.pane_dirs.lock().unwrap().insert(session_id.clone(), gone.workdir);
+            }
+            drop(live);
             agent::stop_runtime(&st, &session_id);
             crate::protocol::forget_session(&st, &session_id);
             if let Some(p) = child_pid {
@@ -1312,37 +1317,74 @@ pub(crate) fn resize_pty(
 
 #[tauri::command]
 pub(crate) fn kill_session(app: AppHandle, state: State<AppState>, session_id: String) -> Result<(), String> {
-    // Several flows close one pane twice (stop, then close): the second call is a no-op.
-    if !state.pane_priority.begin_ending(&session_id) {
-        return Ok(());
+    let Some(taken) = take_pane(&state, &session_id) else { return Ok(()) };
+    // Also after the pane exited on its own: what it started may not have. Off the main
+    // thread, since the process snapshot (and off Windows, the grace) takes a beat.
+    std::thread::spawn(move || finish_end(&app, &session_id, taken, None));
+    Ok(())
+}
+
+/// Removing a worktree: ends these panes like `kill_session`, plus what a safe close would
+/// keep that runs from or sits in `folder`, and returns once it is done.
+#[tauri::command(async)]
+pub(crate) fn end_panes_in(app: AppHandle, state: State<AppState>, session_ids: Vec<String>, folder: String) {
+    // One thread per pane, so the graces off Windows run side by side.
+    let ends: Vec<_> = session_ids
+        .into_iter()
+        .filter_map(|id| take_pane(&state, &id).map(|t| (id, t)))
+        .map(|(id, taken)| {
+            let (app, folder) = (app.clone(), folder.clone());
+            std::thread::spawn(move || finish_end(&app, &id, taken, Some(folder)))
+        })
+        .collect();
+    for end in ends {
+        let _ = end.join();
     }
-    let killed = state.sessions.lock().unwrap().remove(&session_id);
+}
+
+/// A pane taken out of the live set for its one end.
+struct Taken {
+    session: Option<Session>,
+    runtime: Option<u32>,
+    dir: Option<String>,
+}
+
+/// Claims pane `id`'s end, or None when it is already ending or left nothing to end.
+fn take_pane(state: &AppState, id: &str) -> Option<Taken> {
+    // Several flows close one pane twice (stop, then close): the second call is a no-op.
+    if !state.pane_priority.begin_ending(id) {
+        return None;
+    }
+    let (killed, left_dir) = {
+        let mut live = state.sessions.lock().unwrap(); // the reaper's order: sessions, then dirs
+        (live.remove(id), state.pane_dirs.lock().unwrap().remove(id))
+    };
     if let Some(s) = &killed {
-        log::info!("kill session · {session_id}");
+        log::info!("kill session · {id}");
         if let Some(p) = s.pid {
             state.owned_pids.lock().unwrap().remove(&p);
         }
-        crate::mcp::forget_session(&state, &session_id);
-        crate::protocol::forget_session(&state, &session_id);
+        crate::mcp::forget_session(state, id);
+        crate::protocol::forget_session(state, id);
     }
-    let runtime = agent::runtime_pid(&state, &session_id);
+    let runtime = agent::runtime_pid(state, id);
     let left = killed.is_some()
         || runtime.is_some()
-        || state.pane_priority.has_job(&session_id)
-        || crate::external::recorded_any(&state, &session_id);
+        || state.pane_priority.has_job(id)
+        || crate::external::recorded_any(state, id);
     if !left {
-        state.pane_priority.done_ending(&session_id);
-        return Ok(());
+        state.pane_priority.done_ending(id);
+        return None;
     }
-    // Also after the pane exited on its own: what it started may not have. Off the main
-    // thread, since the process snapshot (and off Windows, the grace) takes a beat.
-    std::thread::spawn(move || {
-        let state = app.state::<AppState>();
-        let out = end_pane(&state, &session_id, killed, runtime);
-        state.pane_priority.done_ending(&session_id);
-        let _ = app.emit("pane-ended", PaneEnded { session_id, ended: out.ended, kept: out.kept });
-    });
-    Ok(())
+    let dir = killed.as_ref().map(|s| s.workdir.clone()).or(left_dir);
+    Some(Taken { session: killed, runtime, dir })
+}
+
+fn finish_end(app: &AppHandle, id: &str, taken: Taken, remove: Option<String>) {
+    let state = app.state::<AppState>();
+    let out = end_pane(&state, id, taken, remove);
+    state.pane_priority.done_ending(id);
+    let _ = app.emit("pane-ended", PaneEnded { session_id: id.to_string(), ended: out.ended, kept: out.kept });
 }
 
 /// What a close ended and kept, so the toast names what actually went (./serversui).
@@ -1355,25 +1397,41 @@ struct PaneEnded {
 }
 
 /// What ending pane `session` would touch, before anything is killed.
-fn pane_end(state: &AppState, session: &str, root: Option<u32>, runtime: Option<u32>) -> crate::external::PaneEnd {
+fn pane_end(state: &AppState, session: &str, root: Option<u32>, runtime: Option<u32>, dir: Option<String>) -> crate::external::PaneEnd {
     crate::external::PaneEnd {
         session: session.to_string(),
         roots: root.into_iter().chain(runtime).collect(),
         job: state.pane_priority.job_pids(session),
+        dir,
     }
 }
 
-/// Closing preview: exactly what `kill_session` would end and spare for these panes now.
+/// A live pane's folder, or the one it ran in before it exited on its own.
+fn pane_dir(state: &AppState, id: &str) -> Option<String> {
+    let live = state.sessions.lock().unwrap().get(id).map(|s| s.workdir.clone());
+    live.or_else(|| state.pane_dirs.lock().unwrap().get(id).cloned())
+}
+
+fn rule(state: &AppState, remove: Option<String>) -> crate::external::Rule {
+    crate::external::Rule { safe: !state.pane_priority.aggressive(), remove }
+}
+
+/// Closing preview: exactly what `kill_session` (or, given `removing`, `end_panes_in`) would
+/// end and spare for these panes now.
 #[tauri::command(async)]
-pub(crate) fn pane_kill_plan(state: State<AppState>, session_ids: Vec<String>) -> Vec<crate::external::PlannedProc> {
+pub(crate) fn pane_kill_plan(
+    state: State<AppState>,
+    session_ids: Vec<String>,
+    removing: Option<String>,
+) -> Vec<crate::external::PlannedProc> {
     let panes: Vec<_> = session_ids
         .iter()
         .map(|id| {
             let root = state.sessions.lock().unwrap().get(id).and_then(|s| s.pid);
-            pane_end(&state, id, root, agent::runtime_pid(&state, id))
+            pane_end(&state, id, root, agent::runtime_pid(&state, id), pane_dir(&state, id))
         })
         .collect();
-    crate::external::kill_plan(&state, &panes, !state.pane_priority.aggressive())
+    crate::external::kill_plan(&state, &panes, &rule(&state, removing))
 }
 
 /// Off Windows: how long a hung-up or SIGTERMed process gets before SIGKILL. Quitting waits less.
@@ -1382,21 +1440,23 @@ const QUIT_GRACE: std::time::Duration = std::time::Duration::from_millis(800);
 
 /// Everything a pane started, ended (docs/sessions.md § Closing a pane): the plan's
 /// unspared pids one by one, and in aggressive mode its whole job on Windows as well.
-fn end_pane(state: &AppState, session_id: &str, session: Option<Session>, runtime: Option<u32>) -> crate::external::Outcome {
-    let aggressive = state.pane_priority.aggressive();
-    let root = session.as_ref().and_then(|s| s.pid);
-    let plan = crate::external::kill_plan(state, &[pane_end(state, session_id, root, runtime)], !aggressive);
-    if aggressive {
+fn end_pane(state: &AppState, session_id: &str, taken: Taken, remove: Option<String>) -> crate::external::Outcome {
+    let rule = rule(state, remove);
+    let root = taken.session.as_ref().and_then(|s| s.pid);
+    let first = pane_end(state, session_id, root, taken.runtime, taken.dir.clone());
+    let plan = crate::external::kill_plan(state, &[first], &rule);
+    if !rule.safe {
         state.pane_priority.close_job(session_id, true);
     }
-    let mut session = session;
+    let mut session = taken.session;
     let hangup = || {
         if let Some(mut s) = session.take() {
             let _ = s.killer.kill(); // SIGHUP off Windows; dropping `s` closes the PTY too
         }
     };
     let mut out = crate::external::carry_out(state, &plan, CLOSE_GRACE, &root.into_iter().collect::<Vec<_>>(), hangup);
-    straggle(state, &[session_id.to_string()], &plan, &mut out);
+    let dirs = [(session_id.to_string(), taken.dir)];
+    straggle(state, &dirs, &rule, &plan, &mut out);
     state.pane_priority.close_job(session_id, false);
     agent::stop_runtime(state, session_id);
     log::info!("pane end · {session_id} · ended {}, spared {}", out.ended.len(), out.kept.len());
@@ -1405,12 +1465,22 @@ fn end_pane(state: &AppState, session_id: &str, session: Option<Session>, runtim
 
 /// Safe mode on Windows: what the work started after the plan's snapshot sits in the job and in
 /// no plan. A second look at the jobs ends it, unless it descends from something kept.
-fn straggle(state: &AppState, ids: &[String], first: &[crate::external::PlannedProc], out: &mut crate::external::Outcome) {
-    let jobbed: Vec<_> = ids.iter().filter(|id| state.pane_priority.has_job(id)).map(|id| pane_end(state, id, None, None)).collect();
+fn straggle(
+    state: &AppState,
+    panes: &[(String, Option<String>)],
+    rule: &crate::external::Rule,
+    first: &[crate::external::PlannedProc],
+    out: &mut crate::external::Outcome,
+) {
+    let jobbed: Vec<_> = panes
+        .iter()
+        .filter(|(id, _)| state.pane_priority.has_job(id))
+        .map(|(id, dir)| pane_end(state, id, None, None, dir.clone()))
+        .collect();
     if jobbed.is_empty() {
         return; // aggressive closed the jobs already, and off Windows there are none
     }
-    let fresh: Vec<_> = crate::external::kill_plan(state, &jobbed, true)
+    let fresh: Vec<_> = crate::external::kill_plan(state, &jobbed, rule)
         .into_iter()
         .filter(|p| !first.iter().any(|q| q.key() == p.key()))
         .collect();
@@ -1424,27 +1494,39 @@ fn straggle(state: &AppState, ids: &[String], first: &[crate::external::PlannedP
 /// Quitting with Settings › Launching's switch on: every pane's plan, run here and now.
 /// An aggressive one on Windows has its jobs' `KILL_ON_JOB_CLOSE` too, which outlives a crash.
 /// Also the updater's `on_before_exit`, since its Windows install exits without `RunEvent::Exit`.
-pub(crate) fn end_all_on_quit(state: &AppState) {
+/// True when there were panes to end.
+pub(crate) fn end_all_on_quit(state: &AppState) -> bool {
     if !state.pane_priority.quit_kills() {
-        return;
+        return false;
     }
-    let aggressive = state.pane_priority.aggressive();
+    let rule = rule(state, None);
     let sessions: Vec<(String, Session)> = state.sessions.lock().unwrap().drain().collect();
+    let left_dirs: HashMap<String, String> = state.pane_dirs.lock().unwrap().drain().collect();
     let mut ids: Vec<String> = sessions.iter().map(|(id, _)| id.clone()).collect();
     for id in state.pane_priority.jobbed().into_iter().chain(crate::external::recorded_panes(state)) {
         if !ids.contains(&id) {
             ids.push(id);
         }
     }
-    let panes: Vec<_> = ids
+    if ids.is_empty() {
+        return false;
+    }
+    let dirs: Vec<(String, Option<String>)> = ids
         .iter()
         .map(|id| {
-            let root = sessions.iter().find(|(s, _)| s == id).and_then(|(_, s)| s.pid);
-            pane_end(state, id, root, agent::runtime_pid(state, id))
+            let live = sessions.iter().find(|(s, _)| s == id).map(|(_, s)| s.workdir.clone());
+            (id.clone(), live.or_else(|| left_dirs.get(id).cloned()))
         })
         .collect();
-    let plan = crate::external::kill_plan(state, &panes, !aggressive);
-    if aggressive {
+    let panes: Vec<_> = dirs
+        .iter()
+        .map(|(id, dir)| {
+            let root = sessions.iter().find(|(s, _)| s == id).and_then(|(_, s)| s.pid);
+            pane_end(state, id, root, agent::runtime_pid(state, id), dir.clone())
+        })
+        .collect();
+    let plan = crate::external::kill_plan(state, &panes, &rule);
+    if !rule.safe {
         for id in &ids {
             state.pane_priority.close_job(id, true);
         }
@@ -1456,18 +1538,19 @@ pub(crate) fn end_all_on_quit(state: &AppState) {
         }
     };
     let mut out = crate::external::carry_out(state, &plan, QUIT_GRACE, &roots, hangup);
-    straggle(state, &ids, &plan, &mut out);
+    straggle(state, &dirs, &rule, &plan, &mut out);
     for id in &ids {
         state.pane_priority.close_job(id, false);
     }
     log::info!("quit · ended {}, spared {}", out.ended.len(), out.kept.len());
+    true
 }
 
 /// Before the updater relaunches Episko off Windows (`relaunch` restarts without
 /// `RunEvent::Exit`): the same end a quit gets.
 #[tauri::command(async)]
-pub(crate) fn end_panes_for_update(state: State<AppState>) {
-    end_all_on_quit(&state);
+pub(crate) fn end_panes_for_update(state: State<AppState>) -> bool {
+    end_all_on_quit(&state)
 }
 
 #[derive(serde::Serialize)]
