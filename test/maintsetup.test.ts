@@ -32,6 +32,13 @@ describe("the groups", () => {
     expect([...ALL].sort()).toEqual([...COSTS].sort());
     expect(ALL.flatMap(groupSources).sort()).toEqual(SOURCES.map((s) => s.id).sort());
   });
+  it("the public group never promises less than a source in it sends", () => {
+    const sub = SEND_GROUPS.find((g) => g.cost === "public")!.sub;
+    for (const s of SOURCES.filter((x) => x.cost === "public" && /\bversion\b/.test(x.sends ?? "") && !/never a version/.test(x.sends ?? ""))) {
+      expect(sub, s.id).not.toMatch(/never a version/);
+      expect(sub, s.id).toContain(s.label);
+    }
+  });
   it("a group switched off skips all of its sources", () => {
     const off = offAfter([], ALL.filter((c) => c !== "public"));
     expect(off.sort()).toEqual(groupSources("public").sort());

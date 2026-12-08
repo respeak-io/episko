@@ -15,7 +15,7 @@ export const SEND_GROUPS: readonly SendGroup[] = [
   { cost: "forge", label: "Your GitHub or GitLab account", when: "every check",
     sub: "CI runs, security alerts, update bots, releases, issues and pull requests, read as you." },
   { cost: "public", label: "Public services", when: "on a click",
-    sub: "OSV.dev, endoflife.date, the npm and crates registries and RDAP. Each receives package, runtime or domain names, never a version or a path." },
+    sub: "OSV.dev, endoflife.date, the npm and crates registries and RDAP. Each receives package, runtime or domain names and never a path. OSV.dev also gets each package's version." },
   { cost: "tool", label: "Audit tools", when: "on a click",
     sub: "npm, pnpm and cargo audit, run in the project's folder." },
   { cost: "remote", label: "Your servers", when: "on Check prod",
