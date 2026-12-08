@@ -8,7 +8,7 @@ import { glyphIcon, icon } from "./svgicons";
 import { fileLabel, GROUP_ORDER, groupTouches, otherTools, shortTool } from "./files";
 import {
   actKey, apiErrText, bgWaiting, fanoutTally, fanoutText, hasAgentCapability, hasSessionState, integrationOf,
-  isAgent, liveCount, liveFanout, orphanAgents, statusKey,
+  isAgent, isExited, liveCount, liveFanout, orphanAgents, statusKey,
   type Act, type DiffStat, type FileTouch, type ProcInfo, type Prompt, type Risk, type Sess, type TouchKind,
 } from "./types";
 import {
@@ -131,7 +131,7 @@ export function fanoutHtml(s: Sess): string {
  *  the MCP servers an agent launched with itself as one line. Names only: every figure is a
  *  `data-pstat`/`data-psum` slot ./inspector patches, or each poll would repaint the panel. */
 export function procsHtml(s: Sess): string {
-  if (!s.procs || s.phase === "ended") return "";
+  if (!s.procs || isExited(s)) return "";
   const { pane } = s.procs;
   const { launch, later } = splitLaunch(pane, isAgent(s));
   const work = procRows(later);

@@ -196,7 +196,8 @@ function renderAgentInspector(s: Sess) {
       ${s.branch ? `<div class="ext-meta"><span class="label">Branch</span><span class="ell">${esc(s.branch)}</span></div>` : ""}
       <div class="ext-meta"><span class="label">Path</span><span class="ell" title="${esc(tilde(s.workdir))}">${esc(tilde(s.workdir))}</span></div>
       <div class="ext-note">${esc(label)} is running in an Episko pane in this checkout. This provider currently uses the terminal-only adapter, so Episko cannot show its phase, usage or context.</div>
-    </div>`);
+    </div>${procsHtml(s)}`);
+  tickProcs(s);
 }
 
 function renderTaskInspector(s: Sess) {
@@ -219,17 +220,16 @@ function renderTaskInspector(s: Sess) {
     ? `<button class="tact hero" data-send="${target.id}" title="Paste the failing output into “${who}”">${icon("send")}Send output to “${who}”</button>`
     : "";
 
-  // Not through paintInspector: this card binds per-element listeners, so a skipped repaint
-  // would bind them twice. Clear the cache so the next agent repaint can't match stale markup.
-  lastInspHtml = null;
-  $("inspector").innerHTML = `
+  // Guarded like every inspector card: its clicks are delegated (wireTaskActs) and its clock is
+  // patched (tickTask), so nothing here changes from one second to the next.
+  paintInspector(`
     <div class="ext-card">
       <div class="ext-hl">${icon("playSolid")}${esc(r.label)}</div>
       <div class="ext-meta"><span class="label">Command</span><span class="mono ell" title="${esc(r.cmd)}">${esc(r.cmd)}</span></div>
       <div class="ext-meta"><span class="label">Source</span><span>${esc(r.source)} · ${esc(r.sourceFile)}</span></div>
       <div class="ext-meta"><span class="label">Path</span><span class="ell" title="${esc(tilde(s.workdir))}">${esc(tilde(s.workdir))}</span></div>
       ${running ? (r.pages ?? []).map((p, i) => `<div class="ext-meta"><span class="label">${i ? esc(pageName(p)) : "Address"}</span><button class="ext-link mono ell" data-taskurl="${escAttr(p.url)}" title="Open ${esc(p.url)}${i ? "" : ` (${esc(pageName(p))})`}">${esc(p.url.replace(/^https?:\/\//, ""))}</button></div>`).join("") : ""}
-      <div class="ext-meta"><span class="label">${running ? "Running" : "Took"}</span><span class="mono">${esc(runElapsed(r))}</span></div>
+      <div class="ext-meta"><span class="label">${running ? "Running" : "Took"}</span><span class="mono" id="iTook"></span></div>
       ${r.exitCode != null ? `<div class="ext-meta"><span class="label">Exit</span><span class="mono ${failed ? "bad" : "ok"}">${r.exitCode}</span></div>` : ""}
     </div>
     ${procsHtml(s)}
@@ -240,19 +240,30 @@ function renderTaskInspector(s: Sess) {
       <button class="tact" data-pin="1">${pinnedIds(s.colorKey).includes(r.id) ? `${icon("starSolid")}Unpin` : `${icon("star")}Pin`}</button>
       <button class="tact" data-reveal="1">${icon("folderOpen")}Reveal source</button>
       ${running ? `<button class="tact" data-kill="1">${icon("squareSolid")}Stop</button>` : ""}
-    </div>`;
-
+    </div>`);
+  tickTask(s);
   tickProcs(s);
-  const insp = $("inspector");
-  insp.querySelectorAll<HTMLElement>("[data-taskurl]").forEach((el) => el.addEventListener("click", () => {
-    void openUrl(el.dataset.taskurl!).catch((err) => toast("open failed: " + err));
-  }));
-  insp.querySelector("[data-rerun]")?.addEventListener("click", () => rerunTask(s));
-  insp.querySelector("[data-reparams]")?.addEventListener("click", () => rerunTask(s, true));
-  insp.querySelector("[data-pin]")?.addEventListener("click", () => togglePin(s.colorKey, r.id));
-  insp.querySelector("[data-reveal]")?.addEventListener("click", () => revealSource(r.root, r.sourceFile));
-  insp.querySelector("[data-kill]")?.addEventListener("click", () => invoke("kill_session", { sessionId: s.id }).catch(() => {}));
-  insp.querySelector("[data-send]")?.addEventListener("click", (e) => {
-    sendOutputToSession(s, (e.currentTarget as HTMLElement).dataset.send!);
+}
+
+/** The task card's run clock, the one figure in it that moves; main.ts's 1s tick too. */
+export function tickTask(s: Sess | null | undefined) {
+  const el = document.getElementById("iTook");
+  if (el && s?.run) el.textContent = runElapsed(s.run);
+}
+
+// One delegated listener for the task card's buttons, so a guarded repaint binds nothing twice.
+export function wireTaskActs() {
+  $("inspector").addEventListener("click", (e) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-taskurl],[data-rerun],[data-reparams],[data-pin],[data-reveal],[data-kill],[data-send]");
+    const s = activeId ? sessions.get(activeId) : undefined;
+    const r = s?.kind === "task" ? s.run : undefined;
+    if (!el || !s || !r) return;
+    if (el.dataset.taskurl) void openUrl(el.dataset.taskurl).catch((err) => toast("open failed: " + err));
+    else if (el.dataset.rerun) rerunTask(s);
+    else if (el.dataset.reparams) rerunTask(s, true);
+    else if (el.dataset.pin) togglePin(s.colorKey, r.id);
+    else if (el.dataset.reveal) revealSource(r.root, r.sourceFile);
+    else if (el.dataset.kill) invoke("kill_session", { sessionId: s.id }).catch(() => {});
+    else if (el.dataset.send) sendOutputToSession(s, el.dataset.send);
   });
 }

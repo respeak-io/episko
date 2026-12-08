@@ -18,6 +18,8 @@ Markers: `+` new · `~` changed · `!` fixed
 + The New session dialog's agent chip picks the agent for that one session; the project keeps its own.
 + A session's row shows what it runs beyond itself and the CPU it takes (`2 · 14%`), and the
   inspector lists each process with its runtime, CPU and memory, and a ✕ to kill it.
+! A task's Stop and Re-run buttons in the inspector no longer miss a click that lands while
+  the panel repaints.
 
 ## 0.41.0 — 2026-11-18
 Sessions now run below your other apps, so a fleet running its tests at once no longer freezes the

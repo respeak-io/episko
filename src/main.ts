@@ -26,7 +26,10 @@ import { closePalette, openPalette, setPaletteHost } from "./palui";
 import {
   closeColorPop, closeCtxMenu, ctxMenuOpen, openAgentPicker, openColorPopover, openGhPicker, setProjMenuHost,
 } from "./projmenu";
-import { jumpToPrompt, renderInspector, setCtxMode, tickDwell, tickProcs, toggleFileGroup, toggleOutlineAll, toggleOutlineGroup, wireOutlineHover } from "./inspector";
+import {
+  jumpToPrompt, renderInspector, setCtxMode, tickDwell, tickProcs, tickTask, toggleFileGroup, toggleOutlineAll,
+  toggleOutlineGroup, wireOutlineHover, wireTaskActs,
+} from "./inspector";
 import {
   callSheetOpen, closeCallSheet, copySelectedCall, openCallSheet, renderCallSheet, selectCall,
 } from "./callsheet";
@@ -570,6 +573,7 @@ listen<{ sessionId: string; code: number }>("pty-exit", (e) => {
   if (isClaude(s)) void syncMemory(); // a session's last memories are written by now
   const code = e.payload.code;
   s.attention = null;
+  delete s.procs; // the tree is gone; the next poll would say so up to 4s late
   if (s.kind === "task") {
     // The exit code is the phase: that is what gives tasks glyphs, badge and tray for free.
     s.run!.exitCode = code;
@@ -889,6 +893,7 @@ $("btnHist").addEventListener("click", () => { void openHistory(true); });
 $("histBtn").addEventListener("click", () => { void openHistory(false); });
 initHistoryEvents();
 wireOutlineHover();
+wireTaskActs();
 $("btnRun").addEventListener("click", () => { void openRunPicker(); });
 $("setClose").addEventListener("click", closeSettings);
 $("fRepo").addEventListener("click", (e) => { e.preventDefault(); openUrl("https://github.com/respeak-io/episko").catch(() => {}); });
@@ -1097,6 +1102,7 @@ setInterval(() => {
   if (mirror) return;
   const s = activeId ? sessions.get(activeId) ?? null : null;
   tickProcs(s);
+  tickTask(s);
   if (!s || !hasSessionState(s)) return;
   tickDwell(s);
 }, 1000);

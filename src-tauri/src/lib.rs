@@ -84,8 +84,8 @@ pub(crate) struct AppState {
     seen_procs: Mutex<HashMap<u32, external::SeenProc>>,
     /// Every process the last `process_poll` reported (pid → start time): all `kill_proc_tree` kills.
     proc_last: Mutex<HashMap<u32, u64>>,
-    /// The poll's process reader, kept so each poll can measure CPU against the last one.
-    proc_sys: Mutex<sysinfo::System>,
+    /// Each polled process's last CPU reading (pid and start → `CpuMark`): CPU is a difference.
+    proc_cpu: Mutex<HashMap<(u32, u64), external::CpuMark>>,
     /// Where the last background-shell log resolved, so each poll does not re-walk the
     /// ladder; `pty::BgRootState` says why the root is remembered and the file never is.
     bg_root: Mutex<pty::BgRootState>,
@@ -318,7 +318,7 @@ pub fn run() {
                 seen_ports: Mutex::new(HashMap::new()),
                 seen_procs: Mutex::new(HashMap::new()),
                 proc_last: Mutex::new(HashMap::new()),
-                proc_sys: Mutex::new(sysinfo::System::new()),
+                proc_cpu: Mutex::new(HashMap::new()),
                 bg_root: Mutex::new(pty::BgRootState::default()),
                 pending: Mutex::new(HashMap::new()),
                 next_perm: std::sync::atomic::AtomicU64::new(1),

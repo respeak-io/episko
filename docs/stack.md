@@ -104,11 +104,18 @@ so the session's own row and inspector say what it runs without opening the popo
   click under the pointer. The markup holds names and empty `data-sload`/`data-pstat`/`data-psum`
   slots; `applyLoads` (./sidebar) and `tickProcs` (./inspector) fill them after a paint and on
   main.ts's one-second tick, which is also what makes the runtime count up.
-- **CPU needs a kept `System`** (`AppState.proc_sys`): a figure is the difference between two
-  readings of one process, and with `ProcessesToUpdate::Some` it is ~0 until a process's
-  *third* reading on Windows (measured: `a_busy_process_reads_as_busy_by_its_third_poll`), so
-  a new process reads 0% for about eight seconds. Only the wanted pids are refreshed, so the
-  `System` is replaced once it holds far more processes than the poll asks for.
+- **CPU is computed here, not read from sysinfo** (`cpu_mark`, `cpu_figures`): the CPU time a
+  process used since the last poll over the wall time between them, in percent of one core, kept
+  by pid and start time in `AppState.proc_cpu`. sysinfo's own `cpu_usage` read ~0 for a
+  process's first two readings on Windows and, on macOS, keeps its last value while a process
+  sits idle, so an idle process would go on reading busy. A process reads 0 on its first poll and
+  its real figure from the second (`a_busy_process_reads_as_busy_from_its_second_poll`).
+- **Each poll reads a fresh `System`** holding only the processes it wants, and `proc_cpu` is
+  rebuilt from exactly those, so nothing that exited keeps an entry, or on Windows an open
+  process handle. Two polls under 500ms apart keep the last figure, since a few clock ticks are noise.
+- **A pane that exited shows no tree.** pty-exit drops `Sess.procs` at once, and `isExited`
+  gates the row, the inspector and the popover's pane rows, since the next poll is up to four
+  seconds away and every one of them carries a ✕.
 
 ## Toasts
 

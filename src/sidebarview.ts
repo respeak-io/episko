@@ -5,7 +5,7 @@ import { basename, esc, escAttr, relTime, tilde } from "./format";
 import { handoffBusy, rowText } from "./handoff";
 import { handoffRowHtml } from "./handoffview";
 import {
-  apiErrText, fanoutTally, hasSessionState, isAgent, liveCount, liveJobs, orphanAgents, statusKey,
+  apiErrText, fanoutTally, hasSessionState, isAgent, isExited, liveCount, liveJobs, orphanAgents, statusKey,
   taskStateText, type ExtSession, type Restorable, type Sess,
 } from "./types";
 import {
@@ -128,7 +128,7 @@ function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
 }
 /** What a pane runs beyond itself, as of the last servers poll; null while nothing works. */
 export const sessLoad = (s: Sess): PaneLoad | null =>
-  s.procs && s.phase !== "ended" ? paneLoad(s.procs.pane, isAgent(s), s.procs.cores) : null;
+  s.procs && !isExited(s) ? paneLoad(s.procs.pane, isAgent(s), s.procs.cores) : null;
 
 // One `dependsOn` launch as a block: the header carries the aggregate phase and tiles the
 // members; the ▸ is its own hit target, since "show all" and "show the steps" differ.

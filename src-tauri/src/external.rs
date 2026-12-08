@@ -246,7 +246,7 @@ pub(crate) struct ProcInfo {
     cmd: Vec<String>,
     cwd: String,
     mem: u64, // bytes resident
-    cpu: f32, // percent of ONE core since the last poll, sysinfo's unit; 0 on a process's first poll
+    cpu: f32, // percent of ONE core since the last poll (`cpu_mark`); 0 on a process's first poll
 }
 
 /// What a stray dev tree has at its top: a runtime, or the task runner that stays its parent
@@ -370,7 +370,46 @@ fn macos_argv(pid: u32) -> Vec<String> {
     parse_procargs(&buf)
 }
 
-/// What the poll reads of each process. CPU is a figure from a process's third reading on.
+/// One process's CPU clock as the last poll read it, kept in `AppState.proc_cpu` by pid and start.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CpuMark {
+    ms: u64,
+    at: std::time::Instant,
+    pct: f32,
+}
+
+/// Percent of one core since the last reading, from CPU time over wall time on every OS: sysinfo's
+/// own figure is 0 for two readings on Windows and keeps its last value while idle on macOS.
+fn cpu_mark(prev: Option<CpuMark>, ms: u64, now: std::time::Instant) -> CpuMark {
+    let Some(prev) = prev else { return CpuMark { ms, at: now, pct: 0.0 } };
+    let wall = now.saturating_duration_since(prev.at).as_secs_f64() * 1000.0;
+    // A re-poll right after a kill: over a few clock ticks the figure is noise, so keep the last.
+    if wall < 500.0 {
+        return prev;
+    }
+    CpuMark { ms, at: now, pct: (ms.saturating_sub(prev.ms) as f64 / wall * 100.0) as f32 }
+}
+
+/// Each process `sys` holds, its CPU figure; `book` is left holding exactly those processes.
+fn cpu_figures(
+    sys: &sysinfo::System,
+    book: &mut HashMap<(u32, u64), CpuMark>,
+    now: std::time::Instant,
+) -> HashMap<u32, f32> {
+    let next: HashMap<(u32, u64), CpuMark> = sys
+        .processes()
+        .iter()
+        .map(|(pid, p)| {
+            let key = (pid.as_u32(), p.start_time());
+            (key, cpu_mark(book.get(&key).copied(), p.accumulated_cpu_time(), now))
+        })
+        .collect();
+    let out = next.iter().map(|((pid, _), m)| (*pid, m.pct)).collect();
+    *book = next;
+    out
+}
+
+/// What the poll reads of each process; `with_cpu` is what fills `accumulated_cpu_time`.
 fn poll_kind() -> sysinfo::ProcessRefreshKind {
     use sysinfo::{ProcessRefreshKind, UpdateKind};
     let kind = ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always).with_memory().with_cpu();
@@ -417,15 +456,14 @@ fn pane_procs(
         .collect();
     if wanted.is_empty() {
         state.proc_last.lock().unwrap().clear();
+        state.proc_cpu.lock().unwrap().clear();
         return (Vec::new(), Vec::new());
     }
-    // Kept across polls: a CPU figure is the difference between two readings of one process.
-    let mut sys = state.proc_sys.lock().unwrap();
-    // Only `wanted` is refreshed, so a process seen once stays; start again rather than grow.
-    if sys.processes().len() > 4 * wanted.len() + 512 {
-        *sys = System::new();
-    }
+    // A fresh `System` holds only `wanted`, so no exited process keeps a handle open; the CPU
+    // history that has to outlive it is `proc_cpu`, rebuilt each poll from what is still wanted.
+    let mut sys = System::new();
     sys.refresh_processes_specifics(ProcessesToUpdate::Some(&wanted), true, poll_kind());
+    let cpu = cpu_figures(&sys, &mut state.proc_cpu.lock().unwrap(), std::time::Instant::now());
     let detail = |pid: u32| -> Option<ProcInfo> {
         let p = sys.process(Pid::from_u32(pid))?;
         #[cfg(target_os = "macos")]
@@ -440,7 +478,7 @@ fn pane_procs(
             cmd,
             cwd: p.cwd().map(|c| norm_path(&c.to_string_lossy())).unwrap_or_default(),
             mem: p.memory(),
-            cpu: p.cpu_usage(),
+            cpu: cpu.get(&pid).copied().unwrap_or(0.0),
         })
     };
     let roots: Vec<std::path::PathBuf> = roots.iter().filter(|r| !r.is_empty()).map(|r| norm_path(r).into()).collect();
@@ -921,10 +959,26 @@ mod tests {
         assert!(t.orphaned(tops[0]), "its parent is gone");
     }
 
-    /// The figure the sidebar and inspector show, measured on a real busy loop the way the poll
-    /// reads it: one kept `System`, only the wanted pid refreshed, the poll's own refresh kind.
+    /// CPU time over wall time, and an idle process reads 0 rather than its last busy figure.
     #[test]
-    fn a_busy_process_reads_as_busy_by_its_third_poll() {
+    fn cpu_mark_is_cpu_time_over_wall_time_and_idle_reads_zero() {
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        let first = cpu_mark(None, 1000, t0);
+        assert_eq!(first.pct, 0.0, "one reading has no difference to take");
+        let busy = cpu_mark(Some(first), 4000, t0 + Duration::from_secs(4));
+        assert!((busy.pct - 75.0).abs() < 0.01, "3s of CPU in 4s: {}", busy.pct);
+        let idle = cpu_mark(Some(busy), 4000, t0 + Duration::from_secs(8));
+        assert_eq!(idle.pct, 0.0, "no CPU since the last poll");
+        let soon = cpu_mark(Some(idle), 4100, t0 + Duration::from_millis(8100));
+        assert_eq!((soon.ms, soon.pct), (idle.ms, idle.pct), "a 100ms gap keeps the last figure");
+        assert_eq!(cpu_mark(Some(busy), 10, t0 + Duration::from_secs(9)).pct, 0.0, "never negative");
+    }
+
+    /// A real busy loop read the way the poll reads it: a fresh `System` per poll, the book
+    /// carried between. Several tries and a low bar, since a contended runner may starve it.
+    #[test]
+    fn a_busy_process_reads_as_busy_from_its_second_poll() {
         use sysinfo::{Pid, ProcessesToUpdate, System};
         #[cfg(windows)]
         let mut busy = std::process::Command::new("powershell")
@@ -933,17 +987,26 @@ mod tests {
             .unwrap();
         #[cfg(not(windows))]
         let mut busy = std::process::Command::new("sh").args(["-c", "while :; do :; done"]).spawn().unwrap();
-        let pid = [Pid::from_u32(busy.id())];
-        let mut sys = System::new();
-        // Measured: the first reading files the process, the second still reads ~0 on Windows.
-        for _ in 0..3 {
-            std::thread::sleep(std::time::Duration::from_millis(800));
-            sys.refresh_processes_specifics(ProcessesToUpdate::Some(&pid), true, poll_kind());
+        let pid = busy.id();
+        let mut book = HashMap::new();
+        let mut read = || {
+            let mut sys = System::new();
+            sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[Pid::from_u32(pid)]), true, poll_kind());
+            cpu_figures(&sys, &mut book, std::time::Instant::now()).get(&pid).copied()
+        };
+        let first = read();
+        let mut best = 0.0f32;
+        for _ in 0..10 {
+            std::thread::sleep(std::time::Duration::from_millis(1000));
+            best = best.max(read().unwrap_or(0.0));
+            if best > 5.0 {
+                break;
+            }
         }
-        let cpu = sys.process(pid[0]).map(|p| p.cpu_usage());
         let _ = busy.kill();
         let _ = busy.wait();
-        assert!(cpu.is_some_and(|c| c > 30.0), "a spinning loop holds most of a core: {cpu:?}");
+        assert_eq!(first, Some(0.0), "the first poll only files the process");
+        assert!(best > 5.0, "a spinning loop reads as busy: {best}");
     }
 
     fn sp(session: &str, port: u16, pid: u32) -> SessionPort {
