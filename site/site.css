@@ -1,0 +1,93 @@
+/* Shared by every page of episko.dev: fonts, theme, base type, the top bar, buttons, the footer. */
+@font-face{font-family:'Big Shoulders Display';font-style:normal;font-weight:800;font-display:swap;src:url(/fonts/big-shoulders-display-latin-800.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:'GFS Neohellenic';font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/gfs-neohellenic-greek-ext-400.woff2) format('woff2');unicode-range:U+1F00-1FFF}
+@font-face{font-family:'GFS Neohellenic';font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/gfs-neohellenic-greek-400.woff2) format('woff2');unicode-range:U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF}
+@font-face{font-family:'GFS Neohellenic';font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/gfs-neohellenic-latin-400.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:'GFS Neohellenic';font-style:normal;font-weight:700;font-display:swap;src:url(/fonts/gfs-neohellenic-greek-ext-700.woff2) format('woff2');unicode-range:U+1F00-1FFF}
+@font-face{font-family:'GFS Neohellenic';font-style:normal;font-weight:700;font-display:swap;src:url(/fonts/gfs-neohellenic-greek-700.woff2) format('woff2');unicode-range:U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF}
+@font-face{font-family:'GFS Neohellenic';font-style:normal;font-weight:700;font-display:swap;src:url(/fonts/gfs-neohellenic-latin-700.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:'Hanken Grotesk';font-style:normal;font-weight:400 700;font-display:swap;src:url(/fonts/hanken-grotesk-latin-ext.woff2) format('woff2');unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
+@font-face{font-family:'Hanken Grotesk';font-style:normal;font-weight:400 700;font-display:swap;src:url(/fonts/hanken-grotesk-latin.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400 700;font-display:swap;src:url(/fonts/jetbrains-mono-latin-ext.woff2) format('woff2');unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400 700;font-display:swap;src:url(/fonts/jetbrains-mono-latin.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400 700;font-display:swap;src:url(/fonts/jetbrains-mono-greek.woff2) format('woff2');unicode-range:U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF}
+
+:root{
+  --bg:#e5e9e2; --paper:#f8f8f3; --ink:#15191c; --muted:#5a635e; --rule:#c8cec6;
+  --accent:#2c43c4;
+  --grass:#9db38a; --grass-2:#87a074; --orb:#f0c457; --star:transparent; --sky:#dfe6df;
+  --st-work:#b9781c; --st-attn:#cf3a63; --st-done:#18925d; --st-err:#c94343; --st-bg:#6d55c9;
+  --f-greek:"GFS Neohellenic","Palatino Linotype",Palatino,Georgia,serif;
+  --f-display:"Big Shoulders Display","Arial Narrow",Impact,sans-serif;
+  --f-body:"Hanken Grotesk",-apple-system,"Segoe UI",system-ui,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0e1113; --paper:#171b1e; --ink:#e7eae4; --muted:#8f9892; --rule:#283034;
+  --accent:#8d9cff;
+  --grass:#24331f; --grass-2:#1b2818; --orb:#e7eae4; --star:rgba(231,234,228,.55); --sky:#0b0e12;
+  --st-work:#e0a44a; --st-attn:#fb6f92; --st-done:#37c98b; --st-err:#f26d6d; --st-bg:#a78bfa;
+  color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#0e1113; --paper:#171b1e; --ink:#e7eae4; --muted:#8f9892; --rule:#283034;
+  --accent:#8d9cff;
+  --grass:#24331f; --grass-2:#1b2818; --orb:#e7eae4; --star:rgba(231,234,228,.55); --sky:#0b0e12;
+  --st-work:#e0a44a; --st-attn:#fb6f92; --st-done:#37c98b; --st-err:#f26d6d; --st-bg:#a78bfa;
+  color-scheme:dark;
+}
+
+*{box-sizing:border-box}
+html{overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:17px;line-height:1.55;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+.wrap{max-width:1160px;margin:0 auto;padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+.mono{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+.gk{font-family:var(--f-greek)}
+
+/* top bar */
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background:var(--bg);border-bottom:1px solid var(--rule)}
+.top .wrap{display:flex;align-items:center;gap:20px;height:58px}
+.mark{display:flex;align-items:center;gap:10px;text-decoration:none;font-family:var(--f-display);font-weight:800;font-size:25px;letter-spacing:.03em;text-transform:uppercase}
+.mark svg{width:22px;height:24px}
+.top nav{display:flex;gap:24px;margin-left:auto;font-size:15px}
+.top nav a{text-decoration:none;color:var(--muted)}
+.top nav a:hover{color:var(--ink)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:48px;padding:0 22px;border-radius:6px;font:600 15px var(--f-body);text-decoration:none;border:1.5px solid var(--ink);transition:transform .15s;cursor:pointer}
+.btn:hover{transform:translateY(-1px)}
+.btn-solid{background:var(--ink);color:var(--bg)}
+.btn-line{background:transparent;color:var(--ink)}
+.top .btn{height:36px;padding:0 14px;font-size:14px}
+.theme{flex:none;display:grid;place-items:center;width:36px;height:36px;padding:0;border:1.5px solid var(--rule);border-radius:6px;background:transparent;color:var(--ink);cursor:pointer}
+.theme:hover{border-color:var(--ink)}
+.theme svg{width:18px;height:18px;shape-rendering:crispEdges}
+.theme .moon{display:none}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .theme .sun{display:none}:root:not([data-theme="light"]) .theme .moon{display:block}}
+:root[data-theme="dark"] .theme .sun{display:none}:root[data-theme="dark"] .theme .moon{display:block}
+.top nav+.theme{margin-left:-4px}
+@media (max-width:720px){.top nav{display:none}.top nav+.theme{margin-left:auto}}
+
+/* headings and sections */
+h1{font-family:var(--f-body);font-weight:700;font-size:clamp(26px,3.4vw,40px);line-height:1.15;letter-spacing:-.015em;margin:30px 0 0;max-width:22em;text-wrap:balance}
+.ctas{display:flex;flex-wrap:wrap;gap:12px}
+.fine{font-size:14px;color:var(--muted)}
+section{padding-block:80px}
+.kicker{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;margin:0 0 10px;font:14px var(--f-mono);color:var(--muted)}
+.kicker .gk{font-size:24px;color:var(--ink)}
+h2{font-family:var(--f-body);font-weight:700;font-size:clamp(28px,3.4vw,40px);line-height:1.12;letter-spacing:-.015em;margin:0;max-width:20em;text-wrap:balance}
+code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule);border-radius:4px;padding:1px 5px}
+
+/* a screenshot in a dark frame */
+.shot{border-radius:8px;overflow:hidden;border:1px solid var(--rule);background:#0c0b11;box-shadow:0 30px 60px -32px rgba(0,0,0,.5)}
+.shot img{display:block;width:100%;height:auto}
+
+footer{border-top:1px solid var(--rule);padding-block:36px 52px;font-size:14px;color:var(--muted)}
+footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px 32px}
+footer p{margin:0;max-width:44em}
+footer .fnav{display:flex;flex-wrap:wrap;gap:20px 56px}
+footer .links{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+footer .links b{color:var(--ink);font-weight:600}
+footer .links a{text-decoration:none}
+footer .links a:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
