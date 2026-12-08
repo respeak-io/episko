@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<script>try{var t=localStorage.getItem('episko-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+<title>Maintenance · episko</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="description" content="Maintenance puts every project on one board, worst first: failing and flaky CI, security advisories, outdated dependencies, unreleased work, forgotten branches and, when you click, production. A fix comes with a brief for an agent that you send yourself." />
+<meta name="robots" content="index, follow" />
+<link rel="canonical" href="https://episko.dev/maintenance" />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="Maintenance · episko" />
+<meta property="og:description" content="Every project on one board, worst first: CI, security, dependencies, releases, git, production and open work. It reads what the project already uses and says what it could not check." />
+<meta property="og:url" content="https://episko.dev/maintenance" />
+<meta property="og:image" content="https://episko.dev/og.png" />
+<meta name="theme-color" content="#e5e9e2" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#0e1113" media="(prefers-color-scheme: dark)" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<link rel="stylesheet" href="/site.css" />
+<style>
+/* page sections */
+main section{border-top:1px solid var(--rule)}
+main section.hero{border-top:0;padding-top:56px}
+.lede{color:var(--muted);font-size:19px;margin:16px 0 0;max-width:34em}
+.hero h1{margin-top:18px}
+.hero .ctas{margin-top:28px}
+
+/* screenshots, framed as the landing page frames them */
+.board{margin:52px 0 0;position:relative}
+.frame{display:block;border-radius:10px;overflow:hidden;background:#0c0b11;border:1px solid var(--rule);
+  box-shadow:0 30px 60px -30px rgba(0,0,0,.55);transform:rotate(.5deg);transition:transform .6s cubic-bezier(.2,.7,.2,1)}
+.frame img{display:block;width:100%;height:auto}
+.board:hover .frame{transform:rotate(0)}
+.board figcaption,.setup figcaption{margin-top:14px;font-size:14px;color:var(--muted)}
+
+/* one idea per section: words on one side, the picture on the other */
+.feat{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:56px;align-items:center}
+.feat.flip > :first-child{order:2}
+@media (max-width:900px){.feat{grid-template-columns:minmax(0,1fr);gap:32px}.feat.flip > :first-child{order:0}}
+.feat p.say{color:var(--muted);font-size:18px;margin:16px 0 0;max-width:30em}
+.feat h2{margin-top:2px}
+
+/* app mock-ups: the app is always dark, like the real one */
+.app{--a-bg:#16131d;--a-pn:#1e1a27;--a-ln:rgba(255,255,255,.08);--a-tx:#ebe7f2;--a-mu:#8c869b;
+  --w:#e0a44a;--er:#f26d6d;--dn:#37c98b;--ac:#8d9cff;
+  margin:0;background:var(--a-bg);color:var(--a-tx);border-radius:12px;padding:18px;font:13px/1.5 var(--f-body);min-width:0;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.05),0 24px 50px -28px rgba(0,0,0,.6);overflow:hidden}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .app{--a-bg:#0c0a10;--a-pn:#17141e}}
+:root[data-theme="dark"] .app{--a-bg:#0c0a10;--a-pn:#17141e}
+.app p{margin:0}
+.app .mu{color:var(--a-mu)}
+.app .er{color:var(--er)}.app .w{color:var(--w)}
+.app .m{font-family:var(--f-mono);font-size:12px}
+.dot{flex:none;display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--a-mu)}
+.dot.er{background:var(--er)}.dot.w{background:var(--w)}
+.lab{font:600 10.5px var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--a-mu)}
+.verb{flex:none;margin-left:auto;padding:3px 10px;border:1px solid var(--a-ln);border-radius:6px;font-weight:600;font-size:12.5px;color:var(--a-tx);white-space:nowrap}
+.verb.pri{background:#5b6cf0;border-color:#5b6cf0;color:#fff}
+
+/* the card: seven cells in fixed places */
+.mc-head{display:flex;align-items:center;gap:10px}
+.ava{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:7px;font:700 14px var(--f-body);color:#fff;background:#d6457e}
+.ava.b{background:#5b6cf0}.ava.g{background:#4a4f57}
+.mc-head b{font-size:15px}
+.mc-head .m{display:block;color:var(--a-mu);font-weight:400}
+.cells{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 14px;margin:16px 0 4px;padding-bottom:14px;border-bottom:1px solid var(--a-ln)}
+@media (max-width:480px){.cells{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.cell{min-width:0}
+.cell p{display:flex;align-items:center;gap:6px;font-weight:600;font-size:13.5px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell p.mu{font-weight:400}
+.line{display:flex;align-items:center;gap:9px;padding:9px 0;border-bottom:1px solid var(--a-ln);min-width:0}
+.line .t{font-weight:600;white-space:nowrap}
+.line .d2{color:var(--a-mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.fold{margin-top:12px;padding:8px 12px;border:1px dashed var(--a-ln);border-radius:8px;color:var(--a-mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tally{display:flex;flex-wrap:wrap;gap:6px 16px;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--a-ln);color:var(--a-mu)}
+.tally b{margin-left:4px}
+
+/* the sources */
+.src{display:grid;grid-template-columns:104px minmax(0,1fr);gap:0 14px}
+.src > *{padding:10px 0;border-top:1px solid var(--a-ln)}
+.src > :nth-child(-n+2){border-top:0;padding-top:0}
+.src .lab{padding-top:14px}
+.src > :nth-child(-n+2).lab{padding-top:4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips span{padding:3px 9px;border-radius:5px;border:1px solid var(--a-ln);background:var(--a-pn);font-size:12.5px;white-space:nowrap}
+.chips span.cl{border-style:dashed;color:var(--a-mu);background:none}
+@media (max-width:480px){.src{grid-template-columns:minmax(0,1fr)}.src .lab{padding-bottom:0;border-top:1px solid var(--a-ln)}.src .chips{border-top:0;padding-top:6px}.src > :nth-child(2){padding-top:6px}}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:14px;font-size:12px;color:var(--a-mu)}
+.legend i{display:inline-block;width:14px;height:9px;margin-right:6px;border-radius:2px;border:1px solid var(--a-mu);background:var(--a-pn);vertical-align:-1px}
+.legend i.cl{border-style:dashed;background:none}
+
+/* coverage */
+.cov h4{display:flex;align-items:center;gap:8px;margin:0;font-size:13.5px}
+.cov h4 + p{font-size:12.5px;margin:2px 0 10px}
+.cov .grp + .grp{margin-top:16px;padding-top:14px;border-top:1px solid var(--a-ln)}
+.cv{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.cv .fk{font:600 10.5px var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--a-mu);width:72px;flex:none}
+.cv b{font-weight:600}
+.pj{display:inline-flex;align-items:center;gap:6px;padding:2px 9px 2px 3px;border:1px solid var(--a-ln);border-radius:999px;font-size:12.5px;white-space:nowrap}
+.pj .ava{width:18px;height:18px;border-radius:50%;font-size:10.5px}
+.cmd{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:9px}
+.cmd code{background:var(--a-pn);border:1px solid var(--a-ln);color:var(--a-tx);padding:5px 9px;border-radius:6px;font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmd .verb{margin-left:0}
+
+/* the fix: ticked lines and the bar */
+.tick{flex:none;display:grid;place-items:center;width:16px;height:16px;border-radius:4px;border:1.5px solid var(--a-mu)}
+.tick.on{background:#5b6cf0;border-color:#5b6cf0}
+.tick.on::after{content:"";width:8px;height:4px;border:solid #fff;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
+.line .pn{flex:none;color:var(--a-mu);font-size:12px;width:76px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-top:14px;padding:12px 14px;border-radius:9px;background:var(--a-pn);border:1px solid var(--a-ln)}
+.sbar p{flex:1 1 220px;color:var(--a-mu);font-size:12.5px}
+.sbar .verb{margin-left:0;padding:6px 14px}
+.panes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.pane{border:1px solid var(--a-ln);border-radius:8px;padding:9px 10px;min-width:0;background:#09080c}
+.pane p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pane p:first-child{white-space:normal;overflow-wrap:anywhere}
+.pane .m{font-size:11px}
+.pane .cur{display:inline-block;width:7px;height:12px;background:var(--a-tx);vertical-align:-2px;margin-left:2px}
+@media (prefers-reduced-motion:no-preference){.pane .cur{animation:blink 1.1s steps(1) infinite}}
+@keyframes blink{50%{opacity:0}}
+@media (max-width:480px){.panes{grid-template-columns:minmax(0,1fr)}.line .pn,#fix .line .d2{display:none}
+  #card .line{flex-wrap:wrap;row-gap:2px}#card .line .d2{order:3;flex-basis:100%;padding-left:16px;white-space:normal}
+  .cmd code{white-space:normal;overflow-wrap:anywhere}}
+
+/* production */
+.prod .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:baseline;padding:9px 0;border-top:1px solid var(--a-ln)}
+.prod .row:first-of-type{border-top:0}
+.prod .row p:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prod .row p:last-child{text-align:right;white-space:nowrap}
+.prod .blk + .blk{margin-top:14px;padding-top:12px;border-top:1px solid var(--a-ln)}
+.prod .lab{display:block;margin-bottom:4px}
+.host{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:6px}
+@media (max-width:480px){.host{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.host p{font-size:12px;color:var(--a-mu)}
+.host b{display:block;font-size:15px;color:var(--a-tx)}
+.bar{display:block;height:4px;border-radius:2px;background:var(--a-ln);margin-top:5px;overflow:hidden}
+.bar i{display:block;height:100%;width:71%;background:var(--a-mu)}
+.ptop{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.ptop .verb{margin-left:auto}
+
+/* what it asks: the setup sheet and the promises beside it */
+.setup{margin:0}
+.setup .frame{transform:rotate(-.5deg)}
+.setup:hover .frame{transform:rotate(0)}
+.asks{list-style:none;margin:26px 0 0;padding:0;font-size:16px;color:var(--muted)}
+.asks li{position:relative;padding:12px 0 12px 26px;border-top:1px solid var(--rule)}
+.asks li::before{content:"";position:absolute;left:4px;top:21px;width:8px;height:8px;border-radius:50%;background:var(--st-done)}
+
+/* the end */
+.end{text-align:center}
+.end h2{margin:0 auto}
+.end p{color:var(--muted);font-size:18px;margin:14px auto 0;max-width:32em}
+.end .ctas{justify-content:center;margin-top:28px}
+
+@media (prefers-reduced-motion:reduce){.frame{transition:none;transform:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="mark" href="/" aria-label="Episko home"><svg id="logo" viewBox="0 0 11 12" aria-hidden="true"></svg>Episko</a>
+    <nav aria-label="Sections">
+      <a href="/#features">Features</a>
+      <a href="/#local">Privacy</a>
+      <a href="/#faq">FAQ</a>
+      <a href="https://github.com/respeak-io/episko">GitHub</a>
+    </nav>
+    <button type="button" class="theme" id="themeBtn" aria-label="Switch to dark mode">
+      <svg class="sun" viewBox="0 0 9 9" aria-hidden="true" fill="currentColor"><path d="M3 2h3v1h1v3H6v1H3V6H2V3h1zM4 0h1v1H4zM4 8h1v1H4zM0 4h1v1H0zM8 4h1v1H8zM1 1h1v1H1zM7 1h1v1H7zM1 7h1v1H1zM7 7h1v1H7z"/></svg>
+      <svg class="moon" viewBox="0 0 9 9" aria-hidden="true" fill="currentColor"><path d="M3 1h3v1H4v1H3v3h1v1h3v1H3V7H2V6H1V3h1V2h1z"/></svg>
+    </button>
+    <a class="btn btn-solid" href="/#gather">Download</a>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap">
+      <p class="kicker"><span class="gk" lang="grc">ἐπιμέλεια</span><span>epimeleia · the care</span></p>
+      <h1>Everything going stale in your projects, on one board</h1>
+      <p class="lede">Maintenance checks every project you pick for failing and flaky CI, security advisories, outdated dependencies, unreleased work and forgotten branches, and checks production when you click. The worst project stands first, and a line you can fix comes with a brief for an agent.</p>
+      <div class="ctas">
+        <a class="btn btn-solid" href="/#gather">Download Episko</a>
+        <a class="btn btn-line" href="https://github.com/respeak-io/episko">View on GitHub</a>
+      </div>
+      <figure class="board">
+        <span class="frame"><img src="/shots/shot-maint.webp" width="2400" height="1500" alt="The Maintenance board on the all-projects screen: tiles counting one project that needs you, two drifting and one quiet, then a card per project with its CI, security, dependencies, release, git, production and work, and lines such as CI failing 2d with a Fix button and a high advisory in lodash with a Patch button"></span>
+        <figcaption>The board beside Activity on the all-projects screen. Each project also has a Maintenance tab on its own dashboard.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="card">
+    <div class="wrap feat">
+      <div>
+        <p class="kicker"><span>the card</span></p>
+        <h2>One card per project, the worst at the top</h2>
+        <p class="say">Every card has the same seven cells in the same places: CI, Security, Dependencies, Release, Git, Prod and Work. Red needs you, amber is drifting, and a grey dot was read and is fine. The lines under a card say what the colours are about, and quiet projects fold into one line at the end.</p>
+      </div>
+      <figure class="app" role="img" aria-label="Mock-up of a Maintenance card for a project called billing-api: CI failing for two days and one high advisory in red, twelve unreleased commits and one review in amber, git and production fine, and three lines with Fix, Patch and Draft release buttons. Below it, one quiet project folded into a single line.">
+        <p class="tally"><span>Needs you<b class="er">1</b></span><span>Drifting<b class="w">2</b></span><span>Quiet<b>1</b></span></p>
+        <div class="mc-head"><span class="ava">b</span><p><b>billing-api</b><span class="m">github.com/acme/billing-api</span></p></div>
+        <div class="cells">
+          <div class="cell"><span class="lab">CI</span><p class="er"><i class="dot er"></i>failing 2d</p></div>
+          <div class="cell"><span class="lab">Security</span><p class="er"><i class="dot er"></i>1 high</p></div>
+          <div class="cell"><span class="lab">Dependencies</span><p class="mu">no update bot</p></div>
+          <div class="cell"><span class="lab">Release</span><p class="w">12 unreleased</p></div>
+          <div class="cell"><span class="lab">Git</span><p><i class="dot"></i></p></div>
+          <div class="cell"><span class="lab">Prod</span><p><i class="dot"></i></p></div>
+          <div class="cell"><span class="lab">Work</span><p class="w">1 to review</p></div>
+        </div>
+        <div class="line"><i class="dot er"></i><span class="t">CI failing 2d</span><span class="d2">tests on main · first red at aaaa003</span><span class="verb">Fix</span></div>
+        <div class="line"><i class="dot er"></i><span class="t">high advisory</span><span class="d2">lodash · fixed in 4.17.21</span><span class="verb">Patch</span></div>
+        <div class="line"><i class="dot w"></i><span class="t">12 commits since v1.2.0</span><span class="d2">oldest unreleased 45d</span><span class="verb">Draft release</span></div>
+        <p class="fold">+ 1 quiet project, nothing to do · docs-site</p>
+      </figure>
+    </div>
+  </section>
+
+  <section id="sources">
+    <div class="wrap feat flip">
+      <div>
+        <p class="kicker"><span>the sources</span></p>
+        <h2>It reads what the project already uses</h2>
+        <p class="say">You configure nothing to start. Maintenance finds your CI, your update bot and your forge from the repository's files and its remote, and reads them as you, with your own <code>gh</code> or <code>glab</code> login. Tags, the changelog and branches come from the checkout. For production, an agent can read the repository and propose where the project runs, for you to apply.</p>
+      </div>
+      <figure class="app" role="img" aria-label="Mock-up listing what each of the seven cells is read from, such as GitHub Actions or GitLab CI for CI, Dependabot or Renovate for dependencies, and git tags and the changelog for releases. Sources asked only on a click are drawn with a dashed border.">
+        <div class="src">
+          <span class="lab">CI</span>
+          <div class="chips"><span>GitHub Actions</span><span>GitLab CI</span><span>checks from CircleCI, Jenkins, Woodpecker…</span><span>flaky jobs</span></div>
+          <span class="lab">Security</span>
+          <div class="chips"><span>Dependabot alerts</span><span>code scanning</span><span>secret scanning</span><span>SARIF files</span><span class="cl">OSV.dev</span><span class="cl">npm, pnpm, cargo audit</span><span class="cl">endoflife.date</span></div>
+          <span class="lab">Dependencies</span>
+          <div class="chips"><span>Dependabot</span><span>Renovate</span><span class="cl">npm registry</span><span class="cl">crates.io</span></div>
+          <span class="lab">Release</span>
+          <div class="chips"><span>git tags</span><span>CHANGELOG.md</span><span>GitHub releases</span><span>deployments</span></div>
+          <span class="lab">Git</span>
+          <div class="chips"><span>unpushed commits</span><span>merged and gone branches</span><span>idle worktrees</span></div>
+          <span class="lab">Prod</span>
+          <div class="chips"><span class="cl">your addresses</span><span class="cl">SSH</span><span class="cl">domain registry</span><span class="cl">Sentry</span></div>
+          <span class="lab">Work</span>
+          <div class="chips"><span>issues</span><span>pull requests</span><span>reviews waiting on you</span></div>
+        </div>
+        <p class="legend"><span><i></i>every check</span><span><i class="cl"></i>on a click</span></p>
+      </figure>
+    </div>
+  </section>
+
+  <section id="gaps">
+    <div class="wrap feat">
+      <div>
+        <p class="kicker"><span>the gaps</span></p>
+        <h2>It tells you what it could not check</h2>
+        <p class="say">A cell it could not read stays muted and says why in a few words: token scope, alerts off, tool missing. CI that has never run on the default branch does not count as passing. Coverage groups every gap by what closes it, such as a command typed into a terminal for you to run, a token to add or a switch on GitHub.</p>
+      </div>
+      <figure class="app cov" role="img" aria-label="Mock-up of the Coverage section: Dependabot alerts cannot be read for two projects because the token lacks a scope, with the gh auth refresh command and a Run in terminal button; code scanning is switched off on GitHub for one project; one project's CI runs on Woodpecker, which Episko cannot read yet.">
+        <div class="grp">
+          <h4>Needs a login, token or tool</h4>
+          <p class="mu">Run the command, add the token or pick the account, and the next check reads it.</p>
+          <div class="cv"><span class="fk">Security</span><b>Dependabot alerts</b><span class="mu">token scope</span><span class="pj"><span class="ava">b</span>billing-api</span><span class="pj"><span class="ava b">e</span>episko</span></div>
+          <div class="cmd"><code>gh auth refresh -h github.com -s security_events</code><span class="verb">Run in terminal</span><span class="verb">Copy</span></div>
+        </div>
+        <div class="grp">
+          <h4>Switched off on the forge</h4>
+          <div class="cv"><span class="fk">Security</span><b>GitHub code scanning</b><span class="mu">alerts off</span><span class="pj"><span class="ava b">e</span>episko</span><span class="verb">Settings</span></div>
+        </div>
+        <div class="grp">
+          <h4>Not covered here</h4>
+          <div class="cv"><span class="fk">CI</span><b>can't check (Woodpecker)</b><span class="pj"><span class="ava g">g</span>garden-planner</span></div>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <section id="fix">
+    <div class="wrap feat flip">
+      <div>
+        <p class="kicker"><span>the fix</span></p>
+        <h2>A fix starts with a brief for an agent</h2>
+        <p class="say">Fix, Patch, Upgrade or Draft release writes what an agent needs to know and types it into a new session. Nothing is sent until you read it and press Enter. Tick several lines and one click starts an agent per line, up to eight, tiled side by side. A fix gets a branch of its own, and a push or a release works in the project's folder.</p>
+      </div>
+      <figure class="app" role="img" aria-label="Mock-up of ticked lines on the board: three of four lines ticked, a bar saying 3 selected, 2 on new fix branches, 1 in its project's folder, with a Brief 3 agents button, and three agent panes below, two on maint branches and one in the project folder, with their briefs typed in and waiting for Enter.">
+        <div class="line"><span class="tick on"></span><i class="dot er"></i><span class="pn">billing-api</span><span class="t">CI failing 2d</span><span class="verb">Fix</span></div>
+        <div class="line"><span class="tick on"></span><i class="dot er"></i><span class="pn">billing-api</span><span class="t">high advisory</span><span class="d2">lodash</span><span class="verb">Patch</span></div>
+        <div class="line"><span class="tick"></span><i class="dot w"></i><span class="pn">episko</span><span class="t">12 commits since v1.2.0</span><span class="d2">oldest 45d</span><span class="verb">Draft release</span></div>
+        <div class="line"><span class="tick on"></span><i class="dot w"></i><span class="pn">episko</span><span class="t">2 commits only on this machine</span><span class="verb">Push</span></div>
+        <div class="sbar"><p>3 selected · 2 on new fix branches · 1 in its project's folder</p><span class="verb pri">Brief 3 agents</span></div>
+        <div class="panes">
+          <div class="pane"><p class="m">maint/ci</p><p class="mu m">brief typed in<span class="cur"></span></p></div>
+          <div class="pane"><p class="m">maint/security-dependency</p><p class="mu m">brief typed in<span class="cur"></span></p></div>
+          <div class="pane"><p class="m">episko, project folder</p><p class="mu m">brief typed in<span class="cur"></span></p></div>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <section id="prod">
+    <div class="wrap feat">
+      <div>
+        <p class="kicker"><span>the servers</span></p>
+        <h2>Production is checked when you click</h2>
+        <p class="say">Check prod asks the project's addresses for their status and certificate, a server over SSH once you allow it on this machine, and Sentry for new errors with a token you save in Settings › Maintenance. SSH goes through your own keys and config. The domain's registry, asked on its own click, says when the registration runs out. Fix on a new error hands the agent its stack trace.</p>
+      </div>
+      <figure class="app prod" role="img" aria-label="Mock-up of a production check: two addresses with status, response time and certificate expiry, one of them answering 503; a server with disk use, pending updates, a reboot needed and its containers; a domain that expires in 23 days; and one new Sentry error since the last release.">
+        <div class="ptop"><span class="lab">billing-api · production</span><span class="verb">Check prod</span></div>
+        <div class="blk">
+          <span class="lab">Addresses</span>
+          <div class="row"><p>app.example.com</p><p class="mu m">200 · 84 ms · cert 41d</p></div>
+          <div class="row"><p>api.example.com/health</p><p class="er m">503 · 112 ms</p></div>
+        </div>
+        <div class="blk">
+          <span class="lab">prod-1 over SSH</span>
+          <div class="host">
+            <p><b>71%</b>disk /<span class="bar"><i></i></span></p>
+            <p><b class="w">12</b>updates, 3 security</p>
+            <p><b class="w">yes</b>reboot needed</p>
+            <p><b>4</b>containers up</p>
+          </div>
+        </div>
+        <div class="blk">
+          <div class="row"><p>example.com registration</p><p class="w m">expires in 23d</p></div>
+          <div class="row"><p>Sentry acme/api</p><p class="w m">1 new since 1.4.0</p></div>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <section id="asks">
+    <div class="wrap feat flip">
+      <div>
+        <p class="kicker"><span>your say</span></p>
+        <h2>Off until you say what it may ask</h2>
+        <p class="say">Maintenance starts switched off and reads nothing. Setting it up asks which projects to read and where its questions may go.</p>
+        <ul class="asks">
+          <li>This machine and your GitHub or GitLab account are read on every check.</li>
+          <li>Public services wait for a click unless you let every check ask them. OSV.dev receives package names and versions. endoflife.date, the npm and crates registries and RDAP receive only runtime, package or domain names. None of them receives your code.</li>
+          <li>Audit tools and your servers always wait for a click. SSH uses your own keys, and Episko stores no SSH credential.</li>
+          <li>None of these choices sync to your other machines.</li>
+        </ul>
+      </div>
+      <figure class="setup">
+        <span class="frame"><img src="/shots/shot-maintsetup.webp" width="2400" height="1500" alt="The Maintenance setup sheet: a preview card for an example project, a choice between all projects and only the ones you pick with a chip per project, and what it may ask: this machine and your GitHub or GitLab account on every check, then a Switch on button"></span>
+        <figcaption>The setup sheet. Settings › Maintenance switches it off again, and a project's own settings can do that for one project.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="end">
+    <div class="wrap">
+      <h2>See what went stale while you were busy</h2>
+      <p>Episko is open source. Download it for macOS or Windows, or read the code first.</p>
+      <div class="ctas">
+        <a class="btn btn-solid" href="/#gather">Download Episko</a>
+        <a class="btn btn-line" href="https://github.com/respeak-io/episko">View on GitHub</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Episko is an open-source project by Respeak GmbH. Not affiliated with Anthropic or OpenAI. Claude and Claude Code are trademarks of Anthropic, PBC.</p>
+    <nav class="fnav" aria-label="More pages">
+      <div class="links">
+        <b>Features</b>
+        <a href="/maintenance">Maintenance</a>
+        <a href="/review">Pull request review</a>
+        <a href="/servers">Dev servers</a>
+        <a href="/sync">Sync and handoff</a>
+      </div>
+      <div class="links">
+        <b>Project</b>
+        <a href="https://github.com/respeak-io/episko">GitHub</a>
+        <a href="https://github.com/respeak-io/episko/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/respeak-io/episko/blob/main/LICENSE">License</a>
+        <a href="/impressum">Imprint</a>
+        <a href="/impressum#privacy">Privacy</a>
+      </div>
+    </nav>
+  </div>
+</footer>
+<script src="/site.js"></script>
+</body>
+</html>
