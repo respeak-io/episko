@@ -766,6 +766,7 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
 .st-work .g,.g.st-work,.st-boot .g,.g.st-boot{color:var(--w)}.st-attn .g,.g.st-attn{color:var(--at)}
 .st-done .g,.g.st-done,.st-up .g,.g.st-up,.st-sent .g,.g.st-sent{color:var(--dn)}.st-err .g,.g.st-err,.st-down .g,.g.st-down{color:var(--er)}
 .st-bg .g,.g.st-bg,.st-open .g,.g.st-open{color:var(--bgc)}.st-term .g,.g.st-term{color:var(--a-mu)}
+.g.st-stale{color:var(--er)}.g.st-mend{color:var(--w)}
 @media (prefers-reduced-motion:no-preference){.ck-row.st-attn .g{animation:blink 1s ease-in-out infinite}}
 .ck-term{display:flex;flex-direction:column;min-width:0;padding:10px 14px 12px}
 .ck-head{display:flex;align-items:baseline;gap:8px;margin:0 0 6px;padding-bottom:8px;border-bottom:1px solid var(--a-ln);white-space:nowrap;overflow:hidden}
@@ -880,7 +881,19 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
 .ck-comp-h .ck-go{padding:1px 9px}
 /* What else grazes: a dev server is a campfire, a pull request waiting on you a mailbox with its flag up. */
 .s-up{--c:var(--st-done)} .s-down{--c:var(--st-err)} .s-boot{--c:var(--st-work)} .s-open{--c:var(--st-bg)} .s-sent{--c:var(--st-done)} .s-term{--c:var(--muted)}
-.agent.o-srv{--w0:46px}.agent.o-pr{--w0:44px}
+.s-stale{--c:var(--st-err)} .s-mend{--c:var(--st-work)}
+.agent.o-srv{--w0:46px}.agent.o-pr{--w0:44px}.agent.o-maint{--w0:64px}
+.o-maint .fix,.o-maint.s-mend .brk{display:none}
+.o-maint.s-mend .fix{display:block}
+/* the Maintenance board: every project's stale things, worst first */
+.ck-mt p{display:flex;align-items:center;gap:7px;padding:1px 6px;border-radius:3px;color:#d9d4e4!important;transition:background .25s,box-shadow .25s}
+.ck-mt .pj{margin-top:5px;padding-left:0;font:600 12px var(--f-body);color:var(--a-tx)!important}
+.ck-mt .pj i{width:6px;height:6px;border-radius:50%;background:var(--c)}
+.ck-mt .k{width:62px;flex:none;color:var(--a-mu)}
+.ck-mt .ck-go{padding:0 8px}
+.ck-mt .end{font-size:11px}
+.ck-mt .w,.ck-fh .w{color:var(--w)}
+.ck-mt p.lit{background:rgba(242,109,109,.14);box-shadow:inset 2px 0 0 var(--er)}
 .fire{display:block;position:relative}
 .fire .fl{width:69.3%;margin:0 auto;transform-origin:50% 100%;transition:scale .4s}
 .s-boot .fire .fl{scale:.5}
@@ -1388,10 +1401,11 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
   document.getElementById('shep').innerHTML=svg(SHEP,{h:'#4b5563',s:'#e6d3b3',r:'var(--accent)',k:'#b08d57'});
   document.getElementById('logo').innerHTML=svg(AGENT,{b:'var(--accent)',d:'var(--bg)',s:'var(--accent)'}).replace(/^<svg[^>]*>|<\/svg>$/g,'');
 
-  var GLYPH={work:'●',attn:'◆',done:'✓',err:'✕',bg:'◐',term:'»',up:'▸',down:'✕',boot:'●',open:'●',sent:'✓'};
+  var GLYPH={work:'●',attn:'◆',done:'✓',err:'✕',bg:'◐',term:'»',up:'▸',down:'✕',boot:'●',open:'●',sent:'✓',stale:'✕',mend:'●'};
   var SAYS={work:'working',attn:'needs you',done:'done, your turn',err:'API error',bg:'3 subagents out',term:'terminal only',
-    up:'listening on :3000',down:'EADDRINUSE :3000',boot:'starting…',open:'review requested',sent:'handed to an agent'};
-  // Not only sessions graze here: a dev server is a campfire, a pull request waiting on you a mailbox with its flag up.
+    up:'listening on :3000',down:'EADDRINUSE :3000',boot:'starting…',open:'review requested',sent:'handed to an agent',
+    stale:'CI failing on billing-api',mend:'an agent is fixing CI'};
+  // Not only sessions graze here: a dev server is a campfire, a pull request a mailbox, the projects' upkeep a fence.
   var flock=[
     {t:'Fix the flaky handoff test',p:'episko',pv:'Claude Code',st:'work',x:22,y:52,c:'#a78bfa'},
     {t:'Rewrite the README',p:'episko',pv:'Claude Code',st:'done',x:33,y:80,c:'#7cc7ff'},
@@ -1401,7 +1415,8 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
     {t:'Retry failed webhooks',p:'billing-api',pv:'Codex',st:'work',x:77,y:56,c:'#c3b0ff'},
     {t:'Proofread the quickstart',p:'docs-site',pv:'Gemini',st:'term',x:84,y:78,c:'#a8d0f0',far:1},
     {k:'srv',t:'pnpm serve',p:'docs-site',pv:'task',st:'up',x:39,y:90},
-    {k:'pr',t:'#262 Lease issues to agents',p:'billing-api',pv:'PR',st:'open',x:97,y:60}
+    {k:'pr',t:'#262 Lease issues to agents',p:'billing-api',pv:'PR',st:'open',x:97,y:60},
+    {k:'maint',t:'Maintenance',p:'3 projects',st:'stale',x:12,y:88}
   ];
   var COLORS=flock.map(function(a){ return a.c });
   if(matchMedia('(max-width:640px)').matches) flock=[0,2,3,7,8].map(function(i,k){ var a=flock[i]; a.x=[12,32,52,72,90][k]; return a });
@@ -1520,11 +1535,16 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
   var MB_UP=["..........krr","..........krr","..........k..","..bbbbbbb.k..",".bbbbbbbbbk..",".bdddddddbk..",".bbbbbbbbbk..",".bbbbbbbbb...",".bbbbbbbbb...","....kkk......","....kkk......","....kkk......","...kkkkk....."];
   var MB_DN=[".............",".............",".............","..bbbbbbb....",".bbbbbbbbb...",".bdddddddb...",".bbbbbbbbbkkk",".bbbbbbbbb.rr",".bbbbbbbbb.rr","....kkk......","....kkk......","....kkk......","...kkkkk....."];
   var MB={b:'#8e9bc4',d:'#262a3a',k:'#8a6a44',r:'#e5484d'};
+  var FENCE=[".k......k......k.",".k......k......k.","wkwwwwwwkw.....kw","wkwwwwwwkww....kw",".k......k.ww...k.",".k......k..ww..k.",
+    "wkwwwwwwkwwwwwwkw","wkwwwwwwkwwwwwwkw",".k......k......k.",".k......k......k."];
+  var FENCE_OK=FENCE.slice(); FENCE_OK.splice(2,4,"wkwwwwwwknnnnnnkw","wkwwwwwwknnnnnnkw",".k......k......k.",".k......k......k.");
+  var FN={k:'#6b4a2e',w:'#a8875a',n:'#e6c48c'};
   flock.forEach(function(a){
     var b=document.createElement('button'), body;
     a.k=a.k||'agent';
     if(a.k==='srv') body='<span class="fire">'+svg(SMOKE,{g:'#a3a8a5'}).replace('<svg','<svg class="smoke"')+svg(FIRE,{f:'#e8742c',y:'#f6c34a',w:'#fff4c2'}).replace('<svg','<svg class="fl"')+svg(LOGS,{k:'#7a5232'})+'</span>';
     else if(a.k==='pr') body=svg(MB_UP,MB).replace('<svg','<svg class="up"')+svg(MB_DN,MB).replace('<svg','<svg class="dn"');
+    else if(a.k==='maint') body=svg(FENCE,FN).replace('<svg','<svg class="brk"')+svg(FENCE_OK,FN).replace('<svg','<svg class="fix"');
     else body=svg(AGENT,{b:a.c,d:'#171320',s:'#f0ecf8'});
     b.type='button'; b.className='agent'+(a.k!=='agent'?' obj o-'+a.k:'')+(a.far?' far':'');
     b.innerHTML='<span class="walk"><span class="tag"><span class="tt"></span><small class="ts"></small></span><span class="pop"></span><span class="bubble"></span>'+body+'</span>';
@@ -1618,13 +1638,13 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
   };
   var NEXT=['now add a test for it','looks good, commit it on a branch','also handle the empty case','carry on'];
   var PCOL={episko:'#8d9cff','billing-api':'#f0a6d0','docs-site':'#7cc7ff'};
-  var STV={up:'done',down:'err',boot:'work',open:'bg',sent:'done'};
+  var STV={up:'done',down:'err',boot:'work',open:'bg',sent:'done',stale:'err',mend:'work'};
   var CK=document.getElementById('cockpit'), ckWrap=CK.parentNode, ckSide=document.getElementById('ckSide'), ckHead=document.getElementById('ckHead'),
     ckLog=document.getElementById('ckLog'), ckFoot=document.getElementById('ckFoot'), ckNeed=document.getElementById('ckNeed'),
     ckSrv=document.getElementById('ckSrv'), ckPop=document.getElementById('ckPop'), ckCost=document.getElementById('ckCost'), ckSteps=document.getElementById('ckSteps'),
     ckSel=null, ckUser=0, ckT=null, ckRaf=0, ckN=0, ckLast='', ckHover=false, cost=4.12, lastTs=0, stepEls=[];
   // The scene on screen: its clock, the next beat, and whether you have wandered off it. Hovering the window holds the last frame.
-  var sc={i:0,s:null,t:0,b:0,free:false,press:'',chip:-1,copied:0};
+  var sc={i:0,s:null,t:0,b:0,free:false,press:'',chip:-1,copied:0,m:0};
   function esc(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }
   // An innerHTML that is only replaced when it changes, so a button under the pointer survives the clock.
   function put(el,h){ if(el._h!==h){ el._h=h; el.innerHTML=h } }
@@ -1812,14 +1832,35 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
           (sent?'<span class="okc">✓ waiting in the agent’s input</span>':'<span class="ck-go'+(sc.press==='send'?' press':'')+'" data-ck="send">Send to agent →</span>')+'</p></div>'+
           '<div class="ck-diff"><p><i>13</i>+ return lease</p></div>',
           foot:'<p class="ck-run"><span class="okc">✓ checks 14/14</span><span class="mu">· 2 files · 1 comment</span></p>'};
+      }},
+    // Fix starts an agent with the brief prefilled; Enter is yours, as everywhere else.
+    {label:'Maintenance',f:'Maintenance',dur:9000,key:0,
+      in:function(a){ a.st='stale'; paint(a) },
+      at:[[2800,function(){ sc.press='fix' },1],[3200,function(a){ sc.press=''; sc.m=1; popIt(a,'brief written') }],
+        [5800,function(){ sc.press='enter' },1],[6200,function(a){ sc.press=''; sc.m=2; a.st='mend'; paint(a); popIt(a,'agent started') }]],
+      view:function(){
+        var m=sc.m, P=function(n){ return '<p class="pj" style="--c:'+PCOL[n]+'"><i></i>'+n+'</p>' };
+        return {alt:1,body:'<p class="ck-fh"><span>needs you <b class="erc">1</b></span><span>drifting <b class="w">1</b></span><span>quiet <b class="okc">1</b></span></p><div class="ck-mt">'+
+          P('billing-api')+
+          (m<2?'<p class="lit"><span class="erc">✕</span><span class="k">CI</span>main failing for 2h<span class="ck-go'+(sc.press==='fix'?' press':'')+'" data-ck="fix">Fix</span></p>'
+            :'<p><span class="w">●</span><span class="k">CI</span>main failing<span class="end">agent on it</span></p>')+
+          '<p><span class="att">◆</span><span class="k">security</span>2 advisories<span class="ck-go">Patch</span></p>'+
+          P('episko')+'<p><span class="w">◐</span><span class="k">release</span>14 commits since v0.41.0</p>'+
+          P('docs-site')+'<p><span class="okc">✓</span><span class="k">all</span>quiet</p></div>',
+          foot:m===0?'<p class="ck-run"><span class="mu">reads only what you switched on</span></p>'
+            :m===1?'<div class="ck-comp"><p class="q"><i>&gt;</i> fix CI on main: test/webhooks.rs fails since a3f9c1e<i class="caret"></i></p><p class="ck-comp-h"><span>new agent · not sent yet</span>'+
+              '<span class="ck-go'+(sc.press==='enter'?' press':'')+'" data-ck="enter">↵ send</span></p></div>'
+            :'<p class="ck-run"><span class="ck-spin">✻</span><span class="w">Fixing CI on main…</span><span class="mu">· new session</span></p>'};
       }}
   ].filter(function(s){ s.fig=byT(s.f); s.wf=s.w?byT(s.w):null; if(s.fig) s.fig.scene=s; return !!s.fig });
   function byT(t){ return flock.filter(function(a){ return a.t===t })[0] }
+  // A pull request and the board are no session, so the sidebar has no row for them.
+  function noRow(a){ return a.k==='pr'||a.k==='maint' }
   function catchUp(){ var s=sc.s; while(sc.b<s.at.length&&s.at[sc.b][0]<=sc.t) s.at[sc.b++][1](s.fig) }
   function goScene(i){
     var o=sc.s; if(o&&o.out) o.out(o.fig);
     var s=SC[(i+SC.length)%SC.length];
-    sc.s=s; sc.i=SC.indexOf(s); sc.t=0; sc.b=0; sc.free=false; sc.press=''; sc.chip=-1; sc.copied=0;
+    sc.s=s; sc.i=SC.indexOf(s); sc.t=0; sc.b=0; sc.free=false; sc.press=''; sc.chip=-1; sc.copied=0; sc.m=0;
     s.in(s.fig);
     if(!going){ sc.t=s.key; catchUp() }
     ckSelect(s.fig); paintSteps(); count();
@@ -1864,12 +1905,12 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
   var groups=[];
   flock.forEach(function(a){
     var T=TALK[a.t]||[0,'',[],[]]; a.ctx=T[0]; a.task=T[1]; a.log=T[2].slice(); a.more=T[3]; a.asks=ASK[a.t]; a.mi=0; a.tok=rnd(.4,2); a.t0=Date.now()-rnd(4,40)*1000;
-    if(a.k!=='pr'&&groups.indexOf(a.p)<0) groups.push(a.p);
+    if(!noRow(a)&&groups.indexOf(a.p)<0) groups.push(a.p);
   });
   groups.forEach(function(g){
     ckSide.insertAdjacentHTML('beforeend','<p class="ck-grp" style="--c:'+PCOL[g]+'"><i></i>'+g+'</p>');
     flock.forEach(function(a){
-      if(a.p!==g||a.k==='pr') return;
+      if(a.p!==g||noRow(a)) return;
       var r=document.createElement('div'); r.innerHTML='<span class="g"></span><span class="n"></span><span class="c"></span>';
       r.querySelector('.n').textContent=a.t; a.row=r; ckSide.appendChild(r);
       r.addEventListener('click',function(){ rowClick(a) });
