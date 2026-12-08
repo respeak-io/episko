@@ -1105,7 +1105,7 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
         <p class="kicker"><span class="gk" lang="grc">ὅρασις</span><span>horasis · the view</span></p>
         <h2>See it working before you install it</h2>
         <p class="tour-lede">A short tour through the real app, one part of the screen at a time.</p>
-        <div class="tour-cta"><button type="button" class="btn btn-solid" id="tourOpen">Take the tour</button><span class="fine">13 stops · about a minute</span></div>
+        <div class="tour-cta"><button type="button" class="btn btn-solid" id="tourOpen">Take the tour</button><span class="fine">14 stops · about a minute</span></div>
       </div>
       <button type="button" class="stack" id="stack" aria-label="Take the tour">
         <span class="sheet"><img src="shots/shot-cockpit.webp" width="2400" height="1500" alt=""></span>
@@ -1218,11 +1218,11 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
       <div>
         <p class="kicker"><span class="gk" lang="grc">ἐπιμέλεια</span><span>epimeleia · the care</span></p>
         <h2>What goes stale while nobody looks</h2>
-        <p class="maint-lede">Maintenance checks every project at once: failing CI, security advisories, outdated dependencies, unreleased work, forgotten branches and production. Every finding comes with a fix that an agent can make.</p>
+        <p class="maint-lede">Maintenance checks every project at once: failing CI, security advisories, outdated dependencies, unreleased work, forgotten branches and production. It stays off until you choose the projects and what it may ask.</p>
         <ol class="msteps">
-          <li><b>It starts switched off.</b> Nothing is read until you set it up from the chip in the top bar or from Settings.</li>
-          <li><b>You pick the projects.</b> All of them, or only the ones you tick. Each project can also be switched on or off in its own settings.</li>
-          <li><b>You pick what it may ask.</b> Your checkout, your GitHub or GitLab account, public services like OSV.dev, audit tools or your own servers. Each is grouped by where the question goes.</li>
+          <li><b>It reads what you already use.</b> Your CI, Dependabot or Renovate, GitHub or GitLab, your tags and your changelog. There is nothing to configure first.</li>
+          <li><b>It says what it can't check.</b> Something it couldn't read is listed as a gap, never as healthy.</li>
+          <li><b>Every line comes with a fix.</b> Fix, Patch or Upgrade writes the brief for an agent, and you send it. Tick several lines to start one agent for each.</li>
         </ol>
       </div>
       <button type="button" class="mshot" id="maintShot" aria-label="Tour the Maintenance board">
@@ -2075,7 +2075,8 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
 
   // The tour: one region of a screenshot stays sharp, the rest is blurred, and a card explains it.
   var SHOTS={cockpit:['shots/shot-cockpit.webp',1.6],permission:['shots/shot-permission.webp',1.6],palette:['shots/shot-palette.webp',1.6],
-    dashboard:['shots/shot-dashboard.webp',2880/1720],run:['shots/shot-run.webp',1.6],usage:['shots/shot-usage.webp',1.6],maint:['shots/shot-maint.webp',1.6]};
+    dashboard:['shots/shot-dashboard.webp',2880/1720],run:['shots/shot-run.webp',1.6],usage:['shots/shot-usage.webp',1.6],maint:['shots/shot-maint.webp',1.6],
+    maintsetup:['shots/shot-maintsetup.webp',1.6]};
   var STEPS=[
     {k:'cockpit',at:'bl',kick:'the window',t:'This is Episko',d:'Eight sessions across four projects, all in one window.'},
     {k:'cockpit',r:[0,5.2,19.4,61.5],kick:'the flock',t:'Whoever needs you comes first',d:'Sessions are grouped by project. ◆ is waiting on you, ● is working, ✓ is done.'},
@@ -2089,7 +2090,8 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
     {k:'run',at:'bl',kick:'the tasks',t:"Your project's tasks",d:'Scripts, a justfile and VS Code tasks run in panes next to the agents.'},
     {k:'usage',at:'br',kick:'the ledger',t:'Where the money went',d:"What you spent, how many tokens it took, and whether you'll hit a limit before it resets."},
     {k:'maint',crop:[19.3,5.2,80.7,91.4],at:'bl',kick:'the care',t:'What goes stale',d:'Every project on one board, worst first: CI, security, dependencies, releases, git and production. It reads only what you switched on.'},
-    {k:'maint',r:[20.7,43,77.5,53.5],kick:'the fix',t:'A fix for every line',d:'Fix, Patch or Upgrade prefills a brief for an agent, and you send it. Tick several lines to start one agent per line.'}
+    {k:'maint',r:[21.2,55.6,76.9,17.6],kick:'the fix',t:'A fix for every line',d:'Fix, Patch or Upgrade prefills a brief for an agent, and you send it. Tick several lines to start one agent per line.'},
+    {k:'maintsetup',crop:[2,8.2,77.5,83.6],at:'bl',kick:'your say',t:'It asks before it reads',d:'Maintenance starts switched off. You pick the projects and what it may ask: this machine, your GitHub or GitLab account, public services, audit tools or your own servers.'}
   ];
   var tour=document.getElementById('tour'), vp=document.getElementById('vp'), ring=document.getElementById('ring'), card=document.getElementById('tcard');
   var bg=document.getElementById('tBg'), sharp=document.getElementById('tSharp'), dots=document.getElementById('dots');
