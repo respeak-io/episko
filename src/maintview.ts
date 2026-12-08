@@ -434,6 +434,27 @@ function cardHtml(c: MaintCard, compact: boolean, s?: MaintSession): string {
   return `<article class="mt-card b-${c.band}${cls}"${c.stale || c.prog !== null ? ` aria-busy="true"` : ""}>${id}${cells}${finds}${bar}</article>`;
 }
 
+// The setup sheet's sneak preview: the real card renderer over a made-up project, so it cannot drift from the board.
+const SAMPLE_CELLS: [Facet, Level, string][] = [
+  ["ci", "bad", "failing"], ["security", "bad", "1 critical"], ["deps", "warn", "6 behind"],
+  ["release", "warn", "42 ahead"], ["git", "warn", "5 to tidy"], ["prod", "ok", ""], ["work", "info", "12 open"],
+];
+const SAMPLE_FINDS: [Facet, Finding["level"], Verb, string, string][] = [
+  ["security", "bad", "patch", "3 advisories", "1 critical · 2 high · lodash, minimist"],
+  ["ci", "bad", "fix", "Unit tests failing on main", "since 2 days · 4 runs"],
+  ["release", "warn", "release", "42 commits since v1.4.0", "oldest unreleased 18d"],
+  ["git", "info", "tidy", "5 branches to tidy", "merged into main"],
+];
+export function maintSampleHtml(): string {
+  const root = "example", card: MaintCard = {
+    path: root, name: "your-app", accent: "var(--accent)", icon: null, sub: "github.com/you/your-app",
+    cells: SAMPLE_CELLS.map(([facet, level, text]) => ({ facet, state: "read", level, text, tip: [], fix: null, asOf: null })),
+    findings: SAMPLE_FINDS.map(([facet, level, verb, text, detail]) => ({ root, facet, key: text, level, text, detail, verb, source: "", ref: null })),
+    band: "needs", reading: false, stale: false, prog: null, busy: [], err: null,
+  };
+  return cardHtml(card, false);
+}
+
 // ---------- hosts ----------
 
 // A row is its projects' Prod cells, the worst one; the host's own vitals are in them once it was read.

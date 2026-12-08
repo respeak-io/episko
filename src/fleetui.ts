@@ -135,6 +135,7 @@ export let fleetView: FleetViewKind = localStorage.getItem("cc-fleet-view") === 
 const onMaint = () => fleetView === "maint" && maintAny();
 export function setFleetView(v: FleetViewKind) {
   fleetView = v === "maint" ? "maint" : "activity";
+  acted();
   localStorage.setItem("cc-fleet-view", fleetView);
   if (onMaint()) checkStale();
   renderFleet();
@@ -160,6 +161,7 @@ let maintFilter: string | null = null;
 // A project removed since its cell was clicked narrows to nothing, so its filter lapses everywhere.
 const liveFilter = () => maintFilter !== null && maintRoots().includes(maintFilter) ? maintFilter : null;
 function setMaintTab(sub: MaintSub, root?: string | null, board?: BoardId | null): void {
+  acted();
   maintSub = sub;
   if (root !== undefined) maintFilter = root;
   if (sub === "overview") maintFilter = null; // the cards are every project's or nothing
@@ -587,13 +589,27 @@ function paint(id: string, html: string): void {
   if (kept.on) { nq.focus({ preventScroll: true }); nq.setSelectionRange(kept.a, kept.b); }
 }
 
+// A sweep lands an answer most frames, and each rebuilt the whole board and its scroller: the
+// thread stalled and the wheel lost its target. So a sweep paints at a cadence, and never mid-scroll.
+const SWEEP_PAINT_MS = 750, SCROLL_QUIET_MS = 250, ACTED_MS = 500;
+let sweepPaintAt = 0, scrolledAt = 0, actedAt = 0, pressed = false, laterTimer = 0;
+const acted = () => { actedAt = Date.now(); };
+function paintLater(ms: number): void {
+  if (!laterTimer) laterTimer = window.setTimeout(() => { laterTimer = 0; renderFleet(); }, ms);
+}
+
 export function renderFleet(): void {
   if (!fleetMirror()) return;
   if (onMaint()) {
-    const now = Date.now(), mv = buildMaint(now), n = maintRoots().length;
+    const now = Date.now(), asked = now - actedAt < ACTED_MS;
+    if (fleetScanning && !asked && now - sweepPaintAt < SWEEP_PAINT_MS) return paintLater(sweepPaintAt + SWEEP_PAINT_MS - now);
+    sweepPaintAt = now;
+    const mv = buildMaint(now), n = maintRoots().length;
     const sub = `${fmtDayLong(now)} · ${n} project${n === 1 ? "" : "s"}`;
     paint("fleetHead", fleetTopHtml("maint", sub, maintWhenHtml(mv)) + maintTilesHtml(mv));
-    paint("fleetBody", maintBodyHtml(mv));
+    const scrolling = pressed || now - scrolledAt < SCROLL_QUIET_MS;
+    if (scrolling && !asked && paintedSub === maintSub) paintLater(SCROLL_QUIET_MS);
+    else paint("fleetBody", maintBodyHtml(mv));
     $("fleetPane").setAttribute("aria-busy", mv.scanning ? "true" : "false");
     return;
   }
@@ -631,6 +647,7 @@ function backTo(): string | null {
 }
 
 export function openFleet(force = false): void {
+  acted();
   cameFrom = activeId;
   setMirror({ kind: "fleet" });
   setActiveId(null);
@@ -680,7 +697,14 @@ const maintHost: MaintHost = {
 
 // One delegated listener, bound once: the markup is rebuilt wholesale on every change.
 export function wireFleet(): void {
+  const body = $("fleetBody"), held = () => { scrolledAt = Date.now(); };
+  body.addEventListener("scroll", held, { capture: true, passive: true });
+  body.addEventListener("wheel", held, { passive: true });
+  body.addEventListener("pointerdown", () => { pressed = true; });
+  window.addEventListener("pointerup", () => { pressed = false; });
+  window.addEventListener("pointercancel", () => { pressed = false; });
   $("fleetPane").addEventListener("click", (e) => {
+    acted();
     const t = e.target as HTMLElement;
     if (maintClick(t, maintHost, e.shiftKey)) return;
     const view = t.closest<HTMLElement>("[data-flview]");
@@ -707,5 +731,6 @@ export function wireFleet(): void {
     const proj = t.closest<HTMLElement>("[data-flproj]");
     if (proj) { host.openDashboard(proj.dataset.flname!, proj.dataset.flproj!); return; }
   });
+  $("fleetPane").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") acted(); }, true);
   $("fleetPane").addEventListener("keydown", (e) => { maintKey(e, maintHost); });
 }
