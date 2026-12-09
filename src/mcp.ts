@@ -4,7 +4,16 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { dlog } from "./debug";
-import { sessions, worktreesByRepo } from "./state";
+import { toast } from "./dom";
+import { ask } from "./confirm";
+import { launch } from "./panes";
+import { rowLabel } from "./sidebarview";
+import { sessions, spawnPrefs, worktreesByRepo } from "./state";
+import { CLAUDE_CLI, phaseText, type DiffStat } from "./types";
+import type { BranchInfo } from "./branches";
+import {
+  depthOf, freeBranch, mayStart, sessionsText, settled, startArgs, startedText, statusText, type SessFacts,
+} from "./spawn";
 import { currentStacks, pollServers, portsOf, refreshStacksNow } from "./serversui";
 import type { Stack } from "./stack";
 import type { Sess, WtHead } from "./types";
@@ -165,6 +174,104 @@ async function taskStatus(call: McpCall) {
   else await report(call, handle, w, waitSeconds(call.args.wait_seconds));
 }
 
+// ---------- sessions an agent starts (start_session; docs/mcp.md § Sessions) ----------
+
+const parentOf = (id: string) => sessions.get(id)?.spawnedBy;
+const ASK_HOLD_MS = 40_000;
+
+async function factsOf(x: Sess, fresh = false): Promise<SessFacts> {
+  const parent = x.spawnedBy ? sessions.get(x.spawnedBy) : undefined;
+  const asks = x.prompts.filter((p) => !p.compact);
+  const last = asks[asks.length - 1];
+  const git = fresh ? await invoke<DiffStat | null>("git_diffstat", { workdir: x.workdir }).catch(() => x.git) : x.git;
+  const perm = x.pendingPermissions[0];
+  return {
+    id: x.id, title: rowLabel(x), branch: x.branch, folder: x.workdir,
+    phase: x.phase, state: phaseText(x),
+    asking: perm ? `${perm.tool}${perm.command ? `: ${perm.command}` : ""}` : x.attention,
+    parent: x.spawnedBy ?? null, parentTitle: parent ? rowLabel(parent) : null,
+    started: asks.length > 0, question: last?.text ?? null, answer: last?.answer ?? null,
+    changed: git ? { files: git.files + git.untracked, added: git.added, removed: git.removed } : null,
+    costUsd: x.cost,
+  };
+}
+
+// Where a started session works: its own new worktree, the caller's folder, or a checkout named.
+async function placeFor(s: Sess, where: string, branch: string, base: string): Promise<{ dir: string; worktree: string | null; branch: string; made: boolean } | string> {
+  if (where === "here") return { dir: s.workdir, worktree: s.worktree, branch: s.branch, made: false };
+  if (where !== "new") {
+    const p = await placeOf(s, where);
+    return typeof p === "string" ? p.replace("run tasks", "start a session") : { ...p, made: false };
+  }
+  const known = await invoke<BranchInfo[]>("git_branch_list", { repoDir: s.colorKey, base: null }).catch(() => [] as BranchInfo[]);
+  const name = freeBranch(branch, new Set(known.map((b) => b.name)));
+  const from = base || (s.branch && s.branch !== "(detached)" ? s.branch : "");
+  const dir = await invoke<string>("create_worktree", { repoDir: s.colorKey, branch: name, base: from || null });
+  return { dir, worktree: name, branch: name, made: true };
+}
+
+async function startSession(call: McpCall) {
+  const s = sessions.get(call.sessionId)!;
+  // The grant was decided at launch; the switch is read again so turning it off stops a fleet now.
+  if (!mayStart(spawnPrefs, depthOf(s.id, parentOf))) {
+    return answer(call.id, "Starting sessions is switched off for this session (Settings › Launching).", true);
+  }
+  const a = startArgs(call.args);
+  if (typeof a === "string") return answer(call.id, a, true);
+  // A call is cut off at ~60s, and the user may take longer to decide: past ASK_HOLD_MS the agent
+  // is told it waits, and a yes still starts the session, which list_sessions then shows.
+  let told = false;
+  const reply = (text: string, isError = false) => { if (!told) { told = true; answer(call.id, text, isError); } };
+  if (spawnPrefs.ask) {
+    const at = a.where === "new" ? `a new worktree on branch \`${a.branch}\`` : a.where === "here" ? "this session's own folder" : `\`${a.where}\``;
+    const brief = a.prompt.length > 700 ? `${a.prompt.slice(0, 700)}…` : a.prompt;
+    const hold = setTimeout(() => reply(`"${a.title}" is waiting for the user to approve it. If they do, it starts and list_sessions shows it; do not ask again.`), ASK_HOLD_MS);
+    const yes = await ask(`${rowLabel(s)} wants to start a session in ${at}, with this brief:\n\n${brief}`, {
+      title: `Start "${a.title}"?`, kind: "info", okLabel: "Start it", cancelLabel: "Refuse",
+    });
+    clearTimeout(hold);
+    if (!yes) return reply("The user refused to start this session.", true);
+  }
+  let place: Awaited<ReturnType<typeof placeFor>>;
+  try {
+    place = await placeFor(s, a.where, a.branch, a.base);
+  } catch (e) {
+    return reply(`Episko could not make the worktree: ${e}`, true);
+  }
+  if (typeof place === "string") return reply(place, true);
+  const id = await launch(s.project, place.dir, {
+    colorKey: s.colorKey, worktree: place.worktree, branch: place.branch, agent: CLAUDE_CLI.id,
+    prompt: a.prompt, focus: false, spawnedBy: s.id, title: a.title,
+  });
+  if (!id) {
+    const left = place.made ? ` The worktree it was given stays at ${place.dir}.` : "";
+    return reply(`The session did not start; its pane says why.${left}`, true);
+  }
+  dlog("info", `mcp start_session ${id.slice(0, 8)} · for ${s.id.slice(0, 8)} · ${place.branch || place.dir}`);
+  toast(`${rowLabel(s)} started "${a.title}"`);
+  reply(startedText(id, a.title, place.dir, place.branch, place.made));
+}
+
+async function sessionStatus(call: McpCall) {
+  const id = typeof call.args.id === "string" ? call.args.id.trim() : "";
+  const until = Date.now() + waitSeconds(call.args.wait_seconds) * 1000;
+  let x = sessions.get(id);
+  if (!x || x.kind !== "agent") return answer(call.id, `No agent session with id "${id}" is open in Episko.`, true);
+  while (Date.now() < until && sessions.get(id) === x && !settled(await factsOf(x))) {
+    await new Promise((r) => setTimeout(r, 750));
+  }
+  x = sessions.get(id);
+  if (!x) return answer(call.id, `Session "${id}" was closed while you waited.`, true);
+  const f = await factsOf(x, true);
+  answer(call.id, statusText(f, !settled(f)));
+}
+
+function listSessions(call: McpCall) {
+  const s = sessions.get(call.sessionId)!;
+  const mine = [...sessions.values()].filter((x) => x.kind === "agent" && x.colorKey === s.colorKey);
+  return Promise.all(mine.map((x) => factsOf(x))).then((list) => answer(call.id, sessionsText(list, s.id)));
+}
+
 export async function onMcpCall(call: McpCall) {
   const s = sessions.get(call.sessionId);
   if (!s) return answer(call.id, "This session is not open in Episko any more.", true);
@@ -188,6 +295,9 @@ export async function onMcpCall(call: McpCall) {
       return answer(call.id, [stacks, otherRunsText(others, s.workdir, Date.now())].filter(Boolean).join("\n\n"));
     }
     if (call.tool === "task_status") return await taskStatus(call);
+    if (call.tool === "start_session") return await startSession(call);
+    if (call.tool === "session_status") return await sessionStatus(call);
+    if (call.tool === "list_sessions") return await listSessions(call);
     answer(call.id, `Unknown tool "${call.tool}".`, true);
   } catch (e) {
     dlog("error", `mcp ${call.tool} failed: ${e}`);

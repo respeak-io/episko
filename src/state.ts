@@ -24,6 +24,7 @@ import { parseFootPrefs, type FootPrefs } from "./footprefs";
 import type { GhAccount } from "./ghwork";
 import { parseMotionPrefs, type MotionPrefs } from "./motion";
 import { clampAccts, type ClaudeAcct } from "./accounts";
+import { clampSpawnPrefs, type SpawnPrefs } from "./spawn";
 
 export interface Favorite { name: string; path: string }
 const DEFAULT_FAVORITES: Favorite[] = [];
@@ -111,6 +112,9 @@ export const autoFetchFor = (colorKey: string): AutoFetchPrefs => fetchFor(autoF
 export let agentTools: boolean = localStorage.getItem("cc-agent-tools") === "1";
 export function setAgentTools(on: boolean) { agentTools = on; }
 export const agentToolsFor = (colorKey: string): boolean => toolsFor(agentTools, projPrefs, colorKey);
+// Whether an agent with those tools may start sessions of its own, and how deep (./spawn).
+export let spawnPrefs: SpawnPrefs = clampSpawnPrefs(safeParse(localStorage.getItem("cc-agent-spawn")));
+export function setSpawnPrefs(p: SpawnPrefs) { spawnPrefs = clampSpawnPrefs(p); }
 // Settings › Accounts: setup-token accounts in priority order; empty launches on the login (./accounts).
 export let claudeAccts: ClaudeAcct[] = clampAccts(safeParse(localStorage.getItem("cc-claude-accounts")));
 export function setClaudeAccts(list: ClaudeAcct[]) { claudeAccts = clampAccts(list); }

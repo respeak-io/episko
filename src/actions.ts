@@ -24,7 +24,7 @@ import {
   activeId, attnPrefs, autoFetchPrefs, dashMirror, FAVORITES, fleetMirror, reviewMirror, footPrefs, keyPrefs,
   markWorkdirStale, worktreesByRepo,
   setAutoFetchPrefs as setAutoFetchPrefsState,
-  peekPrefs, permissionModes,
+  peekPrefs, permissionModes, spawnPrefs,
   projGroups,
   saveFavorites, saveProjGroups, sessions, termEngine,
   setAttnPrefs as setAttnPrefsState,
@@ -37,7 +37,7 @@ import {
   soundPrefs, setSoundPrefs as setSoundPrefsState,
   revivePrefs, setRevivePrefs as setRevivePrefsState,
   vitalsPrefs, setVitalsPrefs as setVitalsPrefsState,
-  setTermSplit as setTermSplitState, setDriftAuto as setDriftAutoState, setAgentTools as setAgentToolsState, setPrLinksInApp as setPrLinksInAppState,
+  setTermSplit as setTermSplitState, setDriftAuto as setDriftAutoState, setAgentTools as setAgentToolsState, setSpawnPrefs as setSpawnPrefsState, setPrLinksInApp as setPrLinksInAppState,
   setShelvedInTree as setShelvedInTreeState,
   setCopyChord as setCopyChordState,
   closeAskIdle, setCloseAskIdle as setCloseAskIdleState,
@@ -82,6 +82,7 @@ import { playSound } from "./chime";
 import { dlog } from "./debug";
 import { openFileOrRead, renderMdReader } from "./mdreader";
 import type { MdPrefs } from "./markdown";
+import type { SpawnPrefs } from "./spawn";
 import { projectIdOf, publishDigest, publishShare, serverHandoff, status as syncStatus } from "./synclink";
 import { onCaps, reduce, type HandoffEv, type HandoffRec } from "./handoff";
 
@@ -306,6 +307,13 @@ export function setAutoFetchPrefs(p: AutoFetchPrefs) {
 export function setAgentTools(on: boolean) {
   setAgentToolsState(on);
   localStorage.setItem("cc-agent-tools", on ? "1" : "0");
+  renderSettings();
+}
+
+// Read at the next launch, like the tools: a running session keeps the grant it started with.
+export function setSpawnPrefs(p: SpawnPrefs) {
+  setSpawnPrefsState(p);
+  localStorage.setItem("cc-agent-spawn", JSON.stringify(spawnPrefs));
   renderSettings();
 }
 

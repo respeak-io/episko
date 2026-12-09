@@ -24,6 +24,20 @@ running in its pane. Call `stack_status` first to see what of this repository is
 across its worktrees (panes, containers, ports, pages); the project's own scripts reuse a shared \
 database or container, so starting the dev task in your checkout is usually right.";
 
+/// Appended for a pane that may start sessions of its own (docs/mcp.md § Sessions).
+const SPAWN_INSTRUCTIONS: &str = " To hand a piece of work to a full agent of its own, one the user \
+can watch, talk to and review in Episko, call `start_session` with a complete brief: it starts a new \
+Claude session, by default in a git worktree on a new branch, and returns at once. Prefer it to an \
+in-process subagent when the work is a change worth reviewing on its own branch. `session_status` \
+waits for one to finish its turn and reports its answer; `list_sessions` shows what runs.";
+
+/// What a pane's `--mcp-config` token unlocks: the token itself, and whether `start_session` is
+/// among its tools, decided at launch (Settings › Launching, and how deep the pane already is).
+pub(crate) struct McpGrant {
+    token: String,
+    spawn: bool,
+}
+
 /// 128 bits from the OS, hex. A tool call can launch processes, so the endpoint is not open
 /// to whatever else on the machine (or a rebinding web page) can reach 127.0.0.1.
 pub(crate) fn token() -> Result<String, String> {
@@ -34,7 +48,7 @@ pub(crate) fn token() -> Result<String, String> {
 
 /// The per-launch `--mcp-config` file. A file and not an inline argument, because an
 /// argument (and the token in it) is readable by every user through `ps`.
-pub(crate) fn write_mcp_config(state: &AppState, port: u16, session_id: &str) -> std::io::Result<String> {
+pub(crate) fn write_mcp_config(state: &AppState, port: u16, session_id: &str, spawn: bool) -> std::io::Result<String> {
     let tok = token().map_err(std::io::Error::other)?;
     let mut dir = std::env::temp_dir();
     dir.push("cc-launcher");
@@ -51,7 +65,7 @@ pub(crate) fn write_mcp_config(state: &AppState, port: u16, session_id: &str) ->
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     }
-    state.mcp_tokens.lock().unwrap().insert(session_id.to_string(), tok);
+    state.mcp_tokens.lock().unwrap().insert(session_id.to_string(), McpGrant { token: tok, spawn });
     Ok(path.to_string_lossy().to_string())
 }
 
@@ -59,12 +73,12 @@ pub(crate) fn forget_session(state: &AppState, session_id: &str) {
     state.mcp_tokens.lock().unwrap().remove(session_id);
 }
 
-fn tools() -> Value {
+fn tools(spawn: bool) -> Value {
     let wait = json!({ "type": "integer", "minimum": 0, "maximum": 45,
         "description": "Seconds to wait before answering with a handle (default and most 45: a call held longer is cut off by the client). A run still going after that keeps running; task_status waits again." });
     let cwd = json!({ "type": "string",
         "description": "A checkout of this repository to run in, such as your own git worktree. Defaults to the session's folder." });
-    json!([
+    let mut list = json!([
         {
             "name": "list_runnables",
             "description": "List the tasks this project defines (package.json scripts, justfile recipes, \
@@ -104,7 +118,46 @@ report its exit code and output.",
                 "wait_seconds": wait,
             }, "required": ["handle"] },
         },
-    ])
+    ]);
+    if spawn {
+        list.as_array_mut().unwrap().extend(session_tools(&wait));
+    }
+    list
+}
+
+fn session_tools(wait: &Value) -> [Value; 3] {
+    [
+        json!({
+            "name": "start_session",
+            "description": "Start a new Claude session in Episko with `prompt` as its first message. It \
+gets its own pane, sidebar row, inspector and history, the user can talk to it, and it runs with the \
+project's own permission mode. Answers at once with its id; session_status follows it. By default it \
+works in a new git worktree on a new branch cut from your current branch, so several can change code \
+at once without colliding.",
+            "inputSchema": { "type": "object", "properties": {
+                "prompt": { "type": "string", "description": "The whole brief: the session starts knowing nothing of this conversation." },
+                "title": { "type": "string", "description": "A few words naming the work; also names the branch when none is given." },
+                "where": { "type": "string", "description": "`new` (default): a new worktree on `branch`. `here`: this session's own folder, shared with you. Or the path of an existing checkout of this repository." },
+                "branch": { "type": "string", "description": "The branch for a new worktree; an existing one is checked out, a new one is cut from `base`. Defaults to agent/<title>." },
+                "base": { "type": "string", "description": "What a new branch is cut from. Defaults to the branch you are on." },
+            }, "required": ["prompt"] },
+        }),
+        json!({
+            "name": "list_sessions",
+            "description": "The agent sessions open in Episko for this repository, across its worktrees: \
+id, title, branch, folder, state, and which session started each. Read-only.",
+            "inputSchema": { "type": "object", "properties": {} },
+        }),
+        json!({
+            "name": "session_status",
+            "description": "Wait for a session to finish its turn or need its user, then report its state, \
+its last answer, its branch and what it has changed. Answers sooner when it is already waiting.",
+            "inputSchema": { "type": "object", "properties": {
+                "id": { "type": "string", "description": "The id start_session or list_sessions gave." },
+                "wait_seconds": wait,
+            }, "required": ["id"] },
+        }),
+    ]
 }
 
 fn respond(req: tiny_http::Request, status: u16, body: Option<Value>) {
@@ -131,11 +184,14 @@ fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-fn authorised(state: &AppState, req: &tiny_http::Request, sid: &str) -> bool {
-    let Some(want) = state.mcp_tokens.lock().unwrap().get(sid).cloned() else { return false };
+/// The pane's `spawn` grant when the bearer matches its token, None when it does not.
+fn authorised(state: &AppState, req: &tiny_http::Request, sid: &str) -> Option<bool> {
+    let tokens = state.mcp_tokens.lock().unwrap();
+    let grant = tokens.get(sid)?;
     header_value(req, "Authorization")
         .and_then(|h| h.strip_prefix("Bearer ").map(str::to_string))
-        .is_some_and(|got| same(&got, &want))
+        .is_some_and(|got| same(&got, &grant.token))
+        .then_some(grant.spawn)
 }
 
 /// One `/mcp` request. Only `tools/call` is held open: it goes to the frontend as `mcp-call`
@@ -143,10 +199,10 @@ fn authorised(state: &AppState, req: &tiny_http::Request, sid: &str) -> bool {
 pub(crate) fn handle<R: Runtime>(req: tiny_http::Request, url: &str, body: &str, app: &AppHandle<R>) {
     let st = app.state::<AppState>();
     let sid = query_param(url, "sid").unwrap_or_default();
-    if !authorised(&st, &req, &sid) {
+    let Some(spawn) = authorised(&st, &req, &sid) else {
         log::warn!("mcp: refused an unauthorised request for sid {sid:?}");
         return respond(req, 401, None);
-    }
+    };
     // Streamable HTTP lets a server decline the GET stream; nothing here is pushed.
     if *req.method() != tiny_http::Method::Post {
         return respond(req, 405, None);
@@ -166,11 +222,11 @@ pub(crate) fn handle<R: Runtime>(req: tiny_http::Request, url: &str, body: &str,
                 "protocolVersion": version,
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "episko", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": INSTRUCTIONS,
+                "instructions": if spawn { format!("{INSTRUCTIONS}{SPAWN_INSTRUCTIONS}") } else { INSTRUCTIONS.to_string() },
             }))));
         }
         "ping" => respond(req, 200, Some(rpc_result(&id, json!({})))),
-        "tools/list" => respond(req, 200, Some(rpc_result(&id, json!({ "tools": tools() })))),
+        "tools/list" => respond(req, 200, Some(rpc_result(&id, json!({ "tools": tools(spawn) })))),
         "tools/call" => {
             let call = format!("m{}", st.next_perm.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
             // Parked before the emit, or an answer quicker than this thread finds nothing to answer.
@@ -219,9 +275,20 @@ mod tests {
 
     #[test]
     fn every_tool_declares_an_object_schema() {
-        for t in tools().as_array().unwrap() {
+        for t in tools(true).as_array().unwrap() {
             assert!(t["name"].as_str().is_some_and(|n| !n.is_empty()));
             assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);
+        }
+    }
+
+    #[test]
+    fn session_tools_are_listed_only_for_a_pane_granted_them() {
+        let names = |spawn| -> Vec<String> {
+            tools(spawn).as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect()
+        };
+        assert!(!names(false).iter().any(|n| n.contains("session")));
+        for n in ["start_session", "list_sessions", "session_status"] {
+            assert!(names(true).iter().any(|x| x == n), "{n}");
         }
     }
 }

@@ -439,6 +439,7 @@ export interface Sess {
   adopt?: { pending: { seq: number; bytes: Uint8Array }[] } | null;
   provider: string | null; // AgentCli.id for an agent pane, null for shells/tasks
   splitOf?: string; // shells only: the session it was opened beside (⌘T); shares its stage and is never `activeId`
+  spawnedBy?: string; // the session whose start_session started this one (./spawn, docs/mcp.md)
   // copied at launch so the session stays self-describing if the catalogue changes
   capabilities: AgentCapability[];
   run?: { // task panes only

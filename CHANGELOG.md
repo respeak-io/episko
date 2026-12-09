@@ -16,6 +16,10 @@ Markers: `+` new · `~` changed · `!` fixed
 + Antigravity CLI panes show their phase, context and Gemini limits; an opt-in plugin
   (*Settings › Launching*) adds tool calls, files and questions.
 + The New session dialog's agent chip picks the agent for that one session; the project keeps its own.
++ An agent can start sessions of its own: with Episko's tools on, a Claude session hands a brief to a
+  new session in its own worktree and branch, waits for its answer and reads what it changed. Each one
+  is a session like any other, with its pane, row and history, so you can watch it and talk to it.
+  *Settings › Launching* sets how deep they may nest and whether each start asks you first.
 
 ## 0.41.0 — 2026-11-18
 Sessions now run below your other apps, so a fleet running its tests at once no longer freezes the

@@ -21,7 +21,7 @@ import {
   setTermFontSize, TERM_FONT_DEFAULT,
   SORT_META, SORT_MODES, sortMode, soundPrefs, termEngine, termFontSize, termSplit, driftAuto, prLinksInApp, copyChord, closeAskIdle, paneLow, wtGroup, shelvedInTree,
   type SortMode, type WtGroup,
-  FAVORITES, projOrder, shareModeOf, agentByProject, projPrefs, agentTools,
+  FAVORITES, projOrder, shareModeOf, agentByProject, projPrefs, agentTools, spawnPrefs,
   claudeAccts, acctChecks, foundTokens,
 } from "./state";
 import { acctFull, acctReady, addAcct, moveAcct, pickAcct, toggleAcct, validLabel, type ClaudeAcct } from "./accounts";
@@ -31,6 +31,7 @@ import {
   isDefaultAttnPrefs, type AttnOrder, type AttnPrefs,
 } from "./attn";
 import { AUTOFETCH_DEFAULTS, AUTOFETCH_EVERY, type AutoFetchPrefs } from "./autofetch";
+import { SPAWN_DEFAULTS, SPAWN_DEPTHS, type SpawnPrefs } from "./spawn";
 import {
   isDefaultRevivePrefs, REVIVE_ATTEMPTS_RANGE, REVIVE_BASE_RANGE, REVIVE_DEFAULTS,
   REVIVE_FACTOR_RANGE, REVIVE_FACTOR_STEP, REVIVE_JITTER_RANGE, REVIVE_JITTER_STEP,
@@ -112,6 +113,7 @@ export interface SettingsHost {
   setAttnPrefs: (p: AttnPrefs) => void;
   setAutoFetchPrefs: (p: AutoFetchPrefs) => void;
   setAgentTools: (on: boolean) => void;
+  setSpawnPrefs: (p: SpawnPrefs) => void;
   setFootSeg: (id: FootSeg) => void;
   setFx: (id: VisualFx) => void;
   setRevivePrefs: (p: RevivePrefs) => void;
@@ -190,7 +192,7 @@ let host: SettingsHost = {
   bumpFont: () => {}, applyFontSize: () => {},
   setWtGroup: () => {}, setPermMode: () => {}, setDefaultAgent: () => {}, setPeekPrefs: () => {}, setSoundPrefs: () => {},
   setTitlePrefs: () => {},
-  setKeyPrefs: () => {}, setAttnPrefs: () => {}, setAutoFetchPrefs: () => {}, setAgentTools: () => {}, setFootSeg: () => {}, setFx: () => {}, setRevivePrefs: () => {},
+  setKeyPrefs: () => {}, setAttnPrefs: () => {}, setAutoFetchPrefs: () => {}, setAgentTools: () => {}, setSpawnPrefs: () => {}, setFootSeg: () => {}, setFx: () => {}, setRevivePrefs: () => {},
   setVitalsPrefs: () => {}, setOutlinePrefs: () => {}, setMdPrefs: () => {}, setScrollback: () => {}, openDevtools: () => {}, reloadUi: () => {}, resetCompositor: () => {},
   fullDiskAccess: () => Promise.resolve(false), openPrivacyPane: () => Promise.resolve(),
   resetAppDataPrompts: () => Promise.resolve(), privacyAsks: () => Promise.resolve([]),
@@ -524,6 +526,29 @@ const SET_TABS: SetTab[] = [
         dim: () => termEngine !== "embedded",
         on: () => agentTools, elsewhere: () => overriders(projPrefs, "tools"),
         isDefault: () => !agentTools, reset: () => host.setAgentTools(false) },
+      { kind: "toggle", set: "spawn:on", key: "cc-agent-spawn", label: "Let agents start sessions of their own",
+        hint: "A Claude session with Episko's tools can hand work to a new session: its own pane, row and worktree, which you can watch and talk to.",
+        more: "The agent writes the brief and Episko starts it as a session like any other, by default in a new worktree on its own branch, with this project's permission mode rather than one the agent picks. The agent can wait for its answer and read what it changed. Depth counts sessions started by sessions, so 1 lets only the ones you started do it. Needs the task tools above; a session already running keeps what it started with.",
+        aliases: ["start_session", "subagent", "sub-agent", "orchestrator", "spawn", "delegate", "worktree", "fleet", "depth", "recursion"], since: "0.42.0",
+        dim: () => termEngine !== "embedded" || !agentTools,
+        on: () => spawnPrefs.on,
+        isDefault: () => spawnPrefs.on === SPAWN_DEFAULTS.on && spawnPrefs.depth === SPAWN_DEFAULTS.depth,
+        reset: () => host.setSpawnPrefs({ ...spawnPrefs, on: SPAWN_DEFAULTS.on, depth: SPAWN_DEFAULTS.depth }),
+        cadence: {
+          set: "spawn:depth", label: "Levels deep", active: () => String(spawnPrefs.depth),
+          segs: () => SPAWN_DEPTHS.map((d) => ({
+            value: String(d), label: d ? String(d) : "No limit",
+            sub: d === 1 ? "Only a session you started can start others"
+              : d === 0 ? "Any session can start more, however deep" : `A chain of ${d} sessions below yours, at most`,
+          })),
+        } },
+      { kind: "toggle", set: "spawn:ask", key: "cc-agent-spawn", label: "Ask before an agent starts a session",
+        hint: "Each start shows you the agent's brief and where it will work, and waits for your yes.",
+        more: "Off, it starts at once, the way Claude's own subagents do; you see it arrive in the sidebar and can close it. A no is passed back to the agent as a refusal.",
+        aliases: ["confirm", "approve", "start_session", "spawn", "permission"], since: "0.42.0",
+        dim: () => termEngine !== "embedded" || !agentTools || !spawnPrefs.on,
+        on: () => spawnPrefs.ask,
+        isDefault: () => spawnPrefs.ask === SPAWN_DEFAULTS.ask, reset: () => host.setSpawnPrefs({ ...spawnPrefs, ask: SPAWN_DEFAULTS.ask }) },
       ...providerPluginControls(),
       { kind: "toggle", set: "panelow", key: "cc-pane-priority", label: "Run sessions below your other apps",
         hint: "What agents, tasks and shells start gives way to the apps you are using, so a fleet running its tests at once cannot freeze the machine.",
@@ -1908,6 +1933,9 @@ function applySetting(set: string, val: string) {
   else if (set === "md:images") host.setMdPrefs({ ...mdPrefs, images: val === "1" });
   else if (set === "md:remote") host.setMdPrefs({ ...mdPrefs, remote: val === "1" });
   else if (set === "agenttools") host.setAgentTools(val === "1");
+  else if (set === "spawn:on") host.setSpawnPrefs({ ...spawnPrefs, on: val === "1" });
+  else if (set === "spawn:ask") host.setSpawnPrefs({ ...spawnPrefs, ask: val === "1" });
+  else if (set === "spawn:depth") host.setSpawnPrefs({ ...spawnPrefs, depth: +val });
   else if (set.startsWith("plugin:")) { toggleProviderPlugin(set.slice("plugin:".length), val === "1"); return; }
   else if (set === "fetch:on") host.setAutoFetchPrefs({ ...autoFetchPrefs, enabled: val === "1" });
   else if (set === "fetch:every") host.setAutoFetchPrefs({ ...autoFetchPrefs, everyMs: +val });

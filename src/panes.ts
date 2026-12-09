@@ -42,12 +42,13 @@ import { probeIcon } from "./icons";
 import { addIo, ioCreditBps, ioExcludedMb } from "./usage";
 import { execCmd, exitWaiters, replacedRuns, runnableIn, taskPrefs, type TaskLaunchOpts } from "./tasks";
 import { runRunnable } from "./taskui";
+import { depthOf, mayStart } from "./spawn";
 import {
   accentFor, acctChecks, activeId, agentDef, agentToolsFor, agentDiscoveryReady, claudeAccts, autoFetchFor, availAgents, backendLive, collapsedRuns, dashMirror, reviewMirror, dirtyByFolder, dirtyStale, dormants, fleetMirror, foundTokens,
   fetchedByRepo,
   effectiveAgent, engineDef,
   externals, extMirrorId, FAVORITES, ioAll, openReviews, pastMirrorId, permissionModeFor,
-  sessions, setActiveId, setBackendLive, setDormants, setStageGroup, stageGroup, termEngine,
+  sessions, setActiveId, setBackendLive, setDormants, setStageGroup, spawnPrefs, stageGroup, termEngine,
   termFontSize, termScrollback, termSplit, titlePrefs, worktreesByRepo, wtSig,
 } from "./state";
 import { providerPermissionMode } from "./providers";
@@ -164,7 +165,12 @@ export function launchAccount(skip?: string): string | null {
 }
 
 // `account`: a label to launch on whatever the pick says (a resume on the next account), null for the login.
-export async function launch(project: string, workdir: string, opts: { colorKey?: string; worktree?: string | null; branch?: string; resume?: string; resumeProvider?: string; agent?: string; account?: string | null } = {}): Promise<string | null> {
+// `prompt`: the first message, passed at spawn (an agent's start_session); embedded Claude only.
+export interface LaunchOpts {
+  colorKey?: string; worktree?: string | null; branch?: string; resume?: string; resumeProvider?: string; agent?: string; account?: string | null;
+  prompt?: string; focus?: boolean; spawnedBy?: string; title?: string;
+}
+export async function launch(project: string, workdir: string, opts: LaunchOpts = {}): Promise<string | null> {
   await agentDiscoveryReady;
   const id = crypto.randomUUID();
   const colorKey = opts.colorKey ?? workdir;
@@ -181,14 +187,20 @@ export async function launch(project: string, workdir: string, opts: { colorKey?
     toast(`Can't resume: ${provider} isn't supported by this build`);
     return null;
   }
+  if (opts.prompt && agent.id !== CLAUDE_CLI.id) {
+    dlog("warn", `launch with a prompt refused for ${agent.id}: only Claude takes one at spawn`);
+    return null;
+  }
   if (agent.id !== CLAUDE_CLI.id) {
     return launchAgent(agent, project, workdir, { colorKey, worktree: opts.worktree, branch: opts.branch, resume: opts.resume });
   }
   const accent = accentFor(colorKey);
   probeIcon(colorKey);
-  const external = termEngine !== "embedded";
+  // A started-with-a-prompt pane is embedded whatever the engine: an external one's argv goes through a shell.
+  const engine = opts.prompt ? "embedded" : termEngine;
+  const external = engine !== "embedded";
   const account = external ? null : opts.account !== undefined ? opts.account : launchAccount();
-  const eng = engineDef(termEngine);
+  const eng = engineDef(engine);
   const pane = newPane(id);
 
   let term: Terminal | undefined;
@@ -201,29 +213,34 @@ export async function launch(project: string, workdir: string, opts: { colorKey?
 
   const s: Sess = {
     id, project, accent, workdir, colorKey, resumeId: opts.resume ?? id,
-    branch: opts.branch ?? "", worktree: opts.worktree ?? null, title: "",
+    branch: opts.branch ?? "", worktree: opts.worktree ?? null, title: opts.title ?? "",
     phase: "idle", phaseSince: Date.now(), attnAt: 0, seenAt: Date.now(), lastActivity: Date.now(), attention: null, pendingCmd: "", pendingPermId: null, pendRisk: null, pendingPermissions: [], agents: new Map(), fanout: null, queuedPrompt: false, apiErr: null, revive: null, drift: null,
     model: "", effort: null, ctxPct: null, ctxTokens: null, cost: null, durMs: null, apiMs: null, apiMsSince: 0,
     curTool: "", curArg: "", todos: [], ctxHist: [], costHist: [], tokenUsage: null, rateLimits: [], rateLimitScope: null, git: null,
     lastEvent: "", activity: [], prompts: [],
     files: [], tally: {}, servers: [], kind: "agent", provider: "claude",
     capabilities: [...CLAUDE_CLI.capabilities], external, term, fit, pane, ...(account ? { account } : {}),
+    ...(opts.spawnedBy ? { spawnedBy: opts.spawnedBy } : {}),
   };
   sessions.set(id, s);
   term?.onTitleChange((t) => applyOscTitle(s, t));
-  setActive(id);
+  if (opts.focus !== false) setActive(id);
   queueRosterSave();
   // "default" is Claude's own ask-me mode, i.e. no flag, so it goes over the wire as null.
   // Read here rather than passed as an opt: it is a preference, like termEngine.
   const permission = launchPermission(agent, colorKey);
   const mode = permission.mode;
-  dlog("info", `${opts.resume ? "resume" : "launch"} ${project} · ${id.slice(0, 8)} · ${termEngine}${mode ? ` · ${permission.def?.label}` : ""}${opts.worktree ? " · worktree" : ""}${opts.resume ? ` · from ${opts.resume.slice(0, 8)}` : ""}${account ? ` · on ${account}` : ""}`);
+  dlog("info", `${opts.resume ? "resume" : "launch"} ${project} · ${id.slice(0, 8)} · ${engine}${opts.spawnedBy ? ` · started by ${opts.spawnedBy.slice(0, 8)}` : ""}${mode ? ` · ${permission.def?.label}` : ""}${opts.worktree ? " · worktree" : ""}${opts.resume ? ` · from ${opts.resume.slice(0, 8)}` : ""}${account ? ` · on ${account}` : ""}`);
 
   let spawned = true;
   try {
-    if (termEngine === "ghostty") await invoke("spawn_ghostty", { sessionId: id, workdir, accent, title: project, resume: opts.resume ?? null, mode });
-    else if (external) await invoke("spawn_external_terminal", { sessionId: id, workdir, engine: termEngine, title: project, resume: opts.resume ?? null, mode });
-    else await invoke("spawn_claude", { sessionId: id, workdir, rows: term!.rows || 24, cols: term!.cols || 80, resume: opts.resume ?? null, mode, tools: agentToolsFor(colorKey), account });
+    if (engine === "ghostty") await invoke("spawn_ghostty", { sessionId: id, workdir, accent, title: project, resume: opts.resume ?? null, mode });
+    else if (external) await invoke("spawn_external_terminal", { sessionId: id, workdir, engine, title: project, resume: opts.resume ?? null, mode });
+    else {
+      const tools = agentToolsFor(colorKey);
+      const spawn = tools && mayStart(spawnPrefs, depthOf(id, (x) => sessions.get(x)?.spawnedBy));
+      await invoke("spawn_claude", { sessionId: id, workdir, rows: term!.rows || 24, cols: term!.cols || 80, resume: opts.resume ?? null, mode, tools, spawn, prompt: opts.prompt ?? null, account });
+    }
   } catch (e) {
     spawned = false;
     dlog("error", `launch failed (${project} · ${id.slice(0, 8)}): ${e}`);

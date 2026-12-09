@@ -10,7 +10,7 @@ import {
 } from "./types";
 import {
   accentFor, activeId, collapsedRuns, extMirrorId, folderDirty, handoffs, pastMirrorId, removingWt,
-  peekPrefs, reviewMirror, shelvedInTree, stageGroup, wtGroup,
+  peekPrefs, reviewMirror, sessions, shelvedInTree, stageGroup, wtGroup,
 } from "./state";
 import {
   checkoutOf, clusterByWorktree, clusterIsLive, dormantBusy, foldRunGroups, placeDormants, placeReviews, reviewCheckout,
@@ -92,6 +92,20 @@ export function rowGlyph(s: Sess): { glyph: string; cls: string } {
     : { glyph: GLYPH[k], cls: GCLASS[k] };
 }
 
+// Sessions an agent started (start_session): the child names who started it, the parent counts
+// the ones still open. Both live in their own checkout's cluster, so this is the only link.
+function spawnTag(s: Sess): string {
+  const by = s.spawnedBy ? sessions.get(s.spawnedBy) : undefined;
+  if (s.spawnedBy) {
+    const tip = by ? `Started by ${rowLabel(by)}` : "Started by an agent session that has closed";
+    return `<span class="sspawn" title="${esc(tip)}">${icon("bot")}</span>`;
+  }
+  const kids = [...sessions.values()].filter((x) => x.spawnedBy === s.id);
+  if (!kids.length) return "";
+  const tip = `Started ${kids.length} session${kids.length === 1 ? "" : "s"}: ${kids.map((k) => rowLabel(k)).join(", ")}`;
+  return `<span class="sspawn" title="${esc(tip)}">${icon("bot")}${kids.length}</span>`;
+}
+
 function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
   const k = statusKey(s);
   const label = rowLabel(s, nested);
@@ -112,7 +126,7 @@ function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
     : s.home ? `<span class="sdrift tracked" title="${esc(`Started in ${s.home.workdir}`)}">from ${esc(s.home.branch || basename(s.home.workdir))}</span>` : "";
   const fanHtml = fan ? `<span class="sfan" title="${esc(`${fan.done} of ${fan.total} background agents done`)}">${fan.done}/${fan.total}</span>` : "";
   // One cell for every tag: `.srow`'s columns are fixed by CSS (`.o3` adds the fourth).
-  const tags = drift + fanHtml + chipHtml;
+  const tags = drift + fanHtml + spawnTag(s) + chipHtml;
   return `<div class="srow${tags ? " o3" : ""}${s.drift ? " drifted" : ""} ${s.id === activeId ? "active" : ""}" data-sel="${s.id}">
     <span class="sglyph ${gcls}">${glyphIcon(glyph)}</span>
     <span class="sbranch" title="${esc(tip)}">${labelHtml(rowParts(s, nested))}</span>${tags ? `<span class="stags">${tags}</span>` : ""}
