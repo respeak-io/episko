@@ -1,13 +1,13 @@
 import { describe, it, expect } from "vitest";
 import {
-  SPAWN_DEFAULTS, clampSpawnPrefs, depthOf, freeBranch, mayStart, sessionsText, settled, slugBranch, startArgs,
+  SPAWN_DEFAULTS, childDepth, clampSpawnPrefs, freeBranch, mayStart, sessionsText, settled, slugBranch, startArgs,
   startedText, statusText, type SessFacts,
 } from "../src/spawn";
 
 const facts = (o: Partial<SessFacts> = {}): SessFacts => ({
   id: "c1", title: "Fix login", branch: "agent/fix-login", folder: "/w/.cc-worktrees/epi/agent-fix-login",
   phase: "working", state: "working…", asking: null, parent: "p1", parentTitle: "Plan", started: true,
-  question: null, answer: null, changed: null, costUsd: null, ...o,
+  question: null, answer: null, changed: null, commits: null, costUsd: null, ...o,
 });
 
 describe("clampSpawnPrefs", () => {
@@ -22,14 +22,10 @@ describe("clampSpawnPrefs", () => {
   });
 });
 
-describe("depthOf / mayStart", () => {
-  const parents: Record<string, string> = { b: "a", c: "b" };
-  const up = (id: string) => parents[id];
-  it("counts the sessions above", () => {
-    expect([depthOf("a", up), depthOf("b", up), depthOf("c", up)]).toEqual([0, 1, 2]);
-  });
-  it("stops on a cycle rather than hanging", () => {
-    expect(depthOf("x", (id) => (id === "x" ? "y" : "x"))).toBe(64);
+describe("childDepth / mayStart", () => {
+  it("counts from the parent's own depth, which a person's session does not have", () => {
+    expect(childDepth(undefined)).toBe(1);
+    expect(childDepth(2)).toBe(3);
   });
   it("grants start_session below the limit, always with no limit, never when off", () => {
     expect(mayStart({ on: true, ask: false, depth: 1 }, 0)).toBe(true);
@@ -57,7 +53,7 @@ describe("slugBranch / freeBranch", () => {
 describe("startArgs", () => {
   it("defaults to a new worktree on a branch named from the title", () => {
     expect(startArgs({ prompt: "Fix the flaky login test", title: "Login test" }))
-      .toEqual({ prompt: "Fix the flaky login test", title: "Login test", where: "new", branch: "agent/login-test", base: "" });
+      .toEqual({ prompt: "Fix the flaky login test", title: "Login test", where: "new", branch: "agent/login-test", named: false, base: "" });
   });
   it("titles from the prompt's first words when no title is given", () => {
     const a = startArgs({ prompt: "Add a dark mode toggle to the settings page please" });
@@ -68,9 +64,13 @@ describe("startArgs", () => {
       expect(typeof startArgs({ prompt })).toBe("string");
     }
   });
-  it("spells a given branch the way create_worktree will", () => {
+  it("spells a given branch the way create_worktree will, and marks it as the caller's", () => {
     const a = startArgs({ prompt: "Do the thing now", branch: " feat/dark mode!" });
-    expect(typeof a !== "string" && a.branch).toBe("feat/dark-mode-");
+    expect(typeof a !== "string" && [a.branch, a.named]).toEqual(["feat/dark-mode-", true]);
+  });
+  it("caps the prompt in UTF-8 bytes, as spawn_claude counts it", () => {
+    expect(typeof startArgs({ prompt: "漢字 ".repeat(3_000) })).toBe("object"); // 21,000 bytes
+    expect(typeof startArgs({ prompt: "漢字 ".repeat(3_000) + "漢".repeat(2_000) })).toBe("string"); // 11,000 chars, 27,000 bytes
   });
   it("refuses a branch where no worktree is made", () => {
     expect(typeof startArgs({ prompt: "Do the thing now", where: "here", branch: "x" })).toBe("string");
@@ -106,6 +106,7 @@ describe("texts", () => {
     expect(t).toContain("$0.50");
     expect(statusText(facts({ asking: "Bash: rm x" }), false)).toContain("permission prompt: Bash: rm x");
     expect(statusText(facts(), true)).toContain("call session_status again");
+    expect(statusText(facts({ commits: { n: 2, base: "dev" } }), false)).toContain("2 commits on top of dev; uncommitted work unknown");
   });
   it("clips a long answer from the end it keeps", () => {
     expect(statusText(facts({ phase: "done", answer: "a".repeat(7000) }), false)).toContain("[… 1000 more characters]");
@@ -115,5 +116,10 @@ describe("texts", () => {
     expect(t).toContain("p1 · \"Fix login\" (you)");
     expect(t).toContain("c1 · \"Fix login\" (started by you)");
     expect(sessionsText([], "p1")).toBe("No agent sessions are open for this repository.");
+  });
+  it("tells the caller what became of a start its call no longer waits for", () => {
+    const late = [{ caller: "p1", title: "Docs", note: "The user refused to start this session." }, { caller: "zz", title: "Other", note: "waiting" }];
+    const t = sessionsText([], "p1", late);
+    expect(t).toBe('- "Docs" (yours, not started): The user refused to start this session.');
   });
 });

@@ -528,7 +528,7 @@ const SET_TABS: SetTab[] = [
         isDefault: () => !agentTools, reset: () => host.setAgentTools(false) },
       { kind: "toggle", set: "spawn:on", key: "cc-agent-spawn", label: "Let agents start sessions of their own",
         hint: "A Claude session with Episko's tools can hand work to a new session: its own pane, row and worktree, which you can watch and talk to.",
-        more: "The agent writes the brief and Episko starts it as a session like any other, by default in a new worktree on its own branch, with this project's permission mode rather than one the agent picks. The agent can wait for its answer and read what it changed. Depth counts sessions started by sessions, so 1 lets only the ones you started do it. Needs the task tools above; a session already running keeps what it started with.",
+        more: "The agent writes the brief and Episko starts it as a session like any other, by default in a new worktree on its own branch, with this project's permission mode rather than one the agent picks. The agent can wait for its answer and read what it changed. Depth counts sessions started by sessions, so 1 lets only the ones you started do it. Needs the task tools above. Turning it on reaches sessions started from now on; turning it off also stops the ones already running.",
         aliases: ["start_session", "subagent", "sub-agent", "orchestrator", "spawn", "delegate", "worktree", "fleet", "depth", "recursion"], since: "0.42.0",
         dim: () => termEngine !== "embedded" || !agentTools,
         on: () => spawnPrefs.on,

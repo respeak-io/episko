@@ -42,7 +42,7 @@ import { probeIcon } from "./icons";
 import { addIo, ioCreditBps, ioExcludedMb } from "./usage";
 import { execCmd, exitWaiters, replacedRuns, runnableIn, taskPrefs, type TaskLaunchOpts } from "./tasks";
 import { runRunnable } from "./taskui";
-import { depthOf, mayStart } from "./spawn";
+import { childDepth, mayStart } from "./spawn";
 import {
   accentFor, acctChecks, activeId, agentDef, agentToolsFor, agentDiscoveryReady, claudeAccts, autoFetchFor, availAgents, backendLive, collapsedRuns, dashMirror, reviewMirror, dirtyByFolder, dirtyStale, dormants, fleetMirror, foundTokens,
   fetchedByRepo,
@@ -220,7 +220,7 @@ export async function launch(project: string, workdir: string, opts: LaunchOpts 
     lastEvent: "", activity: [], prompts: [],
     files: [], tally: {}, servers: [], kind: "agent", provider: "claude",
     capabilities: [...CLAUDE_CLI.capabilities], external, term, fit, pane, ...(account ? { account } : {}),
-    ...(opts.spawnedBy ? { spawnedBy: opts.spawnedBy } : {}),
+    ...(opts.spawnedBy ? { spawnedBy: opts.spawnedBy, spawnDepth: childDepth(sessions.get(opts.spawnedBy)?.spawnDepth) } : {}),
   };
   sessions.set(id, s);
   term?.onTitleChange((t) => applyOscTitle(s, t));
@@ -238,7 +238,7 @@ export async function launch(project: string, workdir: string, opts: LaunchOpts 
     else if (external) await invoke("spawn_external_terminal", { sessionId: id, workdir, engine, title: project, resume: opts.resume ?? null, mode });
     else {
       const tools = agentToolsFor(colorKey);
-      const spawn = tools && mayStart(spawnPrefs, depthOf(id, (x) => sessions.get(x)?.spawnedBy));
+      const spawn = tools && mayStart(spawnPrefs, s.spawnDepth ?? 0);
       await invoke("spawn_claude", { sessionId: id, workdir, rows: term!.rows || 24, cols: term!.cols || 80, resume: opts.resume ?? null, mode, tools, spawn, prompt: opts.prompt ?? null, account });
     }
   } catch (e) {

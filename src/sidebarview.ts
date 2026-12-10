@@ -92,18 +92,18 @@ export function rowGlyph(s: Sess): { glyph: string; cls: string } {
     : { glyph: GLYPH[k], cls: GCLASS[k] };
 }
 
-// Sessions an agent started (start_session): the child names who started it, the parent counts
-// the ones still open. Both live in their own checkout's cluster, so this is the only link.
+// Sessions an agent started (start_session): a child names who started it, a parent counts the
+// ones still open, and one in the middle of a chain is both. They sit in their own checkouts'
+// clusters, so this is the only link.
 function spawnTag(s: Sess): string {
   const by = s.spawnedBy ? sessions.get(s.spawnedBy) : undefined;
-  if (s.spawnedBy) {
-    const tip = by ? `Started by ${rowLabel(by)}` : "Started by an agent session that has closed";
-    return `<span class="sspawn" title="${esc(tip)}">${icon("bot")}</span>`;
-  }
   const kids = [...sessions.values()].filter((x) => x.spawnedBy === s.id);
-  if (!kids.length) return "";
-  const tip = `Started ${kids.length} session${kids.length === 1 ? "" : "s"}: ${kids.map((k) => rowLabel(k)).join(", ")}`;
-  return `<span class="sspawn" title="${esc(tip)}">${icon("bot")}${kids.length}</span>`;
+  const tips = [
+    s.spawnedBy ? (by ? `Started by ${rowLabel(by)}` : "Started by an agent session that has closed") : "",
+    kids.length ? `Started ${kids.length} session${kids.length === 1 ? "" : "s"}: ${kids.map((k) => rowLabel(k)).join(", ")}` : "",
+  ].filter(Boolean);
+  if (!tips.length) return "";
+  return `<span class="sspawn" title="${esc(tips.join("\n"))}">${icon("bot")}${kids.length || ""}</span>`;
 }
 
 function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {

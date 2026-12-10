@@ -125,6 +125,8 @@ report its exit code and output.",
     list
 }
 
+const SESSION_TOOLS: [&str; 3] = ["start_session", "list_sessions", "session_status"];
+
 fn session_tools(wait: &Value) -> [Value; 3] {
     [
         json!({
@@ -228,13 +230,21 @@ pub(crate) fn handle<R: Runtime>(req: tiny_http::Request, url: &str, body: &str,
         "ping" => respond(req, 200, Some(rpc_result(&id, json!({})))),
         "tools/list" => respond(req, 200, Some(rpc_result(&id, json!({ "tools": tools(spawn) })))),
         "tools/call" => {
+            let tool = params.get("name").and_then(Value::as_str).unwrap_or("");
+            // The grant is enforced, not only advertised: a pane launched without it never starts one.
+            if !spawn && SESSION_TOOLS.contains(&tool) {
+                return respond(req, 200, Some(rpc_result(&id, json!({
+                    "content": [{ "type": "text", "text": "This session was started without the session tools (Settings › Launching)." }],
+                    "isError": true,
+                }))));
+            }
             let call = format!("m{}", st.next_perm.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
             // Parked before the emit, or an answer quicker than this thread finds nothing to answer.
             st.mcp_pending.lock().unwrap().insert(call.clone(), (req, id));
             let _ = app.emit("mcp-call", json!({
                 "id": call,
                 "sessionId": sid,
-                "tool": params.get("name").and_then(Value::as_str).unwrap_or(""),
+                "tool": tool,
                 "args": params.get("arguments").cloned().unwrap_or(json!({})),
             }));
         }
@@ -286,9 +296,8 @@ mod tests {
         let names = |spawn| -> Vec<String> {
             tools(spawn).as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect()
         };
-        assert!(!names(false).iter().any(|n| n.contains("session")));
-        for n in ["start_session", "list_sessions", "session_status"] {
-            assert!(names(true).iter().any(|x| x == n), "{n}");
-        }
+        // SESSION_TOOLS is what tools/call refuses without the grant, so it must be exactly the extra ones.
+        let extra: Vec<String> = names(true).into_iter().filter(|n| !names(false).contains(n)).collect();
+        assert_eq!(extra, SESSION_TOOLS);
     }
 }

@@ -713,6 +713,10 @@ mod tests {
         let list = r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#;
         let resp = read_response(open_post(port, "/mcp?sid=pane-1", &[("Authorization", &auth)], list), wait);
         assert!(resp.contains(r#""run_task""#) && !resp.contains("start_session"), "{resp}");
+        // Nor can it call them: the refusal comes from here, before the frontend hears of it.
+        let start = r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"start_session","arguments":{"prompt":"do it now"}}}"#;
+        let resp = read_response(open_post(port, "/mcp?sid=pane-1", &[("Authorization", &auth)], start), wait);
+        assert!(resp.contains(r#""isError":true"#) && resp.contains("without the session tools"), "{resp}");
 
         // A pane granted sessions lists the session tools and is told about them; its token is its own.
         let path2 = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, "pane-2", true).expect("write mcp config");

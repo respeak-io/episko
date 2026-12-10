@@ -17,18 +17,14 @@ export function clampSpawnPrefs(v: unknown): SpawnPrefs {
   return { on: flag("on"), ask: flag("ask"), depth };
 }
 
-/** How many sessions up the chain started this one: 0 for one a person started. */
-export function depthOf(id: string, parentOf: (id: string) => string | undefined): number {
-  let n = 0;
-  for (let p = parentOf(id); p && n < 64; p = parentOf(p)) n++;
-  return n;
-}
+/** A child's depth, from its parent's: stored at launch, so a closed ancestor cannot shorten it. */
+export const childDepth = (parentDepth: number | undefined): number => (parentDepth ?? 0) + 1;
 
 /** Whether a session at `depth` is launched with `start_session` among its tools. */
 export const mayStart = (p: SpawnPrefs, depth: number): boolean =>
   p.on && (p.depth === 0 || depth < p.depth);
 
-export interface StartArgs { prompt: string; title: string; where: string; branch: string; base: string }
+export interface StartArgs { prompt: string; title: string; where: string; branch: string; named: boolean; base: string }
 
 const PROMPT_MAX = 24_000; // spawn_claude's own cap: the prompt rides in argv
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -56,12 +52,14 @@ export function startArgs(a: Record<string, unknown>): StartArgs | string {
   if (!t) return "start_session needs a prompt: the whole brief, since the new session knows nothing of this conversation.";
   if (t.startsWith("-") || !/\s/.test(t)) return "The prompt must be a sentence, not a flag or a single word.";
   if (prompt.includes("\0")) return "The prompt contains a NUL character.";
-  if (prompt.length > PROMPT_MAX) return `The prompt is ${prompt.length} characters; a session starts on ${PROMPT_MAX} at most. Put the detail in a file and point to it.`;
+  const bytes = new TextEncoder().encode(prompt).length; // spawn_claude counts UTF-8 bytes
+  if (bytes > PROMPT_MAX) return `The prompt is ${bytes} bytes; a session starts on ${PROMPT_MAX} at most. Put the detail in a file and point to it.`;
   const title = (str(a.title) || t.split(/\s+/).slice(0, 6).join(" ")).slice(0, 80);
   const where = str(a.where) || "new";
   const branch = str(a.branch);
   if (where !== "new" && branch) return "`branch` names the branch of a new worktree; with where: \"here\" or a path the session works on whatever is checked out there.";
-  return { prompt, title, where, branch: where === "new" ? safeBranch(branch) || slugBranch(title) : "", base: str(a.base) };
+  // `named`: the caller's own branch is taken as it is; only a derived name is numbered past others.
+  return { prompt, title, where, branch: where === "new" ? safeBranch(branch) || slugBranch(title) : "", named: !!safeBranch(branch), base: str(a.base) };
 }
 
 /** What `session_status` and `list_sessions` say about one session. */
@@ -73,6 +71,7 @@ export interface SessFacts {
   started: boolean; // a prompt has reached it; a fresh pane is idle before its first turn
   question: string | null; answer: string | null;
   changed: { files: number; added: number; removed: number } | null;
+  commits: { n: number; base: string } | null; // committed on its branch since the base it was cut from
   costUsd: number | null;
 }
 
@@ -83,9 +82,9 @@ export const settled = (f: SessFacts): boolean =>
 const ANSWER_SHOWN = 6_000;
 const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}\n[… ${t.length - n} more characters]` : t);
 
-function changedText(c: SessFacts["changed"]): string {
-  if (!c) return "unknown";
-  return c.files ? `${c.files} file${c.files === 1 ? "" : "s"}, +${c.added} −${c.removed}, uncommitted` : "nothing uncommitted";
+function changedText(c: SessFacts["changed"], k: SessFacts["commits"]): string {
+  const work = !c ? "uncommitted work unknown" : c.files ? `${c.files} file${c.files === 1 ? "" : "s"}, +${c.added} −${c.removed}, uncommitted` : "nothing uncommitted";
+  return k ? `${k.n} commit${k.n === 1 ? "" : "s"} on top of ${k.base}; ${work}` : work;
 }
 
 export function startedText(id: string, title: string, folder: string, branch: string, made: boolean): string {
@@ -101,16 +100,21 @@ export function statusText(f: SessFacts, waitedOut: boolean): string {
   if (f.asking) lines.push(`It is waiting for its user to answer a permission prompt: ${f.asking}`);
   else if (waitedOut) lines.push("Its turn is still going; call session_status again to keep waiting.");
   else if (!f.started && f.phase === "idle") lines.push("It has not started its first turn yet.");
-  lines.push(`Changed: ${changedText(f.changed)}.`);
+  lines.push(`Changed: ${changedText(f.changed, f.commits)}.`);
   if (f.costUsd != null) lines.push(`Spent so far: $${f.costUsd.toFixed(2)}.`);
   if (f.answer) lines.push("", `Its last answer${f.question ? ` (to: ${clip(f.question.replace(/\s+/g, " "), 120)})` : ""}:`, clip(f.answer, ANSWER_SHOWN));
   return lines.join("\n");
 }
 
-export function sessionsText(list: readonly SessFacts[], self: string): string {
-  if (!list.length) return "No agent sessions are open for this repository.";
-  return list.map((f) => {
+/** A start that outlived its call (the user had not decided yet): still waiting, or why it never began. */
+export interface LateStart { caller: string; title: string; note: string }
+
+export function sessionsText(list: readonly SessFacts[], self: string, late: readonly LateStart[] = []): string {
+  const rows = list.map((f) => {
     const who = f.id === self ? " (you)" : f.parent === self ? " (started by you)" : f.parentTitle ? ` (started by "${f.parentTitle}")` : "";
     return `- ${f.id} · "${f.title}"${who} · ${f.state} · ${f.branch || "(no branch)"} · ${f.folder}`;
-  }).join("\n");
+  });
+  const notes = late.filter((l) => l.caller === self).map((l) => `- "${l.title}" (yours, not started): ${l.note}`);
+  if (!rows.length && !notes.length) return "No agent sessions are open for this repository.";
+  return [...rows, ...notes].join("\n");
 }
