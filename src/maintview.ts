@@ -577,7 +577,7 @@ function doorText(d: Door): string {
   switch (d.to) {
     case "branches": return `Click: Branches with ${chipName(d.filter)} picked, where they are swept`;
     case "checkouts": return "Click: Branches › Checkouts, where a worktree is removed";
-    case "queue": return `Click: Today's queue, ${d.filter === "iss" ? "issues" : "pull requests"}`;
+    case "work": return `Click: every open ${d.kind === "iss" ? "issue" : "pull request"}, in the Work view`;
     case "landed": return "Click: Today's Landed, the commits since";
     case "deps": return d.tab === "stale" ? "Click: the dependency view's Out of date tab, where the package manager is asked"
       : "Click: every update pull request, in the dependency view";
@@ -896,7 +896,7 @@ function codeHtml(v: MaintTabView, b: Boards): string {
 function workHtml(v: MaintTabView, b: Boards): string {
   if (!b.work.length) return "";
   const rows = b.work.map((r) => {
-    // A forge whose threads the queue cannot list keeps plain numbers: a door to an empty chip is none.
+    // A forge whose threads the Work view cannot list keeps plain numbers: a door to an empty list is none.
     const at = (col: BoardCol<"work">): DoorAt | undefined => r.queue ? ["work", col, r.root] : undefined;
     return `<tr>${projTd(v, b, r.root)}`
       + td(r.review === null ? `<span class="dim" data-tip="the review search failed">?</span>`

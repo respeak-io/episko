@@ -149,7 +149,7 @@ function openDoor(at: string, root: string, host: MaintHost): void {
   const d = BOARD_IDS.includes(board as BoardId) ? doorAt(board as BoardId, col ?? "") : null;
   if (!d || d.to === "url") return;
   if (d.to === "fetch") { void fetchHere(root, host.nameOf(root)); return; }
-  host.openDashboard(host.nameOf(root), root, d.to === "queue" || d.to === "landed" ? "today" : undefined, d);
+  host.openDashboard(host.nameOf(root), root, d.to === "landed" ? "today" : undefined, d);
 }
 
 // Coverage's Check all: a public source once per project still offering it. Never a tool: an audit

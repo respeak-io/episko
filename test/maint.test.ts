@@ -3106,7 +3106,7 @@ describe("a board's numbers are doors", () => {
       unpushed: branches("unpushed"), localOnly: branches("localonly"), merged: branches("merged"), gone: branches("gone"),
       stale: branches("untouched"), idle: { to: "checkouts" }, fetched: { to: "fetch" },
     },
-    work: { review: { to: "queue", filter: "pr" }, issues: { to: "queue", filter: "iss" }, prs: { to: "queue", filter: "pr" } },
+    work: { review: { to: "work", kind: "pr" }, issues: { to: "work", kind: "iss" }, prs: { to: "work", kind: "pr" } },
     hosts: { disk: null, updates: null, reboot: null, containers: null, load: null, uptime: null },
     addresses: { address: "url" },
     domains: { registrar: "url" },

@@ -2511,7 +2511,7 @@ export function tabModel(sub: MaintTab | null, ps: readonly TabProject[], root: 
 export type Door =
   | { to: "branches"; filter: Exclude<BranchFilter, "all" | "checkout"> }
   | { to: "checkouts" } // the Branches view's Checkouts tab, where a worktree is removed
-  | { to: "queue"; filter: "iss" | "pr" } // Today's queue on that chip
+  | { to: "work"; kind: "iss" | "pr" } // the Work view, every open thread of that kind
   | { to: "landed" } // Today's Landed, the unreleased commits
   | { to: "deps"; tab?: "vulns" | "prs" | "stale" } // the dependency overlay, on that tab
   | { to: "fetch" }
@@ -2532,7 +2532,7 @@ const DOORS = {
     unpushed: br("unpushed"), localOnly: br("localonly"), merged: br("merged"), gone: br("gone"), stale: br("untouched"),
     idle: { to: "checkouts" }, fetched: { to: "fetch" },
   },
-  work: { review: { to: "queue", filter: "pr" }, issues: { to: "queue", filter: "iss" }, prs: { to: "queue", filter: "pr" } },
+  work: { review: { to: "work", kind: "pr" }, issues: { to: "work", kind: "iss" }, prs: { to: "work", kind: "pr" } },
   hosts: { disk: null, updates: null, reboot: null, containers: null, load: null, uptime: null }, // no view to open: the card's verbs act
   addresses: { address: "url" },
   domains: { registrar: "url" }, // the registrar's own page, where a renewal is paid

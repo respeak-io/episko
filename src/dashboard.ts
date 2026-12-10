@@ -1204,11 +1204,16 @@ function openDashDoor(d: Door): void {
   if (d.to === "checkouts") { openDashView(d.to); return; }
   // After the view opens: its tier fallback must not override the tab the number counts.
   if (d.to === "deps") { openDashView("deps"); if (d.tab) { depTab = d.tab; renderDash(); } return; }
-  if (d.to !== "queue" && d.to !== "landed") return;   // a fetch and a page never leave Maintenance
-  if (d.to === "queue") { queueFilter = d.filter; queueQuery = ""; }
+  if (d.to === "work") {
+    openDashView("work");
+    workKind = d.kind; workLabels = new Set(); workFree = false; workQuery = "";
+    renderDash();
+    return;
+  }
+  if (d.to !== "landed") return;   // a fetch and a page never leave Maintenance
   if (dashTab !== "today") setDashTab("today");
   renderDash();
-  $(d.to === "queue" ? "dashNext" : "dashMoved").scrollIntoView({ block: "start" });
+  $("dashMoved").scrollIntoView({ block: "start" });
 }
 
 export function closeDashboard(): void {
