@@ -291,6 +291,9 @@ export function applyHook(s: Sess, data: any) {
       const queued = s.queuedPrompt;   // endTurn consumes it; run-on-stop still needs it
       noteAnswer(s.prompts, data.last_assistant_message, queued);
       endTurn(s); clearPending(s); s.curTool = ""; s.curArg = "";
+      // A turn that ends after every agent reported back has read their work, so the grace
+      // window would only hide this "your turn" behind ◐ for 90s (docs/architecture.md).
+      if (s.fanout && s.fanout.done > 0 && liveCount(s) === 0) s.fanout = null;
       // Touched on Stop too: the working set must reflect the whole turn, not just its last tool.
       onSessionTouched(s, "Stop", data);
       // Not after a cut-short turn (half-written files) or with a prompt queued (work about to change).

@@ -629,6 +629,34 @@ await parallel(DIMENSIONS.map((d) => () => agent(d.prompt, { label: \`audit:\${d
         expect(bgWaiting(s)).toBe(false);
         expect(phaseText(s)).toBe("your turn");  // and it really is, now
       });
+      it("hands the turn back at once when the parent ends one after its agents reported", () => {
+        // The grace window is for a workflow's stage lulls; a Stop after the last SubagentStop
+        // means the parent has read the results, so ◐ would only hide the "your turn".
+        const s = fleet();
+        hook(s, "SubagentStop");
+        hook(s, "UserPromptSubmit", { prompt: "<task-notification>done</task-notification>" });
+        hook(s, "Stop");
+        expect(statusKey(s)).toBe("done");
+        expect(fanoutTally(s)).toBeNull();
+      });
+      it("hands it back after a foreground Task too", () => {
+        const s = sess({ phase: "thinking" });
+        hook(s, "PreToolUse", { tool_name: "Agent", tool_input: {} });
+        hook(s, "SubagentStart"); hook(s, "SubagentStop");
+        hook(s, "PostToolUse", { tool_name: "Agent" });
+        hook(s, "Stop");
+        expect(statusKey(s)).toBe("done");
+      });
+      it("keeps the fleet through the Stop that launched it", () => {
+        // Workflow returns before its first agent has started or finished; that Stop is no report.
+        const s = sess({ phase: "working" });
+        hook(s, "PreToolUse", { tool_name: "Workflow", tool_input: { script: WF } });
+        hook(s, "Stop");
+        expect(statusKey(s)).toBe("background");
+        hook(s, "SubagentStart"); hook(s, "SubagentStop"); hook(s, "SubagentStart");
+        hook(s, "Stop");                          // a turn with one agent still up
+        expect(statusKey(s)).toBe("background");
+      });
       it("keeps a long-running agent alive past the window", () => {
         // An agent can run eighteen minutes without one event; a recency rule would drop
         // the biggest runs first.
