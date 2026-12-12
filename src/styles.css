@@ -4433,3 +4433,18 @@ kbd { display: inline-flex; align-items: center; justify-content: center; gap: 1
 .svrpop .sv-foot .ic { --ic: 11px; margin: 0 1px; }
 .db-seg button > .ic { --ic: 13px; margin: 0; }
 .review-view :is(.gseg-b, .diff-fold, .diff-go, .rv-mini, .act, .rv-since, .rv-fx button), .dr-head .gseg-b { display: inline-flex; align-items: center; justify-content: center; }
+
+/* A session's processes (./inspectorview `procsHtml`). Figures are patched by textContent, so
+   they are tabular: a width that moves every poll would make the row jitter. */
+.sload { flex: none; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; font: 600 9.5px var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; --ic: 10px; }
+.procs { border-radius: var(--radius); padding: 10px 12px; background: var(--surface); border: 1px solid var(--hair); display: flex; flex-direction: column; gap: 6px; }
+.procs .pr-h { display: flex; align-items: center; gap: 7px; font: 600 11.5px var(--font-mono); color: var(--text); }
+.procs .pr-g { flex: none; color: var(--muted); --ic: 12px; }
+.procs .pr-tot { margin-left: auto; font: 500 10.5px var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.procs .prow { position: relative; display: grid; grid-template-columns: 1fr auto; column-gap: 6px; padding-left: calc(var(--d, 0) * 10px); }
+.procs .pn { grid-column: 1; min-width: 0; font: 11px var(--font-mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.procs .pst { grid-column: 1; font: 10px var(--font-mono); color: var(--muted-2); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.procs .pkill { grid-column: 2; grid-row: 1 / span 2; align-self: center; width: 20px; height: 20px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--muted-2); cursor: pointer; --ic: 11px; }
+.procs .pkill:hover { color: var(--st-error); background: color-mix(in srgb, var(--st-error) 12%, transparent); }
+.procs .psub .pn { color: var(--muted); }
+.procs .pr-none { font-size: 11px; color: var(--muted-2); }

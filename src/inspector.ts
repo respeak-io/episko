@@ -6,7 +6,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { $, stageGen, toast } from "./dom";
 import { esc, escAttr, tilde } from "./format";
 import { icon } from "./svgicons";
-import { pageName } from "./servers";
+import { pageName, procStat, setStat, splitLaunch } from "./servers";
 import { apiErrText, hasSessionState, isAgent, phaseText, runElapsed, statusKey, type Sess } from "./types";
 import { runnableIn, pinnedIds, togglePin } from "./tasks";
 import { activeId, dirtyByFolder, outlinePrefs, revivePrefs, sessions } from "./state";
@@ -16,7 +16,7 @@ import { rerunTask, revealSource, sendOutputToSession } from "./taskrun";
 import { stopSessionAsked } from "./closepreview";
 import {
   contextHtml, type CtxMode, driftHtml, trackedHtml, dwellText, fanoutHtml, outlineHtml,
-  planHtml, RISK_LABEL, taskStackHtml, vitalHtml, wsetHtml, wsetSkeleton,
+  planHtml, procsHtml, RISK_LABEL, taskStackHtml, vitalHtml, wsetHtml, wsetSkeleton,
 } from "./inspectorview";
 import { currentStacks, portsOf } from "./serversui";
 import { anchoredPrompts, scrollToPrompt } from "./terminal";
@@ -121,6 +121,7 @@ export function renderInspector(s: Sess | null) {
   else if (s.home) html.push(trackedHtml(s));
   html.push(vitalHtml(s));
   html.push(fanoutHtml(s));
+  html.push(procsHtml(s));
   // Above the plan and the Context card: what you asked and what the tree looks like are
   // both read far more often than the file set, which is the card you scroll to.
   if (s.git) html.push(wsetHtml(s));
@@ -133,6 +134,7 @@ export function renderInspector(s: Sess | null) {
   paintInspector(html.join(""));
   // After the assignment, so a fresh #iDwell has its text before the frame paints.
   tickDwell(s);
+  tickProcs(s);
 }
 
 // Assign #inspector only when the markup changed: replacing a node between mousedown and
@@ -146,6 +148,24 @@ function paintInspector(html: string) {
   lastInspHtml = html;
   lastInspGen = stageGen;
   $("inspector").innerHTML = html;
+}
+
+/** The Processes card's figures, written into markup the guard keeps; main.ts's 1s tick too. */
+export function tickProcs(s: Sess | null | undefined) {
+  const box = document.getElementById("iProcs");
+  if (!box || !s?.procs) return;
+  const { pane, cores } = s.procs;
+  const now = Date.now();
+  const all = pane.root ? [pane.root, ...pane.procs] : pane.procs;
+  const by = new Map(all.map((p) => [p.pid, p]));
+  for (const el of box.querySelectorAll<HTMLElement>("[data-pstat]")) {
+    const p = by.get(Number(el.dataset.pstat));
+    el.textContent = p ? procStat(p, cores, now) : "exited";
+  }
+  const launch = splitLaunch(pane, isAgent(s)).launch;
+  for (const el of box.querySelectorAll<HTMLElement>("[data-psum]")) {
+    el.textContent = setStat(el.dataset.psum === "launch" ? launch : all, cores);
+  }
 }
 // The one field the render path leaves blank; main.ts's one-second tick calls this too.
 export function tickDwell(s: Sess) {
@@ -163,7 +183,8 @@ function renderShellInspector(s: Sess) {
       <div class="ext-meta"><span class="label">Project</span><span>${esc(s.project)}</span></div>
       <div class="ext-meta"><span class="label">Path</span><span class="ell" title="${esc(tilde(s.workdir))}">${esc(tilde(s.workdir))}</span></div>
       <div class="ext-note">A regular login shell running inside Episko, with no coding-agent telemetry. Handy for commands you don't want to run inside a session.</div>
-    </div>`);
+    </div>${procsHtml(s)}`);
+  tickProcs(s);
 }
 
 // Terminal-only provider fallback: says why a provider without an adapter gets no phase or usage.
@@ -179,7 +200,8 @@ function renderAgentInspector(s: Sess) {
       ${s.branch ? `<div class="ext-meta"><span class="label">Branch</span><span class="ell">${esc(s.branch)}</span></div>` : ""}
       <div class="ext-meta"><span class="label">Path</span><span class="ell" title="${esc(tilde(s.workdir))}">${esc(tilde(s.workdir))}</span></div>
       <div class="ext-note">${esc(label)} is running in an Episko pane in this checkout. This provider currently uses the terminal-only adapter, so Episko cannot show its phase, usage or context.</div>
-    </div>`);
+    </div>${procsHtml(s)}`);
+  tickProcs(s);
 }
 
 function renderTaskInspector(s: Sess) {
@@ -202,23 +224,23 @@ function renderTaskInspector(s: Sess) {
     ? `<button class="tact hero" data-send="${target.id}" title="Paste the failing output into “${who}”">${icon("send")}Send output to “${who}”</button>`
     : "";
 
-  // Not through paintInspector: this card binds per-element listeners, so a skipped repaint
-  // would bind them twice. Clear the cache so the next agent repaint can't match stale markup.
-  lastInspHtml = null;
   // A server that printed no banner (uvicorn under its own logging) is still on the kernel's list.
   const pages = !running ? [] : r.pages?.length ? r.pages : portsOf(s.id).map((p) => ({ label: "", url: `http://localhost:${p}` }));
   const stack = running ? currentStacks().find((st) => st.members.some((m) => m.sid === s.id)) : undefined;
-  $("inspector").innerHTML = `
+  // Guarded like every inspector card: its clicks are delegated (wireTaskActs) and its clock is
+  // patched (tickTask), so nothing here changes from one second to the next.
+  paintInspector(`
     <div class="ext-card">
       <div class="ext-hl">${icon("playSolid")}${esc(r.label)}</div>
       <div class="ext-meta"><span class="label">Command</span><span class="mono ell" title="${esc(r.cmd)}">${esc(r.cmd)}</span></div>
       <div class="ext-meta"><span class="label">Source</span><span>${esc(r.source)} · ${esc(r.sourceFile)}</span></div>
       <div class="ext-meta"><span class="label">Path</span><span class="ell" title="${esc(tilde(s.workdir))}">${esc(tilde(s.workdir))}</span></div>
       ${pages.map((p, i) => `<div class="ext-meta"><span class="label">${i ? esc(pageName(p)) : "Address"}</span><button class="ext-link mono ell" data-taskurl="${escAttr(p.url)}" title="Open ${esc(p.url)}${i ? "" : ` (${esc(pageName(p))})`}">${esc(p.url.replace(/^https?:\/\//, ""))}</button></div>`).join("")}
-      <div class="ext-meta"><span class="label">${running ? "Running" : "Took"}</span><span class="mono">${esc(runElapsed(r))}</span></div>
+      <div class="ext-meta"><span class="label">${running ? "Running" : "Took"}</span><span class="mono" id="iTook"></span></div>
       ${r.exitCode != null ? `<div class="ext-meta"><span class="label">Exit</span><span class="mono ${failed ? "bad" : "ok"}">${r.exitCode}</span></div>` : ""}
     </div>
     ${stack ? taskStackHtml(stack, s.id, pages.map((p) => p.url)) : ""}
+    ${procsHtml(s)}
     <div class="tacts">
       ${handoff}
       <button class="tact" data-rerun="1">${icon("rotateCw")}Re-run</button>
@@ -226,18 +248,30 @@ function renderTaskInspector(s: Sess) {
       <button class="tact" data-pin="1">${pinnedIds(s.colorKey).includes(r.id) ? `${icon("starSolid")}Unpin` : `${icon("star")}Pin`}</button>
       <button class="tact" data-reveal="1">${icon("folderOpen")}Reveal source</button>
       ${running ? `<button class="tact" data-kill="1">${icon("squareSolid")}Stop</button>` : ""}
-    </div>`;
+    </div>`);
+  tickTask(s);
+  tickProcs(s);
+}
 
-  const insp = $("inspector");
-  insp.querySelectorAll<HTMLElement>("[data-taskurl]").forEach((el) => el.addEventListener("click", () => {
-    void openUrl(el.dataset.taskurl!).catch((err) => toast("open failed: " + err));
-  }));
-  insp.querySelector("[data-rerun]")?.addEventListener("click", () => rerunTask(s));
-  insp.querySelector("[data-reparams]")?.addEventListener("click", () => rerunTask(s, true));
-  insp.querySelector("[data-pin]")?.addEventListener("click", () => togglePin(s.colorKey, r.id));
-  insp.querySelector("[data-reveal]")?.addEventListener("click", () => revealSource(r.root, r.sourceFile));
-  insp.querySelector("[data-kill]")?.addEventListener("click", () => void stopSessionAsked(s.id));
-  insp.querySelector("[data-send]")?.addEventListener("click", (e) => {
-    sendOutputToSession(s, (e.currentTarget as HTMLElement).dataset.send!);
+/** The task card's run clock, the one figure in it that moves; main.ts's 1s tick too. */
+export function tickTask(s: Sess | null | undefined) {
+  const el = document.getElementById("iTook");
+  if (el && s?.run) el.textContent = runElapsed(s.run);
+}
+
+// One delegated listener for the task card's buttons, so a guarded repaint binds nothing twice.
+export function wireTaskActs() {
+  $("inspector").addEventListener("click", (e) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-taskurl],[data-rerun],[data-reparams],[data-pin],[data-reveal],[data-kill],[data-send]");
+    const s = activeId ? sessions.get(activeId) : undefined;
+    const r = s?.kind === "task" ? s.run : undefined;
+    if (!el || !s || !r) return;
+    if (el.dataset.taskurl) void openUrl(el.dataset.taskurl).catch((err) => toast("open failed: " + err));
+    else if (el.dataset.rerun) rerunTask(s);
+    else if (el.dataset.reparams) rerunTask(s, true);
+    else if (el.dataset.pin) togglePin(s.colorKey, r.id);
+    else if (el.dataset.reveal) revealSource(r.root, r.sourceFile);
+    else if (el.dataset.kill) void stopSessionAsked(s.id);
+    else if (el.dataset.send) sendOutputToSession(s, el.dataset.send);
   });
 }

@@ -17,7 +17,8 @@ import {
   type PeekState,
 } from "./peek";
 import { expandTo, groupOf, groupToken, MAX_DEPTH } from "./projgroups";
-import { dormantRows, foldEmpty, foldHead, groupBody, LIT_COLOR, peekBody } from "./sidebarview";
+import { dormantRows, foldEmpty, foldHead, groupBody, LIT_COLOR, peekBody, sessLoad } from "./sidebarview";
+import { loadText } from "./servers";
 import { incomingByProject, rowText, type HandoffRec } from "./handoff";
 import { incomingRowHtml, incomingStripHtml } from "./handoffview";
 import { deviceLabel, pathsOfId } from "./synclink";
@@ -71,6 +72,17 @@ export function renderSidebar() {
   }
   // Outside the guard: a highlight is a clock and must advance on passes that changed no markup.
   applyFlash();
+  applyLoads();
+}
+
+/** The process chips' figures, written into markup the guard keeps; main.ts's 1s tick too. */
+export function applyLoads() {
+  for (const el of $("projects").querySelectorAll<HTMLElement>("[data-sload]")) {
+    const s = sessions.get(el.dataset.sload!);
+    const l = s && sessLoad(s);
+    const b = el.querySelector("b");
+    if (b) b.textContent = l ? loadText(l) : "";
+  }
 }
 
 // Members render even when collapsed: the height animation needs content to animate to.

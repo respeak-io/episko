@@ -37,6 +37,8 @@ Markers: `+` new · `~` changed · `!` fixed
   *Don't show this again* turns the list off, and *Settings › Launching* brings it back.
 + Quitting Episko ends the dev servers and watchers your sessions started; *Settings › Launching*
   keeps them running instead. Only with *Everything* does Windows end them after a crash too.
++ A session's row shows what it runs beyond itself and the CPU it takes (`2 · 14%`), and the
+  inspector lists each process with its runtime, CPU and memory, and a ✕ to kill it.
 ~ A running task's card names everything its dev stack brought up: the other panes with their
   addresses, the Compose containers with their health and ports, and any page the stack declares.
   A server that never prints its address, such as uvicorn under its own logging, now shows the port
@@ -74,6 +76,8 @@ Markers: `+` new · `~` changed · `!` fixed
   which used to keep the folder from being deleted.
 ! When an update fails to install after your sessions were already ended for it, Episko now
   says so and brings its window back.
+! A task's Stop and Re-run buttons in the inspector no longer miss a click that lands while
+  the panel repaints.
 
 ## 0.41.0 — 2026-11-18
 Sessions now run below your other apps, so a fleet running its tests at once no longer freezes the

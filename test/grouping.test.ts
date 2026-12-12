@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
-  canShelve, CLAUDE_CLI, isExited, midFlight, midWork, ORPHAN_DEAD_MS, paneDir, pickAgent, resumeAgent, type Agent,
+  canShelve, CLAUDE_CLI, isExited, midFlight, ptyGone, midWork, ORPHAN_DEAD_MS, paneDir, pickAgent, resumeAgent, type Agent,
   type AgentCli, type ExtSession, type Restorable, type Sess, type WtHead,
 } from "../src/types";
 import { store } from "./localstorage"; // must precede the subject imports
@@ -1548,6 +1548,18 @@ describe("isExited — the process behind the pane is gone", () => {
     expect(isExited(taskSess("t", { phase: "error" }, { exitCode: 1 }))).toBe(true);
     // A task pane with no run record yet cannot claim to have exited.
     expect(isExited(sess({ kind: "task", phase: "error" }))).toBe(false);
+  });
+});
+
+describe("ptyGone — the pane's process exited, not just its conversation", () => {
+  it("ignores the ended phase SessionEnd sets on /clear and /compact", () => {
+    expect(ptyGone(sess({ phase: "ended" }))).toBe(false);
+    expect(ptyGone(sess({ phase: "ended", ptyExited: true }))).toBe(true);
+    expect(ptyGone(sess({ kind: "shell", phase: "idle", ptyExited: true }))).toBe(true);
+  });
+  it("reads a task's exit code", () => {
+    expect(ptyGone(taskSess("t"))).toBe(false);
+    expect(ptyGone(taskSess("t", { phase: "done" }, { exitCode: 0 }))).toBe(true);
   });
 });
 

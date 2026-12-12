@@ -15,7 +15,7 @@ import {
   markKilled, memOf, nameList, newlyLeft, portOf, procLabel, procRows, reconcilePorts, servingUrls, shownServers,
   splitLaunch, usefulPort, type BgRead, type LeftBehind, type PaneProcs, type ProcInfo, type ProcPoll, type SessionPort,
 } from "./servers";
-import { isAgent, isClaude, isExited, type BgServer, type Sess } from "./types";
+import { isAgent, isClaude, isExited, ptyGone, type BgServer, type Sess } from "./types";
 import { buildStacks, stackTally, type Checkout, type Container, type PaneIn, type Stack, type StackCfg } from "./stack";
 import { stackHtml } from "./stackview";
 import { icon, type IconName } from "./svgicons";
@@ -77,7 +77,7 @@ function paneRows(): Row[] {
   const out: Row[] = [];
   for (const t of paneTrees) {
     const s = sessions.get(t.sessionId);
-    if (!s) continue;
+    if (!s || ptyGone(s)) continue; // the poll that drops it is up to 4s away
     const { later } = paneSplit(t);
     const busy = hasWork(later);
     if (!busy && !(showQuiet && hasWork(t.procs))) continue;
@@ -87,7 +87,8 @@ function paneRows(): Row[] {
   return out;
 }
 
-const quietPanes = () => paneTrees.filter((t) => sessions.has(t.sessionId) && !hasWork(paneSplit(t).later) && hasWork(t.procs));
+const livePane = (id: string) => { const s = sessions.get(id); return !!s && !ptyGone(s); };
+const quietPanes = () => paneTrees.filter((t) => livePane(t.sessionId) && !hasWork(paneSplit(t).later) && hasWork(t.procs));
 
 function taskRows(): Row[] {
   const out: Row[] = [];
@@ -625,9 +626,18 @@ async function refreshProcs(): Promise<boolean> {
   const sig = (l: LeftBehind[]) => l.map((g) => `${leftKey(g)}/${g.procs.length}`).join("|");
   if (sig(next) !== sig(leftTrees)) changed = true;
   leftTrees = next;
-  const psig = (l: PaneProcs[]) => l.map((t) => `${t.sessionId}:${t.procs.map((p) => p.pid).join(",")}`).join("|");
+  // Every field the rows print or nest by: a wrapper that execs into work keeps its pid.
+  const pkey = (p: ProcInfo) => `${p.pid}/${p.ppid}/${p.started}/${p.name}/${p.cmd.join(" ")}/${p.cwd}`;
+  const psig = (l: PaneProcs[]) => l.map((t) => `${t.sessionId}:${t.root ? pkey(t.root) : ""}:${t.procs.map(pkey).join(",")}`).join("|");
   if (psig(got.panes) !== psig(paneTrees)) changed = true;
   paneTrees = got.panes;
+  // The sidebar and inspector read it off the session; their figures are patched, not painted.
+  const byPane = new Map(got.panes.map((t) => [t.sessionId, t]));
+  for (const s2 of sessions.values()) {
+    const t = byPane.get(s2.id);
+    if (t && !ptyGone(s2)) s2.procs = { pane: t, cores: got.cores || 1 };
+    else delete s2.procs;
+  }
   for (const g of newlyLeft(leftTrees, leftTold)) announceLeft(g);
   // Memory moves every poll; an open popover repaints, behind its own innerHTML guard.
   return changed || $("svrPop").classList.contains("show");
@@ -837,8 +847,9 @@ async function killTree(pid: number, started: number) {
   repaint();
 }
 
-// One process from a tree's table. Asked first: under a live pane, an agent may be relying on it.
-async function killProc(v: string) {
+// One process from a tree's table, or the inspector's Processes card. Asked first: under a
+// live pane, an agent may be relying on it.
+export async function killProc(v: string) {
   const [pid, started] = v.split(":").map(Number);
   const t = paneTrees.find((x) => x.procs.some((p) => p.pid === pid));
   const all = t?.procs ?? leftTrees.find((g) => g.procs.some((q) => q.pid === pid))?.procs ?? [];

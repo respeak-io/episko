@@ -230,14 +230,15 @@ pub(crate) struct LeftBehind {
     procs: Vec<ProcInfo>,
 }
 
-/// Everything running under one live pane, its own root process left out. `started` is the
-/// root's, so the frontend can tell what the agent launched with itself from what came later.
+/// Everything running under one live pane: `procs` its descendants, `root` the pane's own process.
+/// `started` is the root's, so the frontend can tell what the agent launched with itself from what came later.
 #[derive(serde::Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PaneProcs {
     session_id: String,
     started: u64,
     procs: Vec<ProcInfo>,
+    root: Option<ProcInfo>, // the pane's own process (the agent, the shell): its CPU is the session's
 }
 
 #[derive(serde::Serialize, Debug)]
@@ -250,6 +251,7 @@ pub(crate) struct ProcInfo {
     cmd: Vec<String>,
     cwd: String,
     mem: u64, // bytes resident
+    cpu: f32, // percent of ONE core since the last poll (`cpu_mark`); 0 on a process's first poll
 }
 
 /// What a stray dev tree has at its top: a runtime, or the task runner that stays its parent
@@ -753,6 +755,7 @@ pub(crate) struct ProcPoll {
     ports: Vec<SessionPort>,
     panes: Vec<PaneProcs>,
     left: Vec<LeftBehind>,
+    cores: usize, // what a `cpu` is divided by to read as a share of the machine
 }
 
 #[tauri::command(async)]
@@ -761,7 +764,16 @@ pub(crate) fn process_poll(state: State<AppState>, roots: Vec<String>) -> ProcPo
     let table = ProcTable::snapshot();
     let ports = session_ports(&state, &roster, &table);
     let (panes, left) = pane_procs(&state, &roster, &table, &roots);
-    ProcPoll { ports, panes, left }
+    ProcPoll { ports, panes, left, cores: logical_cpus() }
+}
+
+/// The machine's logical CPUs, read once: `available_parallelism` would follow affinity and cgroups.
+fn logical_cpus() -> usize {
+    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *N.get_or_init(|| {
+        use sysinfo::{CpuRefreshKind, RefreshKind, System};
+        System::new_with_specifics(RefreshKind::nothing().with_cpu(CpuRefreshKind::nothing())).cpus().len().max(1)
+    })
 }
 
 /// `KERN_PROCARGS2`'s argv: argc, the exec path and its padding, then exactly argc strings.
@@ -809,6 +821,54 @@ fn macos_argv(pid: u32) -> Vec<String> {
     parse_procargs(&buf)
 }
 
+/// One process's CPU clock as the last poll read it, kept in `AppState.proc_cpu` by pid and start.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CpuMark {
+    ms: u64,
+    at: std::time::Instant,
+    pct: f32,
+}
+
+/// Percent of one core since the last reading, from CPU time over wall time on every OS: sysinfo's
+/// own figure is 0 for two readings on Windows and keeps its last value while idle on macOS.
+fn cpu_mark(prev: Option<CpuMark>, ms: u64, now: std::time::Instant) -> CpuMark {
+    let Some(prev) = prev else { return CpuMark { ms, at: now, pct: 0.0 } };
+    let wall = now.saturating_duration_since(prev.at).as_secs_f64() * 1000.0;
+    // A re-poll right after a kill: over a few clock ticks the figure is noise, so keep the last.
+    if wall < 500.0 {
+        return prev;
+    }
+    CpuMark { ms, at: now, pct: (ms.saturating_sub(prev.ms) as f64 / wall * 100.0) as f32 }
+}
+
+/// Each process `sys` holds, its CPU figure; `book` is left holding exactly those processes.
+fn cpu_figures(
+    sys: &sysinfo::System,
+    book: &mut HashMap<(u32, u64), CpuMark>,
+    now: std::time::Instant,
+) -> HashMap<u32, f32> {
+    let next: HashMap<(u32, u64), CpuMark> = sys
+        .processes()
+        .iter()
+        .map(|(pid, p)| {
+            let key = (pid.as_u32(), p.start_time());
+            (key, cpu_mark(book.get(&key).copied(), p.accumulated_cpu_time(), now))
+        })
+        .collect();
+    let out = next.iter().map(|((pid, _), m)| (*pid, m.pct)).collect();
+    *book = next;
+    out
+}
+
+/// What the poll reads of each process; `with_cpu` is what fills `accumulated_cpu_time`.
+fn poll_kind() -> sysinfo::ProcessRefreshKind {
+    use sysinfo::{ProcessRefreshKind, UpdateKind};
+    let kind = ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always).with_memory().with_cpu();
+    #[cfg(not(target_os = "macos"))]
+    let kind = kind.with_cmd(UpdateKind::Always);
+    kind
+}
+
 /// What each pane runs, and what panes have left running. A left-behind tree comes from two
 /// sources: one a poll saw under a pane, and a `RUNTIMES` process whose parent is gone and whose command
 /// or cwd lies in one of `roots`, which catches a stray from before this run or another terminal.
@@ -818,7 +878,7 @@ fn pane_procs(
     table: &ProcTable,
     roots: &[String],
 ) -> (Vec<PaneProcs>, Vec<LeftBehind>) {
-    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    use sysinfo::{Pid, ProcessesToUpdate, System};
     let us = std::process::id();
     let started = |pid: u32| table.started.get(&pid).copied().unwrap_or(0);
     let mut seen = state.seen_procs.lock().unwrap();
@@ -845,7 +905,7 @@ fn pane_procs(
         .iter()
         .flat_map(|(t, _)| table.subtree(*t))
         .chain(candidates.iter().flat_map(|c| table.subtree(*c)))
-        .chain(live.iter().flat_map(|(_, _, pids)| pids.iter().copied()))
+        .chain(live.iter().flat_map(|(_, root, pids)| pids.iter().copied().chain([*root])))
         .map(Pid::from_u32)
         .collect();
     // A pid named twice (a subtree inside another) would be DROPPED: sysinfo flips its
@@ -854,13 +914,14 @@ fn pane_procs(
     wanted.dedup();
     if wanted.is_empty() {
         state.proc_last.lock().unwrap().clear();
+        state.proc_cpu.lock().unwrap().clear();
         return (Vec::new(), Vec::new());
     }
+    // A fresh `System` holds only `wanted`, so no exited process keeps a handle open; the CPU
+    // history that has to outlive it is `proc_cpu`, rebuilt each poll from what is still wanted.
     let mut sys = System::new();
-    let kind = ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always).with_memory();
-    #[cfg(not(target_os = "macos"))]
-    let kind = kind.with_cmd(UpdateKind::Always);
-    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&wanted), true, kind);
+    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&wanted), true, poll_kind());
+    let cpu = cpu_figures(&sys, &mut state.proc_cpu.lock().unwrap(), std::time::Instant::now());
     let detail = |pid: u32| -> Option<ProcInfo> {
         let p = sys.process(Pid::from_u32(pid))?;
         #[cfg(target_os = "macos")]
@@ -875,6 +936,7 @@ fn pane_procs(
             cmd,
             cwd: p.cwd().map(|c| norm_path(&c.to_string_lossy())).unwrap_or_default(),
             mem: p.memory(),
+            cpu: cpu.get(&pid).copied().unwrap_or(0.0),
         })
     };
     let roots: Vec<std::path::PathBuf> = roots.iter().filter(|r| !r.is_empty()).map(|r| norm_path(r).into()).collect();
@@ -904,8 +966,9 @@ fn pane_procs(
             session_id: id.to_string(),
             started: started(root),
             procs: pids.into_iter().filter_map(detail).collect(),
+            root: detail(root),
         })
-        .filter(|p| !p.procs.is_empty())
+        .filter(|p| !p.procs.is_empty() || p.root.is_some())
         .collect();
     let reported = panes.iter().flat_map(|p| &p.procs).chain(left.iter().flat_map(|g| &g.procs));
     *state.proc_last.lock().unwrap() = reported.map(|p| (p.pid, p.started)).collect();
@@ -1366,6 +1429,56 @@ mod tests {
         assert_eq!(tops.len(), 1, "only the backgrounded ping outlived cmd: {tops:?}");
         assert!(t.procs[&tops[0]].1.starts_with("ping"));
         assert!(t.orphaned(tops[0]), "its parent is gone");
+    }
+
+    /// CPU time over wall time, and an idle process reads 0 rather than its last busy figure.
+    #[test]
+    fn cpu_mark_is_cpu_time_over_wall_time_and_idle_reads_zero() {
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        let first = cpu_mark(None, 1000, t0);
+        assert_eq!(first.pct, 0.0, "one reading has no difference to take");
+        let busy = cpu_mark(Some(first), 4000, t0 + Duration::from_secs(4));
+        assert!((busy.pct - 75.0).abs() < 0.01, "3s of CPU in 4s: {}", busy.pct);
+        let idle = cpu_mark(Some(busy), 4000, t0 + Duration::from_secs(8));
+        assert_eq!(idle.pct, 0.0, "no CPU since the last poll");
+        let soon = cpu_mark(Some(idle), 4100, t0 + Duration::from_millis(8100));
+        assert_eq!((soon.ms, soon.pct), (idle.ms, idle.pct), "a 100ms gap keeps the last figure");
+        assert_eq!(cpu_mark(Some(busy), 10, t0 + Duration::from_secs(9)).pct, 0.0, "never negative");
+    }
+
+    /// A real busy loop read the way the poll reads it: a fresh `System` per poll, the book
+    /// carried between. Several tries and a low bar, since a contended runner may starve it.
+    #[test]
+    fn a_busy_process_reads_as_busy_from_its_second_poll() {
+        use sysinfo::{Pid, ProcessesToUpdate, System};
+        #[cfg(windows)]
+        let mut busy = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", "while ($true) {}"])
+            .spawn()
+            .unwrap();
+        #[cfg(not(windows))]
+        let mut busy = std::process::Command::new("sh").args(["-c", "while :; do :; done"]).spawn().unwrap();
+        let pid = busy.id();
+        let mut book = HashMap::new();
+        let mut read = || {
+            let mut sys = System::new();
+            sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[Pid::from_u32(pid)]), true, poll_kind());
+            cpu_figures(&sys, &mut book, std::time::Instant::now()).get(&pid).copied()
+        };
+        let first = read();
+        let mut best = 0.0f32;
+        for _ in 0..10 {
+            std::thread::sleep(std::time::Duration::from_millis(1000));
+            best = best.max(read().unwrap_or(0.0));
+            if best > 5.0 {
+                break;
+            }
+        }
+        let _ = busy.kill();
+        let _ = busy.wait();
+        assert_eq!(first, Some(0.0), "the first poll only files the process");
+        assert!(best > 5.0, "a spinning loop reads as busy: {best}");
     }
 
     fn sp(session: &str, port: u16, pid: u32) -> SessionPort {

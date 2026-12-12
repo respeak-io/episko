@@ -42,7 +42,7 @@ export function planArgv(name: string, cmd: string): string[] {
 }
 
 export const asProc = (p: PlannedProc): ProcInfo =>
-  ({ pid: p.pid, ppid: null, started: p.started, name: p.name, cmd: planArgv(p.name, p.cmd), cwd: "", mem: 0 });
+  ({ pid: p.pid, ppid: null, started: p.started, name: p.name, cmd: planArgv(p.name, p.cmd), cwd: "", mem: 0, cpu: 0 });
 
 export const procName = (p: PlannedProc) => procLabel(asProc(p), 48);
 

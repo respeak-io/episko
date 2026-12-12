@@ -365,6 +365,7 @@ mod tests {
             seen_procs: Mutex::new(HashMap::new()),
             pane_dirs: Mutex::new(HashMap::new()),
             proc_last: Mutex::new(HashMap::new()),
+            proc_cpu: Mutex::new(HashMap::new()),
             bg_root: Mutex::new(crate::pty::BgRootState::default()),
             pending: Mutex::new(HashMap::new()),
             next_perm: std::sync::atomic::AtomicU64::new(1),

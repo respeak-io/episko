@@ -8,8 +8,8 @@ import { glyphIcon, icon } from "./svgicons";
 import { fileLabel, GROUP_ORDER, groupTouches, otherTools, shortTool } from "./files";
 import {
   actKey, apiErrText, bgWaiting, fanoutTally, fanoutText, hasAgentCapability, hasSessionState, integrationOf,
-  liveCount, liveFanout, orphanAgents, statusKey,
-  type Act, type DiffStat, type FileTouch, type Prompt, type Risk, type Sess, type TouchKind,
+  isAgent, liveCount, liveFanout, orphanAgents, ptyGone, statusKey,
+  type Act, type DiffStat, type FileTouch, type ProcInfo, type Prompt, type Risk, type Sess, type TouchKind,
 } from "./types";
 import {
   blockLabel, compactSummary, isEnvelope, linesText, OUTLINE_SHOW, outlineItems, parseRelay, promptFlat, promptLabel, promptParts,
@@ -19,6 +19,7 @@ import type { ConversationFacts, ProviderMessage } from "./providers";
 import type { Box, Member, Stack } from "./stack";
 import { fetchedByRepo, sessions } from "./state";
 import { modelName } from "./usage";
+import { procLabel, procRows, splitLaunch } from "./servers";
 
 export let gitBusy: string | null = null; // session with a fetch/pull/push in flight; its buttons grey out
 export let gitOp = "";                    // …and which one, so the card says so rather than only dimming
@@ -127,6 +128,33 @@ export function fanoutHtml(s: Sess): string {
     <div class="fo-bar"><i style="width:${pct}%"></i></div>
     ${carried}${phases}</div>`;
 }
+/** What the pane runs: the session's own process, the work it started (wrappers hidden), and
+ *  the MCP servers an agent launched with itself as one line. Names only: every figure is a
+ *  `data-pstat`/`data-psum` slot ./inspector patches, or each poll would repaint the panel. */
+export function procsHtml(s: Sess): string {
+  if (!s.procs || ptyGone(s)) return "";
+  const { pane } = s.procs;
+  const { launch, later } = splitLaunch(pane, isAgent(s));
+  const work = procRows(later);
+  if (!work.length && !pane.root) return "";
+  const row = (p: ProcInfo, depth: number, label: string, kill: boolean) => {
+    const tip = `${p.cmd.join(" ") || p.name}${p.cwd ? `\nin ${p.cwd}` : ""}`;
+    const x = kill
+      ? `<button class="pkill" data-pkill="${p.pid}:${p.started}" title="Kill pid ${p.pid} and everything it started">${icon("x", "solo")}</button>`
+      : "";
+    return `<div class="prow" style="--d:${depth}" title="${escAttr(tip)}"><div class="pn">${esc(label)}</div>`
+      + `<div class="pst">${p.pid} · <span data-pstat="${p.pid}"></span></div>${x}</div>`;
+  };
+  const self = pane.root ? row(pane.root, 0, `${procLabel(pane.root, 40)} (this session)`, false) : "";
+  const mcp = launch.length
+    ? `<div class="prow psub" title="${escAttr(launch.map((p) => procLabel(p, 80)).join("\n"))}"><div class="pn">${launch.length} started with the agent (MCP servers)</div><div class="pst"><span data-psum="launch"></span></div></div>`
+    : "";
+  return `<div class="procs" id="iProcs">
+    <div class="pr-h"><span class="pr-g">${icon("cpu", "solo")}</span>Processes<span class="pr-tot" data-psum="all"></span></div>
+    ${self}${work.map(({ p, depth }) => row(p, depth, procLabel(p, 60), true)).join("")}${mcp}
+    ${work.length ? "" : `<div class="pr-none">Nothing started since the session opened.</div>`}</div>`;
+}
+
 // Context rides in the vital card rather than a card of its own: state, model and how full
 // the window is are one glance, and three stacked boxes pushed everything else below the fold.
 // Spend and limits describe the account and stay in the footer.
