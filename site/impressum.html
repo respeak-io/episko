@@ -20,10 +20,12 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 <link rel="stylesheet" href="/site.css" />
 <style>
-.legal .ph-words{padding-bottom:76px}
-.doc{max-width:760px;padding-block:56px 88px}
+.doc-head{max-width:760px;padding-top:48px}
+.doc-head h1{margin-top:22px}
+.doc-head .lede{color:var(--muted);font-size:19px;margin:16px 0 0}
+.doc{max-width:760px;padding-block:8px 88px}
+.doc h2:first-child{margin-top:48px}
 .doc h2{font-size:clamp(24px,2.6vw,30px);margin:56px 0 4px;scroll-margin-top:76px}
-.doc h2:first-child{margin-top:0}
 .doc h2 .de{display:block;margin-top:6px;font:400 13px var(--f-mono);letter-spacing:0;color:var(--muted)}
 .doc h3{font-size:17px;margin:30px 0 4px}
 .doc p{margin:10px 0}
@@ -58,19 +60,13 @@
 </header>
 
 <main>
-  <section class="phead legal">
-    <div class="ph-sky" aria-hidden="true"><i class="ph-star" style="left:8%;top:22%"></i><i class="ph-star" style="left:21%;top:10%"></i><i class="ph-star" style="left:37%;top:30%"></i><i class="ph-star" style="left:52%;top:14%"></i><i class="ph-star" style="left:66%;top:34%"></i><i class="ph-star" style="left:79%;top:8%"></i><i class="ph-star" style="left:91%;top:26%"></i><i class="ph-orb"></i></div>
-    <div class="ph-hills" data-seed="3"></div>
-    <div class="ph-ground"></div>
-    <div class="wrap ph-in">
-      <div class="ph-words">
-        <ol class="crumbs"><li><a href="/">Episko</a></li><li aria-current="page">Imprint and privacy</li></ol>
-        <p class="kicker"><span>Legal</span></p>
-        <h1>Imprint and privacy</h1>
-        <p class="lede">Episko is an open-source project by Respeak GmbH. This page has the legal notice German law requires (§ 5 DDG) and says what this website and the app do with your data.</p>
-      </div>
+  <div class="wrap">
+    <div class="doc-head">
+      <ol class="crumbs"><li><a href="/">Episko</a></li><li aria-current="page">Imprint and privacy</li></ol>
+      <h1>Imprint and privacy</h1>
+      <p class="lede">Episko is an open-source project by Respeak GmbH. This page has the legal notice German law requires (§ 5 DDG) and says what this website and the app do with your data.</p>
     </div>
-  </section>
+  </div>
 
   <div class="wrap">
     <div class="doc">
