@@ -353,6 +353,10 @@ html.win .wctl { display: flex; }
 @media (prefers-reduced-motion: no-preference) { .g-work,.g-attn{ animation: pulse 1.5s ease-in-out infinite; } .g-bg{ animation: pulse 3s ease-in-out infinite; } @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.4;}} }
 /* the fleet tally on a sidebar row — same grid cell as the drift/branch tags */
 .sfan { flex: none; white-space: nowrap; font: 600 9.5px var(--font-mono); color: var(--st-bg); opacity: .9; }
+/* A session member's way back to its tiles; `.sfan`'s family, but a control. */
+.sgrp { flex: none; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; cursor: pointer; font: 600 9.5px var(--font-mono); color: var(--muted-2); }
+.sgrp:hover { color: var(--accent-ink); }
+.sgrp > .ic { --ic: 10px; }
 
 /* ---- worktree grouping ---- */
 /* subheader mode: a ⑃-branch cluster header, sessions nested under a tinted rule. padding-left 0
@@ -1598,6 +1602,9 @@ select.in-ctl { cursor: pointer; }
 .chip-opt { display: inline-flex; align-items: center; gap: 5px; font: 11px var(--font-ui); border: 1px solid var(--hair-strong); border-radius: 7px; padding: 4px 9px; color: var(--muted); background: var(--surface); cursor: pointer; }
 .chip-opt:hover { color: var(--text); border-color: var(--accent-line); }
 .chip-opt.on { background: var(--accent-wash); border-color: var(--accent-line); color: var(--accent-ink); font-weight: 600; }
+/* A chip's source icon (Settings › Maintenance's Sources to read): a mark or a Lucide glyph, in the chip's own colour. */
+.chip-logo { display: inline-flex; margin-left: -2px; }
+.chip-logo .ic { --ic: 12px; }
 .set-empty { font-size: 11px; color: var(--muted-2); font-style: italic; }
 /* Small option buttons, reused by the task panel's edit form. */
 .s-ctl { display: flex; gap: 3px; flex-wrap: wrap; }
@@ -2116,9 +2123,12 @@ select.in-ctl { cursor: pointer; }
 .u-pjbar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 55%, transparent), var(--accent)); }
 .u-usd { font-weight: 700; }
 
-/* `pre-line` so a tip written with a newline in it keeps the break and still wraps. */
-.tip { white-space: pre-line; position: fixed; z-index: 60; pointer-events: none; max-width: 260px; background: var(--panel); border: 1px solid var(--hair-strong); border-radius: 8px; padding: 6px 9px; font: 11px var(--font-ui); line-height: 1.45; color: var(--text); box-shadow: 0 12px 30px -12px rgba(0,0,0,.6); }
+/* `pre-line` so a tip written with a newline in it keeps the break and still wraps; a path has no
+   spaces to wrap at. Over every overlay a control with a tip can sit in; only ./confirm's is higher. */
+.tip { white-space: pre-line; overflow-wrap: break-word; position: fixed; z-index: 90; pointer-events: none; max-width: 320px; background: var(--panel); border: 1px solid var(--hair-strong); border-radius: 8px; padding: 6px 9px; font: 11px var(--font-ui); line-height: 1.45; color: var(--text); box-shadow: 0 12px 30px -12px rgba(0,0,0,.6); }
 .tip[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) { .tip { animation: tip-in .12s ease-out; } }
+@keyframes tip-in { from { opacity: 0; transform: translateY(2px); } }
 .u-tip { position: fixed; z-index: 60; pointer-events: none; transform: translate(-50%, -100%); background: var(--panel); border: 1px solid var(--hair-strong); border-radius: 8px; padding: 7px 9px; font-size: 11px; line-height: 1.5; white-space: nowrap; box-shadow: 0 12px 30px -12px rgba(0,0,0,.6); font-variant-numeric: tabular-nums; }
 
 /* loading state while the (off-thread) transcript token scan runs */
@@ -2339,6 +2349,12 @@ select.in-ctl { cursor: pointer; }
 .sndev-t { flex: 1; min-width: 0; }
 .sndev-l { font-size: 12px; font-weight: 650; }
 .sndev-s { font-size: 10.5px; color: var(--muted-2); line-height: 1.4; margin-top: 1px; max-width: 46ch; }
+/* Settings' named switches (Maintenance's public services) take the sound row's shape; `.off` is one that decides nothing now. */
+.set-sws { margin-top: 11px; }
+.set-sws .sndev-s { max-width: 64ch; }
+.set-swidle { font-style: italic; }
+.set-swlogo { width: 17px; align-self: flex-start; margin-top: 1px; color: var(--muted); }
+.sndev-g.set-swlogo .ic { --ic: 15px; }
 .sndtone { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 7px; cursor: pointer;
   font: 600 10.5px var(--font-ui); color: var(--muted); background: var(--surface); border: 1px solid var(--hair-strong); }
 .sndtone:hover { color: var(--text); border-color: var(--accent-line); }
@@ -2414,7 +2430,7 @@ select.in-ctl { cursor: pointer; }
 
 .cfm-head { display: flex; align-items: center; gap: 9px; }
 /* the sync review: a list of settings, so wider than a question */
-.cfm.srv { width: min(560px, 94vw); }
+.cfm.srv, .cfm.wide { width: min(560px, 94vw); }
 .srv-body { display: flex; flex-direction: column; gap: 6px; }
 .srv-item { display: flex; flex-direction: column; gap: 2px; padding: 6px 9px; border-radius: 8px; background: var(--surface); border: 1px solid var(--hair); }
 .srv-item.off { opacity: .55; }
@@ -2450,6 +2466,11 @@ select.in-ctl { cursor: pointer; }
 .cfm-body li::before { content: "•"; position: absolute; left: 2px; color: var(--muted-2); }
 .cfm-body code { font: 10.5px var(--font-mono); color: var(--text); background: var(--surface-2); border-radius: 4px; padding: 1px 4px; }
 .cfm-body b { color: var(--text); font-weight: 650; }
+/* A bullet's small print (./format dialogBody): the reason under a proposed value. */
+.cfm-body ul:has(.cfm-note) { gap: 9px; }
+.cfm-body .cfm-note { display: block; margin-top: 2px; font-size: 10.5px; line-height: 1.5; color: var(--muted-2); }
+.cfm-body .cfm-note code { font-size: 10px; color: var(--muted); background: transparent; padding: 0; }
+.cfm-body li code { overflow-wrap: anywhere; }
 
 .cfm-opt { display: flex; align-items: center; gap: 7px; margin-top: 12px; font: 11px var(--font-ui); color: var(--muted); cursor: pointer; user-select: none; }
 .cfm-opt[hidden] { display: none; }
@@ -2591,6 +2612,66 @@ select.in-ctl { cursor: pointer; }
 /* a crashed server outranks a healthy one for the pill's colour */
 .svr-badge.failed { color: var(--st-error); background: color-mix(in srgb, var(--st-error) 13%, transparent); border-color: color-mix(in srgb, var(--st-error) 32%, transparent); }
 @media (prefers-reduced-motion: no-preference) { .svr-badge.serving .svr-ic { animation: pulse 2.4s ease-in-out infinite; } }
+
+/* The Maintenance chip (./maintpop): always drawn, as flat as a jobs-only pill until something needs
+   you. A project's seven facets are dots in card order (hollow: nothing read it); the fleet counts. */
+.mt-badge { display: none; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px; cursor: pointer; font: 650 11px var(--font-ui); color: var(--muted-2); background: transparent; border: 1px solid var(--hair-strong); }
+.mt-badge.show { display: flex; }
+.mt-badge:hover { color: var(--muted); background: color-mix(in srgb, var(--muted) 10%, transparent); }
+.mt-badge .mb-ic { display: flex; --ic: 12px; }
+.mt-badge .u-spin { width: 10px; height: 10px; margin: 0; }
+.mt-badge .mb-n { font-variant-numeric: tabular-nums; }
+.mt-badge .mb-dots { display: flex; gap: 2.5px; }
+.mt-badge .mb-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--muted-2); }
+.mt-badge .mb-dots i.l-bad { background: var(--st-error); }
+.mt-badge .mb-dots i.l-warn { background: var(--st-working); }
+.mt-badge .mb-dots i.l-muted, .mt-badge .mb-dots i.l-unread { background: transparent; box-shadow: inset 0 0 0 1px var(--muted-2); opacity: .75; }
+.mt-badge.t-ok, .mt-badge.busy { color: var(--muted); }
+.mt-badge.t-warn { color: var(--st-working); background: color-mix(in srgb, var(--st-working) 11%, transparent); border-color: color-mix(in srgb, var(--st-working) 30%, transparent); }
+.mt-badge.t-bad { color: var(--st-error); background: color-mix(in srgb, var(--st-error) 12%, transparent); border-color: color-mix(in srgb, var(--st-error) 32%, transparent); }
+/* the offer that stands in for the chip until Maintenance is set up: accent, with its own × */
+.mt-promo { display: flex; align-items: center; height: 24px; border-radius: 999px; border: 1px solid var(--accent-line); background: var(--accent-wash); }
+.mt-promo-go { display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 4px 0 9px; border: 0; background: none; cursor: pointer; font: 650 11px var(--font-ui); color: var(--accent-ink); --ic: 12px; }
+.mt-promo-go:hover { color: var(--text); }
+.mt-new { font: 700 8.5px var(--font-ui); letter-spacing: .08em; text-transform: uppercase; padding: 1px 5px; border-radius: 999px; color: #16121f; background: var(--accent); }
+.mt-promo-x { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; margin-right: 1px; border: 0; border-radius: 50%; background: none; cursor: pointer; color: var(--muted-2); --ic: 11px; }
+.mt-promo-x:hover { color: var(--text); background: color-mix(in srgb, var(--muted) 14%, transparent); }
+
+/* Its popover: the facets as two columns of cells, what to do, then every project in a line. */
+.mtpop { width: 392px; max-height: min(72vh, 620px); overflow-y: auto; padding: 8px; gap: 3px; }
+.mtpop .mb-t { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The (i) takes the auto margin, so it sits beside the quick open rather than splitting the space with it. */
+.mtpop .up-h .mt-help { width: 20px; height: 20px; --ic: 13px; margin: -3px 0 -3px auto; }
+.mtpop .up-h .mt-help + .pgo { margin-left: -4px; }
+.mtpop .mt-prog { margin: 2px 4px 5px; }
+.mtpop .mb-cells { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 6px; padding: 1px 0 3px; }
+.mtpop .mb-cell { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.mtpop .mb-cell:hover { background: var(--surface); }
+.mtpop .mb-cell .fk { flex: none; font: 9px var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted-2); }
+.mtpop .mb-cell .mt-v { min-width: 0; text-align: right; }
+.mtpop .mb-h { display: flex; align-items: center; gap: 6px; margin-top: 3px; padding: 7px 4px 3px; border-top: 1px solid var(--hair); font: 700 10px var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted-2); }
+.mtpop .mb-h .n { color: var(--text); }
+.mtpop .mb-h .w { margin-left: auto; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.mtpop .mb-line, .mtpop .mb-proj { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 5px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--text); font: 600 11.5px var(--font-ui); text-align: left; cursor: pointer; }
+.mtpop .mb-line:hover, .mtpop .mb-proj:hover { background: var(--surface); }
+.mtpop .mb-line .t { flex: none; max-width: 64%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mtpop .mb-line .d, .mtpop .mb-proj .d { flex: 1; min-width: 0; font-size: 10px; font-weight: 500; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mtpop .mb-line.past .t { font-weight: 500; color: var(--muted-2); }
+.mtpop .mb-proj .nm { flex: none; max-width: 40%; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mtpop .mb-proj .t { flex: 1; min-width: 0; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mtpop .mb-proj .d { flex: none; }
+.mtpop .mb-more { display: block; width: 100%; padding: 4px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--muted-2); font: 500 10.5px var(--font-ui); text-align: left; cursor: pointer; }
+.mtpop .mb-more:hover { background: var(--surface); color: var(--muted); }
+.mtpop .mb-said { margin: 3px 6px 5px; font-size: 11px; line-height: 1.45; color: var(--muted-2); }
+.mtpop .mb-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 6px 2px; font-size: 10px; color: var(--muted-2); }
+.mtpop .mb-tally { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; padding: 4px 6px 3px; font-size: 11px; color: var(--muted); }
+.mtpop .mb-tally b { font: 700 13px var(--font-mono); color: var(--text); }
+.mtpop .mb-tally .l-bad b { color: var(--st-error); }
+.mtpop .mb-tally .l-warn b { color: var(--st-working); }
+.mtpop .mb-tally .w { margin-left: auto; font-size: 10px; color: var(--muted-2); }
+.mtpop .mb-board { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 6px; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--hair-strong); background: var(--surface); color: var(--text); font: 600 11.5px var(--font-ui); cursor: pointer; }
+.mtpop .mb-board:hover { border-color: var(--accent-line); color: var(--accent-ink); }
+.mtpop .mb-board .ic { --ic: 13px; }
 
 /* The clamp is not cosmetic: openServersPop pins top to the pill with no viewport check, and a
    dozen auto-backgrounded commands would run off the screen. The width pays for the two log buttons. */
@@ -2912,11 +2993,51 @@ select.in-ctl { cursor: pointer; }
 .hand-g .brck { flex: none; margin-top: 0; }
 .hand-g .brck.on { border-color: var(--accent-line); background: color-mix(in srgb, var(--accent-ink) 26%, transparent); }
 .hand-g .brck.on::after { content: "✓"; font: 700 10px/1 var(--font-ui); color: var(--accent-ink); }
-.hand-g .brck.rd { border-radius: 50%; }
+.hand-g .brck.rd { border-radius: 50%; grid-template-columns: none; } /* not the review rail's .rd grid */
 .hand-g .brck.rd.on::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-ink); }
 .hand-g .hand-md { display: block; font-size: 10.5px; margin-top: 1px; }
 .hand-ul { margin: 0; padding-left: 18px; font-size: 11.5px; color: var(--text); }
 .hand-pickdir { align-self: flex-start; margin-top: 2px; }
+/* the Maintenance setup sheet (./maintsetupview): the send sheet's rows and foot */
+.cfm.mts { width: min(700px, 94vw); }
+.mts .cfm-body { max-height: 74vh; }
+/* The body is a flex column that scrolls; anything clipping its own overflow would shrink to nothing in a short window. */
+.mts-peek, .mts-wall { flex-shrink: 0; }
+/* a sneak preview: the board's own card, inert, shrunk and faded at its foot */
+.mts-peek { position: relative; margin: 6px 0 10px; padding: 22px 10px 0; border-radius: 10px; overflow: hidden; pointer-events: none; user-select: none;
+  background: radial-gradient(120% 90% at 50% 0%, var(--accent-wash), transparent 70%), var(--surface); border: 1px solid var(--hair); }
+.mts-peek-l { position: absolute; top: 6px; left: 10px; font: 650 9px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--accent-ink); }
+.mts-peek-in { zoom: .82; max-height: 210px; -webkit-mask-image: linear-gradient(180deg, #000 70%, transparent); mask-image: linear-gradient(180deg, #000 70%, transparent); }
+.mts-peek .mt-card { grid-template-columns: minmax(0, 150px) minmax(0, 1fr); box-shadow: 0 18px 40px -22px rgba(0,0,0,.8); }
+.mts-peek .mt-cells { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.mts-n { font: 10px var(--font-mono); color: var(--muted-2); }
+.mts-bulk { margin-left: auto; display: flex; gap: 10px; font-size: 10.5px; }
+.mts-scope { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.mts-scope .seg-opt { padding: 7px 10px; }
+/* the project wall: one chip per project, lit when it is read */
+.mts-wall { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; max-height: 196px; overflow-y: auto; padding: 1px; }
+.mts-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 10px 4px 4px; border-radius: 999px; cursor: pointer;
+  font: 11.5px var(--font-ui); color: var(--muted); background: var(--surface); border: 1px solid var(--hair); transition: background .12s, border-color .12s, color .12s; }
+.mts-chip:hover { border-color: var(--hair-strong); color: var(--text); }
+.mts-chip:focus-visible { outline: 1px solid var(--accent-line); }
+.mts-chip .picon, .mts-ini { flex: none; width: 18px; height: 18px; border-radius: 50%; box-shadow: none; }
+.mts-ini { display: grid; place-items: center; font: 700 9.5px var(--font-ui); color: var(--bg-2); }
+.mts-chip:not(.on) .picon, .mts-chip:not(.on) .mts-ini { filter: grayscale(1); opacity: .45; }
+.mts-chip .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mts-chip.on { color: var(--text); background: var(--accent-wash); border-color: var(--accent-line); }
+.mts-wall.all .mts-chip.on { background: color-mix(in srgb, var(--accent-wash) 60%, var(--surface)); border-color: var(--hair-strong); }
+/* what it may ask: one tile per kind of source */
+.mts-gs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.mts .mts-gs .hand-g { padding: 8px 9px; border: 1px solid var(--hair); border-radius: 9px; background: var(--surface); }
+.mts .mts-gs .hand-g[aria-checked="true"] { border-color: var(--accent-line); background: var(--accent-wash); }
+.mts #mtsClose { top: 13px; right: 13px; padding: 0; }
+.mts-lead { margin: 0 0 4px; color: var(--muted); }
+.mts .hand-g { padding: 4px; }
+.mts-l { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 7px; min-width: 0; }
+.mts-l b { font-weight: 650; }
+.mts-when { font: 9.5px var(--font-mono); color: var(--accent-ink); }
+.mts-sub { flex-basis: 100%; font-size: 10.5px; line-height: 1.45; color: var(--muted-2); }
+.mts-fine { margin: 4px 0 0; font-size: 10.5px; color: var(--muted-2); }
 .hand-priv { margin-top: 6px; padding: 7px 9px; border-radius: 8px; font-size: 11px; color: var(--text); background: color-mix(in srgb, var(--st-attention) 10%, transparent); border: 1px solid color-mix(in srgb, var(--st-attention) 35%, transparent); }
 
 /* ---------- debug console ---------- */
@@ -3172,6 +3293,442 @@ select.in-ctl { cursor: pointer; }
 .fl-fore { margin: 1px 0 0; font-size: 11px; line-height: 1.45; color: var(--muted); }
 .fl-fore.s-warn { color: var(--st-working); }
 .fl-fore.s-bad { color: var(--st-error); }
+.fl-top .aslink { align-self: auto; }
+
+/* Maintenance, the fleet's second view (./maintview): colour only for what needs you. Red is broken,
+   amber drifting, a healthy facet is a grey dot, and what nothing could read stays muted. */
+.mt-body { flex: 1; min-width: 0; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.mt-chip { display: inline-flex; align-items: center; gap: 6px; }
+.mt-cards { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.mt-card { display: grid; grid-template-columns: minmax(0, 230px) minmax(0, 1fr); gap: 4px 16px; align-items: center; padding: 10px 12px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--hair); }
+.mt-card.quiet { padding: 5px 12px; background: transparent; }
+/* A band is a wash from the top (.fl-card's lift, tinted) and a dot on the icon, which stays in view on a long card. */
+.mt-card.b-needs { --band: var(--st-error); background: linear-gradient(180deg, color-mix(in srgb, var(--band) 8%, transparent), transparent 45%), var(--panel); }
+.mt-card.b-drifting { --band: var(--st-working); background: linear-gradient(180deg, color-mix(in srgb, var(--band) 7%, transparent), transparent 45%), var(--panel); }
+.mt-card.b-needs .mt-id .fc-av, .mt-card.b-drifting .mt-id .fc-av { position: relative; }
+.mt-card.b-needs .mt-id .fc-av::after, .mt-card.b-drifting .mt-id .fc-av::after {
+  content: ""; position: absolute; right: -3px; bottom: -3px; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--band); border: 2px solid var(--panel); }
+/* An earlier answer while its re-read is out: still legible, plainly not this moment's. */
+.mt-card.stale .mt-cells .mt-v, .mt-card.stale .mt-finds, .mt-body.stale > :not(.mt-tabs) { opacity: .5; transition: opacity .3s; }
+/* A scan while it runs (./maintview progressHtml): its words, a share, and what holds a slot right now.
+   The width is set, never looped, and glides from where it stood (./dom rewriteMoving). */
+.mt-prog { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.mt-prog-h { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 11px; color: var(--muted); }
+.mt-prog-h .u-spin { flex: none; margin: 0; }
+.mt-prog-h .t { flex: none; font-weight: 600; color: var(--text); white-space: nowrap; }
+.mt-prog-h .now { flex: 1; min-width: 0; font-size: 10px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-prog-h .pc { flex: none; font-size: 10px; color: var(--muted-2); font-variant-numeric: tabular-nums; }
+.mt-pbar { height: 4px; border-radius: 3px; background: var(--surface); overflow: hidden; }
+.mt-pbar > i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width .35s ease-out; }
+/* A card being read: a hairline of the same bar along its foot, a spinner on each facet whose read holds a slot. */
+.mt-card { position: relative; }
+.mt-card .mt-cbar { position: absolute; left: 12px; right: 12px; bottom: 3px; height: 2px; background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.mt-cell.busy .fk { color: var(--accent-ink); }
+.mt-cell .fk .u-spin { width: 8px; height: 8px; border-width: 1.2px; margin: 0 4px 0 0; vertical-align: -1px; }
+.mt-dhead + .mt-prog { margin: -2px 2px 2px; }
+/* A headless proposal while it reads (./proposing): where its button was, the steps it took and a Stop. */
+.pp { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 6%, transparent); border: 1px solid var(--accent-line); }
+.pp-h { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 11px; color: var(--muted); }
+.pp-h .u-spin { flex: none; margin: 0; }
+.pp-h .t { flex: none; font-weight: 600; color: var(--text); white-space: nowrap; }
+.pp-h .now { flex: 1; min-width: 0; font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pp-h .gap { flex: 1; }
+.pp-h .pc { flex: none; font-size: 10.5px; color: var(--muted-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pp-h .pp-stop { flex: none; font-size: 11px; }
+.pp-trail { list-style: none; margin: 0; padding: 0 0 0 19px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pp-trail li { font-size: 10.5px; line-height: 1.45; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pp-trail li.cur { color: var(--muted); }
+.pp.compact { flex-direction: row; padding: 4px 9px; min-height: 30px; max-width: 420px; }
+.pp.compact .pp-h { flex: 1; }
+.mt-dc > .pp { margin: 8px 4px 2px; }
+.mt-cv .pp.compact { justify-self: end; }
+.sb-held { font-style: italic; }
+.mt-card.quiet .fc-av { width: 18px; height: 18px; font-size: 9.5px; }
+.mt-id { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 10px; align-items: center; min-width: 0; cursor: pointer; }
+.mt-id .fc-av { grid-row: span 2; }
+.mt-card.quiet .mt-id .fc-av { grid-row: auto; }
+.mt-nm { font-size: 13.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-id:hover .mt-nm { color: var(--accent-ink); }
+.mt-sub { font-size: 10.5px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-card.quiet .mt-sub { display: none; }
+.mt-cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 2px 8px; min-width: 0; }
+.mt-cell { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 3px 6px; border-radius: 6px; cursor: pointer;
+  border: 0; background: none; font: inherit; color: inherit; text-align: left; }
+.mt-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mt-cell:hover { background: var(--lift); }
+.mt-cell .fk { font: 600 10px var(--font-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.mt-v { font: 500 11.5px var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.mt-v.l-bad, .mt-v.l-warn { font-weight: 650; }
+.mt-v.l-bad { color: var(--st-error); }
+.mt-v.l-bad::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 6px; vertical-align: 1px; }
+.mt-v.l-warn { color: var(--st-working); }
+.mt-v.l-ok { color: var(--muted-2); }
+.mt-v.l-muted, .mt-v.l-unread { color: var(--muted-2); opacity: .7; }
+.mt-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--muted-2); vertical-align: 1px; }
+.mt-finds { grid-column: 1 / -1; display: flex; flex-direction: column; margin-top: 6px; border-top: 1px solid var(--hair); }
+.mt-find { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 32px; padding: 4px 4px; border-bottom: 1px solid var(--hair); }
+.mt-find:last-child { border-bottom: 0; }
+.mt-find .t { flex: none; max-width: 55%; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-find .d { flex: 1; min-width: 0; font-size: 11px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-sev { flex: none; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--muted-2); align-self: center; }
+.l-bad > .mt-sev, .mt-sev.l-bad { background: var(--st-error); }
+.l-warn > .mt-sev, .mt-sev.l-warn { background: var(--st-working); }
+.mt-find.past .t { font-weight: 500; color: var(--muted-2); }
+/* A shift-click ticks a range, so it must never paint a text selection; a line no agent answers keeps the column. */
+.mt-find .pk { flex: none; align-self: center; user-select: none; }
+.mt-finds.ticks > .mt-find:not(:has(> .pk)) { padding-left: 29px; }
+/* The scroller's padding sits under a stuck bar, so a card's line would peek out below it: the second shadow paints that gap. */
+.bvbar.mt-sbar { flex: none; margin-top: 0; box-shadow: 0 -8px 18px -10px rgba(0, 0, 0, .55), 0 14px 0 var(--bg); }
+/* a card line is a door to its tab: it looks clickable and stays as muted as it was */
+.mt-find.go { cursor: pointer; border-radius: 6px; }
+.mt-find.go:hover { background: var(--lift); }
+.mt-find.go:has(> .t:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mt-find.go > .t:focus-visible { outline: 0; }
+.mt-board:focus { outline: 0; }
+.mt-verb { --ic: 12px; flex: none; display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--hair-strong); background: none; color: var(--muted); font: 600 11px var(--font-ui); padding: 2px 9px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.mt-verb:hover { background: var(--accent-wash); }
+.mt-find:hover .mt-verb, .mt-cv:hover .mt-verb, .mt-verb:focus-visible { color: var(--accent-ink); border-color: var(--accent-line); }
+.mt-fold { align-self: stretch; text-align: left; border: 1px dashed var(--hair-strong); background: none; color: var(--muted); font: 11px var(--font-mono); padding: 8px 12px; border-radius: var(--radius); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-fold:hover { color: var(--text); }
+.mt-clear { display: flex; flex-direction: column; gap: 9px; padding: 14px 16px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--hair); }
+.mt-clear-h { display: flex; align-items: center; gap: 14px; }
+.mt-clear-h b { font-size: 14px; }
+.mt-clear-h p { margin: 2px 0 0; font-size: 11.5px; color: var(--muted); }
+.mt-ring { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 1.5px solid var(--muted-2); color: var(--muted); font-size: 15px; --ic: 16px; }
+.mt-soon { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; font-size: 11.5px; color: var(--muted); }
+.mt-soon em { font-style: normal; color: var(--text); margin-left: 4px; }
+/* Since last week: the dashboard's since-band (.sinceb) over the fleet, its lines the cards' doors */
+.mt-week.stale { opacity: .5; transition: opacity .3s; }
+.mt-week .mt-finds { margin-top: -4px; }
+.mt-week .mt-find { padding: 4px; }
+.mt-week .mt-said, .mt-week .mt-more { margin: -2px 0 0; font-size: 11px; color: var(--muted-2); }
+.mt-week .sb-fig .v.l-bad { color: var(--st-error); }
+.mt-week .sb-fig .v.l-warn { color: var(--st-working); }
+/* the cross-project tabs: colour only for what needs you, as on the cards */
+.mt-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.mt-tabs { flex-wrap: wrap; padding: 0 0 8px; border-bottom: 1px solid var(--hair); }
+.mt-tablist { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.bvtab .n.l-bad, .bvtab.on .n.l-bad { color: var(--st-error); }
+.bvtab .n.l-warn, .bvtab.on .n.l-warn { color: var(--st-working); }
+/* the tab's project picker (./menu opens under it); lit only while it narrows the tab */
+.mt-pick { display: inline-flex; align-items: center; gap: 6px; font: 11.5px var(--font-ui); color: var(--muted); padding: 4px 8px 4px 10px; border-radius: 7px; border: 1px solid var(--hair-strong); background: none; cursor: pointer; }
+.mt-pick b { color: var(--text); font-weight: 600; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-pick .car { width: 14px; height: 14px; margin: 0 -2px 0 0; color: var(--muted); stroke-width: 2.2; }
+.mt-pick:hover { background: var(--lift); }
+.mt-pick.on { border-color: var(--accent-line); background: var(--accent-wash); }
+.mt-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mt-sec { display: flex; flex-direction: column; padding: 10px 14px 4px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--hair); }
+.mt-sec .mt-finds { margin-top: 4px; }
+.mt-rn { flex: none; max-width: 24%; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.mt-rn:hover { color: var(--accent-ink); }
+/* Coverage: grouped by what closes a gap, each kind headed by what it means. A row is centred on its
+   line: what and why over the sentence that explains it, its projects as chips, then its one action. */
+.mt-cover { margin-top: 10px; padding-bottom: 10px; }
+.mt-lede { margin: 3px 0 2px; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+.mt-cvk { display: flex; flex-direction: column; min-width: 0; margin-top: 12px; }
+.mt-cvk-h { --ic: 13px; display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 12px; }
+.mt-cvk-h .ic { flex: none; color: var(--muted); }
+.mt-cvk-h b { font-weight: 650; color: var(--text); }
+.mt-cvk-h .n { font: 600 10px var(--font-mono); padding: 1px 6px; border-radius: 8px; background: var(--surface); color: var(--muted); }
+.mt-cvk-h .aslink { margin-left: auto; }
+.mt-cvk.k-ask .mt-cvk-h .ic { color: var(--accent-ink); }
+.mt-cvk.k-access .mt-cvk-h .ic, .mt-cvk.k-failed .mt-cvk-h .ic { color: var(--st-working); }
+.mt-cvk-w { margin: 2px 0 6px 20px; font-size: 11px; line-height: 1.45; color: var(--muted-2); }
+.mt-cvs { display: grid; grid-template-columns: 84px minmax(200px, 1fr) fit-content(50%) auto; column-gap: 12px; min-width: 0; margin-left: 20px; border-top: 1px solid var(--hair); }
+.mt-cvs.one { grid-template-columns: 84px minmax(0, 1fr) auto; }
+/* each row is a subgrid of its kind, so chips and actions line up from row to row */
+.mt-cv { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; row-gap: 4px; min-width: 0; min-height: 38px;
+  padding: 5px 4px; border-bottom: 1px solid var(--hair); font-size: 11.5px; color: var(--muted); }
+.mt-cv:last-child { border-bottom: 0; }
+.mt-cv .fk { font: 650 9.5px var(--font-ui); letter-spacing: .07em; text-transform: uppercase; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-cv .m { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mt-cv .t { min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-cv .t b { font-weight: 600; color: var(--text); }
+.mt-cv .t em { margin-left: 7px; font-style: normal; color: var(--muted); }
+.mt-cv .d { min-width: 0; font-size: 10.5px; line-height: 1.4; color: var(--muted-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.mt-cv .d:empty { display: none; }
+.mt-cv .d .mt-fix { display: inline; margin: 0; white-space: normal; }
+.mt-cv .d .mt-fix > span { white-space: nowrap; }
+.mt-cv .d .aslink { font-size: 10.5px; }
+.mt-cv .p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.mt-cv .a { display: inline-flex; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; }
+.mt-cv .a:empty { display: none; }
+.mt-cv .mt-verb { padding: 2px 8px; }
+.mt-cv.quiet .t b { font-weight: 500; color: var(--muted); }
+@media (max-width: 900px) {
+  .mt-cvs, .mt-cvs.one { display: flex; flex-direction: column; }
+  .mt-cv { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; } .mt-cv .fk { display: none; }
+  .mt-cv .m { grid-area: 1 / 1; } .mt-cv .a { grid-area: 1 / 2; } .mt-cv .p { grid-area: 2 / 1 / 3 / 3; }
+}
+/* A project on a Coverage row: its card's avatar and its name, and the chip is the row's action for it
+   (its check, its settings page, its account), so no word rides inside it. */
+.mt-chip { --ic: 8px; display: inline-flex; align-items: center; gap: 5px; max-width: 220px; height: 22px; padding: 0 7px 0 2px; border-radius: 6px;
+  border: 1px solid var(--hair-strong); background: none; color: var(--muted); font: 450 11px var(--font-ui); white-space: nowrap; cursor: pointer; }
+.mt-chip .av { flex: none; display: grid; place-items: center; width: 16px; height: 16px; }
+.mt-chip .av img { width: 14px; height: 14px; border-radius: 4px; object-fit: cover; }
+.mt-chip .av i { display: grid; place-items: center; width: 14px; height: 14px; border-radius: 4px; font: 700 8.5px var(--font-ui); font-style: normal; color: var(--bg-2); }
+.mt-chip .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mt-chip .as { flex: none; padding-left: 6px; border-left: 1px solid var(--hair-strong); color: var(--text); }
+.mt-chip.acct { --ic: 11px; }
+.mt-chip > .ic { flex: none; margin: 0; color: var(--muted-2); }
+.mt-chip:hover > .ic { color: var(--accent-ink); }
+.mt-chip:hover { color: var(--text); border-color: var(--accent-line); background: var(--accent-wash); }
+.mt-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mt-chip[aria-disabled="true"] { cursor: default; border-color: var(--hair); background: none; }
+.mt-chip .u-spin { margin: 0; }
+/* A click's answer on its project's chip, in its level's colour; one that failed opens nothing, so it never lights up. */
+.mt-chip.res { max-width: 320px; }
+.mt-chip.res .rs { flex: none; padding-left: 6px; border-left: 1px solid var(--hair-strong); color: var(--muted-2); }
+.mt-chip.res.one .rs { padding-left: 4px; border-left: 0; }
+.mt-chip.res .rs.l-bad { color: var(--st-error); font-weight: 600; }
+.mt-chip.res .rs.l-warn { color: var(--st-working); font-weight: 600; }
+.mt-chip.res .rs.l-info { color: var(--text); }
+span.mt-chip.res { cursor: default; border-style: dashed; }
+span.mt-chip.res:hover { color: var(--muted); border-color: var(--hair-strong); background: none; }
+/* Hosts are not projects: a row each, below the cards, the worst Prod cell of what it runs. */
+.mt-hosts { margin-top: 10px; padding-bottom: 6px; }
+.mt-host { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 6px 4px; border-bottom: 1px solid var(--hair); }
+.mt-host:last-child { border-bottom: 0; }
+.mt-host .hn { flex: none; max-width: 30%; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-host .hl { flex: 1; min-width: 0; font-size: 11px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-host .mt-rn { max-width: none; font-size: 11px; }
+.mt-host .mt-v { flex: none; max-width: 35%; }
+/* The Hosts board on Servers: a card per host, muted; only a part that needs you is coloured. */
+/* Servers' projects with no [deploy]: named, with the door that asks an agent where each runs. */
+.mt-nowhere { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px dashed var(--hair-strong); border-radius: var(--radius-sm); }
+.mt-nowhere p { margin: 0; font-size: 12px; }
+.mt-nwchips { display: flex; flex-wrap: wrap; gap: 4px; }
+.mt-nwchips .mt-chip .st { font-size: 10px; color: var(--muted-2); }
+.mt-nwacts { display: flex; align-items: center; gap: 10px; }
+.mt-nwacts:empty { display: none; }
+/* Addresses: one card per project, the preview its page names on top, else its avatar on its colour. */
+.mt-addrgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 8px; margin-top: 6px; }
+.mt-addrcard { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--hair); border-radius: var(--radius-sm); overflow: hidden; }
+.mt-addrcard .mt-thumb { display: grid; place-items: center; width: 100%; aspect-ratio: 1200 / 630; padding: 0; border: 0; border-bottom: 1px solid var(--hair);
+  background: var(--lift); cursor: pointer; overflow: hidden; }
+.mt-addrcard .mt-thumb > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mt-addrcard .mt-thumb.face { background: color-mix(in srgb, var(--acc) 22%, transparent); }
+.mt-addrcard .mt-thumb.face > img.ic { width: 56px; height: 56px; object-fit: contain; border-radius: 12px; }
+.mt-addrcard .mt-thumb.face > b { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 12px; background: var(--acc); color: #fff; font-size: 26px; }
+.mt-addrcard .mt-thumb:hover { filter: brightness(1.08); }
+.mt-addrcard .ab { display: flex; flex-direction: column; gap: 3px; padding: 7px 10px 8px; min-width: 0; }
+.mt-addrcard .hh { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.mt-addrcard .hh .mt-rn { max-width: none; font-size: 12px; font-weight: 600; }
+.mt-addrcard .al { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; gap: 8px; align-items: baseline; font-size: 11px; }
+.mt-addrcard .al .an { font-weight: 600; }
+.mt-addrcard .al .au { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.mt-addrcard .al .ax:empty { display: none; }
+.mt-hostgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 8px; margin-top: 6px; }
+.mt-hostcard { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 8px 10px 6px; border: 1px solid var(--hair); border-radius: var(--radius-sm); }
+.mt-hostcard .hh { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-width: 0; }
+.mt-hostcard .hn { min-width: 0; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-hostcard .hh .mt-v { flex: none; max-width: 60%; white-space: normal; text-align: right; }
+.mt-hostcard .hl { font-size: 11px; color: var(--muted-2); overflow-wrap: anywhere; }
+.mt-hostcard .mt-rn { max-width: none; font-size: 11px; }
+.mt-hostcard .hv { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 8px; align-items: baseline; font-size: 11px; }
+.mt-hostcard .hv .k { color: var(--muted-2); }
+.mt-hostcard .hv .v { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.mt-hchip { padding: 0 5px; border: 1px solid var(--hair); border-radius: 5px; overflow-wrap: anywhere; }
+/* Why an issue on one project's Errors board needs someone: new, back or rising, at its level. */
+.mt-errchip { padding: 0 5px; border: 1px solid currentColor; border-radius: 5px; font-size: 10px; }
+.mt-hostcard .hfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-top: auto; padding-top: 5px; }
+.mt-hostcard .hfoot .mt-note { flex: 1 0 auto; }
+.mt-hostcard .hfoot .aslink { flex: none; font-size: 11px; }
+.mt-hostcard .mt-verb { padding: 0 6px; }
+.mt-hostcard:hover .mt-verb { color: var(--accent-ink); border-color: var(--accent-line); }
+/* A tab's boards: built for its question, muted throughout; only a value that needs you is coloured. */
+.mt-board { padding-bottom: 10px; scroll-margin-top: 10px; }
+/* A card's head: its icon, a real title, what it covers, then how it stands and its (i). A card with
+   something red or amber in it says so on the left edge and in a count, before you read a row. */
+.mt-sec-h { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 26px; }
+/* .ic's trailing margin is for an icon before a word; a centred or gapped icon drops it */
+:is(.mt-hi, .mt-help, .mt-ok, .mt-ring, .mt-cvk-h, .mt-verb, .mtguide .mg-h) > .ic { margin: 0; }
+.mt-hi { --ic: 13px; flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: var(--surface); color: var(--muted); }
+.mt-ht { flex: none; font-size: 13px; font-weight: 650; letter-spacing: -.005em; color: var(--text); white-space: nowrap; }
+.mt-note { min-width: 0; font-size: 10.5px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-sec-h .mt-note { flex: 1; font-size: 11px; }
+.mt-hx { flex: none; display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.mt-flag { font: 650 10.5px var(--font-ui); padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.mt-flag.l-bad { color: var(--st-error); background: color-mix(in srgb, var(--st-error) 14%, transparent); }
+.mt-flag.l-warn { color: var(--st-working); background: color-mix(in srgb, var(--st-working) 14%, transparent); }
+.mt-ok { --ic: 12px; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.mt-ok .ic { color: var(--st-done); }
+.mt-sec.l-bad .mt-hi { color: var(--st-error); background: color-mix(in srgb, var(--st-error) 14%, transparent); }
+.mt-sec.l-warn .mt-hi { color: var(--st-working); background: color-mix(in srgb, var(--st-working) 14%, transparent); }
+.mt-board.clear { padding-bottom: 10px; }
+.mt-board.clear .mt-ht { color: var(--muted); }
+.mt-help { --ic: 14px; flex: none; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted-2); cursor: pointer; }
+.mt-help:hover, .mt-help:focus-visible { color: var(--accent-ink); background: var(--accent-wash); outline: 0; }
+.ac-h .mt-help { width: 20px; height: 20px; --ic: 13px; }
+/* What a tab answers, under its bar, so a board is never the first thing that has to explain itself. */
+.mt-tablede { margin: -2px 2px 0; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+.mt-top .mt-note { flex: 0 1 auto; }
+/* A card's (i) popover (./maintguide): what it shows, what it reads, how to read it, what you can do. */
+.mtguide { width: 380px; max-width: calc(100vw - 16px); padding: 13px 15px 14px; gap: 9px; }
+.mtguide .mg-h { --ic: 15px; display: flex; align-items: center; gap: 8px; }
+.mtguide .mg-h .ic { color: var(--accent-ink); }
+.mtguide .mg-h b { font-size: 13.5px; font-weight: 650; }
+.mtguide .mg-what { margin: 0; font-size: 12px; line-height: 1.55; color: var(--text); }
+.mtguide .mg-part { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid var(--hair); }
+.mtguide .mg-k { font: 650 9.5px var(--font-ui); letter-spacing: .09em; text-transform: uppercase; color: var(--muted-2); }
+.mtguide p { margin: 0; font-size: 11.5px; line-height: 1.55; color: var(--muted); }
+.mtguide .mg-src { display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 0; list-style: none; font-size: 11.5px; line-height: 1.4; color: var(--text); }
+.mtguide .mg-src .k { display: block; font-size: 10px; color: var(--muted-2); }
+.mtguide .mg-shapes { display: grid; grid-template-columns: max-content 1fr; gap: 10px 12px; align-items: start; }
+.mtguide .mg-shapes .mt-badge { justify-self: start; margin-top: -2px; cursor: default; pointer-events: none; }
+.mt-n { font: 11px var(--font-mono); color: var(--muted); }
+.mt-n.l-bad { color: var(--st-error); }
+.mt-n.l-warn { color: var(--st-working); }
+.mt-n.l-ok, .mt-n.l-muted { color: var(--muted-2); }
+/* A board number that opens where it is acted on: its own colour, a pointer and an underline on hover. */
+:where(.mt-door) { border: 0; background: none; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; border-radius: 3px; }
+.mt-door:hover { text-decoration: underline; text-underline-offset: 2px; }
+.mt-door:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Advisories by severity: each group's head folds it and names who is hit; a row is the advisory and its projects. */
+.mt-advbar { --ic: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 2px; }
+.mt-advbar .k { margin-right: 4px; font: 650 9.5px var(--font-ui); letter-spacing: .07em; text-transform: uppercase; color: var(--muted-2); }
+.mt-sevg { display: flex; flex-direction: column; min-width: 0; border-top: 1px solid var(--hair); }
+.mt-sec-h + .mt-sevg, .mt-advbar + .mt-sevg { margin-top: 6px; }
+.mt-sevh { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 36px; padding: 0 4px 0 0; }
+.mt-sevt { --ic: 13px; flex: none; display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px 0 4px; border: 0; border-radius: 6px; background: none; color: var(--muted-2); cursor: pointer; }
+.mt-sevt:hover { background: var(--lift); }
+.mt-sevt:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mt-sevt b { font: 650 13px var(--font-ui); color: var(--muted); font-variant-numeric: tabular-nums; }
+.mt-sevt b.l-bad { color: var(--st-error); }
+.mt-sevt b.l-warn { color: var(--st-working); }
+.mt-sevh .mt-pcs { flex: 1; justify-content: flex-start; }
+.mt-sevl { font: 600 11.5px var(--font-ui); color: var(--muted); white-space: nowrap; text-transform: capitalize; }
+.mt-sevl.l-bad { color: var(--st-error); }
+.mt-sevl.l-warn { color: var(--st-working); }
+.mt-sevg .mt-advs { margin: 0 0 4px 25px; }
+.mt-advs { display: flex; flex-direction: column; border-top: 1px solid var(--hair); }
+.mt-adv { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 4px 12px; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--hair); }
+.mt-adv:last-child { border-bottom: 0; }
+.mt-adv .m { display: grid; min-width: 0; }
+.mt-adv .t { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-adv .t b { font-weight: 600; color: var(--text); }
+.mt-adv .s { display: flex; align-items: baseline; gap: 4px; min-width: 0; font-size: 10.5px; color: var(--muted-2); white-space: nowrap; overflow: hidden; }
+.mt-adv .s .aslink { padding: 0 2px; font: 10.5px var(--font-mono); }
+.mt-more { align-self: flex-start; margin: 0 0 8px 25px; padding: 2px 6px; border: 0; border-radius: 5px; background: none; color: var(--accent-ink); font: 500 11px var(--font-ui); cursor: pointer; }
+.mt-more:hover { background: var(--accent-wash); }
+.mt-pcs { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; min-width: 0; }
+/* the small chip: who an advisory hits; it narrows the tab to that project */
+.mt-chip.sm { gap: 4px; height: 20px; padding: 0 6px 0 2px; border-color: var(--hair); font-size: 10.5px; }
+.mt-chip.sm .av { width: 14px; height: 14px; }
+.mt-chip.sm .av img, .mt-chip.sm .av i { width: 12px; height: 12px; border-radius: 3px; font-size: 7.5px; }
+.mt-chip.sm .c { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.mt-cis { display: flex; flex-direction: column; margin-top: 6px; border-top: 1px solid var(--hair); }
+.mt-ci { display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 120px) minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--hair); }
+.mt-ci:last-child { border-bottom: 0; }
+.mt-ci .mt-rn, .mt-tbl .mt-rn { max-width: none; display: block; }
+.mt-ci .w { min-width: 0; font-size: 10.5px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-ci .a:empty { display: none; }
+/* one project's board lists its workflows, or its branch where none ran, in the name column */
+.mt-ci .wn { min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-ci:hover .mt-verb, .mt-tbl tr:hover .mt-verb { color: var(--accent-ink); border-color: var(--accent-line); }
+.mt-board .mt-runs > * { width: 7px; height: 13px; }
+.mt-runs > .l-run { background: transparent; box-shadow: inset 0 0 0 1px var(--muted-2); }
+.mt-scroll { overflow-x: auto; margin-top: 6px; }
+.mt-tbl { width: 100%; min-width: 520px; border-collapse: collapse; font-size: 11.5px; }
+.mt-tbl th { padding: 4px 6px 6px; text-align: left; font: 650 9.5px var(--font-ui); letter-spacing: .07em; text-transform: uppercase; color: var(--muted-2); border-bottom: 1px solid var(--hair); white-space: nowrap; }
+.mt-tbl td { padding: 6px; border-bottom: 1px solid var(--hair); white-space: nowrap; vertical-align: middle; }
+.mt-tbl tr:last-child td { border-bottom: 0; }
+.mt-tbl .r { text-align: right; }
+/* A figure column is as wide as its figures; a table's slack goes to its text columns. */
+.mt-tbl th.r { width: 1%; }
+.mt-tbl .a { width: 1%; text-align: right; }
+.mt-tbl td.mono { font: 11px var(--font-mono); color: var(--muted); }
+.mt-tbl td.u { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.mt-barc { display: inline-flex; align-items: center; gap: 8px; }
+.mt-bar { display: inline-block; width: 90px; height: 5px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.mt-bar i { display: block; height: 100%; background: var(--muted-2); }
+.mt-bar.l-warn i { background: var(--st-working); }
+.mt-bar.l-bad i { background: var(--st-error); }
+/* The advisory sweep: one box, what leaves the machine said under it, verdicts muted but affected and unsure. */
+.mt-sw-ask { display: flex; gap: 8px; margin-top: 8px; }
+.mt-sweepq { flex: 1; min-width: 0; height: 28px; padding: 4px 10px; border-radius: 7px; font-size: 12px; color: var(--text); background: var(--bg-2); border: 1px solid var(--hair-strong); }
+.mt-sweepq::placeholder { color: var(--muted-2); }
+.mt-sweepq:focus { outline: none; border-color: var(--accent-line); }
+.mt-sw-go { flex: none; height: 28px; padding: 0 14px; border-radius: 7px; border: 1px solid var(--accent-line); background: var(--accent-wash); color: var(--accent-ink); font: 600 12px var(--font-ui); cursor: pointer; }
+.mt-sw-go:hover { background: var(--lift); }
+.mt-sw-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mt-sw-hint { margin: 5px 0 2px; font-size: 10.5px; line-height: 1.45; color: var(--muted-2); }
+.mt-sw-adv { display: grid; gap: 3px; margin-top: 10px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--hair); background: var(--bg-2); }
+.mt-sw-adv .id { display: flex; align-items: baseline; gap: 6px; font-size: 11px; color: var(--muted); }
+.mt-sw-adv .id .aslink { padding: 0; font: 11px var(--font-mono); }
+.mt-sw-adv b { font-size: 13px; font-weight: 600; }
+.mt-sw-adv .f { font-size: 10.5px; line-height: 1.5; color: var(--muted-2); }
+.mt-sw-err { margin: 8px 0 4px; font-size: 11.5px; color: var(--st-error); }
+.mt-sw-tbl td { vertical-align: top; }
+.mt-tbl td.mt-sw-ev { white-space: normal; font-size: 10.5px; line-height: 1.5; color: var(--muted); min-width: 260px; overflow-wrap: anywhere; }
+.mt-sw-ag { display: block; margin-top: 4px; padding-left: 8px; border-left: 2px solid var(--hair-strong); color: var(--muted-2); }
+.mt-sw-ag b { font-weight: 600; }
+.mt-sw-acts { display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.mt-sw-acts .mt-note { flex: 1; }
+.mt-sw-acts .mt-verb { color: var(--accent-ink); border-color: var(--accent-line); }
+.mt-sw-acts .mt-verb[disabled] { color: var(--muted-2); border-color: var(--hair); cursor: default; }
+.mt-sw-why { flex: none; font-size: 10px; color: var(--muted-2); }
+.mt-sw-recent { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--hair); }
+.mt-sw-past { display: inline-flex; align-items: baseline; gap: 6px; max-width: 280px; padding: 2px 8px; border-radius: 7px; border: 1px solid var(--hair); background: none; color: var(--muted); font: 10.5px var(--font-mono); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-sw-past:hover { background: var(--lift); }
+.mt-sw-past.on { border-color: var(--accent-line); background: var(--accent-wash); color: var(--text); }
+@media (max-width: 760px) {
+  .mt-card { grid-template-columns: minmax(0, 1fr); } .mt-find .t { max-width: none; } .mt-rn { max-width: 40%; }
+  .mt-adv { grid-template-columns: minmax(0, 1fr); } .mt-adv .mt-pcs { justify-content: flex-start; }
+  .mt-ci { grid-template-columns: minmax(0, 1fr) auto auto; } .mt-ci .w, .mt-ci .mt-runs { display: none; }
+}
+
+/* The project dashboard's two tabs. The Today columns are hidden behind Maintenance, never
+   rebuilt, so a draft note and Landed's fit survive the look (docs/maintenance.md). */
+/* Two classes: the shared .bvtabs further down would otherwise win and zero the inset. */
+.bvtabs.db-tabs { flex: none; padding: 7px 16px; border-bottom: 1px solid var(--hair); }
+#dashPane.tab-maint .db-cols { display: none; }
+#dashPane:not(.tab-maint) .db-maint { display: none; }
+.db-maint { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+.mt-dhead { display: flex; align-items: center; gap: 8px 16px; padding: 6px 8px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--hair); }
+.mt-dhead .mt-cells { flex: 1; }
+.mt-dwhen { flex: none; display: flex; align-items: center; gap: 8px; }
+/* To do and Runs on side by side, Coverage across both: a short card never leaves a column empty. */
+.mt-dgrid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 10px; align-items: start; }
+.mt-dgrid > #mtc-sources { grid-column: 1 / -1; }
+.mt-dc { min-width: 0; scroll-margin-top: 8px; }
+.mt-dnone { padding: 6px 4px 0; }
+.mt-dacts { display: flex; gap: 8px; padding: 2px 4px 0; }
+.mt-drows { display: flex; flex-direction: column; margin-top: 4px; border-top: 1px solid var(--hair); }
+.mt-drows:empty { display: none; }
+.mt-drows > .mt-kv, .mt-drows > .mt-probe { padding: 7px 4px; border-bottom: 1px solid var(--hair); }
+.mt-drows > :last-child { border-bottom: 0; }
+.mt-dfoot { margin: 0; padding: 7px 4px 0; border-top: 1px solid var(--hair); font-size: 11px; line-height: 1.5; color: var(--muted-2); }
+.mt-drows:empty + .mt-dfoot { border-top: 0; }
+.mt-dfoot .aslink { font-size: 11px; }
+/* What read cleanly, as one line per facet under the gaps. */
+.mt-cvk.k-read .mt-cvk-h .ic { color: var(--st-done); }
+.mt-rds { display: flex; flex-wrap: wrap; gap: 6px 24px; min-width: 0; margin: 6px 0 0 20px; padding-top: 8px; border-top: 1px solid var(--hair); font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+.mt-rd .fk { margin-right: 8px; font: 650 9.5px var(--font-ui); letter-spacing: .07em; text-transform: uppercase; color: var(--muted-2); }
+.mt-across { flex: none; font-size: 10px; }
+/* a sub-tab's top row on the dashboard: no picker, only the way across, on the right */
+.mt-grow { flex: 1; }
+.mt-board .mt-sec-h .xb { align-self: center; }
+.mt-board > .mt-kv { padding: 6px 4px; margin-top: 4px; border-top: 1px solid var(--hair); }
+.mt-kv { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 5px 7px; font-size: 11.5px; }
+.mt-kv > span:first-child { flex: 1; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-kv .mono { flex: none; max-width: 60%; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-kv .l-warn { color: var(--st-working); }
+.mt-runs { flex: none; display: inline-flex; gap: 3px; align-self: center; }
+.mt-runs > * { width: 6px; height: 10px; border-radius: 2px; background: var(--hair-strong); }
+.mt-runs > .l-ok { background: var(--muted-2); }
+.mt-runs > .l-bad { background: var(--st-error); }
+.mt-runs > .mt-door:hover { box-shadow: 0 0 0 1px var(--muted); }
+.mt-probe { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 5px 7px; font-size: 11.5px; }
+.mt-probe .k { flex: none; max-width: 30%; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-probe .u { flex: 1; min-width: 0; font-size: 10.5px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-probe .mt-v { flex: none; max-width: 30%; }
+.mt-probe .mt-v:empty { display: none; }
+.mt-hostl .aslink { flex: none; font-size: 11px; }
+.mt-dom .aslink { flex: none; max-width: 30%; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-fix { font: 10.5px var(--font-mono); color: var(--muted); overflow-wrap: anywhere; }
+@media (max-width: 1080px) { .mt-dgrid { grid-template-columns: minmax(0, 1fr); } .mt-dhead { flex-wrap: wrap; } }
 
 /* Three columns — what is HERE, what MOVED, what is NEXT — each its own scroller, so one long card
    never pushes another off screen. Column B is a query container: the lite graph collapses against
@@ -3384,6 +3941,10 @@ select.in-ctl { cursor: pointer; }
 .qrow.q-deps .k { color: var(--st-working); background: color-mix(in srgb, var(--st-working) 13%, transparent); }
 .qrow.q-deps .k.adv { color: var(--st-error); background: color-mix(in srgb, var(--st-error) 13%, transparent); }
 .qrow.q-note .k { color: var(--accent-ink); background: var(--accent-wash); }
+/* A red default branch is red; the last check's copy of one is muted, since nobody re-read it. */
+.qrow.q-ci .k { color: var(--st-error); background: color-mix(in srgb, var(--st-error) 13%, transparent); }
+.qrow.q-ci.past .k { color: var(--muted-2); background: var(--bg-2); }
+.qrow.q-ci.past .ti { color: var(--muted-2); }
 .qrow .mid { min-width: 0; flex: 1; }
 .qrow .ti { display: block; min-width: 0; font-size: 11.5px; line-height: 1.35; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qrow:hover .ti { color: var(--text); }
@@ -3409,8 +3970,8 @@ select.in-ctl { cursor: pointer; }
 .ac-h { display: flex; align-items: center; gap: 6px; padding: 7px 9px; border-bottom: 1px solid var(--hair); }
 .ac-h .t { font: 700 9.5px var(--font-ui); letter-spacing: .11em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
 .ac-h .n { margin-left: auto; min-width: 0; font: 9.5px var(--font-mono); color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ac-h .xb, .asec-h .xb { border: 1px solid transparent; background: none; cursor: pointer; color: var(--muted-2); font-size: 11px; --ic: 12px; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; flex: none; }
-.ac-h .xb:hover, .asec-h .xb:hover { color: var(--accent-ink); background: var(--accent-wash); border-color: var(--accent-line); }
+.ac-h .xb, .asec-h .xb, .mt-sec-h .xb { border: 1px solid transparent; background: none; cursor: pointer; color: var(--muted-2); font-size: 11px; --ic: 12px; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; flex: none; }
+.ac-h .xb:hover, .asec-h .xb:hover, .mt-sec-h .xb:hover { color: var(--accent-ink); background: var(--accent-wash); border-color: var(--accent-line); }
 .ac-b { padding: 3px; display: flex; flex-direction: column; gap: 1px; }
 .ac-empty { padding: 9px 7px; font-size: 11px; line-height: 1.5; color: var(--muted-2); }
 .cr { display: grid; grid-template-columns: 22px minmax(0, 1fr) minmax(74px, auto); gap: 7px; align-items: center; padding: 5px 6px; border-radius: 7px; min-width: 0; }
@@ -4237,9 +4798,13 @@ select.in-ctl { cursor: pointer; }
 .mn-mk { flex: none; width: 15px; text-align: center; font-size: 11px; color: var(--accent-ink); }
 /* the shared .agent-logo sizes the svg; this only reserves the slot */
 .mn-mk.agent-logo { width: 16px; height: 16px; }
+.mn-av { flex: none; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; font: 700 9.5px var(--font-ui); color: var(--bg-2); overflow: hidden; }
+.mn-av img { width: 18px; height: 18px; }
 .mn-b { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .mn-l { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mn-s2 { font-size: 10px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mn-s2.t-bad { color: var(--st-error); }
+.mn-s2.t-warn { color: var(--st-working); }
 
 /* ═══ the pull-request review stage (reviewui.ts): the working-set viewer's rail and stream, a
    head and a bar above them, and the pending review pinned to the foot. docs/review.md */
@@ -4387,6 +4952,7 @@ button.rv-chip { cursor: pointer; }
 .ic { --icz: var(--ic, max(13px, 1.2em)); width: var(--icz); height: var(--icz); flex: none; vertical-align: calc(.32em - var(--icz) / 2); margin-right: 0.4em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .ic.solo { margin-right: 0; }
 .ic.solid { fill: currentColor; }
+.ic.mark { fill: currentColor; stroke: none; } /* a bundled brand mark: filled shapes, never stroked (./maintlogos) */
 .ic.key { --ic: 11px; margin: 0; stroke-width: 2.4; }
 kbd { display: inline-flex; align-items: center; justify-content: center; gap: 1px; vertical-align: middle; }
 .mn-mk .ic { --ic: 14px; margin: 0; color: var(--muted); }

@@ -48,10 +48,11 @@ import {
   setCmpBase, shelveSessionAsked, closeSessionAsked, tickRevive,
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setCopyChord, setCloseAskIdle,
   setPaneLow, syncPanePriority, setQuitKills, syncQuitKills, setPaneKill, syncPaneKill, setClosePreview,
-  openDevtools, proposeStack, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
+  openDevtools, onProposeStep, openTeamFile, proposeDeploy, proposeDeploys, stopDeploys, stopProposal, proposeMaint, proposeStack, saveMaintSetup, maintSwitchOff, hideMaintPromo, setProjectMaint, setMaintGlobal, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
   toggleInsp, toggleProjGroup, toggleRail,
-  onLimitHit, syncShownAccount,
+  onLimitHit, syncShownAccount, launchTogether,
   saveClaudeAccts, listClaudeTokens, checkClaudeAcct, addClaudeToken, setupClaudeToken, removeClaudeAcct,
+  listMaintTokens, addMaintToken, checkMaintToken, removeMaintToken,
 } from "./actions";
 import { playSound, setSoundLogger } from "./chime";
 import { endBg, foldPages, liveServers } from "./servers";
@@ -67,7 +68,7 @@ import {
   noteGitCommand, openPlainTerminal, openRunGroup, openShellFor, pollIo, refreshGitViews,
   refreshPaneCaps, refreshSessionStats, renderHeader, requestLaunch, rerunRunGroup, runGit, tickAutoFetch,
   scheduleDismiss, setActive, setPanesOnClose, setPanesRenderAll, shelveSession,
-  syncStageButtons, toggleRunGroup,
+  syncStageButtons, toggleRunGroup, prefillFresh,
 } from "./panes";
 import {
   maybeRunOnStop, setTaskRunCloseSession, setTaskRunLaunchTask, setTaskRunSetActive,
@@ -108,13 +109,19 @@ import { changelogOpen, closeChangelog, initChangelog, openChangelog, versionUnr
 import { initCompositorReset, resetCompositor } from "./compositorresetui";
 import { initTour, setTourHost, startChapter, tourTick } from "./tourui";
 import {
-  closeDashboard, dashBranchSwitched, dashEscape, dashKey, dashLaunchHint, openDashboard,
-  refreshDashWorkset, releaseClaimFor, reloadDashGh, renderDash, renderDashHeader,
+  closeDashboard, dashBranchSwitched, dashEscape, dashKey, dashLaunchHint, dashPlace, dashToday, openDashboard,
+  openDashboardAt, openDashboardMaint, refreshDashWorkset, releaseClaimFor, reloadDashGh, renderDash, renderDashHeader,
   setDashHost, wireDashboard,
 } from "./dashboard";
 import {
-  closeFleet, openFleet, renderFleet, renderFleetHeader, setFleetHost, wireFleet,
+  closeFleet, fleetEscape, fleetPlace, fleetPlaceLive, maintOnBoot, openFleet, openFleetAt, renderFleet, renderFleetHeader,
+  setFleetHost, showFleetMaint, wireFleet,
 } from "./fleetui";
+import { MAINT_SUBS, tabName, type MaintSub } from "./maintview";
+import { setMaintRender } from "./maintscan";
+import { closeMaintPop, maintPopOpen, renderMaintBadge, setMaintPopHost, wireMaintPop } from "./maintpop";
+import { closeMaintGuide, maintGuideOpen } from "./maintui";
+import { closeMaintSetup, maintSetupOpen, openMaintSetup, setMaintSetupHost } from "./maintsetupui";
 import {
   closePrReview, closeReviewRow, openPrLink, openPrReview, prReviewEscape, renderReviewHeader, setReviewHost, wireReview,
 } from "./reviewui";
@@ -141,8 +148,8 @@ import {
 } from "./state";
 import { driftRepair } from "./gitwatch";
 import { activeBind, comboMatches, comboText, digitOf, matchAction, type KeyAction } from "./keys";
-import { emptyNav, navTip, peek, step, visit, type Loc, type NavDir } from "./nav";
-import { orderedSessions, syncAttn } from "./grouping";
+import { emptyNav, navTip, peek, step, visit, type Loc, type NavDir, type Place } from "./nav";
+import { groupKey, orderedSessions, stageMembers, syncAttn } from "./grouping";
 import { flushIo, flushUsageDetail } from "./usage";
 import { openReview, refreshReview, setReviewReload } from "./syncreview";
 import {
@@ -252,10 +259,11 @@ setProjMenuHost({
   setShareMode: setProjectShareMode, openProjectSettings,
 });
 setProjSetHost({
-  setAgent: setProjectAgent, setPerm: setProjectPerm, setFetch: setProjectFetch, setTools: setProjectTools, setGh: setProjectGhAccount,
+  setAgent: setProjectAgent, setPerm: setProjectPerm, setFetch: setProjectFetch, setTools: setProjectTools, setMaint: setProjectMaint, setGh: setProjectGhAccount,
   setShare: setProjectShareMode, moveLog: moveWorkLogToServer, refreshGh: refreshGhAccounts,
   hasDigest: (root) => invoke<boolean>("has_digest", { root }).catch(() => false),
   setupStack: (root) => void proposeStack(root), openStackFile: (root) => void openFileOrRead(`${root}/.episko/episko.toml`),
+  openTeamFile: (root) => void openTeamFile(root), setupDeploy: proposeDeploy, setupMaint: proposeMaint, stopPropose: stopProposal,
   trust: (root) => void askTrust(root, basename(root), "just", renderProjSettings),
 });
 // ./signoff must not import ./panes: that would close a cycle through ./footer.
@@ -276,6 +284,7 @@ setMirrorRenderAll(renderAll);
 setSettingsHost({
   setSort, setEngine, bumpFont, applyFontSize,
   setWtGroup, setPermMode, setDefaultAgent, setPeekPrefs, setTitlePrefs, setSoundPrefs, setKeyPrefs, setAttnPrefs, setAutoFetchPrefs, setAgentTools, setSpawnPrefs,
+  setMaintOn: setMaintGlobal, openMaintSetup,
   setRevivePrefs,
   startTour: startChapter,
   setFootSeg, setFx,
@@ -298,6 +307,7 @@ setSettingsHost({
   // One dialog at a time at this depth: the project's panel replaces Settings rather than stacking on it.
   openProjectSettings: (k) => { closeSettings(); openProjectSettings(k); },
   saveClaudeAccts, listClaudeTokens, checkClaudeAcct, addClaudeToken, setupClaudeToken, removeClaudeAcct,
+  listMaintTokens, addMaintToken, checkMaintToken, removeMaintToken,
 });
 setTourHost({
   pasteToActive: (text) => {
@@ -313,6 +323,7 @@ setTourHost({
     const app = $("app");
     if (need === "rail" && app.classList.contains("rail-mini")) toggleRail();
     if (need === "inspector" && app.classList.contains("insp-off")) toggleInsp();
+    if (need === "today") dashToday();
   },
   renderAll,
 });
@@ -338,6 +349,12 @@ setDashHost({
   openReview: (project, root, number) => { openPrReview(project, root, number); },
   saveTrunk: (repoDir, ref) => { setCmpBase(repoDir, ref); },
   setGhAccount: (root, login) => { setProjectGhAccount(root, login); },
+  openFleetMaint: (sub, root) => { showFleetMaint(sub, root); openFleet(); },
+  proposeDeploy: (root) => { void proposeDeploy(root); },
+  proposeMaint: (root) => { void proposeMaint(root); },
+  stopPropose: (root) => { stopProposal(root); },
+  openConfig: (root) => { void openTeamFile(root); },
+  openSettings: openSettingsOn,
   openHistory: () => { void openHistory(true); },
   openFolder: (dir) => { void openProjectFolder(dir); },
   copyPath: (dir) => { void copyPath(dir); },
@@ -356,8 +373,36 @@ setFleetHost({
   setActive, closeSession: closeSessionAsked, openDashboard, renderAll, openFleetAgent: () => { void openFleetAgent(); },
   openUsage, openHistory: () => { void openHistory(true); },
   refreshUsage: () => { void refreshTokens().then(renderAll); },
+  // Typed, never sent: the two places Episko presses Enter stay two (CLAUDE.md).
+  prefill: (project, path, text) => {
+    void launch(project, path, { colorKey: path }).then((sid) => {
+      if (typeof sid !== "string") return; // a failed launch already toasted
+      prefillFresh(sid, text);
+      toast("Started and prefilled. Read it, then press Enter");
+    });
+  },
+  session: (label, rows, notes) => launchTogether(label, rows, notes),
+  terminal: (project, path, cmd) => { void handToTerminal(project, path, cmd, { colorKey: path }); },
+  openSettings: openSettingsOn,
+  pickAccount: (at, root, then) => openGhPicker(at, root, then),
+  findDeploys: (roots) => { if (roots) proposeDeploys(roots); else stopDeploys(); },
 });
 wireFleet();
+setMaintRender(renderAll); // coalesced: a sweep's answers land in bursts
+// The header's Maintenance chip: a project's tab, or the board itself, which every exit already knows.
+setMaintPopHost({
+  openProject: (name, root, sub, board) => openDashboardMaint(name, root, sub, board),
+  openBoard: () => { showFleetMaint("overview"); if (!fleetMirror()) openFleet(); },
+  closeMenus: () => closeFootMenus(),
+  openSetup: () => { closeMaintPop(); openMaintSetup(); },
+  hidePromo: hideMaintPromo,
+});
+wireMaintPop();
+// Switched on, the board is where it lands: looking at it is the first ask (docs/maintenance.md).
+setMaintSetupHost({
+  save: saveMaintSetup, off: maintSwitchOff,
+  after: () => { showFleetMaint("overview"); if (!fleetMirror()) openFleet(); },
+});
 // The review stage's host: the same one-object seam, so ./reviewui imports neither main.ts nor ./panes.
 setPrLinkOpener((url, s) => openPrLink(url, s ? { project: s.project, root: s.colorKey } : undefined));
 setReviewHost({
@@ -439,7 +484,7 @@ function renderAllNow() {
   syncAttn(); // first, before anything paints: the one place attnAt is stamped
   if (!navHeld()) nav = visit(nav, here()); // the one place history records; a back/forward step already moved its cursor
   renderNav();
-  renderSidebar(); renderMini(); renderFoot(); renderAttn(); renderTelemetry(); renderSync(); renderServers(); syncStageButtons();
+  renderSidebar(); renderMini(); renderFoot(); renderAttn(); renderTelemetry(); renderSync(); renderMaintBadge(); renderServers(); syncStageButtons();
   refreshPaneCaps(); // panes sit outside the sweep; no-op unless a group is tiled
   // A mirror owns the stage while activeId is null: paint it, not the "no session" state.
   if (fleetMirror()) {
@@ -460,6 +505,7 @@ function renderAllNow() {
   }
   renderCallSheet(); // no-op when closed; guarded inside against reassigning a selection
   renderQuestions(); // likewise
+  renderProjSettings(); // likewise: its rows carry a proposal while one is out
   updateTray();
   reconcileCaf(); // agent-aware mode follows the fleet's phases; no-op otherwise
   tourTick(); // last: it re-measures the anchor the renderers above just replaced
@@ -474,7 +520,11 @@ function here(): Loc | null {
     const group = stageGroup && !sessions.has(stageGroup) ? stageGroup : undefined; // a run group, not a split
     return group ? { kind: "session", id: activeId, group } : { kind: "session", id: activeId };
   }
-  return mirror ? { ...mirror } : null;
+  if (!mirror) return null;
+  // The tab a screen is on rides on the entry, never on `mirror` (docs/maintenance.md).
+  if (mirror.kind === "fleet") return { kind: "fleet", at: fleetPlace() };
+  if (mirror.kind === "dash") return { ...mirror, at: dashPlace() };
+  return { ...mirror };
 }
 // The sources ./grouping's allProjects lists a project from, plus the open reviews that keep one on
 // the rail, so every header the sidebar draws is alive.
@@ -484,25 +534,35 @@ const knownRoot = (root: string) => FAVORITES.some((f) => f.path === root)
   || openReviews.some((r) => r.root === root);
 function navAlive(l: Loc): boolean {
   switch (l.kind) {
-    case "session": return l.group ? [...sessions.values()].some((s) => s.run?.groupId === l.group) : sessions.has(l.id);
+    case "session": return l.group ? [...sessions.values()].some((s) => groupKey(s) === l.group) : sessions.has(l.id);
     case "ext": return externals.some((e) => e.pid === l.pid);
     case "past": return dormants.some((d) => d.id === l.id);
-    case "fleet": return true;
+    case "fleet": return fleetPlaceLive(l.at);
     case "dash": case "review": return knownRoot(l.root);
   }
+}
+// A place as its tab strip spells it; Today and an absent place say nothing.
+function placeName(at?: Place): string {
+  if (at?.tab === "activity") return "Activity";
+  if (at?.tab !== "maint") return "";
+  const sub = at.sub && at.sub !== "overview" && MAINT_SUBS.includes(at.sub as MaintSub) ? ` › ${tabName(at.sub as MaintSub)}` : "";
+  return `Maintenance${sub}${at.only ? ` · ${basename(at.only)}` : ""}`;
 }
 function navName(l: Loc): string {
   const cap = (t: string) => (t.length > 48 ? `${t.slice(0, 47)}…` : t);
   switch (l.kind) {
     case "session": {
+      const tiles = l.group ? stageMembers(l.group) : [];
+      if (tiles[0]?.group) return cap(`${tiles[0].group.label} · ${tiles.length} pane${tiles.length === 1 ? "" : "s"}`);
       const s = sessions.get(l.id);
       const t = s && !l.group ? (s.kind === "task" ? s.run?.label : s.title) : "";
       return s ? cap(t ? `${s.project}: ${t}` : s.project) : "";
     }
     case "ext": return cap(externals.find((e) => e.pid === l.pid)?.name ?? "");
     case "past": { const d = dormants.find((x) => x.id === l.id); return d ? cap(d.title ? `${d.project}: ${d.title}` : d.project) : ""; }
-    case "fleet": return "";
-    case "dash": case "review": return l.name;
+    case "fleet": return placeName(l.at);
+    case "dash": { const p = placeName(l.at); return p ? `${l.name} · ${p}` : l.name; }
+    case "review": return l.name;
   }
 }
 // Every location reopens through the verb a click on it would use; none touches the stage itself.
@@ -511,8 +571,8 @@ function openLoc(l: Loc) {
     case "session": if (l.group) openRunGroup(l.group); else setActive(l.id); break;
     case "ext": { const e = externals.find((x) => x.pid === l.pid); if (e) openExternal(e.session_id); break; }
     case "past": openDormant(l.id); break;
-    case "dash": openDashboard(l.name, l.root); break;
-    case "fleet": openFleet(); break;
+    case "dash": openDashboardAt(l.name, l.root, l.at); break;
+    case "fleet": openFleetAt(l.at); break;
     case "review": openPrReview(l.name, l.root, l.number); break;
   }
 }
@@ -747,6 +807,7 @@ listen<ProviderEvent>("agent-event", (e) => {
 });
 listen<Parameters<typeof onMcpCall>[0]>("mcp-call", (e) => void onMcpCall(e.payload));
 listen<PaneEndedEv>("pane-ended", (e) => paneEnded(e.payload));
+listen<Parameters<typeof onProposeStep>[0]>("propose-step", (e) => onProposeStep(e.payload));
 listen<string>("tray-select", (e) => { const id = e.payload; if (sessions.has(id)) setActive(id); });
 // Blocking permission request: Claude waits until resolve_permission answers.
 listen<{ id: string; data: any }>("permission", (e) => {
@@ -779,6 +840,8 @@ document.addEventListener("click", (e) => {
   if (!t.closest("#attnPop, #attnBadge")) closeAttnPop();
   // Answering a ✕'s confirm is not leaving: the open tree stays for the next kill.
   if (!t.closest("#svrPop, #svrBadge, #cfmDlg, #cfmScrim")) closeServersPop();
+  if (!t.closest("#mtPop, #mtBadge, #mtGuide")) closeMaintPop(); // the chip's guide opens over it
+  if (!t.closest("#mtGuide, [data-mthelp]")) closeMaintGuide();
   if (!t.closest("#shortPop, #fShortSeg")) closeShortPop();
   // Every anchor that opens this popover must be listed, or its own click closes it again.
   if (!t.closest("#bPop, [data-wtpick], [data-dashbrtrunk], [data-dashswitch], [data-brswitch]")) closeBranchPop(false);
@@ -929,7 +992,7 @@ $("btnClose").addEventListener("click", () => {
   if (activeId) void closeSessionAsked(activeId);
 });
 
-$("scrim").addEventListener("click", () => { closePalette(); closeWt(); closeDiff(); closeExplorer(); closeGraph(); closeSettings(); closeUsage(); closeRunPicker(); closeInputPrompt(); closeTaskManager(); closeHistory(); closeChangelog(); closeCallSheet(); closeQuestions(); closeMdReader(); closeProjectSettings(); closeHandoff(); });
+$("scrim").addEventListener("click", () => { closePalette(); closeWt(); closeDiff(); closeExplorer(); closeGraph(); closeSettings(); closeUsage(); closeRunPicker(); closeInputPrompt(); closeTaskManager(); closeHistory(); closeChangelog(); closeCallSheet(); closeQuestions(); closeMdReader(); closeProjectSettings(); closeHandoff(); closeMaintSetup(); });
 // The verb behind each bindable action; the chords live in keyPrefs (./keys). One entry
 // per KeyAction, so an action without a body is a compile error, not a dead shortcut.
 const KEY_ACTIONS_RUN: Record<KeyAction, (e: KeyboardEvent) => void> = {
@@ -963,8 +1026,13 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && e.defaultPrevented) return;
   // First: the reader opens over whichever dialog held the link (⌘P, the call sheet).
   if (e.key === "Escape" && mdReaderOpen()) { e.preventDefault(); closeMdReader(); }
+  // A popover over the stage goes before the stage does: Esc on the fleet would otherwise leave it.
+  // The guide first, since the chip's opens over the chip's popover.
+  else if (e.key === "Escape" && maintGuideOpen()) { e.preventDefault(); closeMaintGuide(); }
+  else if (e.key === "Escape" && maintPopOpen()) { e.preventDefault(); closeMaintPop(); }
   else if (e.key === "Escape" && histOpen()) { e.preventDefault(); closeHistory(); }
   else if (e.key === "Escape" && handoffOpen()) { e.preventDefault(); closeHandoff(); }
+  else if (e.key === "Escape" && maintSetupOpen()) { e.preventDefault(); closeMaintSetup(); }
   else if (e.key === "Escape" && ctxMenuOpen()) { e.preventDefault(); closeColorPop(); closeCtxMenu(); }
   else if (e.key === "Escape" && explorerOpen) { e.preventDefault(); closeExplorer(); }
   else if (e.key === "Escape" && diffOpen) { e.preventDefault(); closeDiff(); }
@@ -977,7 +1045,8 @@ window.addEventListener("keydown", (e) => {
   else if (e.key === "Escape" && usageOpen()) { e.preventDefault(); closeUsage(); }
   else if (e.key === "Escape" && changelogOpen()) { e.preventDefault(); closeChangelog(); }
   else if (e.key === "Escape" && $("mgrDlg").classList.contains("show")) { e.preventDefault(); if (mgrEdit) { setMgrEdit(null); renderMgr(); } else closeTaskManager(); }
-  else if (e.key === "Escape" && fleetMirror()) { e.preventDefault(); closeFleet(); renderAll(); }
+  // fleetEscape, not closeFleet: a Maintenance tab narrowed to one project widens first.
+  else if (e.key === "Escape" && fleetMirror()) { e.preventDefault(); fleetEscape(); renderAll(); }
   // prReviewEscape, not closePrReview: a comment being written goes first.
   else if (e.key === "Escape" && reviewMirror()) { e.preventDefault(); prReviewEscape(); renderAll(); }
   // dashEscape, not closeDashboard: an enlarge overlay may be up, as with graphEscape.
@@ -1148,7 +1217,7 @@ setInterval(() => { void pollServers(); }, 4000);
 // is only how soon after it returns an overdue rung is noticed.
 setInterval(tickRevive, 10_000);
 
-refreshExternals();
+const externalsIn = refreshExternals();
 setInterval(refreshExternals, 3000);
 
 // A fan-out's drift settles, and its fleet ends, with no hook to say so.
@@ -1158,7 +1227,8 @@ setInterval(() => { for (const s of sessions.values()) if (s.drift && !isExited(
 // reconcile the roster: an adopted id must not also come back as a dormant row (#47).
 // After the roster: an outcome heard just before the last quit removes the row it settles,
 // and an update's restart resumes the rows that were running when it was installed.
-void agentDiscovery.then(() => adoptOrphans()).finally(() => void loadDormants().then(() => settleDue()).then(() => resumeAfterUpdate()));
+const rosterIn = agentDiscovery.then(() => adoptOrphans()).finally(() => loadDormants().then(() => settleDue()));
+void rosterIn.then(() => resumeAfterUpdate());
 // A quit with live, quiet sessions would otherwise write no roster.
 window.addEventListener("beforeunload", flushRoster);
 
@@ -1195,3 +1265,5 @@ renderAll();
 // Nothing restored takes the stage, so this is where the app lands: every project, not a
 // card saying no sessions are running. Last, because it is the fallback for all of the above.
 if (!activeId && !mirror) takeStage("home");
+// Once every project source is in: a scan over the favourites alone would stamp the fleet checked.
+void Promise.allSettled([rosterIn, externalsIn]).then(() => maintOnBoot());

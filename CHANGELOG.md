@@ -12,6 +12,91 @@ somebody read.
 Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
++ *Check prod* only asks what a project's `[deploy]` table names, so the Servers tab now lists every
+  project that has none. *Find where these run* has Claude read each one's deploy scripts, compose
+  files and CI, two at a time and read-only, and you apply each answer yourself. *Check prod* also
+  picks up a `[deploy]` written since the last scan, and names any project that was never read.
++ *Check prod* now also keeps the preview image each address's page names (`og:image`). The Servers
+  tab draws one card per project with that image, or with the project's own icon on its colour when
+  the page names none. Clicking the picture opens the site.
++ Maintenance starts switched off and reads nothing until you say so. A *Set up Maintenance* chip in
+  the top bar opens one sheet: every project or only the ones you tick, and what it may ask, grouped by
+  where each question goes (this machine, your GitHub or GitLab account, public services, audit tools,
+  your servers). Its × hides the offer for good. *Settings › Maintenance* has the same switch and
+  sheet, and a project's own settings can switch it on or off for that project alone. Switched off,
+  the board, the dashboard's Maintenance tab and the top bar chip are gone.
+! A Dependabot alert whose fix is already in the project's lockfile no longer reads as open work.
+  GitHub closes an alert only when it scans the lockfile again, and never while the repository's
+  dependency graph is off; the Dependencies overlay and the Maintenance board now check the
+  lockfile themselves, set such an alert aside, and say which version is already installed.
++ A *Maintenance* view beside *Activity* on the all-projects screen, and *Today | Maintenance* tabs
+  on a project's dashboard, show what is rotting while nobody looks: CI and flaky jobs, security
+  advisories, dependencies and packages behind their newest major, releases and deployments, git,
+  production, and open work, read from whatever CI, update bot or forge the project uses. A check
+  Episko cannot read says why instead of looking healthy, and every fix prefills a brief for an
+  agent that you send yourself.
++ Production is checked only when you click: the deploy addresses, a server over SSH once you allow
+  it on this machine, when a domain's registration runs out, and new errors in Sentry with a token
+  saved in *Settings › Maintenance*. *Fix* on a new error hands the agent its stack trace.
++ *Settings › Maintenance* holds what this machine may ask: the sources it reads (switch one off and
+  it is never asked from here), whether every check may ask a public service such as OSV.dev or
+  endoflife.date, the servers *Check prod* may reach over SSH, where an allowed one can be taken
+  back, and the error tracker's tokens. None of it syncs. The ⚙ in the Maintenance view's heading
+  opens it.
++ Tick lines on Maintenance cards and *Brief N agents* starts one agent per line, tiled, each on a
+  fix branch of its own, or in the project folder for a line that changes nothing.
++ *Since last week* on the all-projects screen says what changed since the checks a week ago.
++ A Maintenance chip in the top bar shows the project you are looking at as seven dots, red or amber
+  where something needs you, or, on the all-projects screen, how many projects do. Click it for the
+  project's facets, what to do there and the worst projects elsewhere, each one click from its board.
+  The (i) in its heading explains each shape the chip takes and when.
++ A Maintenance check shows its progress: a bar with how many projects are done, what is being read
+  right now, and a spinner on each card's facet while it is read. *Since last week* holds still until
+  the check finishes instead of counting up project by project. Going from the all-projects view to a
+  project's Maintenance tab and back reads a project again only once its last check is ten minutes
+  old; the ⟳ beside *checked* always reads again.
++ Maintenance's *Coverage* sorts what it could not read by what closes the gap: a click, a login or
+  token, a switch on GitHub, a retry. Each group says what it means, each row says why under its
+  name, and each project is a chip with its icon that does the row's fix for it: click it to check
+  that project, open its settings page or pick the GitHub account it reads as. *Check all* asks a
+  public service for every project at once, and a fix that is a command opens in a terminal with it
+  typed in, for you to press Enter. After a check, the row stays where it was and each project's chip
+  says what came back, such as *node 18 EOL* or *nothing found*; click it for the board that shows it.
+  A board that appears above while you read no longer pushes the page down.
++ A project's Maintenance *Overview* is laid out like its tabs: *To do* and *Runs on* side by side
+  with *Coverage* across both, each card with its icon and its red and amber counted on its head.
+  *Coverage* there groups what could not be read the way a tab's does, with the same fixes, and
+  names every source that read cleanly on one line instead of a row each.
++ Maintenance's *Advisories and findings* are grouped by severity. Critical and high open on their
+  first five rows, medium and low start folded, and each group's head names the projects it hits.
+  Each row has its own *Patch* for that advisory alone, and *Patch all* briefs one agent per project
+  on every advisory there.
++ Every Maintenance card has an (i) that says what it shows, what it reads, how to read its colours
+  and what you can do there. A card with something red or amber in it counts those in its head and
+  wears the colour down its edge, an empty one says *none open* in one line, and each tab says what
+  it answers under its bar.
++ Back and forward, the mouse's side buttons included, step through those tabs as a browser's do:
+  *Activity* and *Maintenance*, a Maintenance tab and the project it is narrowed to, and a
+  dashboard's *Today* and *Maintenance*.
+~ Pull request checks and update-bot checks read GitHub's states through one vocabulary. In the
+  review pane a check GitHub marked *stale* now counts as failed (it showed as neutral); on the
+  Dependencies card a required status that has not reported yet counts as running (it counted as
+  failed).
+~ A check state Episko does not recognise, or a finished check with no conclusion, reads as still
+  running in both places, never as neutral or failed.
+~ The Dependencies card files pull requests from the bot logins `[maintenance] bots` names in
+  `.episko/episko.toml` (a self-hosted Renovate) as update-bot PRs, not as open work, and the
+  brief it sends an agent speaks of security advisories rather than naming Dependabot.
+~ Every tooltip in the app is drawn in Episko's own style, next to the control it explains, instead
+  of the system's plain box. Moving along a row of buttons shows the next one at once, and a click
+  puts it away until you move on.
+~ While an agent reads a project to propose settings (*Propose with an agent*, *Re-check…*,
+  *Describe tasks…*), the button that started it shows what it is doing: the files it has read and
+  the searches it has run, with a *Stop* that ends the read and writes nothing.
+! The usage heatmap and bar chart show one tooltip again, not two.
+! A proposal's review dialog lists each value on a line of its own with its reason in small print
+  underneath, in a wider dialog. A reason under a list of addresses used to collapse the whole list
+  into one paragraph of literal dashes.
 
 + Antigravity CLI panes show their phase, context and Gemini limits; an opt-in plugin
   (*Settings › Launching*) adds tool calls, files and questions.

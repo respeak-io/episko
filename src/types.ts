@@ -454,6 +454,7 @@ export interface Sess {
   splitOf?: string; // shells only: the session it was opened beside (⌘T); shares its stage and is never `activeId`
   spawnedBy?: string; // the session whose start_session started this one (./spawn, docs/mcp.md)
   spawnDepth?: number; // how many sessions above it started it; absent for one a person started
+  group?: { id: string; label: string; what: string; n: number }; // agent panes started together (a maintenance session): tiled like a run's steps, never persisted
   // copied at launch so the session stays self-describing if the catalogue changes
   capabilities: AgentCapability[];
   run?: { // task panes only

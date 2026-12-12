@@ -28,6 +28,15 @@
                sit left of the reactor ("wants you now"). -->
           <button class="tel-badge" id="telBadge" aria-label="Telemetry server down"><span class="tel-ic"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span><span id="telBadgeTxt">telemetry</span></button>
           <button class="tel-badge" id="syncBadge" aria-label="Sync server unreachable"><span class="tel-ic"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span><span>sync</span></button>
+          <!-- Always there, muted when nothing needs you: Maintenance is otherwise two clicks deep. It
+               speaks for the project on the stage, or for every project on the fleet (maintpop.ts). -->
+          <button class="mt-badge" id="mtBadge" aria-label="Maintenance" aria-haspopup="dialog"></button>
+          <!-- Until Maintenance is set up: an offer to, which × hides for good (maintpop.ts, docs/maintenance.md). -->
+          <span class="mt-promo" id="mtPromo" hidden>
+            <button class="mt-promo-go" id="mtPromoGo" aria-haspopup="dialog"
+              title="Maintenance: failing CI, advisories, outdated dependencies, releases and stale branches for every project. Click to choose what it reads."><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>Set up Maintenance<span class="mt-new">new</span></button>
+            <button class="mt-promo-x" id="mtPromoX" title="Hide this offer. Settings › Maintenance can still switch it on" aria-label="Hide the Maintenance offer"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+          </span>
           <button class="svr-badge" id="svrBadge" aria-label="Running servers"><span class="svr-ic"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.247 7.761a6 6 0 0 1 0 8.478"/><path d="M19.075 4.933a10 10 0 0 1 0 14.134"/><path d="M4.925 19.067a10 10 0 0 1 0-14.134"/><path d="M7.753 16.239a6 6 0 0 1 0-8.478"/><circle cx="12" cy="12" r="2"/></svg></span><span id="svrBadgeTxt"></span></button>
           <button class="attn-badge" id="attnBadge"><span class="bdot"></span><span id="attnBadgeTxt"></span></button>
           <div class="caf" id="caf">
@@ -118,6 +127,14 @@
           </div>
           <!-- The project dashboard: three columns, empty and hidden until ./dashboard fills them. -->
           <div class="dash-view" id="dashPane" hidden>
+            <!-- Static, like the composer: switching tabs hides the columns rather than rebuilding
+                 them, so a draft note and Landed's fit both survive a look at Maintenance. -->
+            <div class="bvtabs db-tabs" id="dashTabs" role="tablist" aria-label="Project dashboard">
+              <button class="bvtab on" type="button" role="tab" aria-selected="true" data-dashtab="today"
+                data-tip="What is running, what moved and what is next">Today</button>
+              <button class="bvtab" type="button" role="tab" aria-selected="false" data-dashtab="maint"
+                data-tip="What is rotting while nobody looks: CI, security, dependencies, releases, git">Maintenance<span class="n" id="dashMaintN"></span></button>
+            </div>
             <div class="dash db-cols">
               <div class="db-col db-col-a" id="dashHere"></div>
               <div class="db-col db-col-b" id="dashMoved"></div>
@@ -137,6 +154,7 @@
                 </form>
               </div>
             </div>
+            <div class="db-maint" id="dashMaint"></div>
             <div class="ovl" id="dashOverlay"></div>
             <!-- Both writes this pane can make to GitHub are public, so neither
                  happens without a sheet showing exactly what will be written. -->
@@ -488,6 +506,13 @@
       <div class="ps-wrap" id="projBody"></div>
     </div>
 
+    <!-- Switching Maintenance on (src/maintsetupui.ts): on the shared #scrim, below ./confirm. -->
+    <div class="cfm hand mts k-info" id="mtsDlg" role="dialog" aria-modal="true" aria-labelledby="mtsTitle">
+      <div class="cfm-head"><span class="cfm-ic" aria-hidden="true"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></span><b id="mtsTitle">Maintenance</b>
+        <button class="set-x" id="mtsClose" title="Close (Esc)" aria-label="Close"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <div class="cfm-body hand-body" id="mtsBody"></div>
+    </div>
+
     <!-- Handing a session to another machine (src/handoffui.ts): on the shared #scrim, below ./confirm. -->
     <div class="cfm hand k-info" id="handoffDlg" role="dialog" aria-modal="true" aria-labelledby="handTitle">
       <div class="cfm-head"><span class="cfm-ic" aria-hidden="true"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg></span><b id="handTitle">Send to…</b></div>
@@ -559,6 +584,9 @@
     <div class="menupop sopop" id="soPop"></div>
     <div class="menupop attnpop" id="attnPop"></div>
     <div class="menupop svrpop" id="svrPop"></div>
+    <div class="menupop mtpop" id="mtPop"></div>
+    <!-- A Maintenance card's or the header chip's (i): what it shows and how to read it (./maintui, ./maintguide) -->
+    <div class="menupop mtguide" id="mtGuide" role="dialog" aria-label="What this shows"></div>
     <div class="menupop usagepop" id="usagePop"></div>
     <div class="menupop costpop" id="costPop"></div>
     <div class="menupop iopop" id="ioPop"></div>

@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { homeDir } from "@tauri-apps/api/path";
 import { open } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { $, actToast, foldDashNext, holdNav, IS_MAC, toast } from "./dom";
+import { $, actToast, dashOnMaint, foldDashNext, holdNav, IS_MAC, toast } from "./dom";
 import { ask, askOpt } from "./confirm";
 import { closePlan, closePreviewOff, oneAtATime, planLines, PREVIEW_OPT_OUT, PREVIEW_OPT_OUT_MERGED } from "./closepreview";
 import type { PaneKill } from "./closeplan";
@@ -14,12 +14,17 @@ import { basename, nfcPath } from "./format";
 import { glyphIcon } from "./svgicons";
 import { probeIcon } from "./icons";
 import { applyScrollback, refit } from "./terminal";
-import { activeCwd, closeSession, launch, launchAccount, launchShell, prefillShell, shelveSession, tickAutoFetch } from "./panes";
+import { activeCwd, closeSession, launch, launchAccount, launchShell, prefillFresh, prefillShell, refreshGitViews, shelveSession, tickAutoFetch } from "./panes";
 import { closePeek, rearmRailHold, releaseRailHold, renderMini, renderSidebar } from "./sidebar";
 import { refreshAccess, renderSettings, settingsOpen } from "./settings";
 import { discoverTasks, waitForExit } from "./tasks";
 import { checkProposal, proposalText, stackSummary, type StackCfg, type StackProposal } from "./stack";
 import { checkRun, describePrompt, runSummaryText, taskCmd, type RunInfo } from "./runinfo";
+import {
+  checkDeploy, checkMaintCfg, deployPrompt, deployText, isEmptyDeploy, maintCfgLosses, maintCfgText, maintPrompt, narrowDeploy,
+  isEmptyMaintCfg, narrowMaintCfg, NO_FILE, type DeployCfg, type DeployProposal, type MaintCfgProposal,
+} from "./deploy";
+import { coverRows, SESSION_EXTERNAL, sessionDone, type SessionLaunch } from "./maint";
 import { queueRosterSave } from "./mirror";
 import { filedAfterFollow, sameCheckout } from "./gitwatch";
 import {
@@ -56,8 +61,11 @@ import {
   handoffs, setHandoffs,
   projPrefs, setProjPrefs, permissionModeFor,
   claudeAccts, setClaudeAccts, acctChecks, foundTokens, setFoundTokens,
+  maintTokens, setMaintTokens, maintTokenChecks, type MaintToken,
+  proposals, whereAnswering, whereQueued,
   type SortMode, type WtGroup,
 } from "./state";
+import { addStep, startProposing, stepOf, type ProposeKind } from "./proposing";
 import { addAcct, hitUntil, quotaHit, tokenFromLines, validLabel, type ClaudeAcct } from "./accounts";
 import { acctReading, applyAccountReadings, limitHits, loginAcct, rlAccts, saveAccts, showAccount, TOKEN_ID, tokenAccount } from "./rl";
 import { footPrefsJson, toggleFootSeg, type FootSeg } from "./footprefs";
@@ -65,7 +73,7 @@ import type { GhAccount, GhAccounts } from "./ghwork";
 import { ALL_FX_CLASSES, motionPrefsJson, rootFxClasses, toggleFx, type VisualFx } from "./motion";
 import { vitalsPrefsJson, type VitalsPrefs } from "./perf";
 import type { AutoFetchPrefs } from "./autofetch";
-import { withFetch, withPerm, withTools } from "./projprefs";
+import { withFetch, withMaint, withPerm, withTools } from "./projprefs";
 import type { OutlinePrefs } from "./outline";
 import {
   assignGroup, cleanGroupName, collapseAll, createGroup, deleteGroup, groupById,
@@ -88,6 +96,8 @@ import type { MdPrefs } from "./markdown";
 import type { SpawnPrefs } from "./spawn";
 import { projectIdOf, publishDigest, publishShare, serverHandoff, status as syncStatus } from "./synclink";
 import { onCaps, reduce, type HandoffEv, type HandoffRec } from "./handoff";
+import { forgetMaint, forgetTokenReads, maintInput, maintOf, maintPrefs, maintProjectList, scanProject, setMaintPrefs } from "./maintscan";
+import { applySetup, switchOff, type SetupChoice } from "./maintsetup";
 
 let renderAll: () => void = () => {};
 export function setActionsRenderAll(fn: typeof renderAll) { renderAll = fn; }
@@ -96,6 +106,35 @@ export function setActionsRenderAll(fn: typeof renderAll) { renderAll = fn; }
 // above this layer and owns the fetch, so it arrives as a hook rather than an import.
 let ghReload: (root: string) => void = () => {};
 export function setGhReload(fn: typeof ghReload) { ghReload = fn; }
+
+// One pane per row, tiled as one group, each prefilled and never sent: Enter stays the person's.
+// Roots run in parallel and one root's rows in turn, since git holds a repo's worktree lock.
+export async function launchTogether(label: string, rows: readonly SessionLaunch[], notes: readonly string[] = []): Promise<void> {
+  if (termEngine !== "embedded") { toast(SESSION_EXTERNAL); return; }
+  const id = crypto.randomUUID(), fails: string[] = [];
+  let started = 0;
+  const one = async (row: SessionLaunch, n: number) => {
+    const w = row.where;
+    try {
+      const dir = w.kind === "here" ? row.root : w.kind === "wt" ? w.path
+        : await invoke<string>("create_worktree", { repoDir: row.root, branch: w.branch, base: w.base || null });
+      const sid = await launch(row.project, dir, {
+        colorKey: row.root, worktree: dir === row.root ? null : row.branch, branch: row.branch ?? undefined,
+        group: { id, label, what: row.what, n },
+      });
+      if (typeof sid !== "string") { fails.push(`${row.project}: it did not start`); return; }
+      started++;
+      prefillFresh(sid, row.text);
+    } catch (e) { fails.push(`${row.project}: worktree: ${e}`); }
+  };
+  const byRoot = new Map<string, number[]>();
+  rows.forEach((r, n) => byRoot.set(r.root, [...(byRoot.get(r.root) ?? []), n]));
+  await Promise.all([...byRoot.values()].map(async (ns) => { for (const n of ns) await one(rows[n], n); }));
+  void refreshGitViews();
+  const said = sessionDone(started, rows.length, fails, notes);
+  // What failed or was left out names somewhere to go and look, so it outlives the plain toast's two seconds.
+  if (started < rows.length || notes.length) actToast(said); else toast(said);
+}
 
 export function openTerminalIn(project: string, dir: string) {
   if (termEngine !== "embedded") { invoke("open_terminal_here", { workdir: dir, engine: termEngine }).catch((e) => toast("terminal: " + e)); return; }
@@ -590,7 +629,8 @@ export function setProjectAgent(colorKey: string, id: string | null) {
 // Which account this project's `gh` calls run as; `null` follows gh's active account. It
 // must also forget what the previous identity answered: `gh_threads`, the day's activity
 // and the merged-PR evidence are cached per repo, hence `gh_invalidate` — and the
-// dependency reads are a cache of their own, which the same switch has to drop too.
+// dependency reads are a cache of their own, which the same switch has to drop too, as are
+// Maintenance's (maint.rs keys by account; ./maintscan does not, so it forgets the project).
 export function setProjectShareMode(colorKey: string, m: ShareMode, by?: string) {
   if (by !== undefined && shareModeOf(colorKey) === "off") return;
   if (by !== undefined && shareModeOf(colorKey) === m) return;
@@ -631,6 +671,8 @@ export function setProjectGhAccount(colorKey: string, login: string | null) {
   localStorage.setItem("cc-gh-account", JSON.stringify(ghAccountByProject));
   void invoke("gh_invalidate", { root: colorKey }).catch(() => {});
   void invoke("dep_invalidate", { root: colorKey }).catch(() => {});
+  void invoke("maint_invalidate", { root: colorKey }).catch(() => {});
+  forgetMaint(colorKey);
   toast(login
     ? `${basename(colorKey)} reads GitHub as ${login}`
     : `${basename(colorKey)} follows gh's active account`);
@@ -695,6 +737,38 @@ export function setProjectTools(colorKey: string, on: boolean | null) {
   renderAll();
 }
 
+// Maintenance's switch (docs/maintenance.md § Switching it on): this machine's answer and each
+// project's own, written together so the board, its tabs and the header chip agree on the next paint.
+function saveMaint(r: { prefs: typeof maintPrefs; proj: typeof projPrefs }) {
+  setProjPrefs(r.proj);
+  localStorage.setItem("cc-proj-prefs", JSON.stringify(projPrefs));
+  setMaintPrefs(r.prefs);
+  renderSettings();
+  renderAll();
+}
+export function saveMaintSetup(c: SetupChoice) {
+  saveMaint(applySetup(maintPrefs, projPrefs, maintProjectList(), c));
+  const n = maintProjectList().filter((p) => c.scope === "all" || c.projects.includes(p.root)).length;
+  toast(c.scope === "all" ? "Maintenance reads every project" : `Maintenance reads ${n} project${n === 1 ? "" : "s"}`);
+}
+export function maintSwitchOff() {
+  saveMaint(switchOff(maintPrefs, projPrefs));
+  toast("Maintenance is off. Nothing is read; Settings › Maintenance switches it back on");
+}
+/** Settings' switch: the global half only, so a project's own answer outlives it (as it does for tools). */
+export function setMaintGlobal(on: boolean) {
+  saveMaint({ prefs: { ...maintPrefs, on }, proj: projPrefs });
+}
+export function hideMaintPromo() {
+  setMaintPrefs({ ...maintPrefs, promoHidden: true });
+  toast("Hidden. Settings › Maintenance can switch it on whenever you like");
+}
+/** One project's own answer; `null` follows Settings again. */
+export function setProjectMaint(colorKey: string, on: boolean | null) {
+  saveMaint({ prefs: maintPrefs.on === null && on ? { ...maintPrefs, on: false } : maintPrefs, proj: withMaint(projPrefs, colorKey, on) });
+  if (on === null) return;
+  toast(on ? `Maintenance reads ${basename(colorKey)}` : `Maintenance skips ${basename(colorKey)}`);
+}
 export function setSort(m: SortMode, announce = true) {
   setSortMode(m);
   localStorage.setItem("cc-sort", m);
@@ -742,7 +816,7 @@ export function toggleRail() { $("app").classList.toggle("rail-mini"); }
 // The fleet has neither: CSS already hides that column, so flipping `insp-off` there
 // changes nothing on screen and only shows up on the session you go back to.
 export function toggleInsp() {
-  if (fleetMirror() || reviewMirror()) return;
+  if (fleetMirror() || reviewMirror() || (dashMirror() && dashOnMaint())) return;
   const app = $("app");
   if (dashMirror()) {
     const folded = foldDashNext();
@@ -885,32 +959,63 @@ export function applyHandoffCaps() {
 
 // ---------- the dev stack proposal ----------
 
-const proposing = new Set<string>();
+// One headless read per project, on screen while it runs (./proposing): the card or row that
+// started it draws its steps and a Stop. Cleared before the review dialog, which is no longer a read.
+async function watchProposal<T>(root: string, kind: ProposeKind, said: string, read: () => Promise<T>): Promise<T | null> {
+  if (proposals.has(root)) { toast("Already reading this project"); return null; }
+  proposals.set(root, startProposing(kind, Date.now()));
+  renderAll();
+  if (said) toast(said);
+  try {
+    return await read();
+  } finally {
+    proposals.delete(root);
+    renderAll();
+  }
+}
+
+/** deploy.rs's `propose-step`: one tool call of a read somebody is watching. */
+export function onProposeStep(ev: { dir: string; tool: string; input: unknown }) {
+  const p = proposals.get(ev.dir), st = p && stepOf(ev.tool, ev.input, ev.dir);
+  if (!p || !st) return;
+  proposals.set(ev.dir, addStep(p, st));
+  renderAll();
+}
+
+export function stopProposal(root: string) {
+  dequeueWhere(root);
+  void invoke<boolean>("stop_propose", { dir: root }).catch(() => false);
+}
+
+// deploy.rs's STOPPED: the person ended the read, so there is nothing to report but that.
+const proposeFailed = (what: string, e: unknown) => toast(String(e) === "stopped" ? "Stopped. Nothing was written" : `No ${what} proposal: ${e}`);
 
 // Headless and read-only, like the day summary: `propose_stack` runs `claude -p` in the project
 // with nothing but Read/Glob/Grep. Nothing is written until the dialog's Apply (docs/stack.md).
 export async function proposeStack(root: string): Promise<void> {
-  if (proposing.has(root)) { toast("Already reading this project"); return; }
-  proposing.add(root);
-  toast("Claude is reading the project to describe its tasks. This can take a minute or two");
   try {
-    const [cfg, before, found] = await Promise.all([
-      invoke<StackCfg>("stack_config", { dir: root }).catch(() => ({}) as StackCfg),
-      invoke<Record<string, RunInfo>>("run_infos", { dir: root }).catch(() => ({}) as Record<string, RunInfo>),
-      discoverTasks(root, root, true),
-    ]);
-    const real = found.filter((r) => !r.blocked);
-    const tasks = real.map((r) => ({ id: r.id, cmd: taskCmd(r), background: r.background }));
-    const p = await invoke<StackProposal>("propose_stack", { dir: root, prompt: describePrompt(cfg, tasks) });
+    const got = await watchProposal(root, "stack", "Claude is reading the project to describe its tasks. This can take a minute or two", async () => {
+      const [cfg, before, found] = await Promise.all([
+        invoke<StackCfg>("stack_config", { dir: root }).catch(() => ({}) as StackCfg),
+        invoke<Record<string, RunInfo>>("run_infos", { dir: root }).catch(() => ({}) as Record<string, RunInfo>),
+        discoverTasks(root, root, true),
+      ]);
+      const real = found.filter((r) => !r.blocked);
+      const tasks = real.map((r) => ({ id: r.id, cmd: taskCmd(r), background: r.background }));
+      const p = await invoke<StackProposal>("propose_stack", { dir: root, prompt: describePrompt(cfg, tasks) });
+      return { before, real, tasks, p };
+    });
+    if (!got) return;
+    const { before, real, tasks, p } = got;
     const checked = checkProposal(p, tasks);
     const run = checkRun(p.run ?? {}, real);
     checked.dropped.push(...run.dropped);
     if (!stackSummary(checked.stack) && !p.tasks.length && !Object.keys(run.run).length) {
-      await ask(proposalText(p, checked), { title: "Nothing to describe", kind: "info", okLabel: "OK", cancelLabel: "Close" });
+      await ask(proposalText(p, checked), { title: "Nothing to describe", kind: "info", wide: true, okLabel: "OK", cancelLabel: "Close" });
       return;
     }
     const text = [runSummaryText(run.run, before), proposalText(p, checked)].filter(Boolean).join("\n\n");
-    const ok = await ask(text, { title: `Tasks and dev stack of ${basename(root)}`, kind: "info", okLabel: "Apply", cancelLabel: "Discard" });
+    const ok = await ask(text, { title: `Tasks and dev stack of ${basename(root)}`, kind: "info", wide: true, okLabel: "Apply", cancelLabel: "Discard" });
     if (!ok) return;
     // Tasks first: `down` may name one of them, and a table pointing at nothing is worse than none.
     for (const t of p.tasks) {
@@ -920,9 +1025,7 @@ export async function proposeStack(root: string): Promise<void> {
     const n = Object.keys(run.run).length;
     toast(`Described ${n} task${n === 1 ? "" : "s"}${p.tasks.length ? ` and added ${p.tasks.length}` : ""}. Commit .episko/ to share it`);
   } catch (e) {
-    toast(`No dev stack proposal: ${e}`);
-  } finally {
-    proposing.delete(root);
+    proposeFailed("dev stack", e);
   }
 }
 
@@ -1001,6 +1104,55 @@ export async function removeClaudeAcct(label: string) {
   void listClaudeTokens();
 }
 
+// ---------- Maintenance's service tokens (docs/accounts.md): sealed in Rust, never read back here ----------
+
+/** Every kind and host a token is saved for. A failed listing keeps the last one. */
+export async function listMaintTokens(): Promise<MaintToken[]> {
+  const found = await invoke<MaintToken[]>("maint_tokens").catch(() => null);
+  if (found) setMaintTokens(found);
+  renderSettings();
+  return found ?? maintTokens ?? [];
+}
+
+/** One cheap read of the host's API root as the token: whether it is known, as whom, and which scopes it lacks. */
+export async function checkMaintToken(kind: string, host: string): Promise<void> {
+  const k = `${kind}@${host}`, was = maintTokenChecks[k];
+  maintTokenChecks[k] = { ok: was?.ok ?? false, who: was?.who ?? null, missing: was?.missing ?? [], error: null, at: was?.at ?? 0, busy: true };
+  renderSettings();
+  try {
+    const c = await invoke<{ ok: boolean; who: string | null; missing: string[]; error: string | null }>("maint_token_check", { kind, host });
+    maintTokenChecks[k] = { ok: c.ok, who: c.who, missing: c.missing, error: c.error, at: Date.now() };
+  } catch (e) {
+    maintTokenChecks[k] = { ok: false, who: null, missing: [], error: String(e), at: Date.now() };
+  }
+  renderSettings();
+}
+
+/** A pasted token: sealed under the slot Rust folds the host into, then listed and checked there. */
+export async function addMaintToken(kind: string, host: string, token: string): Promise<boolean> {
+  let slot: string;
+  try {
+    slot = await invoke<string>("maint_token_save", { kind, host, token });
+  } catch (e) {
+    toast(String(e));
+    return false;
+  }
+  forgetTokenReads(kind);
+  await listMaintTokens();
+  void checkMaintToken(kind, slot);
+  return true;
+}
+
+export async function removeMaintToken(kind: string, host: string): Promise<void> {
+  const ok = await ask(`Forget the token for ${host}?\n\nIt is deleted from this machine's keychain. Maintenance stops reading what it read with it until you save another.`,
+    { title: "Forget token", kind: "warning", okLabel: "Forget", cancelLabel: "Cancel" });
+  if (!ok) return;
+  await invoke("maint_token_forget", { kind, host }).catch((e) => toast(String(e)));
+  forgetTokenReads(kind);
+  delete maintTokenChecks[`${kind}@${host}`];
+  void listMaintTokens();
+}
+
 // A pane's text with xterm's soft wraps joined back; a hard wrap is ./accounts' to undo.
 function paneLines(s: Sess): string[] {
   const b = s.term?.buffer.active;
@@ -1068,5 +1220,130 @@ export async function resumeOnAccount(id: string, label: string) {
     await launch(project, workdir, { colorKey, worktree, branch, resume: resumeId, account: label });
   } finally {
     release();
+  }
+}
+
+// ---------- where it runs ----------
+
+// The repo root's file, not `root`'s: a subfolder project or a worktree shares its main checkout's.
+const teamFile = (root: string) => invoke<string>("episko_toml_path", { dir: root });
+
+/** Open the file `[deploy]` and `[maintenance]` are written to. */
+export async function openTeamFile(root: string): Promise<void> {
+  await openFileOrRead(await teamFile(root).catch(() => `${root}/.episko/episko.toml`));
+}
+
+// A new committable file is asked about once more: Apply answered for the table, not the file.
+async function writeTable(root: string, table: string, write: (create: boolean) => Promise<unknown>): Promise<boolean> {
+  try {
+    await write(false);
+    return true;
+  } catch (e) {
+    if (String(e) !== NO_FILE) throw e;
+  }
+  const file = await teamFile(root).catch(() => "");
+  const at = file ? basename(file.replace(/[\\/]\.episko[\\/]episko\.toml$/, "")) : basename(root);
+  const make = await ask(`${at} has no \`.episko/episko.toml\` yet. Create it to hold \`[${table}]\`? It is a new file to commit.`,
+    { title: "Create .episko/episko.toml", kind: "info", okLabel: "Create", cancelLabel: "Cancel" });
+  if (make) await write(true);
+  return make;
+}
+
+// The stack describer's agent with a narrower question, read-only and headless; nothing is
+// written until Apply, and nothing connects anywhere until a click (docs/maintenance.md).
+export async function proposeDeploy(root: string): Promise<void> {
+  if (whereAnswering.has(root)) { toast(`${basename(root)}: its proposal is waiting for your answer`); return; }
+  dequeueWhere(root); // asked here, so the fleet's queue must not read it a second time
+  try {
+    const got = await readDeploy(root, "Claude is reading the project to find where it runs. This can take a minute or two");
+    if (got) await answering(root, applyDeploy(root, got));
+  } catch (e) {
+    proposeFailed("deploy", e);
+  }
+}
+
+const dequeueWhere = (root: string) => { const i = whereQueued.indexOf(root); if (i >= 0) whereQueued.splice(i, 1); };
+// A read is done but its Apply is not: the project is held until the person answers.
+async function answering(root: string, apply: Promise<void>): Promise<void> {
+  whereAnswering.add(root);
+  renderAll();
+  try { await apply; } finally { whereAnswering.delete(root); renderAll(); }
+}
+
+type DeployRead = { current: DeployCfg | null; p: DeployProposal };
+const readDeploy = (root: string, said: string) => watchProposal(root, "deploy", said, async (): Promise<DeployRead> => {
+  const current = await invoke<unknown>("deploy_config", { dir: root }).then(narrowDeploy, () => null);
+  return { current, p: await invoke<DeployProposal>("propose_deploy", { dir: root, prompt: deployPrompt(current) }) };
+});
+
+async function applyDeploy(root: string, { current, p }: DeployRead): Promise<void> {
+  const checked = checkDeploy(p);
+  const text = deployText(p, checked, current);
+  if (isEmptyDeploy(checked.deploy)) {
+    await ask(text, { title: `Nowhere to point at in ${basename(root)}`, kind: "info", wide: true, okLabel: "OK", cancelLabel: "Close" });
+    return;
+  }
+  if (!await ask(text, { title: `Where ${basename(root)} runs`, kind: "info", wide: true, okLabel: "Apply", cancelLabel: "Discard" })) return;
+  const deploy = checked.deploy;
+  if (!await writeTable(root, "deploy", (create) => invoke("write_deploy", { dir: root, deploy, create }))) return;
+  toast(`${basename(root)}: [deploy] written. Commit .episko/ to share it`);
+  // Only a project Maintenance already read: the write dropped the detection and the old probe.
+  if (maintOf(root)) void scanProject(root, false);
+}
+
+// Several projects asked at once (the Servers tab's *Find where they run*): two reads at a time, each
+// answered in its own Apply, which confirm.ts queues and which never holds a read's place.
+const WHERE_AT_ONCE = 2;
+let whereLive = 0;
+export function proposeDeploys(roots: readonly string[]): void {
+  const fresh = roots.filter((r) => !whereQueued.includes(r) && !proposals.has(r) && !whereAnswering.has(r));
+  if (!fresh.length) return;
+  whereQueued.push(...fresh);
+  toast(`Claude reads ${fresh.length === 1 ? "1 project" : `${fresh.length} projects`}, two at a time, to find where each runs. Each answer asks before it writes`);
+  pumpWhere();
+  renderAll();
+}
+/** Stop: nothing queued starts, and every read of where a project runs ends without writing. */
+export function stopDeploys(): void {
+  whereQueued.length = 0;
+  for (const [r, p] of proposals) if (p.kind === "deploy") stopProposal(r);
+  renderAll();
+}
+function pumpWhere(): void {
+  while (whereLive < WHERE_AT_ONCE && whereQueued.length) {
+    const root = whereQueued.shift()!;
+    whereLive++;
+    void readDeploy(root, "").then(
+      (got) => { if (got) void answering(root, applyDeploy(root, got)).catch((e) => toast(`${basename(root)}: ${e}`)); },
+      (e) => { if (String(e) !== "stopped") toast(`${basename(root)}: no [deploy] proposal: ${e}`); },
+    ).finally(() => { whereLive--; pumpWhere(); renderAll(); });
+  }
+}
+
+// The same reader asked about `[maintenance]`'s keys, told what Maintenance could not settle on its
+// own; only those keys are written, and only after Apply (docs/maintenance.md).
+export async function proposeMaint(root: string): Promise<void> {
+  try {
+    const got = await watchProposal(root, "maint", "Claude is reading the project's branches, releases and scanners. This can take a minute or two", async () => {
+      const current = await invoke<unknown>("maint_setup", { dir: root }).then(narrowMaintCfg, () => null);
+      const inp = maintInput(root);
+      const asks = inp ? coverRows(inp).filter((r) => r.cfg).map((r) => `${r.label}: ${r.text}`) : [];
+      return { current, p: await invoke<MaintCfgProposal>("propose_maint", { dir: root, prompt: maintPrompt(current, asks) }) };
+    });
+    if (!got) return;
+    const { current, p } = got;
+    const checked = checkMaintCfg(p);
+    const text = maintCfgText(p, checked, current);
+    const maintenance = checked.maintenance;
+    if (isEmptyMaintCfg(maintenance) && !maintCfgLosses(current, maintenance).length) {
+      await ask(text, { title: "Nothing to set", kind: "info", wide: true, okLabel: "OK", cancelLabel: "Close" });
+      return;
+    }
+    if (!await ask(text, { title: `Maintenance settings of ${basename(root)}`, kind: "info", wide: true, okLabel: "Apply", cancelLabel: "Discard" })) return;
+    if (!await writeTable(root, "maintenance", (create) => invoke("write_maint", { dir: root, maintenance, create }))) return;
+    toast("[maintenance] written. Commit .episko/ to share it");
+    if (maintOf(root)) void scanProject(root, false);
+  } catch (e) {
+    proposeFailed("maintenance", e);
   }
 }

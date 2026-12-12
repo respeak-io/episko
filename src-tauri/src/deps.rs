@@ -3,11 +3,14 @@
 // verb this feeds is an agent someone dispatched. Rules in src/deps.ts; docs/dependencies.md.
 
 use std::collections::{BTreeMap, HashMap};
+use std::hash::Hash;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use crate::github::{classify, gh, who_for};
+use crate::github::{classify, who_for};
+use crate::maint::{gh_coverage, CiStatus, Cost, Coverage, Exec, SysExec};
+use crate::maint_ci::check_status;
 use crate::platform::{augmented_path, sys_command};
 
 const TTL: Duration = Duration::from_secs(120);
@@ -33,10 +36,13 @@ pub(crate) struct DepAlert {
     pub cvss: f64,
     pub epss: f64,
     pub range: String,
+    pub ranges: Vec<String>, // every range the advisory names for this package; `range` is the one GitHub matched
     pub patched: Option<String>,
     pub url: String,
     pub created_at: String,
     pub updated_at: String,
+    /// What the alert's own lockfile holds of the package, read when asked (`stamp_installed`).
+    pub installed: Option<Vec<String>>,
 }
 
 #[derive(serde::Serialize, Clone, Debug, PartialEq, Default)]
@@ -81,13 +87,137 @@ impl DepReport {
     }
 }
 
-struct Cached { at: Instant, report: DepReport }
-static CACHE: Mutex<Option<HashMap<String, Cached>>> = Mutex::new(None);
+// ---------- one read in flight per key ----------
+
+type Slot<T> = Arc<OnceLock<T>>;
+type Entries<K, T> = HashMap<K, (Instant, Slot<T>)>;
+
+/// One read in flight per key, for any read that is shared: a second reader of a key waits on the
+/// first's answer. An answer serves for `keep`, a forced read joins one younger than `force`, and
+/// a read still in flight past `stall` is stuck and no longer joined (docs/maintenance.md).
+pub(crate) struct Shared<K, T> {
+    entries: Mutex<Option<Entries<K, T>>>,
+    keep: Duration,
+    force: Duration,
+    stall: Duration,
+}
+
+impl<K: Eq + Hash, T: Clone> Shared<K, T> {
+    pub(crate) const fn new(keep: Duration, force: Duration, stall: Duration) -> Self {
+        Self { entries: Mutex::new(None), keep, force, stall }
+    }
+
+    /// The answer for `key`: a fresh one, the one in flight, or `fill`'s, which a failure is too.
+    pub(crate) fn get(&self, key: K, force: bool, fill: impl FnOnce() -> T) -> T {
+        let fresh = if force { self.force } else { self.keep };
+        let slot = {
+            let Ok(mut g) = self.entries.lock() else { return fill() };
+            let m = g.get_or_insert_with(HashMap::new);
+            match m.get(&key) {
+                Some((at, s)) if at.elapsed() < if s.get().is_none() { self.stall } else { fresh } => s.clone(),
+                _ => {
+                    // An entry past every window serves nobody, so a miss sweeps them out: keys may be per package.
+                    let (done, stall) = (self.keep.max(self.force), self.stall);
+                    m.retain(|_, (at, s)| at.elapsed() < if s.get().is_none() { stall } else { done });
+                    let s: Slot<T> = Arc::default();
+                    m.insert(key, (Instant::now(), s.clone()));
+                    s
+                }
+            }
+        };
+        slot.get_or_init(fill).clone()
+    }
+
+    /// Drops every key `gone` names; a reader already waiting on one still gets its answer.
+    pub(crate) fn forget(&self, gone: impl Fn(&K) -> bool) {
+        if let Ok(mut g) = self.entries.lock() {
+            if let Some(m) = g.as_mut() {
+                m.retain(|k, _| !gone(k));
+            }
+        }
+    }
+
+    /// Makes the entries `which` names `by` older, as time passing would.
+    #[cfg(test)]
+    pub(crate) fn age(&self, by: Duration, which: impl Fn(&K) -> bool) {
+        let mut g = self.entries.lock().unwrap();
+        for (k, (at, _)) in g.as_mut().into_iter().flatten() {
+            if which(k) {
+                *at = at.checked_sub(by).unwrap();
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn holds(&self, which: impl Fn(&K) -> bool) -> bool {
+        self.entries.lock().unwrap().as_ref().is_some_and(|m| m.keys().any(which))
+    }
+}
+
+// ---------- the shared reads ----------
+// Each half has its own cache, shared by `dep_report` and the Maintenance sources: a scan's two
+// bot sources ask for one `gh pr list` together, forced or not, and the second waits on the first.
+
+type Key = (String, String, String); // root, the repo as gh is told it, account
+type Dep<T> = Shared<Key, Result<T, String>>;
+
+/// How old an answer a forced read still takes as its own: a ⟳ scan's two bot sources start
+/// seconds apart behind its in-flight limit, and must still share one `gh pr list`.
+const FORCE_JOIN: Duration = Duration::from_secs(15);
+/// Past `gh`'s own deadline, a read still in flight is stuck, and is no longer joined.
+const STALLED: Duration = Duration::from_secs(crate::github::GH_SECS + 30);
+
+static ALERTS: Dep<(Vec<DepAlert>, bool)> = Shared::new(TTL, FORCE_JOIN, STALLED);
+static BOT_PRS: Dep<(Vec<DepPr>, bool)> = Shared::new(TTL, FORCE_JOIN, STALLED);
+
+fn forget<T: Clone>(cache: &Dep<T>, root: &str) {
+    cache.forget(|(r, _, _)| r == root);
+}
+
+fn key(root: &str, repo: Option<&str>, account: Option<&str>) -> Key {
+    (root.to_string(), repo.unwrap_or("").to_string(), account.unwrap_or("").to_string())
+}
+
+/// An answer that is not a JSON list is a failure, never an empty one: "" must not read as clean.
+fn json_list(json: String, what: &str) -> Result<String, String> {
+    match serde_json::from_str::<serde_json::Value>(&json) {
+        Ok(v) if v.is_array() => Ok(json),
+        _ => Err(format!("{what} answered something that is not the JSON list it promises")),
+    }
+}
+
+/// Whether the page came back full, counted on the raw rows: a row the parser drops still took a place.
+fn full_page(json: &str, cap: usize) -> bool {
+    serde_json::from_str::<serde_json::Value>(json).ok().and_then(|v| v.as_array().map(Vec::len)).unwrap_or(0) >= cap
+}
+
+const ALERT_CAP: usize = 100;
+
+/// The open Dependabot alerts and whether the page filled. `repo` names the repository; `None` lets
+/// `gh` substitute it from cwd.
+pub(crate) fn alerts_read(ex: &dyn Exec, root: &str, repo: Option<&str>, account: Option<&str>, force: bool) -> Result<(Vec<DepAlert>, bool), String> {
+    ALERTS.get(key(root, repo, account), force, || {
+        let path = format!("repos/{}/dependabot/alerts?state=open&per_page={ALERT_CAP}", repo.unwrap_or("{owner}/{repo}"));
+        let json = json_list(ex.gh(root, account, &["api", &path])?, "gh api")?;
+        Ok((parse_alerts(&json), full_page(&json, ALERT_CAP)))
+    })
+}
+
+/// Every open PR a bot in the table (or `extra`, from `[maintenance] bots`) opened, and whether the
+/// page filled, which makes every count a floor.
+pub(crate) fn bot_prs_read(ex: &dyn Exec, root: &str, repo: Option<&str>, account: Option<&str>, extra: &[String], force: bool) -> Result<(Vec<DepPr>, bool), String> {
+    BOT_PRS.get(key(root, repo, account), force, || {
+        let cap = PR_CAP.to_string();
+        let mut args = vec!["pr", "list", "--state", "open", "--limit", &cap, "--json", PR_FIELDS];
+        if let Some(r) = repo {
+            args.extend(["--repo", r]);
+        }
+        let json = json_list(ex.gh(root, account, &args)?, "gh pr list")?;
+        Ok((parse_bot_prs(&json, extra)?, full_page(&json, PR_CAP)))
+    })
+}
 
 // ---------- alerts ----------
-
-/// `gh api` substitutes `{owner}`/`{repo}` from the repo in cwd, so no slug is parsed here.
-const ALERTS_PATH: &str = "repos/{owner}/{repo}/dependabot/alerts?state=open&per_page=100";
 
 pub(crate) fn parse_alerts(json: &str) -> Vec<DepAlert> {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return vec![] };
@@ -132,6 +262,7 @@ pub(crate) fn parse_alerts(json: &str) -> Vec<DepAlert> {
                     .and_then(serde_json::Value::as_f64)
                     .unwrap_or(0.0),
                 range: s(vuln, "vulnerable_version_range"),
+                ranges: ranges_of(adv, &s(pkg, "name"), &s(vuln, "vulnerable_version_range")),
                 patched: vuln
                     .and_then(|x| x.get("first_patched_version"))
                     .and_then(|f| f.get("identifier"))
@@ -141,71 +272,118 @@ pub(crate) fn parse_alerts(json: &str) -> Vec<DepAlert> {
                 url: s(Some(o), "html_url"),
                 created_at: s(Some(o), "created_at"),
                 updated_at: s(Some(o), "updated_at"),
+                installed: None,
             })
         })
         .collect()
 }
 
-// ---------- the bots' pull requests ----------
+/// One package often has several vulnerable spans (`< 4.1.11` and a 5.0 beta), and a copy that left
+/// the matched one may sit in another, so the stale-alert verdict needs them all.
+fn ranges_of(adv: Option<&serde_json::Value>, name: &str, matched: &str) -> Vec<String> {
+    let all = adv.and_then(|a| a.get("vulnerabilities")).and_then(|v| v.as_array());
+    let mut out: Vec<String> = all.into_iter().flatten()
+        .filter(|v| v.pointer("/package/name").and_then(|n| n.as_str()) == Some(name))
+        .filter_map(|v| v.get("vulnerable_version_range").and_then(|r| r.as_str()).map(String::from))
+        .collect();
+    if !matched.is_empty() && !out.iter().any(|r| r == matched) {
+        out.push(matched.to_string());
+    }
+    out
+}
 
-const PR_FIELDS: &str = "number,title,url,author,labels,updatedAt,headRefName,isDraft,mergeable,mergeStateStatus,statusCheckRollup";
-
-/// `dependabot[bot]`, `app/renovate`, `renovate-bot` — one name per bot, "" for a human.
-pub(crate) fn bot_of(login: &str) -> String {
-    let l = login.to_lowercase();
-    let l = l.strip_suffix("[bot]").unwrap_or(&l);
-    let l = l.strip_prefix("app/").unwrap_or(l);
-    match l {
-        "dependabot" | "dependabot-preview" => "dependabot".into(),
-        "renovate" | "renovate-bot" => "renovate".into(),
-        _ => String::new(),
+/// Stamps each alert with its own lockfile's copies of the package, read now: the alert list is
+/// cached and only as new as GitHub's last scan, which with the dependency graph off is never.
+pub(crate) fn stamp_installed(root: &str, alerts: &mut [DepAlert]) {
+    let mut held: HashMap<String, Option<crate::lockfile::Parsed>> = HashMap::new();
+    for a in alerts.iter_mut() {
+        let lock = held.entry(a.manifest.clone()).or_insert_with(|| read_lock(root, &a.manifest));
+        a.installed = lock.as_ref().and_then(|p| copies_of(p, &a.pkg));
     }
 }
 
-/// A check run's `conclusion` where it has finished, its `status`/`state` where it has not.
-/// Both shapes appear in one array: `CheckRun` and the older `StatusContext`.
+/// Only a lockfile inside the project that parsed into something: an unknown format read nothing.
+fn read_lock(root: &str, file: &str) -> Option<crate::lockfile::Parsed> {
+    let rel = Path::new(file);
+    let inside = rel.components().all(|c| matches!(c, std::path::Component::Normal(_)));
+    let base = file.rsplit('/').next().unwrap_or(file);
+    if !inside || !crate::lockfile::LOCKFILES.contains(&base) {
+        return None;
+    }
+    let text = crate::maint::read_capped(&Path::new(root).join(rel), crate::maint_sec::LOCK_BYTES).ok()?;
+    let p = crate::lockfile::parse(file, &text).ok()?;
+    (!p.pkgs.is_empty() || p.gaps.is_empty()).then_some(p)
+}
+
+/// The registry copies' versions; none at all is `Some([])`, the package gone. `None` when a copy
+/// came from git, a tarball or a path, since its version proves nothing.
+fn copies_of(p: &crate::lockfile::Parsed, name: &str) -> Option<Vec<String>> {
+    let same = |q: &crate::lockfile::Pkg| crate::maint_sweep::same_name(q.ecosystem, &q.name, name);
+    if p.unpinned.iter().chain(&p.local).any(same) {
+        return None;
+    }
+    let mut v: Vec<String> = p.pkgs.iter().filter(|q| same(q)).map(|q| q.version.clone()).collect();
+    v.sort();
+    v.dedup();
+    Some(v)
+}
+
+// ---------- the bots' pull requests ----------
+
+const PR_FIELDS: &str = "number,title,url,author,labels,updatedAt,headRefName,isDraft,mergeable,mergeStateStatus,statusCheckRollup";
+const PR_CAP: usize = 60;
+/// Whose row a `[maintenance] bots` login joins: the docs call those logins self-hosted Renovate.
+const SELF_HOSTED: &str = "renovate";
+
+/// The bots-table row a login belongs to, or `None` for a person. `[bot]` and `app/` are how
+/// one App spells itself in REST and in `gh`, so they never decide.
+pub(crate) fn bot_of(login: &str, extra: &[String]) -> Option<&'static str> {
+    let norm = |l: &str| {
+        let l = l.trim().to_lowercase();
+        let l = l.strip_suffix("[bot]").unwrap_or(&l);
+        l.strip_prefix("app/").unwrap_or(l).to_string()
+    };
+    let me = norm(login);
+    if me.is_empty() {
+        return None;
+    }
+    if let Some(b) = crate::maint::bots().iter().find(|b| b.logins.iter().any(|l| norm(l) == me)) {
+        return Some(b.id.as_str());
+    }
+    extra.iter().any(|l| norm(l) == me).then_some(SELF_HOSTED)
+}
+
+/// A check run's `status` and `conclusion`, or a commit status's `state`: both shapes share one
+/// array and one vocabulary (`maint_ci::check_status`). Neutral passes, as GitHub's merge rule has it.
 fn roll_checks(v: Option<&serde_json::Value>) -> ChecksRollup {
     let mut r = ChecksRollup::default();
     let Some(arr) = v.and_then(|x| x.as_array()) else { return r };
     for c in arr {
         r.total += 1;
-        let status = c.get("status").and_then(|x| x.as_str()).unwrap_or("").to_uppercase();
-        let concl = c
-            .get("conclusion")
-            .and_then(|x| x.as_str())
-            .map(str::to_uppercase)
-            .filter(|s| !s.is_empty())
-            .or_else(|| c.get("state").and_then(|x| x.as_str()).map(str::to_uppercase))
-            .unwrap_or_default();
-        if status == "IN_PROGRESS" || status == "QUEUED" || status == "PENDING" || concl == "PENDING" {
-            r.pending += 1;
-        } else if concl == "SUCCESS" || concl == "NEUTRAL" {
-            r.passed += 1;
-        } else if concl == "SKIPPED" {
-            r.skipped += 1;
-        } else if concl.is_empty() {
-            r.pending += 1;
-        } else {
-            r.failed += 1;
+        let s = |k: &str| c.get(k).and_then(|x| x.as_str()).unwrap_or("");
+        let verdict = Some(s("conclusion")).filter(|x| !x.is_empty()).unwrap_or(s("state"));
+        match check_status(s("status"), verdict) {
+            CiStatus::Pass | CiStatus::Neutral => r.passed += 1,
+            CiStatus::Fail | CiStatus::Cancelled => r.failed += 1,
+            CiStatus::Skip => r.skipped += 1,
+            CiStatus::Running | CiStatus::Unknown => r.pending += 1,
         }
     }
     r
 }
 
-pub(crate) fn parse_bot_prs(json: &str) -> Vec<DepPr> {
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return vec![] };
-    let Some(arr) = v.as_array() else { return vec![] };
-    arr.iter()
+pub(crate) fn parse_bot_prs(json: &str, extra: &[String]) -> Result<Vec<DepPr>, String> {
+    let v: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("gh pr list: {e}"))?;
+    let arr = v.as_array().ok_or("gh pr list answered no list")?;
+    Ok(arr.iter()
         .filter_map(|o| {
             let author = o
                 .get("author")
                 .and_then(|a| a.get("login"))
                 .and_then(|x| x.as_str())
                 .unwrap_or("");
-            let bot = bot_of(author);
-            if bot.is_empty() {
-                return None; // a human's PR belongs on the Open work board, not here
-            }
+            // A human's PR belongs on the Open work board, not here.
+            let bot = bot_of(author, extra)?;
             let s = |k: &str| o.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
             Some(DepPr {
                 number: o.get("number")?.as_i64()?,
@@ -223,40 +401,31 @@ pub(crate) fn parse_bot_prs(json: &str) -> Vec<DepPr> {
                 mergeable: s("mergeable"),
                 merge_state: s("mergeStateStatus"),
                 checks: roll_checks(o.get("statusCheckRollup")),
-                bot,
+                bot: bot.to_string(),
             })
         })
-        .collect()
+        .collect())
 }
 
-/// Alerts and the bots' PRs, cached for TTL. Degrades to `available: false` plus a reason,
-/// like every other gh read; `force` is an explicit refresh, never a repaint.
+/// Alerts and the bots' PRs, each through its shared cache. Degrades to `available: false` plus a
+/// reason, like every other gh read; `force` is an explicit refresh, never a repaint.
 #[tauri::command]
 pub(crate) async fn dep_report(root: String, force: bool, account: Option<String>) -> DepReport {
     tauri::async_runtime::spawn_blocking(move || {
-        if !force {
-            if let Ok(guard) = CACHE.lock() {
-                if let Some(hit) = guard.as_ref().and_then(|m| m.get(&root)) {
-                    if hit.at.elapsed() < TTL {
-                        return hit.report.clone();
-                    }
-                }
-            }
-        }
         let acct = account.as_deref();
+        let ex = SysExec { cost: Cost::Forge };
+        let extra = crate::maint::read_config(&root).bots().to_vec();
         // Two processes and two round trips that need nothing from each other, as `gh_threads` does.
         let (alerts, prs) = std::thread::scope(|s| {
-            let a = s.spawn(|| gh(&root, acct, &["api", ALERTS_PATH]));
-            let p = s.spawn(|| {
-                gh(&root, acct, &["pr", "list", "--state", "open", "--limit", "60", "--json", PR_FIELDS])
-            });
+            let a = s.spawn(|| alerts_read(&ex, &root, None, acct, force));
+            let p = s.spawn(|| bot_prs_read(&ex, &root, None, acct, &extra, force));
             (
                 a.join().unwrap_or_else(|_| Err("gh api panicked".into())),
                 p.join().unwrap_or_else(|_| Err("gh pr list panicked".into())),
             )
         });
-        let bot_prs = prs.map(|j| parse_bot_prs(&j)).unwrap_or_default();
-        let report = match alerts {
+        let bot_prs = prs.map(|(p, _)| p).unwrap_or_default();
+        match alerts {
             // A PR list that answered is still a board: the alert half is the one that
             // needs a scope most people's gh has never been granted.
             Err(e) => DepReport {
@@ -266,44 +435,56 @@ pub(crate) async fn dep_report(root: String, force: bool, account: Option<String
                 prs: bot_prs,
                 enabled: false,
             },
-            Ok(json) => DepReport {
-                available: true,
-                reason: None,
-                alerts: parse_alerts(&json),
-                prs: bot_prs,
-                enabled: true,
-            },
-        };
-        if let Ok(mut guard) = CACHE.lock() {
-            guard.get_or_insert_with(HashMap::new)
-                .insert(root.clone(), Cached { at: Instant::now(), report: report.clone() });
+            Ok((mut alerts, _)) => {
+                stamp_installed(&root, &mut alerts);
+                DepReport { available: true, reason: None, alerts, prs: bot_prs, enabled: true }
+            }
         }
-        report
     })
     .await
     .unwrap_or_else(|e| DepReport::unavailable(format!("gh task failed: {e}")))
+}
+
+const SCOPE_FIX: &str = "gh auth refresh -h github.com -s security_events";
+
+fn needs_scope(e: &str) -> bool {
+    e.contains("security_events") || e.contains("admin:repo_hook") || e.contains("not authorized")
+}
+
+fn switched_off(e: &str) -> bool {
+    e.contains("dependabot alerts are disabled") || e.contains("advanced security")
 }
 
 /// The alerts endpoint fails in two ways nothing else does, and both read as "not found"
 /// unless they are named: a token without `security_events`, and a repo with the feature off.
 pub(crate) fn classify_deps(err: &str, who: Option<&str>) -> String {
     let e = err.to_lowercase();
-    if e.contains("security_events") || e.contains("admin:repo_hook") || e.contains("not authorized") {
-        return "gh's token cannot read security alerts — run `gh auth refresh -h github.com -s security_events`".into();
+    if needs_scope(&e) {
+        return format!("gh's token cannot read security alerts — run `{SCOPE_FIX}`");
     }
-    if e.contains("dependabot alerts are disabled") || e.contains("advanced security") {
+    if switched_off(&e) {
         return "Dependabot alerts are switched off for this repository".into();
     }
     classify(err, who)
 }
 
+/// `classify_deps` as a coverage: the scope is an access fix, the feature switched off is `off`,
+/// and both are named before `gh_coverage`, whose 403 rule would blame the account.
+pub(crate) fn coverage_of(err: &str, account: Option<&str>) -> Coverage {
+    let e = err.to_lowercase();
+    if needs_scope(&e) {
+        return Coverage::NoAccess { reason: "gh's token cannot read security alerts".into(), fix: Some(SCOPE_FIX.into()) };
+    }
+    if switched_off(&e) {
+        return Coverage::Off { reason: "Dependabot alerts are switched off for this repository".into() };
+    }
+    gh_coverage(err, account)
+}
+
 #[tauri::command]
 pub(crate) fn dep_invalidate(root: String) {
-    if let Ok(mut guard) = CACHE.lock() {
-        if let Some(m) = guard.as_mut() {
-            m.remove(&root);
-        }
-    }
+    forget(&ALERTS, &root);
+    forget(&BOT_PRS, &root);
 }
 
 // ---------- what the manifests declare ----------
@@ -627,7 +808,7 @@ pub(crate) async fn dep_tools(root: String) -> Vec<DepTool> {
     .unwrap_or_default()
 }
 
-fn on_path(bin: &str) -> bool {
+pub(crate) fn on_path(bin: &str) -> bool {
     let probe = if cfg!(windows) { "where" } else { "which" };
     sys_command(probe)
         .env("PATH", augmented_path())
@@ -666,13 +847,18 @@ pub(crate) fn run_capped(mut cmd: std::process::Command, secs: u64) -> Result<st
     match rx.recv_timeout(Duration::from_secs(secs)) {
         Ok(r) => r.map_err(|e| e.to_string()),
         Err(_) => {
-            #[cfg(not(windows))]
-            let _ = sys_command("kill").arg("-9").arg(pid.to_string()).status();
-            #[cfg(windows)]
-            let _ = sys_command("taskkill").args(["/F", "/T", "/PID", &pid.to_string()]).status();
+            kill_hard(pid);
             Err(format!("no answer after {secs}s — the registry may be unreachable"))
         }
     }
+}
+
+/// A child that overran its time or was stopped; Windows takes its tree with it.
+pub(crate) fn kill_hard(pid: u32) {
+    #[cfg(not(windows))]
+    let _ = sys_command("kill").arg("-9").arg(pid.to_string()).status();
+    #[cfg(windows)]
+    let _ = sys_command("taskkill").args(["/F", "/T", "/PID", &pid.to_string()]).status();
 }
 
 /// Run one package manager and read its answer. Explicit only: this resolves against a
@@ -869,6 +1055,49 @@ mod tests {
     }
 
     #[test]
+    fn an_alert_carries_every_range_its_advisory_names_for_its_package() {
+        let json = r#"[{"number":5,"dependency":{"package":{"ecosystem":"npm","name":"vitest"}},
+          "security_advisory":{"vulnerabilities":[
+            {"package":{"name":"@vitest/mocker"},"vulnerable_version_range":">= 2.1.0, < 4.1.11"},
+            {"package":{"name":"vitest"},"vulnerable_version_range":">= 2.1.0, < 4.1.11"},
+            {"package":{"name":"vitest"},"vulnerable_version_range":">= 5.0.0-beta.1, < 5.0.0-rc.2"}]},
+          "security_vulnerability":{"vulnerable_version_range":">= 2.1.0, < 4.1.11"}}]"#;
+        assert_eq!(parse_alerts(json)[0].ranges, [">= 2.1.0, < 4.1.11", ">= 5.0.0-beta.1, < 5.0.0-rc.2"]);
+        // A payload with no list still has the range GitHub matched.
+        let bare = r#"[{"number":1,"security_vulnerability":{"vulnerable_version_range":"< 2"}}]"#;
+        assert_eq!(parse_alerts(bare)[0].ranges, ["< 2"]);
+    }
+
+    fn alert_in(manifest: &str, pkg: &str) -> DepAlert {
+        DepAlert { manifest: manifest.into(), pkg: pkg.into(), ..DepAlert::default() }
+    }
+
+    #[test]
+    fn an_alert_is_stamped_with_what_its_own_lockfile_holds_now() {
+        let root = crate::testutil::scratch_dir();
+        let pnpm = crate::maint::exec::FakeExec::testdata("lock-pnpm-v9.yaml");
+        std::fs::write(root.join("pnpm-lock.yaml"), &pnpm).unwrap();
+        std::fs::create_dir_all(root.join("web")).unwrap();
+        std::fs::write(root.join("web/pnpm-lock.yaml"), pnpm.replace("lodash@4.17.20:", "lodash@https://example.com/lodash.tgz:")).unwrap();
+        let mut alerts = [
+            alert_in("pnpm-lock.yaml", "lodash"),
+            alert_in("pnpm-lock.yaml", "left-pad"),
+            alert_in("web/pnpm-lock.yaml", "lodash"),
+            alert_in("package.json", "lodash"),
+            alert_in("../pnpm-lock.yaml", "lodash"),
+            alert_in("gone/pnpm-lock.yaml", "lodash"),
+        ];
+        stamp_installed(&root.to_string_lossy(), &mut alerts);
+        let got: Vec<_> = alerts.iter().map(|a| a.installed.clone()).collect();
+        assert_eq!(got[0], Some(vec!["4.17.20".to_string()]));
+        assert_eq!(got[1], Some(vec![]), "read, and the package is not in it: gone, which is an answer");
+        assert_eq!(got[2], None, "a tarball copy's version proves nothing");
+        assert_eq!(got[3], None, "a manifest is no lockfile");
+        assert_eq!(got[4], None, "nothing outside the project is read");
+        assert_eq!(got[5], None, "a lockfile that is not there says nothing");
+    }
+
+    #[test]
     fn an_alert_with_no_fix_yet_says_so_rather_than_guessing() {
         let json = r#"[{"number":1,"security_vulnerability":{"vulnerable_version_range":"< 2",
           "first_patched_version":null},"security_advisory":{"severity":"low"}}]"#;
@@ -883,7 +1112,7 @@ mod tests {
            "statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"COMPLETED","conclusion":"FAILURE"},
              {"status":"IN_PROGRESS"},{"status":"COMPLETED","conclusion":"SKIPPED"}]},
           {"number":2,"author":{"login":"a-human"},"headRefName":"feat/x","title":"t","labels":[]}]"#;
-        let prs = parse_bot_prs(json);
+        let prs = parse_bot_prs(json, &[]).unwrap();
         assert_eq!(prs.len(), 1);
         assert_eq!(prs[0].bot, "dependabot");
         assert_eq!(prs[0].checks, ChecksRollup { total: 4, passed: 1, failed: 1, pending: 1, skipped: 1 });
@@ -957,9 +1186,119 @@ mod tests {
     }
 
     #[test]
-    fn tells_a_bot_from_a_person() {
-        assert_eq!(bot_of("dependabot[bot]"), "dependabot");
-        assert_eq!(bot_of("app/renovate"), "renovate");
-        assert_eq!(bot_of("FAbrahamDev"), "");
+    fn tells_a_bot_from_a_person_by_the_bots_table() {
+        let mine = vec!["acme-renovate".to_string()];
+        assert_eq!(bot_of("dependabot[bot]", &[]), Some("dependabot"));
+        assert_eq!(bot_of("renovate[bot]", &[]), Some("renovate"));
+        assert_eq!(bot_of("app/renovate", &[]), Some("renovate"));
+        assert_eq!(bot_of("acme-renovate[bot]", &mine), Some("renovate"), "a configured self-hosted login");
+        assert_eq!(bot_of("acme-renovate", &[]), None, "only when configured");
+        assert_eq!(bot_of("FAbrahamDev", &mine), None);
+        assert_eq!(bot_of("", &mine), None);
+        assert!(crate::maint::bots().iter().any(|b| b.id == SELF_HOSTED));
+        let json = r#"[{"number":3,"author":{"login":"app/acme-renovate"},"headRefName":"renovate/x"},
+                       {"number":4,"author":{"login":"a-human"}}]"#;
+        let prs = parse_bot_prs(json, &mine).unwrap();
+        assert_eq!(prs.iter().map(|p| (p.number, p.bot.as_str())).collect::<Vec<_>>(), [(3, "renovate")]);
+        assert!(parse_bot_prs("", &[]).is_err() && parse_bot_prs("{}", &[]).is_err(), "no list is no answer");
+    }
+
+    #[test]
+    fn an_alert_failure_is_a_coverage_with_its_fix() {
+        let Coverage::NoAccess { fix, .. } = coverage_of("HTTP 403: You are not authorized to perform this operation. Needs security_events", Some("me")) else { panic!() };
+        assert_eq!(fix.as_deref(), Some(SCOPE_FIX));
+        let off = coverage_of("HTTP 403: Dependabot alerts are disabled for this repository.", None);
+        assert!(matches!(off, Coverage::Off { .. }), "{off:?}");
+        assert!(matches!(coverage_of("HTTP 502: Bad Gateway", None), Coverage::Error { .. }));
+    }
+
+    #[test]
+    fn two_readers_of_one_key_share_one_call() {
+        use crate::maint::exec::FakeExec;
+        use std::sync::{Arc, Mutex};
+        let root = "/deps-test/shared";
+        for force in [false, true] {
+            let gate = Arc::new(Mutex::new(()));
+            let held = gate.lock().unwrap();
+            let ex = FakeExec::answering(Ok("[]")).gated(gate.clone());
+            std::thread::scope(|s| {
+                for _ in 0..4 {
+                    s.spawn(|| bot_prs_read(&ex, root, Some(&format!("a/{force}")), None, &[], force).unwrap());
+                }
+                std::thread::sleep(Duration::from_millis(100)); // every reader is waiting on the slot
+                drop(held);
+            });
+            assert_eq!(ex.calls().len(), 1, "force {force}: {:?}", ex.calls());
+        }
+        let ex = FakeExec::answering(Ok("[]"));
+        bot_prs_read(&ex, root, Some("a/b"), None, &[], false).unwrap();
+        bot_prs_read(&ex, root, Some("a/b"), Some("bob"), &[], false).unwrap();
+        assert!(ex.calls()[0].ends_with(&["--repo".to_string(), "a/b".to_string()]));
+        bot_prs_read(&ex, root, Some("a/b"), None, &[], true).unwrap();
+        assert_eq!(ex.calls().len(), 2, "another account reads again; a force joins a fresh answer");
+        age(&BOT_PRS, root, FORCE_JOIN);
+        bot_prs_read(&ex, root, Some("a/b"), None, &[], true).unwrap();
+        assert_eq!(ex.calls().len(), 3, "and reads past an older one");
+        let bad = FakeExec::answering(Ok(""));
+        assert!(alerts_read(&bad, root, Some("a/b"), None, true).is_err(), "an empty answer is no answer");
+        assert!(held_for(&ALERTS, root));
+        dep_invalidate(root.into());
+        assert!(!held_for(&BOT_PRS, root) && !held_for(&ALERTS, root), "both halves forgotten");
+    }
+
+    #[test]
+    fn a_read_stuck_past_the_deadline_is_not_joined() {
+        use crate::maint::exec::FakeExec;
+        use std::sync::{Arc, Mutex};
+        let root = "/deps-test/stalled";
+        let gate = Arc::new(Mutex::new(()));
+        let held = gate.lock().unwrap();
+        let stuck = FakeExec::answering(Ok("[]")).gated(gate.clone());
+        std::thread::scope(|s| {
+            s.spawn(|| bot_prs_read(&stuck, root, Some("a/b"), None, &[], false).unwrap());
+            std::thread::sleep(Duration::from_millis(100)); // the first read is in flight
+            age(&BOT_PRS, root, STALLED);
+            let fresh = FakeExec::answering(Ok("[]"));
+            bot_prs_read(&fresh, root, Some("a/b"), None, &[], true).unwrap();
+            assert_eq!(fresh.calls().len(), 1, "a ⟳ starts its own read");
+            drop(held);
+        });
+    }
+
+    fn age<T: Clone>(cache: &Dep<T>, root: &str, by: Duration) {
+        cache.age(by, |(r, _, _)| r == root);
+    }
+
+    fn held_for<T: Clone>(cache: &Dep<T>, root: &str) -> bool {
+        cache.holds(|(r, _, _)| r == root)
+    }
+
+    #[test]
+    fn a_shared_cache_takes_any_key_and_keeps_its_own_windows() {
+        let s = Duration::from_secs;
+        let cache: Shared<&str, u32> = Shared::new(s(60), s(5), s(20));
+        assert_eq!(cache.get("a", false, || 1), 1);
+        assert_eq!(cache.get("a", false, || 2), 1, "an answer serves for keep");
+        assert_eq!(cache.get("b", false, || 3), 3, "per key");
+        assert_eq!(cache.get("a", true, || 4), 1, "a forced read joins a young answer");
+        cache.age(s(5), |k| *k == "a");
+        assert_eq!(cache.get("a", true, || 5), 5, "and reads past one older than force");
+        cache.age(s(60), |k| *k == "b");
+        assert_eq!(cache.get("b", false, || 6), 6, "past keep, a plain read asks again");
+        cache.forget(|k| *k == "a");
+        assert!(!cache.holds(|k| *k == "a") && cache.holds(|k| *k == "b"));
+        cache.age(s(60), |k| *k == "b");
+        assert_eq!(cache.get("c", false, || 7), 7);
+        assert!(!cache.holds(|k| *k == "b"), "a miss sweeps out what no window serves");
+    }
+
+    #[test]
+    fn a_full_alert_page_is_full_even_when_a_row_is_dropped() {
+        use crate::maint::exec::FakeExec;
+        let mut rows = vec![serde_json::json!({"number": 1}); ALERT_CAP - 1];
+        rows.push(serde_json::json!({"no": "number"}));
+        let ex = FakeExec::answering(Ok(&serde_json::to_string(&rows).unwrap()));
+        let (alerts, full) = alerts_read(&ex, "/deps-test/full", Some("a/b"), None, false).unwrap();
+        assert_eq!((alerts.len(), full), (ALERT_CAP - 1, true));
     }
 }

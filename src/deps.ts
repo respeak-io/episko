@@ -23,10 +23,12 @@ export interface DepAlert {
   cvss: number; // 0 where GitHub has no score; never rank on this alone
   epss: number; // 0..1, the chance of exploitation in the wild
   range: string; // the vulnerable version range, as written
+  ranges: string[]; // every range the advisory names for this package, `range` among them
   patched: string | null; // first patched version; null means there is no fix yet
   url: string;
   createdAt: string;
   updatedAt: string;
+  installed: string[] | null; // what `manifest` (a lockfile) holds now; null: it cannot say
 }
 
 /// One pull request a dependency bot opened. `checks` is the rollup reduced in Rust:
@@ -43,7 +45,7 @@ export interface DepPr {
   mergeable: string; // MERGEABLE | CONFLICTING | UNKNOWN
   mergeState: string; // CLEAN | BLOCKED | DIRTY | BEHIND | UNSTABLE | HAS_HOOKS | UNKNOWN
   checks: { total: number; passed: number; failed: number; pending: number; skipped: number };
-  bot: string; // dependabot | renovate | ""; "" never reaches this list
+  bot: string; // a bots-table id from ./maintmanifest.json; a person's PR never reaches this list
 }
 
 /// What one manifest declares, read off disk without running anything. `ranges` is
@@ -225,6 +227,25 @@ export function satisfies(version: string, range: string, eco = "npm"): boolean 
   return anyOr;
 }
 
+// ---------- an alert its lockfile already answers ----------
+
+/**
+ * Whether a lockfile read now proves an alert stale: no copy sits in any range the advisory
+ * names, and a package gone from it counts. GitHub closes an alert only when it rescans, which
+ * with the dependency graph off is never. Unread, or a range `satisfies` cannot read: not cleared.
+ */
+export function lockCleared(installed: readonly string[] | null | undefined, ranges: readonly string[] | undefined, eco: string): boolean {
+  if (!Array.isArray(installed) || !Array.isArray(ranges) || !ranges.length) return false;
+  return installed.every((v) => ranges.every((r) => satisfies(v, r, eco) === false));
+}
+
+export const alertCleared = (a: DepAlert): boolean => lockCleared(a.installed, a.ranges, a.ecosystem);
+
+/** What the lockfile holds, as one line a person or an agent reads: `pnpm-lock.yaml: vite 6.4.6`. */
+export function lockedText(manifest: string, pkg: string, installed: readonly string[]): string {
+  return `${manifest}: ${installed.length ? `${pkg} ${installed.join(", ")}` : `no ${pkg}`}`;
+}
+
 // ---------- the compatibility verdict ----------
 
 // What an upgrade would actually cost, decided from three facts we can see: what the
@@ -292,6 +313,7 @@ export interface Advisory {
   alerts: DepAlert[];
   worst: Fix; // the costliest fix among its packages: what the work will actually take
   runtime: boolean; // anything outside dev/build, which is what ships
+  cleared: boolean; // every package's lockfile is already out of range (`alertCleared`)
 }
 
 // The costliest verdict wins the group: a lockfile bump beside a major upgrade is a major
@@ -329,6 +351,7 @@ export function groupAdvisories(alerts: DepAlert[], manifests: DepManifest[]): A
       alerts: [...rows].sort((x, y) => x.pkg.localeCompare(y.pkg)),
       worst,
       runtime: rows.some((r) => r.scope !== "development"),
+      cleared: rows.every(alertCleared),
     });
   }
   return out.sort(cmpAdvisory);
@@ -414,12 +437,6 @@ export function renovateDashboard(threads: GhThread[]): GhThread | null {
     && (t.author ?? "").toLowerCase().startsWith("renovate")) ?? null;
 }
 
-export const isBotPr = (login: string): string => {
-  const l = (login || "").toLowerCase().replace(/\[bot\]$/, "").replace(/^app\//, "");
-  if (l === "dependabot" || l === "dependabot-preview") return "dependabot";
-  return l === "renovate" || l === "renovate-bot" ? "renovate" : "";
-};
-
 // ---------- what is merely out of date ----------
 
 export interface OutRow extends Outdated {
@@ -451,6 +468,11 @@ export interface DepTally {
   prs: number;
   ready: number; // bot PRs that are green and unblocked
   outdated: number;
+}
+
+/** Why the GitHub half is absent: no GitHub remote, or alerts switched off; "" when it is not. */
+export function depReason(github: boolean, rep: DepReport | null, offGithub: string): string {
+  return !github ? offGithub : rep && !rep.enabled ? rep.reason ?? "" : "";
 }
 
 export function depTally(adv: Advisory[], prs: DepPr[], out: OutRow[]): DepTally {
@@ -487,7 +509,8 @@ function advisoryLines(a: Advisory, m: DepManifest[]): string[] {
     const d = declaredIn(m, x.pkg);
     const where = d ? `declared "${d.range}" in ${d.path}` : `not declared directly (${x.manifest})`;
     const fix = x.patched ? `first patched ${x.patched}` : "no patched version published";
-    return bullet(`${x.pkg} — ${x.relationship || "?"}, ${x.scope || "?"}; vulnerable ${x.range}; ${fix}; ${where}`);
+    const held = x.installed ? `; ${lockedText(x.manifest, x.pkg, x.installed)}` : "";
+    return bullet(`${x.pkg} — ${x.relationship || "?"}, ${x.scope || "?"}; vulnerable ${x.range}; ${fix}; ${where}${held}`);
   });
   return [head, a.summary, ...rows, bullet(`verdict: ${FIX_TEXT[a.worst]}`), a.url, ""];
 }
@@ -495,7 +518,7 @@ function advisoryLines(a: Advisory, m: DepManifest[]): string[] {
 export function advisoryBrief(picked: Advisory[], ctx: BriefCtx): string {
   const n = picked.length;
   return [
-    `Work through ${n} Dependabot ${n === 1 ? "advisory" : "advisories"} in ${ctx.slug || ctx.project}.`,
+    `Work through ${n} security ${n === 1 ? "advisory" : "advisories"} in ${ctx.slug || ctx.project}.`,
     "",
     ...picked.flatMap((a) => advisoryLines(a, ctx.manifests)),
     ...compatBlock(),
@@ -537,7 +560,7 @@ export function prBrief(p: DepPr, ctx: BriefCtx): string {
 
 // The half that makes this worth dispatching at all: an agent that only edits a manifest
 // has done the easy third of the job.
-function compatBlock(): string[] {
+export function compatBlock(): string[] {
   return [
     "## Before you change anything",
     bullet("Read each advisory and the package's own release notes between the installed and the target version. Say what breaks, not just that it built."),
@@ -549,7 +572,7 @@ function compatBlock(): string[] {
   ];
 }
 
-function verifyBlock(verify: string[]): string[] {
+export function verifyBlock(verify: string[]): string[] {
   return [
     "## Verify",
     ...(verify.length

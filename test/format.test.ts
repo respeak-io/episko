@@ -4,7 +4,7 @@ import {
   ageBucket, barRow, basename, cleanTitle, clampTitlePrefs, dialogBody, elidePath, emojiDataUri, esc,
   fmtClock, fmtDay, fmtDayLong, fmtDur, fmtSince,
   fmtDwell, fmtLatency, fmtMb, fmtRate,
-  fmtShort, fmtSpan, fmtUntil, hslToHex, initials, nameHue, nfcKeys, nfcPath, normEmoji, relTime, setHome, sparkline, tccLabel, tilde, titleExtra,
+  fmtShort, fmtSpan, fmtUntil, hslToHex, initials, nameHue, nfcKeys, nfcPath, normEmoji, relTime, setHome, sparkline, tccLabel, tilde, titleExtra, typable,
   TITLE_DEFAULTS, TITLE_EXTRA_MAX, uDelta,
   uTok, uUsd, uUsd2,
 } from "../src/format";
@@ -180,6 +180,13 @@ describe("dialogBody — a confirmation's prose → the in-app dialog's markup",
     // "Held by:" is not a list item, so the paragraph is prose, not a <ul>.
     expect(dialogBody("Held by:\n• code (12)")).toBe("<p>Held by:<br>• code (12)</p>");
   });
+  it("hangs an indented line under the bullet above it as that bullet's note", () => {
+    // A proposal's reason: the dialog used to fall back to one <br>'d paragraph with literal dashes.
+    expect(dialogBody("- host: `prod-1`\n  deploy.sh line 3\n- app: `https://a`")).toBe(
+      '<ul><li>host: <code>prod-1</code><span class="cfm-note">deploy.sh line 3</span></li><li>app: <code>https://a</code></li></ul>');
+    // An indented first line is no bullet's note, so the paragraph stays prose.
+    expect(dialogBody("  just text\n- a")).toBe("<p>just text<br>- a</p>");
+  });
   it("renders backticked text as code", () => {
     expect(dialogBody("Episko will run `just --dump` inside it.")).toBe(
       "<p>Episko will run <code>just --dump</code> inside it.</p>");
@@ -226,6 +233,19 @@ describe("tilde — home-dir abbreviation", () => {
     expect(tilde("/Volumes/backup/Users/ada/x")).toBe("/Volumes/backup/Users/ada/x");
     // Nor is a sibling whose name starts with it.
     expect(tilde("/Users/ada2/code")).toBe("/Users/ada2/code");
+  });
+});
+
+describe("typable — a prefill can never press a key", () => {
+  it("turns every escape sequence that means Enter into plain text", () => {
+    for (const k of ["\x1bOM", "\x1b[13u", "\x9b13u", "\x1b[13;28;13;1;0;1_"]) {
+      expect(typable(`fix ${k} now`)).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/);
+    }
+    expect(typable("a\x1b[13ub")).toBe("a [13ub");
+  });
+  it("folds line breaks, ^C and DEL to one space, and keeps ordinary text", () => {
+    expect(typable("one\r\ntwo\x03\x7fthree")).toBe("one two three");
+    expect(typable("Fix CVE-2026-1 in ö 🚀")).toBe("Fix CVE-2026-1 in ö 🚀");
   });
 });
 

@@ -26,6 +26,7 @@ import { parseMotionPrefs, type MotionPrefs } from "./motion";
 import { clampAccts, type ClaudeAcct } from "./accounts";
 import { paneKillMode, type PaneKill } from "./closeplan";
 import { clampSpawnPrefs, type SpawnPrefs } from "./spawn";
+import type { Proposing } from "./proposing";
 
 export interface Favorite { name: string; path: string }
 const DEFAULT_FAVORITES: Favorite[] = [];
@@ -134,6 +135,12 @@ export interface AcctCheck { ok: boolean; error: string | null; at: number; busy
 export const acctChecks: Record<string, AcctCheck> = {};
 export let foundTokens: string[] | null = null; // labels with a token in the keychain, as last listed
 export function setFoundTokens(l: string[] | null) { foundTokens = l; }
+// Maintenance's service tokens (docs/accounts.md), in memory: each kind and host saved, and its last check by `kind@host`.
+export interface MaintToken { kind: string; host: string }
+export interface MaintTokenCheck { ok: boolean; who: string | null; missing: string[]; error: string | null; at: number; busy?: boolean }
+export let maintTokens: MaintToken[] | null = null;
+export function setMaintTokens(l: MaintToken[] | null) { maintTokens = l; }
+export const maintTokenChecks: Record<string, MaintTokenCheck> = {};
 // Keyed by repo, not by checkout: one fetch moves every worktree's behind count at once.
 export const fetchedByRepo = new Map<string, FetchState>();
 
@@ -204,6 +211,13 @@ export const collapsedRuns = new Set<string>(); // not persisted: run ids are pe
 // the end of the removal is what clears an entry. ./grouping keeps the row and its project
 // alive while one is here, because a removal closes the sessions the rail is drawn from.
 export const removingWt = new Map<string, string>();
+// The headless proposals out right now, project root → what they have looked at (./proposing).
+// Not persisted: the read dies with the app.
+export const proposals = new Map<string, Proposing>();
+// The projects waiting for a read of where they run (./actions' proposeDeploys), in the order they will be read,
+// and those whose read is done and whose Apply is not answered yet: neither may be asked again meanwhile.
+export const whereQueued: string[] = [];
+export const whereAnswering = new Set<string>();
 export let externals: ExtSession[] = [];
 export function setExternals(l: ExtSession[]) { externals = l; }
 export let dormants: Restorable[] = [];
