@@ -1269,7 +1269,7 @@ fn start_codex(
         .spawn()
         .map_err(|e| format!("start Codex App Server: {e}"))?;
     // The app server, not the TUI, runs the agent's commands, so it is what must yield.
-    state.pane_priority.adopt(Some(child.id()));
+    state.pane_priority.adopt(session_id, Some(child.id()));
 
     let mut last_error = String::new();
     let mut socket = None;
@@ -1314,6 +1314,11 @@ fn start_codex(
     std::thread::spawn(move || observer_loop(app, sid, socket, control_rx));
     log::info!("codex app-server · {session_id} · {endpoint}");
     Ok(endpoint)
+}
+
+/// The provider sidecar's pid: part of its pane, so a pane's end counts it as a root.
+pub(crate) fn runtime_pid(state: &AppState, session_id: &str) -> Option<u32> {
+    state.agent_runtimes.lock().unwrap().get(session_id).map(|r| r.child.id())
 }
 
 pub(crate) fn stop_runtime(state: &AppState, session_id: &str) {

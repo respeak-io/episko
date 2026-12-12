@@ -43,6 +43,7 @@ import { ghPickable, ghWho } from "./ghwork";
 import { overrideCount } from "./projsettings";
 import { handoffBusy } from "./handoff";
 import { openSend, recallable, sendGateFor, takeBack } from "./handoffui";
+import { stopSessionAsked } from "./closepreview";
 
 // What a menu row does that this module does not own; one host object rather than nine
 // setters, as settings.ts does.
@@ -611,7 +612,7 @@ $("ctxMenu").addEventListener("click", (ev) => {
     // ./taskrun owns every one of these; the rerun closes this pane and opens the next itself.
     case "srerun": if (s) void rerunTask(s); break;
     case "sreparams": if (s) void rerunTask(s, true); break;
-    case "sstop": if (s) void invoke("kill_session", { sessionId: s.id }).catch(() => {}); break;
+    case "sstop": if (s) void stopSessionAsked(s.id); break;
     case "sreveal": if (s?.run) revealSource(s.run.root, s.run.sourceFile); break;
     case "spin": if (s?.run) togglePin(s.colorKey, s.run.id); break;
     // The inspector's own card: the launch checkout, titled the way that card titles it.

@@ -44,7 +44,7 @@ import {
   setFootSeg, setFx, applyFx, setWindowFocused, setSort, setSoundPrefs, setWtGroup,
   setCmpBase, shelveSessionAsked, closeSessionAsked, tickRevive,
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setCopyChord, setCloseAskIdle,
-  setPaneLow, syncPanePriority,
+  setPaneLow, syncPanePriority, setQuitKills, syncQuitKills, setPaneKill, syncPaneKill, setClosePreview,
   openDevtools, proposeStack, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
   toggleInsp, toggleProjGroup, toggleRail,
   onLimitHit, syncShownAccount,
@@ -53,7 +53,8 @@ import {
 import { playSound, setSoundLogger } from "./chime";
 import { endBg, foldPages, liveServers } from "./servers";
 import {
-  closeServersPop, paneClosing, pollServers, renderServers, setServersCloseMenus, setServersCloseSession,
+  closeServersPop, paneClosing, paneEnded, type PaneEndedEv, pollServers, renderServers, setServersCloseMenus, setServersCloseSession,
+  setServersConfirmEnds,
   setServersRepaint, setServersSetActive,
 } from "./serversui";
 import { exitSound, hookSound, limitCrossed, soundSnap } from "./sound";
@@ -96,6 +97,7 @@ import { keyCap } from "./svgicons";
 import { account, rl, setRlLogger } from "./rl";
 import { closeCafPop, initCaf, reconcileCaf, setCafHost } from "./caffeinate";
 import { closeSignoffPop, setSignoffHost } from "./signoff";
+import { confirmEnds, setClosePreviewOff } from "./closepreview";
 import { closeDiff, diffOpen, openDiff, setDiffCloseFootMenus, setDiffHost } from "./diffview";
 import { closeExplorer, explorerOpen, openExplorer, setExplorerCloseFootMenus } from "./explorer";
 import { closeGraph, graphEscape, graphOpen, openGraph as openGraphFor } from "./graphview";
@@ -224,6 +226,7 @@ setServersCloseMenus(closeFootMenus);
 setServersSetActive(setActive);
 setServersRepaint(renderAll);
 setServersCloseSession(closeSession);
+setServersConfirmEnds(confirmEnds);
 // ⌘P: the explorer on whatever owns the stage, via activeCwd() so a worktree session
 // explores its own checkout rather than the repo it groups under.
 function openProjectFiles() {
@@ -239,7 +242,7 @@ setPaletteHost({
 });
 setProjMenuHost({
   renderAll, requestLaunch, launchWorktree, launchShell, setProjectAgent, openProjectFolder,
-  addProjectPath, removeFavorite, setGhAccount: setProjectGhAccount, openShellFor, closeSession,
+  addProjectPath, removeFavorite, setGhAccount: setProjectGhAccount, openShellFor, closeSession: closeSessionAsked,
   setShareMode: setProjectShareMode, openProjectSettings,
 });
 setProjSetHost({
@@ -251,6 +254,10 @@ setProjSetHost({
 });
 // ./signoff must not import ./panes: that would close a cycle through ./footer.
 setSignoffHost({ closeFootMenus, renderAll, shelveSession, closeSession });
+setClosePreviewOff(() => {
+  setClosePreview(false);
+  toast("Closing no longer lists what it ends · Settings › Launching brings the list back");
+});
 setTaskRunSetActive(setActive);
 setTaskRunCloseSession(closeSession);
 setTaskRunLaunchTask(launchTask);
@@ -268,6 +275,7 @@ setSettingsHost({
   setFootSeg, setFx,
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setCopyChord, setCloseAskIdle,
   setPaneLow,
+  setQuitKills, setPaneKill, setClosePreview,
   openDevtools, reloadUi, resetCompositor: () => { void resetCompositor(); },
   setUpdateChannel: switchChannel,
   refreshAgents: () => refreshAgents(false),
@@ -339,7 +347,7 @@ setDashHost({
 wireDashboard();
 // The fleet pane's own host, for the same reason: ./fleetui imports neither main.ts nor ./panes.
 setFleetHost({
-  setActive, closeSession, openDashboard, renderAll,
+  setActive, closeSession: closeSessionAsked, openDashboard, renderAll,
   openUsage, openHistory: () => { void openHistory(true); },
   refreshUsage: () => { void refreshTokens().then(renderAll); },
 });
@@ -730,6 +738,7 @@ listen<ProviderEvent>("agent-event", (e) => {
   renderAll();
 });
 listen<Parameters<typeof onMcpCall>[0]>("mcp-call", (e) => void onMcpCall(e.payload));
+listen<PaneEndedEv>("pane-ended", (e) => paneEnded(e.payload));
 listen<string>("tray-select", (e) => { const id = e.payload; if (sessions.has(id)) setActive(id); });
 // Blocking permission request: Claude waits until resolve_permission answers.
 listen<{ id: string; data: any }>("permission", (e) => {
@@ -1167,6 +1176,8 @@ initFileDrop();
 // false at boot. initCaf covers a webview reload that left the backend still asserting.
 initCaf();
 syncPanePriority(); // before anything can launch: the backend boots lowered whatever was chosen
+syncQuitKills();
+syncPaneKill();
 renderAll();
 // Nothing restored takes the stage, so this is where the app lands: every project, not a
 // card saying no sessions are running. Last, because it is the fallback for all of the above.

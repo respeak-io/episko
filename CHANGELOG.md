@@ -30,6 +30,13 @@ Markers: `+` new · `~` changed · `!` fixed
 + In the manual sort a group stays where you drag it, even an empty one, instead of following
   its first project. The activity and attention sorts still move a group with its projects, so
   one whose project needs you still rises.
++ *Settings › Launching › When a session closes* can end everything a session started instead,
+  editor and browser included.
++ Before closing, shelving or stopping a session ends more than the session itself, Episko lists
+  what goes and what stays, from the servers popover's ✕ too. A rerun asks nothing.
+  *Don't show this again* turns the list off, and *Settings › Launching* brings it back.
++ Quitting Episko ends the dev servers and watchers your sessions started; *Settings › Launching*
+  keeps them running instead. Only with *Everything* does Windows end them after a crash too.
 ~ A running task's card names everything its dev stack brought up: the other panes with their
   addresses, the Compose containers with their health and ports, and any page the stack declares.
   A server that never prints its address, such as uvicorn under its own logging, now shows the port
@@ -58,6 +65,15 @@ Markers: `+` new · `~` changed · `!` fixed
   opens on hover no longer crowds the title out either.
 ! A project can be dragged above the first group in the sidebar, or below the last. The top and
   bottom edges of a group's header now drop beside it rather than into it, and Esc cancels a drag.
+! Closing or shelving a session ends the servers, watchers and builds it started, including a
+  watcher whose script had already exited, which used to keep running on Windows. An editor, a
+  browser or a shared build daemon it opened keeps running. An app that runs from the session's
+  own project folder does not: a Tauri or Electron dev app ends with its task, so rerunning the
+  task no longer hits a locked exe or a busy port.
+! Removing a worktree also ends an editor or app that runs from the worktree or sits in it,
+  which used to keep the folder from being deleted.
+! When an update fails to install after your sessions were already ended for it, Episko now
+  says so and brings its window back.
 
 ## 0.41.0 — 2026-11-18
 Sessions now run below your other apps, so a fleet running its tests at once no longer freezes the

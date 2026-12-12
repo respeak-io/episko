@@ -82,6 +82,8 @@ pub(crate) struct AppState {
     seen_ports: Mutex<HashMap<(u32, u16), String>>,
     /// pid → the pane every process was last seen under, so one that outlives it is found.
     seen_procs: Mutex<HashMap<u32, external::SeenProc>>,
+    /// Pane id → its folder once it exited on its own: a later close still knows its own work.
+    pane_dirs: Mutex<HashMap<String, String>>,
     /// Every process the last `process_poll` reported (pid → start time): all `kill_proc_tree` kills.
     proc_last: Mutex<HashMap<u32, u64>>,
     /// Where the last background-shell log resolved, so each poll does not re-walk the
@@ -315,6 +317,7 @@ pub fn run() {
                 io_retired: Mutex::new((0, 0)),
                 seen_ports: Mutex::new(HashMap::new()),
                 seen_procs: Mutex::new(HashMap::new()),
+                pane_dirs: Mutex::new(HashMap::new()),
                 proc_last: Mutex::new(HashMap::new()),
                 bg_root: Mutex::new(pty::BgRootState::default()),
                 pending: Mutex::new(HashMap::new()),
@@ -474,6 +477,10 @@ pub fn run() {
             pty::write_pty,
             pty::resize_pty,
             pty::kill_session,
+            pty::pane_kill_plan,
+            pty::end_panes_in,
+            pty::end_panes_for_update,
+            updates::panes_ended_for_update,
             pty::live_sessions,
             pty::read_scrollback,
             pty::read_bg_log,
@@ -501,6 +508,8 @@ pub fn run() {
             git::create_worktree,
             platform::set_caffeinate,
             priority::set_pane_priority,
+            priority::set_quit_kills,
+            priority::set_pane_kill,
             platform::play_wav,
             telemetry::resolve_permission,
             mcp::resolve_mcp,
@@ -643,14 +652,17 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         // A log that ends without one of these lines is an abnormal termination.
-        .run(|_app, event| match event {
+        .run(|app, event| match event {
             tauri::RunEvent::ExitRequested { code, .. } => {
                 log::info!(
                     "exit requested{}",
                     code.map(|c| format!(" (code {c})")).unwrap_or_default()
                 );
             }
-            tauri::RunEvent::Exit => log::info!("exit · clean shutdown"),
+            tauri::RunEvent::Exit => {
+                pty::end_all_on_quit(&app.state::<AppState>());
+                log::info!("exit · clean shutdown");
+            }
             _ => {}
         });
 }

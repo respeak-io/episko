@@ -408,6 +408,40 @@ Needs Docker and a project whose dev task brings up Compose containers (docs/sta
       other table and comment in the file. No pane appears and nothing is committed.
 - [ ] **Project settings › The team's › Dev stack** shows the same table, and *Open file*
       opens `.episko/episko.toml`.
+### Closing a pane
+
+- [ ] **Safe spares what has a window.** With VS Code closed, run `code .` in a shell pane (or open a browser
+      with `start`/`open`) and `pnpm dev`. ✕ the pane: the question lists the dev server
+      under what ends and VS Code under *Kept running*, marked VS Code; after the close the
+      server's port is free and VS Code is still open.
+- [ ] **Everything ends it all.** Settings › Launching › *When a session closes* ›
+      *Everything*, repeat: VS Code closes with the pane.
+- [ ] **One question, never two.** ✕ a mid-turn agent that started a server: one dialog
+      carries both the mid-turn warning and the list. Sign off with several such panes:
+      one dialog for all of them. *Don't show this again* closes silently next time, and
+      Settings › Launching › *List what a close will end* brings it back.
+- [ ] **Quit follows the mode.** With a server and an editor started from panes, quit:
+      safe ends the server and keeps the editor; with quit-kills off (Windows) both survive
+      and the next start lists the server under *Left behind*.
+- [ ] **A Python server is work, not an app (macOS).** Run `python3 -m http.server` with
+      Homebrew's or the CLT's python in a shell pane, ✕ it in safe mode: the list puts it
+      under what ends, and the port is free afterwards.
+- [ ] **Stop asks too.** The inspector's Stop, the row menu's Stop and Close, the fleet ✕
+      and the servers popover's ✕ on a task or a stack show the same list a header ✕ would.
+      A task stopped from the popover always ends in a toast, *Stopped* with its label at least.
+- [ ] **Rerun ends the old app (Windows).** Run a Tauri or Electron dev task whose app opens
+      a window, then Rerun it: no dialog, the old window closes, and the rebuild does not hit a
+      locked exe or a busy port. VS Code opened from a shell pane in the same project is still
+      kept when that pane closes.
+- [ ] **Removing a worktree ends what lives in it.** In a worktree, start a dev app with a
+      window (or `code .` there), then remove the worktree: the dialog lists it under what
+      ends, not *Kept running*, and the folder is deleted.
+- [ ] **An update ends what a quit would.** With a dev server in a pane, *Update & restart*:
+      after the restart its port is free.
+- [ ] **A failed update says what it did (Windows, per-machine install).** Decline the UAC
+      prompt the installer raises: the window comes back, the panes show as exited, and a
+      toast says the update did not install after the sessions were ended.
+
 ### Identity across rotations
 
 - [ ] **`/clear` (or `/compact`) does not orphan the pane.** Claude mints a new

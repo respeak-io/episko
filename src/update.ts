@@ -7,7 +7,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { $, toast } from "./dom";
+import { $, actToast, IS_WIN, toast } from "./dom";
 import { ask } from "./confirm";
 import { dlog, setAppVersion } from "./debug";
 import { activeId, dormants, sessions, termEngine } from "./state";
@@ -117,6 +117,7 @@ async function runUpdate() {
   });
   if (!ok) return;
   updateBusy = true;
+  let ended = false;
   try {
     toast(`Downloading v${pendingUpdate.version}…`);
     await pendingUpdate.download();
@@ -124,12 +125,20 @@ async function runUpdate() {
     // Last moment the webview runs: on Windows `install` exits the app itself, before any unload.
     leaveMark();
     await pendingUpdate.install();
+    // Windows never gets here (its installer exits the app; the backend's hook ends the panes).
+    // Elsewhere the install is done by now, and a relaunch skips the quit's own end.
+    ended = await invoke<boolean>("end_panes_for_update").catch((e) => { dlog("warn", `end panes for update: ${e}`); return false; });
     await relaunch();
   } catch (e) {
     updateBusy = false;
-    localStorage.removeItem(CARRY_KEY);
-    dlog("error", `update install failed: ${String(e)}`);
-    toast("Update failed. See debug console");
+    // Windows ends the panes before launching its installer, which can still fail (a declined UAC prompt).
+    if (IS_WIN) ended = await invoke<boolean>("panes_ended_for_update").catch(() => false);
+    dlog("error", `update ${ended ? "after the sessions were ended" : "install"} failed: ${String(e)}`);
+    // Panes still running: nothing to carry. Ended ones keep the mark for the next start.
+    if (!ended) { localStorage.removeItem(CARRY_KEY); toast("Update failed. See debug console"); return; }
+    actToast(IS_WIN
+      ? "The update did not install, and your sessions were already ended for it. See debug console"
+      : "The update installed, but Episko could not restart, and your sessions were already ended. Quit and reopen Episko", [], 20000);
   }
 }
 

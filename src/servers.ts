@@ -412,7 +412,9 @@ const PM_WORK = /^(ci|i|install|add|remove|rm|uninstall|update|up|upgrade|rebuil
 
 // Outlives its parent by design and retires on its own idle timer; listing it teaches you to
 // ignore the section (the ./health rule about ordinary code).
-const DAEMONS = [/fsmonitor--daemon/, /VBCSCompiler/i, /MSBuild(\.exe)?\b.*nodemode/i, /GradleDaemon/, /\bsccache\b/, /mspdbsrv/i, /\b(ssh|gpg)-agent\b/];
+// Holds what external.rs `is_daemon` spares on a safe close, so a kept one is never accused.
+const DAEMONS = [/fsmonitor--daemon/, /VBCSCompiler/i, /MSBuild(\.exe)?\b.*nodemode/i, /GradleDaemon/, /KotlinCompileDaemon/,
+  /nx[\\/]src[\\/]daemon/, /\bturbod\b|\bturbo(\.exe)? daemon\b/, /\bsccache\b/, /mspdbsrv/i, /\b(ssh|gpg)-agent\b/];
 
 const base = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? p;
 

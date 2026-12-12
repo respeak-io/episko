@@ -213,6 +213,8 @@ pub(crate) async fn kill_listener(state: State<'_, AppState>, pid: u32, port: u1
 pub(crate) struct SeenProc {
     session_id: String,
     started: u64,
+    /// Spared by a safe close: the user's now, never *Left behind* (`carry_out`).
+    kept: bool,
 }
 
 /// A process tree still running after it lost its pane: the pane closed, or the parent
@@ -298,15 +300,449 @@ fn track_left(table: &ProcTable, roster: &[(String, u32)], seen: &mut HashMap<u3
     let started = |pid: u32| table.started.get(&pid).copied().unwrap_or(0);
     for &pid in table.procs.keys() {
         if let Some(id) = table.pane_of(pid, roster) {
-            seen.insert(pid, SeenProc { session_id: id.to_string(), started: started(pid) });
+            seen.insert(pid, SeenProc { session_id: id.to_string(), started: started(pid), kept: false });
         }
     }
     seen.retain(|&pid, s| table.procs.contains_key(&pid) && started(pid) == s.started);
-    let left: HashSet<u32> = seen.keys().copied().filter(|&p| table.pane_of(p, roster).is_none()).collect();
+    let left: HashSet<u32> =
+        seen.iter().filter(|(&p, s)| !s.kept && table.pane_of(p, roster).is_none()).map(|(&p, _)| p).collect();
     let mut tops: Vec<u32> =
         left.iter().copied().filter(|&p| table.parent(p).is_none_or(|pp| !left.contains(&pp))).collect();
     tops.sort_unstable();
     tops
+}
+
+// ---------- what closing a pane ends (docs/sessions.md § Closing a pane) ----------
+
+/// One pane about to be ended: its own processes (the PTY child, a provider runtime),
+/// on Windows every pid its job holds, and the folder it runs in.
+pub(crate) struct PaneEnd {
+    pub(crate) session: String,
+    pub(crate) roots: Vec<u32>,
+    pub(crate) job: Vec<u32>,
+    pub(crate) dir: Option<String>,
+}
+
+/// What a plan may spare: nothing unless `safe`, and never what runs from or sits in
+/// `remove`, a folder about to be deleted (a worktree's removal).
+#[derive(Default)]
+pub(crate) struct Rule {
+    pub(crate) safe: bool,
+    pub(crate) remove: Option<String>,
+}
+
+/// One row of `kill_plan`: what closing its pane ends, or spares and why. A root is never spared.
+#[derive(serde::Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PlannedProc {
+    session: String,
+    pid: u32,
+    started: u64,
+    name: String,
+    cmd: String,
+    runtime_secs: u64,
+    root: bool,
+    spared: bool,
+    why: Option<String>,
+}
+
+impl PlannedProc {
+    /// pid and start time: one process, whatever reused the pid since.
+    pub(crate) fn key(&self) -> (u32, u64) {
+        (self.pid, self.started)
+    }
+}
+
+/// What the safe mode leaves alone by name: an editor, a browser, a file manager.
+const APPS: &[(&str, &str)] = &[
+    ("code", "VS Code"), ("code - insiders", "VS Code Insiders"), ("cursor", "Cursor"), ("windsurf", "Windsurf"),
+    ("zed", "Zed"), ("idea", "IntelliJ IDEA"), ("idea64", "IntelliJ IDEA"), ("webstorm", "WebStorm"),
+    ("webstorm64", "WebStorm"), ("pycharm", "PyCharm"), ("pycharm64", "PyCharm"), ("chrome", "Chrome"),
+    ("google chrome", "Chrome"), ("msedge", "Edge"), ("microsoft edge", "Edge"), ("firefox", "Firefox"),
+    ("brave", "Brave"), ("brave browser", "Brave"), ("arc", "Arc"), ("safari", "Safari"),
+    ("explorer", "File Explorer"), ("finder", "Finder"),
+];
+
+/// Bundles a pane's own tooling runs from, which a Mac app's bundle path would otherwise spare.
+const TERMINAL_APPS: &[&str] = &["terminal", "iterm", "iterm2", "ghostty", "wezterm", "alacritty", "kitty", "warp"];
+
+/// Bundles that are a runtime, not an app: a framework Python, Cypress's headless runner, Electron.
+const BUNDLE_RUNTIMES: &[&str] = &["python", "cypress", "electron"];
+
+/// The outermost `.app` a process runs from, when its executable is a bundle binary and that app
+/// is installed where apps live. A bundle inside a `.framework` or `node_modules` is a runtime.
+fn app_bundle(exe: &str) -> Option<&str> {
+    let path = exe.split_once(".app/Contents/MacOS/")?.0;
+    if path.contains(".framework/") || path.contains("/node_modules/") {
+        return None;
+    }
+    let first = path.find(".app/").map_or(path, |i| &path[..i]);
+    let (dir, name) = first.rsplit_once('/')?;
+    let low = name.to_lowercase();
+    let installed = dir.ends_with("/Applications") || dir.contains("/Applications/");
+    let tooling = low.starts_with("episko") || TERMINAL_APPS.contains(&low.as_str()) || BUNDLE_RUNTIMES.contains(&low.as_str());
+    (installed && !name.is_empty() && !tooling).then_some(name)
+}
+
+/// A build daemon other panes share: Gradle, Kotlin, turbo, nx, sccache's server.
+fn is_daemon(stem: &str, args: &[String]) -> bool {
+    let line = args.join(" ").to_lowercase().replace('\\', "/");
+    let arg = |a: &str| args.iter().skip(1).any(|x| x == a);
+    line.contains("gradledaemon")
+        || line.contains("kotlincompiledaemon")
+        || line.contains("nx/src/daemon")
+        || stem == "turbod"
+        || (stem == "turbo" && arg("daemon"))
+        || (stem == "sccache" && (args.len() <= 1 || arg("--start-server")))
+}
+
+/// A browser a test runner drives (Playwright, Puppeteer): the pane's work, whatever it is called.
+fn is_automated(args: &[String]) -> bool {
+    let flags = ["--headless", "--remote-debugging-pipe", "--remote-debugging-port"];
+    args.iter().skip(1).any(|a| flags.iter().any(|f| a.starts_with(f)))
+}
+
+fn exe_stem(name: &str, exe: &str) -> String {
+    let file = exe.rsplit(['/', '\\']).next().filter(|f| !f.is_empty()).unwrap_or(name).to_lowercase();
+    file.strip_suffix(".exe").map(str::to_string).unwrap_or(file)
+}
+
+/// Why the safe mode spares a process on its own account; its descendants inherit the answer.
+/// A window counts wherever it is (a venv's python.exe draws from its same-named child); a name
+/// or bundle only at the `top` of an app's tree, so a headless Chrome's children are not spared.
+/// An `own` process runs from the pane's folder (a `tauri dev` build, a project's Electron):
+/// work, whatever its window says.
+fn spare_reason(name: &str, exe: &str, args: &[String], windowed: bool, top: bool, own: bool) -> Option<String> {
+    let stem = exe_stem(name, exe);
+    if is_daemon(&stem, args) {
+        return Some("shared daemon".into());
+    }
+    if own || is_automated(args) {
+        return None;
+    }
+    if windowed {
+        return Some("has a window".into());
+    }
+    if !top {
+        return None;
+    }
+    if let Some((_, app)) = APPS.iter().find(|(n, _)| *n == stem) {
+        return Some(app.to_string());
+    }
+    app_bundle(exe).map(str::to_string)
+}
+
+/// Visible top-level windows' owners, as a taskbar would count them: unowned, not a tool
+/// window, and with an area.
+#[cfg(windows)]
+fn windowed_pids() -> HashSet<u32> {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible,
+        GWL_EXSTYLE, GW_OWNER, WS_EX_TOOLWINDOW,
+    };
+    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> windows_sys::core::BOOL {
+        unsafe {
+            let out = &mut *(lparam as *mut HashSet<u32>);
+            let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+            if IsWindowVisible(hwnd) != 0
+                && GetWindow(hwnd, GW_OWNER).is_null()
+                && (GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW) == 0
+                && GetWindowRect(hwnd, &mut r) != 0
+                && r.right > r.left
+                && r.bottom > r.top
+            {
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(hwnd, &mut pid);
+                if pid != 0 {
+                    out.insert(pid);
+                }
+            }
+        }
+        1 // keep enumerating
+    }
+    let mut out: HashSet<u32> = HashSet::new();
+    unsafe { EnumWindows(Some(collect), &mut out as *mut HashSet<u32> as LPARAM) };
+    out
+}
+
+/// macOS answers "has a window" by bundle path instead (`app_bundle`).
+#[cfg(not(windows))]
+fn windowed_pids() -> HashSet<u32> {
+    HashSet::new()
+}
+
+#[derive(Default)]
+struct Detail {
+    name: String,
+    exe: String,
+    args: Vec<String>,
+    cwd: String,
+}
+
+/// The spellings of `dir` a process path is compared against, or none for a folder too broad
+/// to call anyone's project: a drive root, the home folder or above it.
+fn work_roots(dir: &str) -> Vec<std::path::PathBuf> {
+    use crate::platform::{physical_cwd, under};
+    use std::path::{Path, PathBuf};
+    let home = home_dir();
+    let mut out: Vec<PathBuf> = Vec::new();
+    for d in [norm_path(dir), norm_path(&physical_cwd(dir))] {
+        let p = PathBuf::from(&d);
+        let broad = p.components().filter(|c| matches!(c, std::path::Component::Normal(_))).count() < 2
+            || (!home.is_empty() && under(Path::new(&home), &p));
+        if d.is_empty() || broad {
+            return Vec::new();
+        }
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+fn within(path: &str, roots: &[std::path::PathBuf]) -> bool {
+    !path.is_empty() && roots.iter().any(|r| crate::platform::under(std::path::Path::new(&norm_path(path)), r))
+}
+
+/// The one answer to "what does closing these panes end": `pane_kill_plan` shows it and
+/// `pty::end_pane` carries it out. A safe rule spares windows, known apps and shared daemons.
+pub(crate) fn kill_plan(state: &AppState, panes: &[PaneEnd], rule: &Rule) -> Vec<PlannedProc> {
+    let table = ProcTable::snapshot();
+    let recorded: Vec<(u32, String)> = state
+        .seen_procs
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(pid, s)| !s.kept && table.started.get(pid).is_some_and(|&t| t == s.started))
+        .map(|(pid, s)| (*pid, s.session_id.clone()))
+        .collect();
+    plan(&table, &recorded, panes, rule)
+}
+
+fn plan(table: &ProcTable, recorded: &[(u32, String)], panes: &[PaneEnd], rule: &Rule) -> Vec<PlannedProc> {
+    let members = plan_members(table, recorded, panes);
+    if members.is_empty() {
+        return Vec::new();
+    }
+    let details = if rule.safe { plan_details(&members, rule.remove.is_some()) } else { HashMap::new() };
+    let gui = if rule.safe { windowed_pids() } else { HashSet::new() };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    classify(table, panes, &members, &details, &gui, rule, now)
+}
+
+/// pid → (pane index, is a root) for every live process the panes own: roots, their
+/// descendants (start-time-checked links), the job's pids and what a poll recorded.
+fn plan_members(table: &ProcTable, recorded: &[(u32, String)], panes: &[PaneEnd]) -> std::collections::BTreeMap<u32, (usize, bool)> {
+    let us = std::process::id();
+    let mut out = std::collections::BTreeMap::new();
+    for (i, pane) in panes.iter().enumerate() {
+        for &r in pane.roots.iter().filter(|r| table.procs.contains_key(r) && **r != us) {
+            out.entry(r).or_insert((i, true));
+        }
+    }
+    for (i, pane) in panes.iter().enumerate() {
+        let tree = pane.roots.iter().filter(|&&r| r != us).flat_map(|&r| table.subtree(r));
+        let rec = recorded.iter().filter(|(_, s)| *s == pane.session).map(|(p, _)| *p);
+        for pid in pane.job.iter().copied().chain(tree).chain(rec) {
+            if pid > 4 && pid != us && table.procs.contains_key(&pid) && !table.is_descendant_of(us, pid) {
+                out.entry(pid).or_insert((i, false));
+            }
+        }
+    }
+    out
+}
+
+fn plan_details(members: &std::collections::BTreeMap<u32, (usize, bool)>, cwd: bool) -> HashMap<u32, Detail> {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    let pids: Vec<Pid> = members.keys().map(|&p| Pid::from_u32(p)).collect();
+    let mut sys = System::new();
+    let kind = ProcessRefreshKind::nothing().with_exe(UpdateKind::Always);
+    let kind = if cwd { kind.with_cwd(UpdateKind::Always) } else { kind };
+    #[cfg(not(target_os = "macos"))]
+    let kind = kind.with_cmd(UpdateKind::Always);
+    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), true, kind);
+    pids.iter()
+        .filter_map(|pid| {
+            let p = sys.process(*pid)?;
+            #[cfg(target_os = "macos")]
+            let args = macos_argv(pid.as_u32());
+            #[cfg(not(target_os = "macos"))]
+            let args = p.cmd().iter().map(|a| a.to_string_lossy().to_string()).collect();
+            let exe = p.exe().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
+            let cwd = p.cwd().map(|c| c.to_string_lossy().to_string()).unwrap_or_default();
+            Some((pid.as_u32(), Detail { name: p.name().to_string_lossy().to_string(), exe, args, cwd }))
+        })
+        .collect()
+}
+
+fn classify(
+    table: &ProcTable,
+    panes: &[PaneEnd],
+    members: &std::collections::BTreeMap<u32, (usize, bool)>,
+    details: &HashMap<u32, Detail>,
+    gui: &HashSet<u32>,
+    rule: &Rule,
+    now: u64,
+) -> Vec<PlannedProc> {
+    let none = Detail::default();
+    let detail = |pid: u32| details.get(&pid).unwrap_or(&none);
+    let app_of = |pid: u32| table.procs.get(&pid).map(|(_, n)| exe_stem(n, ""));
+    let top = |pid: u32| table.parent(pid).and_then(app_of).is_none_or(|parent| Some(parent) != app_of(pid));
+    let homes: Vec<Vec<std::path::PathBuf>> = panes.iter().map(|p| p.dir.as_deref().map_or_else(Vec::new, work_roots)).collect();
+    let gone = rule.remove.as_deref().map_or_else(Vec::new, work_roots);
+    // Own work: run from the pane's folder, or a same-named launcher's child (a venv's python).
+    let own = |pid: u32| {
+        let Some(roots) = members.get(&pid).map(|m| &homes[m.0]) else { return false };
+        let mut cur = pid;
+        for _ in 0..24 {
+            if within(&detail(cur).exe, roots) {
+                return true;
+            }
+            match table.parent(cur).filter(|_| !top(cur)) {
+                Some(p) => cur = p,
+                None => return false,
+            }
+        }
+        false
+    };
+    let removed = |pid: u32| within(&detail(pid).exe, &gone) || within(&detail(pid).cwd, &gone);
+    let direct: HashMap<u32, String> = members
+        .iter()
+        .filter(|(_, (_, root))| rule.safe && !root)
+        .filter_map(|(&pid, _)| {
+            let d = detail(pid);
+            spare_reason(&d.name, &d.exe, &d.args, gui.contains(&pid), top(pid), own(pid)).map(|w| (pid, w))
+        })
+        .collect();
+    // A spared process's descendants are spared too (VS Code's extension host has no window),
+    // unless it, or what spares it, runs from or sits in the folder being removed.
+    let why = |pid: u32| -> Option<String> {
+        let mut cur = pid;
+        for _ in 0..24 {
+            if removed(cur) {
+                return None;
+            }
+            if let Some(w) = direct.get(&cur) {
+                return Some(w.clone());
+            }
+            if members.get(&cur).is_some_and(|m| m.1) {
+                return None; // reached the pane's own root
+            }
+            cur = table.parent(cur)?;
+        }
+        None
+    };
+    let mut rows: Vec<PlannedProc> = members
+        .iter()
+        .map(|(&pid, &(i, root))| {
+            let started = table.started.get(&pid).copied().unwrap_or(0);
+            let d = detail(pid);
+            let why = if root { None } else { why(pid) };
+            PlannedProc {
+                session: panes[i].session.clone(),
+                pid,
+                started,
+                name: if d.name.is_empty() { table.procs[&pid].1.clone() } else { d.name.clone() },
+                cmd: d.args.join(" "),
+                runtime_secs: if started > 0 { now.saturating_sub(started) } else { 0 },
+                root,
+                spared: why.is_some(),
+                why,
+            }
+        })
+        .collect();
+    let pane_of = |s: &str| panes.iter().position(|p| p.session == s);
+    rows.sort_by_key(|r| (pane_of(&r.session), !r.root, r.pid));
+    rows
+}
+
+/// What a pane's end did: the pids it ended, and the ones it kept with the reason.
+#[derive(serde::Serialize, Debug, Default)]
+pub(crate) struct Outcome {
+    pub(crate) ended: Vec<u32>,
+    pub(crate) kept: Vec<(u32, String)>,
+}
+
+/// Ends what `plan` does not spare, oldest first so a supervisor cannot restart a child.
+/// Windows has no polite signal and terminates at once; elsewhere `hangup` (the PTY's SIGHUP
+/// to `hung`) and SIGTERM go first, and SIGKILL follows `grace` later for what is still the
+/// same process. Kept ones are marked so no poll lists them as left behind; a doomed one that
+/// survived stays recorded, so it is.
+pub(crate) fn carry_out(
+    state: &AppState,
+    plan: &[PlannedProc],
+    grace: std::time::Duration,
+    hung: &[u32],
+    hangup: impl FnOnce(),
+) -> Outcome {
+    let doomed = doomed(plan);
+    let reached = end_doomed(&doomed, grace, hung, hangup);
+    // Not reached may still be gone: a job terminated first, or it exited on its own.
+    let missed: Vec<(u32, u64)> = doomed.iter().copied().filter(|(p, _)| !reached.contains(p)).collect();
+    let survivors: HashSet<u32> = crate::platform::alive_exact(&missed).into_iter().map(|(p, _)| p).collect();
+    settle(&mut state.seen_procs.lock().unwrap(), plan, &survivors)
+}
+
+/// The record after an end: a kept process marked so, an ended one forgotten, and a survivor
+/// recorded under its pane so the next poll lists it as left behind.
+fn settle(seen: &mut HashMap<u32, SeenProc>, plan: &[PlannedProc], survivors: &HashSet<u32>) -> Outcome {
+    let mut out = Outcome::default();
+    for p in plan {
+        let rec = |kept| SeenProc { session_id: p.session.clone(), started: p.started, kept };
+        if let Some(why) = p.why.as_ref().filter(|_| p.spared) {
+            log::info!("pane end · {} · spared {} (pid {}): {why}", p.session, p.name, p.pid);
+            seen.insert(p.pid, rec(true));
+            out.kept.push((p.pid, why.clone()));
+        } else if survivors.contains(&p.pid) {
+            log::warn!("pane end · {} · could not end {} (pid {})", p.session, p.name, p.pid);
+            seen.insert(p.pid, rec(false));
+        } else if p.started > 0 {
+            seen.remove(&p.pid);
+            out.ended.push(p.pid);
+        }
+    }
+    out
+}
+
+#[cfg(windows)]
+fn end_doomed(doomed: &[(u32, u64)], _grace: std::time::Duration, _hung: &[u32], hangup: impl FnOnce()) -> HashSet<u32> {
+    use crate::platform::{kill_exact, Stop};
+    let out = kill_exact(doomed, Stop::Force).into_iter().collect();
+    hangup();
+    out
+}
+
+#[cfg(not(windows))]
+fn end_doomed(doomed: &[(u32, u64)], grace: std::time::Duration, hung: &[u32], hangup: impl FnOnce()) -> HashSet<u32> {
+    use crate::platform::{alive_exact, kill_exact, Stop};
+    hangup();
+    let polite: Vec<(u32, u64)> = doomed.iter().copied().filter(|(p, _)| !hung.contains(p)).collect();
+    kill_exact(&polite, Stop::Ask);
+    let until = std::time::Instant::now() + grace;
+    let mut left = alive_exact(doomed);
+    while !left.is_empty() && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        left = alive_exact(&left);
+    }
+    let forced: HashSet<u32> = kill_exact(&left, Stop::Force).into_iter().collect();
+    doomed.iter().map(|&(p, _)| p).filter(|p| forced.contains(p) || !left.iter().any(|(q, _)| q == p)).collect()
+}
+
+fn doomed(plan: &[PlannedProc]) -> Vec<(u32, u64)> {
+    let mut out: Vec<(u32, u64)> = plan.iter().filter(|p| !p.spared).map(|p| (p.pid, p.started)).collect();
+    out.sort_by_key(|&(pid, t)| (t, pid));
+    out
+}
+
+/// Whether a poll ever recorded a process under `session`; no snapshot, so it is cheap.
+pub(crate) fn recorded_any(state: &AppState, session: &str) -> bool {
+    state.seen_procs.lock().unwrap().values().any(|s| !s.kept && s.session_id == session)
+}
+
+/// The panes a poll recorded processes under, closed ones included.
+pub(crate) fn recorded_panes(state: &AppState) -> HashSet<String> {
+    state.seen_procs.lock().unwrap().values().filter(|s| !s.kept).map(|s| s.session_id.clone()).collect()
 }
 
 /// The servers popover's one poll (docs/stack.md): the ports panes listen on, what each pane
@@ -388,6 +824,8 @@ fn pane_procs(
     let mut seen = state.seen_procs.lock().unwrap();
     let mut groups: Vec<(u32, Option<String>)> =
         track_left(table, roster, &mut seen).into_iter().map(|p| (p, Some(seen[&p].session_id.clone()))).collect();
+    // What a safe close spared is the user's, so the folder match must not accuse it either.
+    let kept: Vec<u32> = seen.iter().filter(|(_, s)| s.kept).map(|(&p, _)| p).collect();
     drop(seen);
     let candidates: Vec<u32> = table
         .procs
@@ -395,6 +833,7 @@ fn pane_procs(
         .filter(|(pid, (_, name))| {
             is_runtime(name) && table.orphaned(**pid) && !groups.iter().any(|(t, _)| t == *pid)
         })
+        .filter(|(pid, _)| !kept.iter().any(|&k| **pid == k || table.is_descendant_of(**pid, k)))
         .map(|(pid, _)| *pid)
         .filter(|&pid| pid != us && !table.is_descendant_of(pid, us))
         .collect();
@@ -402,13 +841,17 @@ fn pane_procs(
         .iter()
         .map(|(id, root)| (id.as_str(), *root, table.subtree(*root).into_iter().filter(|p| p != root).collect()))
         .collect();
-    let wanted: Vec<Pid> = groups
+    let mut wanted: Vec<Pid> = groups
         .iter()
         .flat_map(|(t, _)| table.subtree(*t))
         .chain(candidates.iter().flat_map(|c| table.subtree(*c)))
         .chain(live.iter().flat_map(|(_, _, pids)| pids.iter().copied()))
         .map(Pid::from_u32)
         .collect();
+    // A pid named twice (a subtree inside another) would be DROPPED: sysinfo flips its
+    // "updated" flag once per mention.
+    wanted.sort_unstable();
+    wanted.dedup();
     if wanted.is_empty() {
         state.proc_last.lock().unwrap().clear();
         return (Vec::new(), Vec::new());
@@ -1126,5 +1569,280 @@ mod tests {
         assert!(parse_registry_entry("not json").is_none());
     }
 
-}
+    #[test]
+    fn spare_reason_names_apps_daemons_and_windows() {
+        let a = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let spare_reason = |n: &str, e: &str, args: &[String], w: bool| spare_reason(n, e, args, w, true, false);
+        assert_eq!(spare_reason("Code.exe", r"C:\Apps\VS Code\Code.exe", &[], false).as_deref(), Some("VS Code"));
+        assert_eq!(spare_reason("x", r"C:\VSC\Code - Insiders.exe", &[], false).as_deref(), Some("VS Code Insiders"));
+        assert_eq!(spare_reason("chrome", "", &[], false).as_deref(), Some("Chrome"), "the name when no exe");
+        let gradle = a(&["java", "-cp", "gradle.jar", "org.gradle.launcher.daemon.bootstrap.GradleDaemon"]);
+        assert_eq!(spare_reason("java", "/usr/bin/java", &gradle, false).as_deref(), Some("shared daemon"));
+        let nx = a(&["node", r"C:\r\node_modules\nx\src\daemon\server\start.js"]);
+        assert_eq!(spare_reason("node.exe", "", &nx, false).as_deref(), Some("shared daemon"));
+        assert_eq!(spare_reason("turbo", "", &a(&["turbo", "daemon"]), false).as_deref(), Some("shared daemon"));
+        assert_eq!(spare_reason("turbo", "", &a(&["turbo", "run", "build"]), false), None, "a turbo run is work");
+        assert_eq!(spare_reason("sccache", "", &a(&["sccache"]), false).as_deref(), Some("shared daemon"));
+        assert_eq!(spare_reason("sccache", "", &a(&["sccache", "rustc", "x.rs"]), false), None);
+        let app = "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper";
+        assert_eq!(spare_reason("Code Helper", app, &[], false).as_deref(), Some("Visual Studio Code"));
+        assert_eq!(spare_reason("ghostty", "/Applications/Ghostty.app/Contents/MacOS/ghostty", &[], false), None);
+        assert_eq!(spare_reason("episko", "/Applications/Episko Preview.app/Contents/MacOS/episko", &[], false), None);
+        assert_eq!(spare_reason("docker", "/Applications/Docker.app/Contents/Resources/bin/docker", &[], false), None);
+        assert_eq!(spare_reason("app.exe", r"C:\dev\app.exe", &[], true).as_deref(), Some("has a window"));
+        assert_eq!(spare_reason("node.exe", r"C:\node\node.exe", &a(&["node", "vite"]), false), None);
+        let home = "/Users/me/Applications/Obsidian.app/Contents/MacOS/Obsidian";
+        assert_eq!(spare_reason("Obsidian", home, &[], false).as_deref(), Some("Obsidian"), "~/Applications counts");
+    }
 
+    /// A Python, a test runner's browser or an Electron in a project runs from a bundle too, and
+    /// is a pane's work: a uvicorn under Homebrew's python must end with its pane.
+    #[test]
+    fn a_runtime_in_a_bundle_is_not_an_app() {
+        let runtimes = [
+            "/opt/homebrew/Cellar/python@3.12/3.12.4/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python",
+            "/Library/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python",
+            "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python",
+            "/Users/me/Library/Caches/Cypress/13.6.0/Cypress.app/Contents/MacOS/Cypress",
+            "/Users/me/app/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron",
+            "/Applications/Python 3.12/Python.app/Contents/MacOS/Python",
+        ];
+        for exe in runtimes {
+            assert_eq!(spare_reason("Python", exe, &[], false, true, false), None, "{exe}");
+        }
+    }
+
+    /// Windows: a venv's python.exe is a launcher, and the window belongs to its same-named child.
+    #[test]
+    fn a_window_spares_a_process_that_is_not_the_top_of_its_tree() {
+        assert_eq!(spare_reason("python.exe", "", &[], true, false, false).as_deref(), Some("has a window"));
+        assert_eq!(spare_reason("chrome.exe", "", &[], false, false, false), None, "a name only at the top");
+        let driven = ["chrome".to_string(), "--remote-debugging-pipe".to_string()];
+        assert_eq!(spare_reason("chrome.exe", "", &driven, true, true, false), None, "a driven browser is the test's");
+    }
+
+    /// The extension host has no window and no known name: it is spared for its ancestor. The
+    /// walk stops at the pane's root, which is never spared, whatever it is called.
+    #[test]
+    fn a_spared_process_spares_its_descendants_and_never_the_root() {
+        let mut t = timed(&[(10, Some(1), 1), (20, Some(10), 2), (30, Some(20), 3), (40, Some(10), 4), (50, Some(40), 5)]);
+        t.procs.get_mut(&20).unwrap().1 = "code.exe".into();
+        t.procs.get_mut(&30).unwrap().1 = "code.exe".into(); // judged by its parent alone
+        let panes = [PaneEnd { session: "p".into(), roots: vec![10], job: vec![], dir: None }];
+        let members = plan_members(&t, &[], &panes);
+        assert_eq!(members.keys().copied().collect::<Vec<_>>(), [10, 20, 30, 40, 50]);
+        let code = || Detail { name: "Code.exe".into(), ..Default::default() };
+        let details: HashMap<u32, Detail> = [(20, code()), (30, code())].into_iter().collect();
+        let gui: HashSet<u32> = [10].into_iter().collect();
+        let rows = classify(&t, &panes, &members, &details, &gui, &safe(), 100);
+        let row = |pid: u32| rows.iter().find(|r| r.pid == pid).unwrap();
+        assert!(row(10).root && !row(10).spared, "a windowed root still ends");
+        assert_eq!(row(20).why.as_deref(), Some("VS Code"));
+        assert_eq!(row(30).why.as_deref(), Some("VS Code"), "inherited");
+        assert!(!row(40).spared && !row(50).spared);
+        assert_eq!(row(50).runtime_secs, 95);
+        assert_eq!(doomed(&rows), [(10, 1), (40, 4), (50, 5)], "oldest first");
+        let rows = classify(&t, &panes, &members, &details, &gui, &Rule::default(), 100);
+        assert!(rows.iter().all(|r| !r.spared), "aggressive spares nothing");
+    }
+
+    fn safe() -> Rule {
+        Rule { safe: true, remove: None }
+    }
+
+    #[cfg(windows)]
+    const PROJ: &str = r"C:\work\proj";
+    #[cfg(not(windows))]
+    const PROJ: &str = "/work/proj";
+
+    fn at(rel: &str) -> String {
+        std::path::Path::new(PROJ).join(rel).to_string_lossy().to_string()
+    }
+
+    fn exe(path: &str) -> Detail {
+        let name = path.rsplit(['/', '\\']).next().unwrap_or(path).to_string();
+        Detail { name, exe: path.to_string(), ..Default::default() }
+    }
+
+    #[test]
+    fn an_own_process_is_never_spared_by_its_window_name_or_bundle() {
+        let own = |n: &str, e: &str, args: &[String], w: bool| spare_reason(n, e, args, w, true, true);
+        assert_eq!(own("app.exe", r"C:\p\target\debug\app.exe", &[], true), None, "a dev build's window");
+        assert_eq!(own("Code.exe", r"C:\p\.vscode-test\Code.exe", &[], false), None, "a name");
+        let bundle = "/Applications/p/node_modules/x/Foo.app/Contents/MacOS/Foo";
+        assert_eq!(own("Foo", bundle, &[], false), None, "a bundle");
+        let gradle = ["java".to_string(), "org.gradle.launcher.daemon.bootstrap.GradleDaemon".to_string()];
+        assert_eq!(own("java", "", &gradle, false).as_deref(), Some("shared daemon"), "a daemon still is");
+    }
+
+    /// `pnpm tauri dev` from a pane: the app it builds has a window and runs from the project, so
+    /// it ends with the pane; VS Code beside it does not. A venv's launcher passes its own-ness on
+    /// to the same-named child that draws the window.
+    #[test]
+    fn work_run_from_the_project_ends_with_its_pane() {
+        let mut t = timed(&[(10, Some(1), 1), (20, Some(10), 2), (30, Some(20), 3), (40, Some(10), 4), (50, Some(10), 5), (51, Some(50), 6), (60, Some(10), 7)]);
+        for pid in [50, 51] {
+            t.procs.get_mut(&pid).unwrap().1 = "python.exe".into();
+        }
+        let gradle = Detail { args: vec!["java".into(), "GradleDaemon".into()], exe: at("jdk/java"), ..Default::default() };
+        let details: HashMap<u32, Detail> = [
+            (30, exe(&at("src-tauri/target/debug/app.exe"))),
+            (40, exe(if cfg!(windows) { r"C:\Apps\VS Code\Code.exe" } else { "/usr/share/code/code" })),
+            (50, exe(&at(".venv/Scripts/python.exe"))),
+            (51, exe(if cfg!(windows) { r"C:\Python312\python.exe" } else { "/usr/bin/python.exe" })),
+            (60, gradle),
+        ]
+        .into_iter()
+        .collect();
+        let gui: HashSet<u32> = [30, 40, 51].into_iter().collect();
+        let mut panes = [PaneEnd { session: "p".into(), roots: vec![10], job: vec![], dir: Some(PROJ.into()) }];
+        let members = plan_members(&t, &[], &panes);
+        let spared = |rows: &[PlannedProc], pid: u32| rows.iter().find(|r| r.pid == pid).unwrap().spared;
+        let rows = classify(&t, &panes, &members, &details, &gui, &safe(), 100);
+        assert!(!spared(&rows, 30), "the dev build ends");
+        assert!(spared(&rows, 40), "the editor stays");
+        assert!(!spared(&rows, 51), "the venv's window is the project's");
+        assert!(spared(&rows, 60), "a shared daemon stays, wherever it runs from");
+        panes[0].dir = None;
+        let rows = classify(&t, &panes, &members, &details, &gui, &safe(), 100);
+        assert!(spared(&rows, 30) && spared(&rows, 51), "no folder, no own work");
+    }
+
+    #[test]
+    fn a_folder_too_broad_is_nobodys_project() {
+        assert!(work_roots(if cfg!(windows) { r"C:\" } else { "/" }).is_empty());
+        assert!(work_roots(if cfg!(windows) { r"C:\work" } else { "/work" }).is_empty());
+        let home = home_dir();
+        if !home.is_empty() {
+            assert!(work_roots(&home).is_empty(), "home holds every user install");
+        }
+        assert!(!work_roots(PROJ).is_empty());
+        assert!(within(&at("a/b.exe"), &work_roots(PROJ)));
+        assert!(!within(&format!("{PROJ}x/b.exe"), &work_roots(PROJ)), "a sibling with the same prefix");
+        #[cfg(windows)]
+        assert!(within(r"c:/WORK/Proj/b.exe", &work_roots(PROJ)), "case and slashes do not matter");
+    }
+
+    /// Removing a worktree: what a safe close would keep is ended when it runs from or sits in
+    /// that folder, and so is everything under it; the rest is kept as before.
+    #[test]
+    fn a_removal_ends_what_lives_in_the_folder_going() {
+        let mut t = timed(&[(10, Some(1), 1), (20, Some(10), 2), (21, Some(20), 3), (30, Some(10), 4)]);
+        for pid in [20, 30] {
+            t.procs.get_mut(&pid).unwrap().1 = "code.exe".into();
+        }
+        let code = |cwd: &str| Detail { name: "Code.exe".into(), cwd: cwd.to_string(), ..Default::default() };
+        let details: HashMap<u32, Detail> = [(20, code(&at("sub"))), (30, code(""))].into_iter().collect();
+        let gui: HashSet<u32> = HashSet::new();
+        let panes = [PaneEnd { session: "p".into(), roots: vec![10], job: vec![], dir: None }];
+        let members = plan_members(&t, &[], &panes);
+        let spared = |rows: &[PlannedProc], pid: u32| rows.iter().find(|r| r.pid == pid).unwrap().spared;
+        let rows = classify(&t, &panes, &members, &details, &gui, &safe(), 100);
+        assert!(spared(&rows, 20) && spared(&rows, 21) && spared(&rows, 30));
+        let removing = Rule { safe: true, remove: Some(PROJ.into()) };
+        let rows = classify(&t, &panes, &members, &details, &gui, &removing, 100);
+        assert!(!spared(&rows, 20), "its cwd is in the folder");
+        assert!(!spared(&rows, 21), "nor is what it spared");
+        assert!(spared(&rows, 30), "an editor elsewhere stays");
+    }
+
+    #[test]
+    fn settling_keeps_the_spared_out_of_left_behind_and_a_survivor_in_it() {
+        let row = |pid: u32, spared: bool| PlannedProc {
+            session: "p".into(), pid, started: 7, name: "x".into(), cmd: String::new(), runtime_secs: 0,
+            root: false, spared, why: spared.then(|| "VS Code".into()),
+        };
+        let gone = || SeenProc { session_id: "p".into(), started: 7, kept: false };
+        let mut seen: HashMap<u32, SeenProc> = [(1, gone()), (3, gone())].into_iter().collect();
+        let plan = [row(1, false), row(2, true), row(3, false)];
+        let out = settle(&mut seen, &plan, &[3].into_iter().collect());
+        assert_eq!(out.ended, [1]);
+        assert_eq!(out.kept, [(2, "VS Code".to_string())]);
+        assert!(!seen.contains_key(&1), "an ended one is forgotten");
+        assert!(seen[&2].kept, "a kept one is marked, never listed");
+        assert!(!seen[&3].kept, "one that could not be ended stays to be listed");
+        let roster: Vec<(String, u32)> = Vec::new();
+        let t = timed(&[(2, Some(1), 7), (3, Some(1), 7)]);
+        assert_eq!(track_left(&t, &roster, &mut seen), [3]);
+    }
+
+    #[test]
+    fn plan_members_keeps_this_process_and_its_ancestors_out() {
+        let me = std::process::id();
+        let t = ProcTable::snapshot();
+        let parent = t.parent(me).unwrap_or(0);
+        let panes = [PaneEnd { session: "p".into(), roots: vec![me], job: vec![parent, 0, 4], dir: None }];
+        assert!(plan_members(&t, &[], &panes).is_empty());
+    }
+
+    struct Proc(std::process::Child);
+    impl Drop for Proc {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn sleeper(exe: &std::path::Path) -> Proc {
+        use std::process::{Command, Stdio};
+        #[cfg(windows)]
+        let c = Command::new(exe).args(["/c", "ping -n 30 127.0.0.1 >nul"]).stdout(Stdio::null()).spawn();
+        #[cfg(not(windows))]
+        let c = Command::new(exe).arg("30").stdout(Stdio::null()).spawn();
+        Proc(c.expect("spawn a sleeper"))
+    }
+
+    /// Real processes: a copy of the shell named like VS Code, with a child, beside an ordinary
+    /// one. Safe ends only the ordinary one; aggressive ends all three.
+    #[test]
+    fn safe_spares_a_known_app_and_its_child_and_aggressive_does_not() {
+        #[cfg(windows)]
+        let (sys, name) = (std::path::PathBuf::from(r"C:\Windows\System32\cmd.exe"), "code.exe");
+        #[cfg(not(windows))]
+        let (sys, name) = (std::path::PathBuf::from("/bin/sleep"), "code");
+        let dir = crate::testutil::scratch_dir();
+        let code = dir.join(name);
+        std::fs::copy(&sys, &code).unwrap();
+        for safe in [true, false] {
+            let mut app = sleeper(&code);
+            let mut plain = sleeper(&sys);
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            let t = ProcTable::snapshot();
+            let mut job = vec![app.0.id(), plain.0.id()];
+            job.extend(t.subtree(app.0.id()).into_iter().chain(t.subtree(plain.0.id())));
+            let child = t.subtree(app.0.id()).into_iter().find(|&p| p != app.0.id());
+            assert_eq!(child.is_some(), cfg!(windows), "cmd runs ping as its child");
+            let panes = [PaneEnd { session: "p".into(), roots: vec![], job, dir: None }];
+            let rows = plan(&t, &[], &panes, &Rule { safe, remove: None });
+            let spared = |pid: u32| rows.iter().find(|r| r.pid == pid).map(|r| r.spared);
+            assert_eq!(spared(app.0.id()), Some(safe), "safe = {safe}");
+            if let Some(c) = child {
+                assert_eq!(spared(c), Some(safe), "the child follows its app");
+            }
+            assert_eq!(spared(plain.0.id()), Some(false));
+            assert!(!crate::platform::kill_exact(&doomed(&rows), crate::platform::Stop::Force).is_empty());
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            assert!(plain.0.try_wait().unwrap().is_some(), "the ordinary one ended");
+            assert_eq!(app.0.try_wait().unwrap().is_none(), safe, "the app survives only a safe end");
+            let all: Vec<_> = rows.iter().map(|r| (r.pid, r.started)).collect();
+            crate::platform::kill_exact(&all, crate::platform::Stop::Force);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn kill_exact_refuses_a_pid_that_started_at_another_time() {
+        let sys = if cfg!(windows) { r"C:\Windows\System32\cmd.exe" } else { "/bin/sleep" };
+        let mut p = sleeper(std::path::Path::new(sys));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let started = ProcTable::snapshot().started[&p.0.id()];
+        use crate::platform::{alive_exact, kill_exact, Stop};
+        let id = p.0.id();
+        assert!(kill_exact(&[(id, started - 5)], Stop::Force).is_empty());
+        assert!(kill_exact(&[(id, 0)], Stop::Force).is_empty(), "an unknown start time is never killed");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(p.0.try_wait().unwrap().is_none());
+        assert_eq!(alive_exact(&[(id, started), (id, started - 5)]), [(id, started)]);
+        assert_eq!(kill_exact(&[(id, started)], Stop::Force), [id]);
+    }
+}

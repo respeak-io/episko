@@ -4,7 +4,8 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { $, dropScrim, toast } from "./dom";
-import { ask } from "./confirm";
+import { ask, askOpt } from "./confirm";
+import { closePlan, closePreviewOff, planLines, PREVIEW_OPT_OUT_MERGED } from "./closepreview";
 import { dlog } from "./debug";
 import { basename, esc } from "./format";
 import { fileSetHtml } from "./patchview";
@@ -973,19 +974,14 @@ async function wtCreate(branch: string, base = "") {
 const KILL_WAIT_MS = 5000;
 
 // Close every session in a checkout and wait for the processes to be gone. Order matters:
-// each waiter is registered BEFORE its kill (a fast exit would resolve into nothing), and
-// `closeSession` comes last because it settles pending waiters itself. Ended panes are
-// skipped: no `pty-exit` is coming for them.
-async function closeSessionsIn(list: Sess[]) {
-  const running = list.filter((s) => s.phase !== "ended");
-  const dead = running.map((s) => {
-    const w = waitForExit(s.id);
-    void invoke("kill_session", { sessionId: s.id }).catch(() => {});
-    return w;
-  });
-  if (dead.length) {
-    await Promise.race([Promise.all(dead), new Promise((r) => setTimeout(r, KILL_WAIT_MS))]);
-  }
+// each waiter is registered BEFORE the end (a fast exit would resolve into nothing), and
+// `closeSession` comes last because it settles pending waiters itself. An ended pane gets no
+// `pty-exit`, but is still ended: what it left running in `folder` would hold the folder.
+async function closeSessionsIn(list: Sess[], folder: string) {
+  const dead = list.filter((s) => s.phase !== "ended").map((s) => waitForExit(s.id));
+  const ended = invoke("end_panes_in", { sessionIds: list.map((s) => s.id), folder })
+    .catch((e) => dlog("warn", `end panes in ${folder}: ${e}`));
+  await Promise.race([Promise.all([...dead, ended]), new Promise((r) => setTimeout(r, KILL_WAIT_MS))]);
   for (const s of list) closeSession(s.id);
 }
 
@@ -1090,8 +1086,13 @@ export async function removeWorktreeAt(project: string, repoDir: string, path: s
     const closes = live.length === 0 ? "Nothing is running in it"
       : live.length === 1 ? "Its session closes"
       : `Its ${live.length} sessions close`;
-    if (!await ask(`Remove the worktree at ${basename(path)}/?\n\n${closes}, the folder goes, and its branch is deleted only if it's fully merged.`,
-      { title: "Remove worktree", kind: "warning", okLabel: "Remove", cancelLabel: "Cancel" })) return;
+    // What closing its sessions ends beyond them joins this question rather than adding one.
+    const plan = await closePlan(live.map((s) => s.id), path);
+    const list = plan ? `\n\n${planLines(plan, live.length === 1 ? "Closing it also ends" : "Closing them also ends")}` : "";
+    const a = await askOpt(`Remove the worktree at ${basename(path)}/?\n\n${closes}, the folder goes, and its branch is deleted only if it's fully merged.${list}`,
+      { title: "Remove worktree", kind: "warning", okLabel: "Remove", cancelLabel: "Cancel", optOut: plan ? PREVIEW_OPT_OUT_MERGED : undefined });
+    if (!a.ok) return;
+    if (a.optOut) closePreviewOff();
   }
   // Marked BEFORE the sessions close: the rail is drawn from them, so without this the row
   // (and sometimes its whole project) leaves the moment you confirm, seconds before git has
@@ -1100,7 +1101,7 @@ export async function removeWorktreeAt(project: string, repoDir: string, path: s
   renderAll();
   // Wait for the processes to be reaped: git deletes the directory before it unregisters the
   // worktree, and Windows won't delete a directory a live process sits in.
-  await closeSessionsIn(live);
+  await closeSessionsIn(live, path);
   try {
     const r = await invoke<GitActionResult>("remove_worktree", { repoDir, path, branch, deleteBranch: true });
     dlog(r.ok ? "info" : "warn", `worktree remove · ${label} · ${r.summary}`);
