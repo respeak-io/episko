@@ -43,6 +43,7 @@ export interface FleetHost {
   openDashboard: (project: string, path: string) => void;
   openUsage: () => void;
   openHistory: () => void;
+  openFleetAgent: () => void;
   // The machine-wide token scan. It lives behind the Usage window, which is where it used to
   // be triggered from — so until one was opened, this screen's token half was blank.
   refreshUsage: () => void;
@@ -50,7 +51,7 @@ export interface FleetHost {
 }
 let host: FleetHost = {
   setActive: () => {}, closeSession: () => {}, openDashboard: () => {},
-  openUsage: () => {}, openHistory: () => {}, refreshUsage: () => {}, renderAll: () => {},
+  openUsage: () => {}, openHistory: () => {}, openFleetAgent: () => {}, refreshUsage: () => {}, renderAll: () => {},
 };
 export function setFleetHost(h: FleetHost) { host = h; }
 
@@ -395,7 +396,11 @@ export function wireFleet(): void {
     const group = t.closest<HTMLElement>("[data-flgroup]");
     if (group) { setFleetGroup(!fleetGroup); return; }
     const open = t.closest<HTMLElement>("[data-flopen]");
-    if (open) { open.dataset.flopen === "usage" ? host.openUsage() : host.openHistory(); return; }
+    if (open) {
+      const to = open.dataset.flopen;
+      to === "usage" ? host.openUsage() : to === "agent" ? host.openFleetAgent() : host.openHistory();
+      return;
+    }
 
     // The ✕ is a child of the row carrying data-flsel, so it is probed first or the row
     // swallows it; the project card is its own whole background, so it is probed last.

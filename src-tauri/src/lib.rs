@@ -516,6 +516,8 @@ pub fn run() {
             platform::play_wav,
             telemetry::resolve_permission,
             mcp::resolve_mcp,
+            mcp::fleet_dir,
+            summarize::ask_fork,
             agent::resolve_agent_request,
             agent::refresh_agent_state,
             agent::agent_history,

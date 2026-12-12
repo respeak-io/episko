@@ -90,9 +90,14 @@ pub(crate) fn spawn_claude(
     mode: Option<String>,
     tools: bool,
     spawn: bool,
+    fleet: bool,
     prompt: Option<String>,
     account: Option<String>,
 ) -> Result<(), String> {
+    // The fleet tools reach every project, so they go to the fleet folder and nowhere else.
+    if fleet && !crate::mcp::same_folder(&workdir, &crate::mcp::fleet_dir(app.clone())?) {
+        return Err("the fleet tools are only for a session in Episko's fleet folder".into());
+    }
     // Before anything is written: a token that cannot be read is a launch that cannot happen.
     let token = account.as_deref().map(|a| crate::accounts::token_for(&app, a)).transpose()?;
     let claude = resolve_claude();
@@ -111,7 +116,7 @@ pub(crate) fn spawn_claude(
         write_instrument_settings(port, &session_id).map_err(|e| format!("write settings: {e}"))?;
     // Settings › Launching, off by default: no file, no token, no flag (docs/mcp.md).
     let mcp_path = tools
-        .then(|| crate::mcp::write_mcp_config(&state, port, &session_id, spawn))
+        .then(|| crate::mcp::write_mcp_config(&state, port, &session_id, crate::mcp::Grant { spawn, fleet }))
         .transpose()
         .map_err(|e| format!("write mcp config: {e}"))?;
 
@@ -531,11 +536,11 @@ fn task_shell() -> (String, Vec<String>) {
 /// Whether a first prompt may ride in argv. Through `cmd.exe /C` (an npm `.cmd` shim) it would
 /// be parsed as shell text, and an agent wrote it, so only a binary started directly takes one.
 #[cfg(windows)]
-fn prompt_arg_safe(claude: &str) -> bool {
+pub(crate) fn prompt_arg_safe(claude: &str) -> bool {
     win_resolve(claude).is_some_and(|p| win_runs_directly(&p.to_string_lossy()))
 }
 #[cfg(not(windows))]
-fn prompt_arg_safe(_claude: &str) -> bool {
+pub(crate) fn prompt_arg_safe(_claude: &str) -> bool {
     true
 }
 

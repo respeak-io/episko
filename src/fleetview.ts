@@ -411,9 +411,10 @@ const limitsSec = (l: FleetView["limits"]) =>
 
 export function fleetBodyHtml(v: FleetView): string {
   const history = `<button class="aslink" data-flopen="history" data-tip="Every session this machine has had">History ${icon("arrowUpRight", "solo")}</button>`;
+  const agentLink = `<button class="aslink" data-flopen="agent" data-tip="A Claude session that sees every project: ask it what is still open, and to clean up">Fleet agent ${icon("arrowUpRight", "solo")}</button>`;
   const colA = sec("Needs you", String(v.needs.length), "", v.needs.map(needRow).join(""),
       "Nothing is waiting on you.", v.needs.length ? "waiting" : "")
-    + sec("Live now", String(v.live.length), "", v.live.map(liveRow).join(""), "No sessions running.")
+    + sec("Live now", String(v.live.length), agentLink, v.live.map(liveRow).join(""), "No sessions running.")
     + (v.team ? sec("Team now", String(v.team.length), "", v.team.map(teamRow).join(""), "Nobody else has a session open.") : "")
     + sec("Pick back up", v.resumeWait ? "" : String(v.resume.length), history,
       v.resumeWait ? resumeSkel() : v.resume.map(resumeRow).join(""), "Nothing left open.");

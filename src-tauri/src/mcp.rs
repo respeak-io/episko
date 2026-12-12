@@ -31,11 +31,30 @@ Claude session, by default in a git worktree on a new branch, and returns at onc
 in-process subagent when the work is a change worth reviewing on its own branch. `session_status` \
 waits for one to finish its turn and reports its answer; `list_sessions` shows what runs.";
 
-/// What a pane's `--mcp-config` token unlocks: the token itself, and whether `start_session` is
-/// among its tools, decided at launch (Settings › Launching, and how deep the pane already is).
+/// The whole prompt of the fleet session, which works in a folder of Episko's rather than a project
+/// (docs/mcp.md § Fleet).
+const FLEET_INSTRUCTIONS: &str = "You are the fleet session inside Episko, a desktop app that hosts many \
+coding-agent sessions across the user's projects. Your folder is Episko's own and holds no project: \
+your work is the other sessions. `fleet_status` maps every project Episko knows: its checkouts with \
+uncommitted files, unpushed commits and merged or gone branches, and the sessions open or shelved in \
+each, with their ids. `ask_session` asks one of them a question from a fork of its conversation: it \
+answers with everything it knows, nothing is typed into its pane, and nothing new appears in Episko. \
+Read the facts first and ask only where they leave the question open. To have work done in a checkout \
+(commit, push, a fix, a code review), start a session there with `start_session` rather than doing it \
+yourself. To close sessions, shelve them or remove worktrees, call `propose_cleanup`: the user ticks \
+what goes in a sheet, so give every item a reason they can check at a glance. You may run git and gh \
+yourself to read, never to change another checkout.";
+
+/// What a pane's `--mcp-config` token unlocks, decided at launch.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Grant {
+    pub(crate) spawn: bool, // start_session and friends (Settings › Launching, and the pane's depth)
+    pub(crate) fleet: bool, // the fleet session's tools in place of a project's
+}
+
 pub(crate) struct McpGrant {
     token: String,
-    spawn: bool,
+    grant: Grant,
 }
 
 /// 128 bits from the OS, hex. A tool call can launch processes, so the endpoint is not open
@@ -48,7 +67,7 @@ pub(crate) fn token() -> Result<String, String> {
 
 /// The per-launch `--mcp-config` file. A file and not an inline argument, because an
 /// argument (and the token in it) is readable by every user through `ps`.
-pub(crate) fn write_mcp_config(state: &AppState, port: u16, session_id: &str, spawn: bool) -> std::io::Result<String> {
+pub(crate) fn write_mcp_config(state: &AppState, port: u16, session_id: &str, grant: Grant) -> std::io::Result<String> {
     let tok = token().map_err(std::io::Error::other)?;
     let mut dir = std::env::temp_dir();
     dir.push("cc-launcher");
@@ -65,7 +84,7 @@ pub(crate) fn write_mcp_config(state: &AppState, port: u16, session_id: &str, sp
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     }
-    state.mcp_tokens.lock().unwrap().insert(session_id.to_string(), McpGrant { token: tok, spawn });
+    state.mcp_tokens.lock().unwrap().insert(session_id.to_string(), McpGrant { token: tok, grant });
     Ok(path.to_string_lossy().to_string())
 }
 
@@ -73,12 +92,12 @@ pub(crate) fn forget_session(state: &AppState, session_id: &str) {
     state.mcp_tokens.lock().unwrap().remove(session_id);
 }
 
-fn tools(spawn: bool) -> Value {
+fn tools(g: Grant) -> Value {
     let wait = json!({ "type": "integer", "minimum": 0, "maximum": 45,
         "description": "Seconds to wait before answering with a handle (default and most 45: a call held longer is cut off by the client). A run still going after that keeps running; task_status waits again." });
     let cwd = json!({ "type": "string",
         "description": "A checkout of this repository to run in, such as your own git worktree. Defaults to the session's folder." });
-    let mut list = json!([
+    let mut list = if g.fleet { fleet_tools(&wait) } else { json!([
         {
             "name": "list_runnables",
             "description": "List the tasks this project defines (package.json scripts, justfile recipes, \
@@ -118,16 +137,69 @@ report its exit code and output.",
                 "wait_seconds": wait,
             }, "required": ["handle"] },
         },
-    ]);
-    if spawn {
-        list.as_array_mut().unwrap().extend(session_tools(&wait));
+    ]) };
+    if g.spawn {
+        list.as_array_mut().unwrap().extend(session_tools(&wait, g.fleet));
     }
     list
 }
 
-const SESSION_TOOLS: [&str; 3] = ["start_session", "list_sessions", "session_status"];
+fn tool_names(g: Grant) -> Vec<String> {
+    tools(g).as_array().map(|l| l.iter().filter_map(|t| t["name"].as_str().map(String::from)).collect()).unwrap_or_default()
+}
 
-fn session_tools(wait: &Value) -> [Value; 3] {
+fn fleet_tools(wait: &Value) -> Value {
+    json!([
+        {
+            "name": "fleet_status",
+            "description": "Every project Episko knows, read fresh: each checkout with its branch, \
+uncommitted files, commits not pushed, whether the branch is merged into the trunk or its upstream is \
+gone, and the sessions open or shelved in it with their ids and state. Read-only.",
+            "inputSchema": { "type": "object", "properties": {
+                "project": { "type": "string", "description": "Only projects whose name or path contains this." },
+            } },
+        },
+        {
+            "name": "ask_session",
+            "description": "Ask one session a question and get its answer. The question goes to a fork of \
+its conversation that runs without tools and is thrown away, so the session itself, its pane and its \
+history are untouched and nothing new appears in Episko. Works for open and shelved sessions alike. \
+Costs one model turn over that session's context, so ask where the facts leave the question open.",
+            "inputSchema": { "type": "object", "properties": {
+                "id": { "type": "string", "description": "A session id from fleet_status, open or shelved." },
+                "question": { "type": "string", "description": "One plain question, e.g. whether anything it was asked to do is still open." },
+                "model": { "type": "string", "enum": ["haiku", "sonnet"], "description": "haiku (default) is quick and cheap; sonnet for a long or subtle conversation." },
+                "wait_seconds": wait,
+            }, "required": ["id", "question"] },
+        },
+        {
+            "name": "propose_cleanup",
+            "description": "Put a list of things to close in front of the user. They see each item with \
+your reason, untick what should stay, and confirm; nothing happens without that. `close` stops an \
+open session (its conversation stays in History), `shelve` stops it and keeps a row to resume from, \
+`remove_worktree` removes a checkout that has no uncommitted work, closes what runs in it and deletes \
+its branch only if merged, `forget` drops a shelved row. Answers with what the user did, or that the \
+sheet is still open.",
+            "inputSchema": { "type": "object", "properties": {
+                "items": { "type": "array", "items": { "type": "object", "properties": {
+                    "target": { "type": "string", "description": "A session id for close, shelve and forget; a checkout's path for remove_worktree." },
+                    "action": { "type": "string", "enum": ["close", "shelve", "remove_worktree", "forget"] },
+                    "reason": { "type": "string", "description": "One line the user can check, e.g. \"merged in #212, nothing uncommitted\"." },
+                }, "required": ["target", "action", "reason"] } },
+                "wait_seconds": wait,
+            }, "required": ["items"] },
+        },
+    ])
+}
+
+fn session_tools(wait: &Value, fleet: bool) -> [Value; 3] {
+    let (r#where, list) = if fleet {
+        ("The path of a checkout from fleet_status to work in, or `new` for a new worktree of `repo`.",
+            "The agent sessions open in Episko across every project: id, title, branch, folder, state, and which session started each. Read-only.")
+    } else {
+        ("`new` (default): a new worktree on `branch`. `here`: this session's own folder, shared with you. Or the path of an existing checkout of this repository.",
+            "The agent sessions open in Episko for this repository, across its worktrees: id, title, branch, folder, state, and which session started each. Read-only.")
+    };
     [
         json!({
             "name": "start_session",
@@ -139,15 +211,15 @@ at once without colliding.",
             "inputSchema": { "type": "object", "properties": {
                 "prompt": { "type": "string", "description": "The whole brief: the session starts knowing nothing of this conversation." },
                 "title": { "type": "string", "description": "A few words naming the work; also names the branch when none is given." },
-                "where": { "type": "string", "description": "`new` (default): a new worktree on `branch`. `here`: this session's own folder, shared with you. Or the path of an existing checkout of this repository." },
+                "where": { "type": "string", "description": r#where },
+                "repo": { "type": "string", "description": "Fleet session only: the repository a `new` worktree is made in, as fleet_status names it." },
                 "branch": { "type": "string", "description": "The branch for a new worktree; an existing one is checked out, a new one is cut from `base`. Defaults to agent/<title>." },
                 "base": { "type": "string", "description": "What a new branch is cut from. Defaults to the branch you are on." },
             }, "required": ["prompt"] },
         }),
         json!({
             "name": "list_sessions",
-            "description": "The agent sessions open in Episko for this repository, across its worktrees: \
-id, title, branch, folder, state, and which session started each. Read-only.",
+            "description": list,
             "inputSchema": { "type": "object", "properties": {} },
         }),
         json!({
@@ -186,14 +258,14 @@ fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// The pane's `spawn` grant when the bearer matches its token, None when it does not.
-fn authorised(state: &AppState, req: &tiny_http::Request, sid: &str) -> Option<bool> {
+/// The pane's grant when the bearer matches its token, None when it does not.
+fn authorised(state: &AppState, req: &tiny_http::Request, sid: &str) -> Option<Grant> {
     let tokens = state.mcp_tokens.lock().unwrap();
     let grant = tokens.get(sid)?;
     header_value(req, "Authorization")
         .and_then(|h| h.strip_prefix("Bearer ").map(str::to_string))
         .is_some_and(|got| same(&got, &grant.token))
-        .then_some(grant.spawn)
+        .then_some(grant.grant)
 }
 
 /// One `/mcp` request. Only `tools/call` is held open: it goes to the frontend as `mcp-call`
@@ -201,7 +273,7 @@ fn authorised(state: &AppState, req: &tiny_http::Request, sid: &str) -> Option<b
 pub(crate) fn handle<R: Runtime>(req: tiny_http::Request, url: &str, body: &str, app: &AppHandle<R>) {
     let st = app.state::<AppState>();
     let sid = query_param(url, "sid").unwrap_or_default();
-    let Some(spawn) = authorised(&st, &req, &sid) else {
+    let Some(grant) = authorised(&st, &req, &sid) else {
         log::warn!("mcp: refused an unauthorised request for sid {sid:?}");
         return respond(req, 401, None);
     };
@@ -224,17 +296,21 @@ pub(crate) fn handle<R: Runtime>(req: tiny_http::Request, url: &str, body: &str,
                 "protocolVersion": version,
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "episko", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": if spawn { format!("{INSTRUCTIONS}{SPAWN_INSTRUCTIONS}") } else { INSTRUCTIONS.to_string() },
+                "instructions": match (grant.fleet, grant.spawn) {
+                    (true, _) => FLEET_INSTRUCTIONS.to_string(),
+                    (false, true) => format!("{INSTRUCTIONS}{SPAWN_INSTRUCTIONS}"),
+                    (false, false) => INSTRUCTIONS.to_string(),
+                },
             }))));
         }
         "ping" => respond(req, 200, Some(rpc_result(&id, json!({})))),
-        "tools/list" => respond(req, 200, Some(rpc_result(&id, json!({ "tools": tools(spawn) })))),
+        "tools/list" => respond(req, 200, Some(rpc_result(&id, json!({ "tools": tools(grant) })))),
         "tools/call" => {
             let tool = params.get("name").and_then(Value::as_str).unwrap_or("");
-            // The grant is enforced, not only advertised: a pane launched without it never starts one.
-            if !spawn && SESSION_TOOLS.contains(&tool) {
+            // The grant is enforced, not only advertised: a tool this pane was not given is refused here.
+            if !tool_names(grant).iter().any(|n| n == tool) {
                 return respond(req, 200, Some(rpc_result(&id, json!({
-                    "content": [{ "type": "text", "text": "This session was started without the session tools (Settings › Launching)." }],
+                    "content": [{ "type": "text", "text": format!("`{tool}` is not one of this session's tools (Settings › Launching decides at launch).") }],
                     "isError": true,
                 }))));
             }
@@ -250,6 +326,22 @@ pub(crate) fn handle<R: Runtime>(req: tiny_http::Request, url: &str, body: &str,
         }
         _ => respond(req, 200, Some(rpc_error(&id, -32601, "method not found"))),
     }
+}
+
+/// The fleet session's folder: Episko's own, so no project's CLAUDE.md, settings or memory apply to it.
+#[tauri::command(async)]
+pub(crate) fn fleet_dir(app: AppHandle) -> Result<String, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("fleet");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
+    Ok(crate::platform::norm_path(&dir.to_string_lossy()))
+}
+
+/// The frontend's `inFleet` comparison: either slash, no trailing one, and case only where the
+/// file system ignores it, so a launch it calls a fleet session is never refused here.
+pub(crate) fn same_folder(a: &str, b: &str) -> bool {
+    let key = |p: &str| crate::platform::norm_path(p).replace('\\', "/").trim_end_matches('/').to_string();
+    let (a, b) = (key(a), key(b));
+    if cfg!(any(windows, target_os = "macos")) { a.eq_ignore_ascii_case(&b) } else { a == b }
 }
 
 /// Answer a held `tools/call` with the frontend's text.
@@ -283,21 +375,38 @@ mod tests {
         assert!(!same("", "a"));
     }
 
+    const ALL: [Grant; 4] = [
+        Grant { spawn: false, fleet: false }, Grant { spawn: true, fleet: false },
+        Grant { spawn: false, fleet: true }, Grant { spawn: true, fleet: true },
+    ];
+
     #[test]
     fn every_tool_declares_an_object_schema() {
-        for t in tools(true).as_array().unwrap() {
-            assert!(t["name"].as_str().is_some_and(|n| !n.is_empty()));
-            assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);
+        for g in ALL {
+            for t in tools(g).as_array().unwrap() {
+                assert!(t["name"].as_str().is_some_and(|n| !n.is_empty()));
+                assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);
+            }
         }
     }
 
     #[test]
-    fn session_tools_are_listed_only_for_a_pane_granted_them() {
-        let names = |spawn| -> Vec<String> {
-            tools(spawn).as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect()
-        };
-        // SESSION_TOOLS is what tools/call refuses without the grant, so it must be exactly the extra ones.
-        let extra: Vec<String> = names(true).into_iter().filter(|n| !names(false).contains(n)).collect();
-        assert_eq!(extra, SESSION_TOOLS);
+    fn the_fleet_folder_matches_however_it_is_spelled_and_nothing_else() {
+        assert!(same_folder("/data/fleet/", "/data/fleet"));
+        assert!(!same_folder("/data/fleet-2", "/data/fleet"));
+        assert!(!same_folder("/data/fleet/sub", "/data/fleet"));
+        #[cfg(windows)]
+        assert!(same_folder(r"C:\Users\Mail\fleet\", r"c:\users\mail\fleet"));
+    }
+
+    #[test]
+    fn each_grant_lists_its_own_tools_and_no_others() {
+        let has = |g, n: &str| tool_names(g).iter().any(|x| x == n);
+        let session = ["start_session", "list_sessions", "session_status"];
+        let fleet = ["fleet_status", "ask_session", "propose_cleanup"];
+        for n in session { assert!(!has(ALL[0], n) && has(ALL[1], n) && !has(ALL[2], n) && has(ALL[3], n), "{n}"); }
+        for n in fleet { assert!(!has(ALL[0], n) && !has(ALL[1], n) && has(ALL[2], n) && has(ALL[3], n), "{n}"); }
+        // The fleet session has no project, so a task tool would only ever refuse.
+        assert!(has(ALL[0], "run_task") && !has(ALL[2], "run_task") && !has(ALL[3], "run_task"));
     }
 }

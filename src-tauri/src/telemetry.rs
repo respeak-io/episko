@@ -690,7 +690,7 @@ mod tests {
     fn mcp_refuses_strangers_and_holds_a_tool_call_for_the_ui() {
         use tauri::Listener;
         let (app, port) = mock_telemetry_app();
-        let cfg = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, "pane-1", false).expect("write mcp config");
+        let cfg = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, "pane-1", crate::mcp::Grant::default()).expect("write mcp config");
         let path = cfg;
         let cfg: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let _ = std::fs::remove_file(&path);
@@ -718,10 +718,10 @@ mod tests {
         // Nor can it call them: the refusal comes from here, before the frontend hears of it.
         let start = r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"start_session","arguments":{"prompt":"do it now"}}}"#;
         let resp = read_response(open_post(port, "/mcp?sid=pane-1", &[("Authorization", &auth)], start), wait);
-        assert!(resp.contains(r#""isError":true"#) && resp.contains("without the session tools"), "{resp}");
+        assert!(resp.contains(r#""isError":true"#) && resp.contains("not one of this session's tools"), "{resp}");
 
         // A pane granted sessions lists the session tools and is told about them; its token is its own.
-        let path2 = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, "pane-2", true).expect("write mcp config");
+        let path2 = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, "pane-2", crate::mcp::Grant { spawn: true, fleet: false }).expect("write mcp config");
         let cfg2: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path2).unwrap()).unwrap();
         let _ = std::fs::remove_file(&path2);
         let auth2 = cfg2["mcpServers"]["episko"]["headers"]["Authorization"].as_str().unwrap().to_string();
@@ -730,6 +730,20 @@ mod tests {
         let resp = read_response(open_post(port, "/mcp?sid=pane-2", &[("Authorization", &auth2)], init), wait);
         assert!(resp.contains("start_session"), "{resp}");
         crate::mcp::forget_session(&app.state::<AppState>(), "pane-2");
+
+        // The fleet session gets its own tools and prompt, and no task tool to call.
+        let path3 = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, "pane-3", crate::mcp::Grant { spawn: false, fleet: true }).expect("write mcp config");
+        let cfg3: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path3).unwrap()).unwrap();
+        let _ = std::fs::remove_file(&path3);
+        let auth3 = cfg3["mcpServers"]["episko"]["headers"]["Authorization"].as_str().unwrap().to_string();
+        let resp = read_response(open_post(port, "/mcp?sid=pane-3", &[("Authorization", &auth3)], list), wait);
+        assert!(resp.contains(r#""fleet_status""#) && resp.contains(r#""propose_cleanup""#) && !resp.contains(r#""run_task""#), "{resp}");
+        let resp = read_response(open_post(port, "/mcp?sid=pane-3", &[("Authorization", &auth3)], init), wait);
+        assert!(resp.contains("fleet session"), "{resp}");
+        let run = r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"run_task","arguments":{"id":"npm:test"}}}"#;
+        let resp = read_response(open_post(port, "/mcp?sid=pane-3", &[("Authorization", &auth3)], run), wait);
+        assert!(resp.contains(r#""isError":true"#), "{resp}");
+        crate::mcp::forget_session(&app.state::<AppState>(), "pane-3");
 
         let (tx, rx) = std::sync::mpsc::channel();
         app.listen("mcp-call", move |e| {
@@ -820,7 +834,7 @@ mod tests {
         let cwd = crate::testutil::scratch_dir();
         let sid = throwaway_uuid();
         let (app, port) = mock_telemetry_app();
-        let mcp = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, &sid, false).expect("write mcp config");
+        let mcp = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, &sid, crate::mcp::Grant::default()).expect("write mcp config");
         // Stands in for the frontend: answer every call with a word the model cannot guess.
         let handle = app.handle().clone();
         app.listen("mcp-call", move |e| {

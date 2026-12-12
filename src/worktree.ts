@@ -1055,14 +1055,14 @@ export function removeWorktreeSession(s: Sess) {
 }
 // Remove the checkout at `path`: guard uncommitted work, close the sessions in it, remove
 // the worktree, safe-delete its branch. Keyed by path because the ⑃ cluster menu may hold
-// no session at all. The backend can't see an external session, so that case is refused:
-// `git worktree remove` would pull the folder from under an agent in someone else's terminal.
-export async function removeWorktreeAt(project: string, repoDir: string, path: string, branch: string) {
+// no session at all. An external session there is refused: git would pull its folder away.
+// `asked`: the cleanup sheet already asked, so a refusal is returned, never handed to a terminal.
+export async function removeWorktreeAt(project: string, repoDir: string, path: string, branch: string, asked = false): Promise<{ ok: boolean; note: string }> {
   const label = branch || basename(path);
   const at = wtNorm(path);
   if (externals.some((e) => wtNorm(e.cwd) === at)) {
     toast(`${label}: a session outside Episko is running there. Close it first`);
-    return;
+    return { ok: false, note: "a session outside Episko is running there" };
   }
   const live = wtSessionsIn(path);
   // Is the folder even there? A checkout removed outside Episko keeps its `.git/worktrees`
@@ -1072,27 +1072,29 @@ export async function removeWorktreeAt(project: string, repoDir: string, path: s
   const known = (worktreesByRepo.get(repoDir) ?? []).find((w) => wtNorm(w.path) === at);
   const gone = known ? !known.exists : false;
   if (gone) {
-    if (!await ask(`Prune ${basename(path)}/?\n\nThe folder is already gone, so this only clears git's record of it. Nothing is lost.`,
-      { title: "Prune worktree", kind: "info", okLabel: "Prune", cancelLabel: "Cancel" })) return;
+    if (!asked && !await ask(`Prune ${basename(path)}/?\n\nThe folder is already gone, so this only clears git's record of it. Nothing is lost.`,
+      { title: "Prune worktree", kind: "info", okLabel: "Prune", cancelLabel: "Cancel" })) return { ok: false, note: "cancelled" };
   } else {
     // Never close a session with a dirty tree; hand over a shell instead. A null diffstat
     // (non-repo) is "clean enough to try": the backend still refuses, without forcing, if wrong.
     const ds = await invoke<DiffStat | null>("git_diffstat", { workdir: path }).catch(() => null);
     if (ds && ds.dirty > 0) {
       toast(`${label}: uncommitted changes; commit or discard first`);
-      await handToTerminal(project, path, "git status", { colorKey: repoDir, worktree: branch, branch });
-      return;
+      if (!asked) await handToTerminal(project, path, "git status", { colorKey: repoDir, worktree: branch, branch });
+      return { ok: false, note: `${ds.dirty} uncommitted file${ds.dirty === 1 ? "" : "s"}` };
     }
     const closes = live.length === 0 ? "Nothing is running in it"
       : live.length === 1 ? "Its session closes"
       : `Its ${live.length} sessions close`;
-    // What closing its sessions ends beyond them joins this question rather than adding one.
-    const plan = await closePlan(live.map((s) => s.id), path);
-    const list = plan ? `\n\n${planLines(plan, live.length === 1 ? "Closing it also ends" : "Closing them also ends")}` : "";
-    const a = await askOpt(`Remove the worktree at ${basename(path)}/?\n\n${closes}, the folder goes, and its branch is deleted only if it's fully merged.${list}`,
-      { title: "Remove worktree", kind: "warning", okLabel: "Remove", cancelLabel: "Cancel", optOut: plan ? PREVIEW_OPT_OUT_MERGED : undefined });
-    if (!a.ok) return;
-    if (a.optOut) closePreviewOff();
+    if (!asked) {
+      // What closing its sessions ends beyond them joins this question rather than adding one.
+      const plan = await closePlan(live.map((s) => s.id), path);
+      const list = plan ? `\n\n${planLines(plan, live.length === 1 ? "Closing it also ends" : "Closing them also ends")}` : "";
+      const a = await askOpt(`Remove the worktree at ${basename(path)}/?\n\n${closes}, the folder goes, and its branch is deleted only if it's fully merged.${list}`,
+        { title: "Remove worktree", kind: "warning", okLabel: "Remove", cancelLabel: "Cancel", optOut: plan ? PREVIEW_OPT_OUT_MERGED : undefined });
+      if (!a.ok) return { ok: false, note: "cancelled" };
+      if (a.optOut) closePreviewOff();
+    }
   }
   // Marked BEFORE the sessions close: the rail is drawn from them, so without this the row
   // (and sometimes its whole project) leaves the moment you confirm, seconds before git has
@@ -1102,11 +1104,13 @@ export async function removeWorktreeAt(project: string, repoDir: string, path: s
   // Wait for the processes to be reaped: git deletes the directory before it unregisters the
   // worktree, and Windows won't delete a directory a live process sits in.
   await closeSessionsIn(live, path);
+  let out = { ok: false, note: "" };
   try {
     const r = await invoke<GitActionResult>("remove_worktree", { repoDir, path, branch, deleteBranch: true });
     dlog(r.ok ? "info" : "warn", `worktree remove · ${label} · ${r.summary}`);
+    out = { ok: r.ok, note: r.summary };
     // The handoff runs from the repo root: git refuses to remove the tree you're standing in.
-    if (!r.ok && r.suggest) { toast(`${r.summary} → opening a terminal`); await handToTerminal(project, repoDir, r.suggest, { colorKey: repoDir }); }
+    if (!r.ok && r.suggest && !asked) { toast(`${r.summary} → opening a terminal`); await handToTerminal(project, repoDir, r.suggest, { colorKey: repoDir }); }
     else toast(r.summary);
     // The cluster header is drawn from the ⑃ roster, which only a re-read drops. Unconditional:
     // a stranded removal is `ok: true` and has already changed the roster.
@@ -1115,10 +1119,12 @@ export async function removeWorktreeAt(project: string, repoDir: string, path: s
   } catch (e) {
     dlog("error", `worktree remove failed: ${e}`);
     toast("worktree: " + e);
+    out = { ok: false, note: String(e) };
   } finally {
     removingWt.delete(at);
   }
   renderAll();
+  return out;
 }
 
 // ---------- the dialog's own event wiring ----------

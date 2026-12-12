@@ -6,10 +6,16 @@ import { invoke } from "@tauri-apps/api/core";
 import { dlog } from "./debug";
 import { toast } from "./dom";
 import { ask } from "./confirm";
-import { launch } from "./panes";
+import { closeSession, launch, shelveSession } from "./panes";
 import { rowLabel } from "./sidebarview";
-import { sessions, spawnPrefs, worktreesByRepo } from "./state";
-import { CLAUDE_CLI, phaseText, type DiffStat } from "./types";
+import { cmpBase, dormants, FAVORITES, fleetDir, sessions, spawnPrefs, worktreesByRepo } from "./state";
+import { forgetDormant } from "./mirror";
+import { removeWorktreeAt } from "./worktree";
+import { cleanupOpen, openCleanup, type SheetRow } from "./cleanupui";
+import {
+  askArgs, askKey, cleanupArgs, closesText, fleetText, inFleet, outcomeText, pathKey, repoMatches, type CleanupItem, type FleetCheckout, type FleetRepo, type FleetSess,
+} from "./fleetagent";
+import { canShelve, CLAUDE_CLI, midWork, phaseText, type DiffStat, type Restorable } from "./types";
 import type { BranchInfo } from "./branches";
 import {
   freeBranch, mayStart, sessionsText, type LateStart, settled, startArgs, startedText, statusText, type SessFacts, type StartArgs,
@@ -241,15 +247,54 @@ async function newWorktree(s: Sess, a: StartArgs): Promise<Place | string> {
   return { dir, worktree: name, branch: name, made: true, base: from };
 }
 
+/** A session in the fleet folder: its tools reach every project, and it has none of its own. */
+export const isFleet = (s: Pick<Sess, "workdir">): boolean => inFleet(s.workdir, fleetDir);
+
+/** The repositories Episko knows: every roster it keeps, and every project a session ran in. */
+function knownRepos(): string[] {
+  const keys = new Set<string>([...worktreesByRepo.keys(), ...FAVORITES.map((f) => f.path)]);
+  for (const x of sessions.values()) if (x.kind === "agent" && x.colorKey) keys.add(x.colorKey);
+  for (const d of dormants) if (d.colorKey) keys.add(d.colorKey);
+  return [...keys].filter((k) => !isFleet({ workdir: k }));
+}
+const projectName = (key: string): string =>
+  [...sessions.values()].find((x) => x.colorKey === key)?.project ?? dormants.find((d) => d.colorKey === key)?.project
+    ?? FAVORITES.find((f) => f.path === key)?.name ?? key.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? key;
+
+// The fleet session starts work in a project, never in its own folder: `where` is a checkout
+// fleet_status listed, or `new` with `repo`. Answers the project as the caller to place from.
+function fleetCaller(s: Sess, a: StartArgs, repoArg: unknown): Sess | string {
+  const repos = knownRepos();
+  if (a.where === "here") return "The fleet folder holds no project. Pass a checkout's path as `where`, or `new` with `repo`.";
+  const at = (key: string, dir?: string): Sess => {
+    const heads = worktreesByRepo.get(key) ?? [];
+    const h = (dir ? heads.find((x) => pathKey(dir).startsWith(pathKey(x.path))) : undefined) ?? heads.find((x) => x.is_main);
+    return { ...s, project: projectName(key), colorKey: key, workdir: h?.path ?? key, worktree: h && !h.is_main ? h.branch : null, branch: h?.branch ?? "" };
+  };
+  if (a.where !== "new") {
+    const want = pathKey(a.where);
+    const key = repos.find((k) => (worktreesByRepo.get(k) ?? []).some((h) => want === pathKey(h.path) || want.startsWith(pathKey(h.path) + "/")));
+    return key ? at(key, a.where) : `${a.where} is not a checkout fleet_status lists.`;
+  }
+  const q = typeof repoArg === "string" ? repoArg.trim() : "";
+  const hits = repos.filter((k) => pathKey(k) === pathKey(q)).concat(q ? repos.filter((k) => pathKey(k) !== pathKey(q) && repoMatches({ name: projectName(k), path: k }, q)) : []);
+  if (!q || !hits.length) return "A new worktree needs `repo`: a project's path or name as fleet_status gives it.";
+  if (hits.length > 1 && pathKey(hits[0]) !== pathKey(q)) return `"${q}" matches ${hits.length} projects; pass the path.`;
+  return at(hits[0]);
+}
+
 async function startSession(call: McpCall) {
-  const s = sessions.get(call.sessionId)!;
+  const me = sessions.get(call.sessionId)!;
   // The grant was decided at launch (and mcp.rs refuses these calls without it); the switch is
   // read again here so turning it off stops a running fleet as well.
-  if (!mayStart(spawnPrefs, s.spawnDepth ?? 0)) {
+  if (!mayStart(spawnPrefs, me.spawnDepth ?? 0)) {
     return answer(call.id, "Starting sessions is switched off for this session (Settings › Launching).", true);
   }
   const a = startArgs(call.args);
   if (typeof a === "string") return answer(call.id, a, true);
+  // `s` is where the work is placed from: the caller, or for the fleet session the project it named.
+  const s = isFleet(me) ? fleetCaller(me, a, call.args.repo) : me;
+  if (typeof s === "string") return answer(call.id, s, true);
   // A call is cut off at ~60s, and the user may take longer to decide: past ASK_HOLD_MS the agent
   // is told it waits, and from then on list_sessions carries the outcome instead of this call.
   let held: LateStart | null = null;
@@ -262,11 +307,11 @@ async function startSession(call: McpCall) {
     const at = a.where === "new" ? `a new worktree on branch \`${a.branch}\`` : a.where === "here" ? "this session's own folder" : `\`${a.where}\``;
     const brief = a.prompt.length > 700 ? `${a.prompt.slice(0, 700)}…` : a.prompt;
     const hold = setTimeout(() => {
-      held = { caller: s.id, title: a.title, note: "waiting for the user to approve it" };
+      held = { caller: me.id, title: a.title, note: "waiting for the user to approve it" };
       late.push(held);
       answer(call.id, `"${a.title}" is waiting for the user to approve it. list_sessions shows it once it starts, or says why it did not; do not ask again.`);
     }, ASK_HOLD_MS);
-    const yes = await ask(`${rowLabel(s)} wants to start a session in ${at}, with this brief:\n\n${brief}`, {
+    const yes = await ask(`${rowLabel(me)} wants to start a session in ${s.project}, ${at}, with this brief:\n\n${brief}`, {
       title: `Start "${a.title}"?`, kind: "info", okLabel: "Start it", cancelLabel: "Refuse",
     });
     clearTimeout(hold);
@@ -281,15 +326,15 @@ async function startSession(call: McpCall) {
   if (typeof place === "string") return reply(place, true);
   const id = await launch(s.project, place.dir, {
     colorKey: s.colorKey, worktree: place.worktree, branch: place.branch, agent: CLAUDE_CLI.id,
-    prompt: a.prompt, focus: false, spawnedBy: s.id, title: a.title,
+    prompt: a.prompt, focus: false, spawnedBy: me.id, title: a.title,
   });
   if (!id) {
     const left = place.made ? ` The worktree it was given stays at ${place.dir}.` : "";
     return reply(`The session did not start; its pane says why.${left}`, true);
   }
   if (place.base) baseOf.set(id, place.base);
-  dlog("info", `mcp start_session ${id.slice(0, 8)} · for ${s.id.slice(0, 8)} · ${place.branch || place.dir}`);
-  toast(`${rowLabel(s)} started "${a.title}"`);
+  dlog("info", `mcp start_session ${id.slice(0, 8)} · for ${me.id.slice(0, 8)} · ${place.branch || place.dir}`);
+  toast(`${rowLabel(me)} started "${a.title}"`);
   reply(startedText(id, a.title, place.dir, place.branch, place.made));
 }
 
@@ -299,7 +344,7 @@ async function sessionStatus(call: McpCall) {
   const until = Date.now() + waitSeconds(call.args.wait_seconds) * 1000;
   let x = sessions.get(id);
   // This repository only, as list_sessions: another project's conversation is not this agent's to read.
-  if (!x || x.kind !== "agent" || x.colorKey !== me.colorKey) return answer(call.id, `No agent session with id "${id}" is open for this repository.`, true);
+  if (!x || x.kind !== "agent" || (x.colorKey !== me.colorKey && !isFleet(me))) return answer(call.id, `No agent session with id "${id}" is open for this repository.`, true);
   while (Date.now() < until && sessions.get(id) === x && !settled(await factsOf(x))) {
     await new Promise((r) => setTimeout(r, 750));
   }
@@ -311,12 +356,164 @@ async function sessionStatus(call: McpCall) {
 
 function listSessions(call: McpCall) {
   const s = sessions.get(call.sessionId)!;
-  const mine = [...sessions.values()].filter((x) => x.kind === "agent" && x.colorKey === s.colorKey);
+  const mine = [...sessions.values()].filter((x) => x.kind === "agent" && (isFleet(s) || x.colorKey === s.colorKey));
   return Promise.all(mine.map((x) => factsOf(x))).then((list) => {
     answer(call.id, sessionsText(list, s.id, late));
     // An outcome is said once; a start still waiting stays listed until it has one.
     for (let i = late.length - 1; i >= 0; i--) if (late[i].caller === s.id && !late[i].note.startsWith("waiting")) late.splice(i, 1);
   });
+}
+
+// ---------- the fleet session's tools (docs/mcp.md § Fleet) ----------
+
+const lateCleanup = new Map<string, string>(); // caller → what the user did with a sheet its call stopped waiting for
+
+function fleetSess(x: Sess): FleetSess {
+  const asks = x.prompts.filter((p) => !p.compact);
+  const parent = x.spawnedBy ? sessions.get(x.spawnedBy) : undefined;
+  return {
+    id: x.id, title: rowLabel(x), state: phaseText(x), open: true, lastActivity: x.lastActivity,
+    answer: asks[asks.length - 1]?.answer ?? null, startedBy: parent ? rowLabel(parent) : null,
+  };
+}
+const shelvedSess = (d: Restorable): FleetSess => ({
+  id: d.id, title: d.title || d.branch || "session", state: "shelved", open: false, lastActivity: d.lastActivity, answer: null, startedBy: null,
+});
+
+// Read fresh on every call: the branch list once per repo, the working set once per checkout.
+async function fleetRepo(key: string, me: string): Promise<FleetRepo> {
+  const heads = (worktreesByRepo.get(key) ?? []).slice().sort((a, b) => Number(b.is_main) - Number(a.is_main));
+  const branches = heads.length
+    ? await invoke<BranchInfo[]>("git_branch_list", { repoDir: key, base: cmpBase[key] ?? null }).catch(() => [] as BranchInfo[])
+    : [];
+  const open = [...sessions.values()].filter((x) => x.kind === "agent" && x.colorKey === key && x.id !== me);
+  const shelved = dormants.filter((d) => d.colorKey === key && !sessions.has(d.id));
+  const placed = new Set<string>();
+  // The deepest checkout first, so a session in a worktree is never filed under the main one above it.
+  const owner = (dir: string) => heads.filter((h) => pathKey(dir) === pathKey(h.path) || pathKey(dir).startsWith(pathKey(h.path) + "/"))
+    .sort((a, b) => b.path.length - a.path.length)[0]?.path;
+  const checkouts = await Promise.all(heads.map(async (h): Promise<FleetCheckout> => {
+    const ds = h.exists ? await invoke<DiffStat | null>("git_diffstat", { workdir: h.path }).catch(() => null) : null;
+    const b = branches.find((x) => x.name === h.branch && !x.remote);
+    const here = (dir: string) => owner(dir) === h.path;
+    const sess = [
+      ...open.filter((x) => here(x.workdir)).map((x) => { placed.add(x.id); return fleetSess(x); }),
+      ...shelved.filter((d) => here(d.workdir)).map((d) => { placed.add(d.id); return shelvedSess(d); }),
+    ];
+    return {
+      path: h.path, branch: h.branch, main: h.is_main, exists: h.exists, dirty: ds ? ds.dirty : null,
+      upstream: b?.upstream ?? "", ahead: b?.ahead ?? 0, gone: b?.gone ?? false, merged: b?.merged ?? false,
+      trunkAhead: b?.t_ahead ?? 0, sessions: sess,
+    };
+  }));
+  const loose = [...open.filter((x) => !placed.has(x.id)).map(fleetSess), ...shelved.filter((d) => !placed.has(d.id)).map(shelvedSess)];
+  return { name: projectName(key), path: key, trunk: branches.find((x) => !x.remote && x.base)?.base ?? "", checkouts, loose };
+}
+
+async function fleetStatus(call: McpCall) {
+  const q = typeof call.args.project === "string" ? call.args.project : "";
+  const keys = knownRepos().filter((k) => repoMatches({ name: projectName(k), path: k }, q));
+  const repos = (await Promise.all(keys.map((k) => fleetRepo(k, call.sessionId))))
+    .filter((r) => r.checkouts.length || r.loose.length)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const note = lateCleanup.get(call.sessionId);
+  lateCleanup.delete(call.sessionId);
+  answer(call.id, fleetText(repos, Date.now(), note ? `Your last cleanup, decided after your call stopped waiting:\n${note}` : ""));
+}
+
+// One fork per question: the same question to the same session joins the run already going.
+const asks = new Map<string, { p: Promise<{ ok: boolean; text: string }>; at: number }>();
+const ASK_KEEP_MS = 10 * 60_000;
+
+async function askSession(call: McpCall) {
+  const a = askArgs(call.args);
+  if (typeof a === "string") return answer(call.id, a, true);
+  if (a.id === call.sessionId) return answer(call.id, "That is you; ask_session is for the other sessions.", true);
+  const x = sessions.get(a.id);
+  const d = x ? undefined : dormants.find((r) => r.id === a.id || r.resumeId === a.id);
+  // A pane that tracked its agent to another checkout keeps its transcript under the folder it started in.
+  const src = x ? { provider: x.provider ?? "", workdir: x.home?.workdir ?? x.workdir, resumeId: x.resumeId, title: rowLabel(x) }
+    : d ? { provider: d.provider, workdir: d.workdir, resumeId: d.resumeId, title: d.title || d.branch || "session" } : null;
+  if (!src) return answer(call.id, `No session with id "${a.id}"; fleet_status lists them.`, true);
+  if (src.provider !== CLAUDE_CLI.id) return answer(call.id, `"${src.title}" runs ${src.provider || "another agent"}; only a Claude conversation can be asked.`, true);
+  for (const [k, v] of asks) if (Date.now() - v.at > ASK_KEEP_MS) asks.delete(k);
+  const key = askKey(a);
+  let run = asks.get(key);
+  if (!run) {
+    dlog("info", `mcp ask_session ${a.id.slice(0, 8)} · ${a.model}`);
+    run = {
+      at: Date.now(),
+      p: invoke<string>("ask_fork", { workdir: src.workdir, resumeId: src.resumeId, question: a.question, model: a.model })
+        .then((text) => ({ ok: true, text }), (e) => ({ ok: false, text: String(e) })),
+    };
+    asks.set(key, run);
+  }
+  const wait = waitSeconds(call.args.wait_seconds) * 1000;
+  const got = await Promise.race([run.p, new Promise<null>((r) => setTimeout(() => r(null), wait))]);
+  if (!got) return answer(call.id, `"${src.title}" is still answering. Call ask_session again with the same id and question to keep waiting; it is not asked twice.`);
+  if (!got.ok) asks.delete(key); // a failure is not worth remembering: the next call tries again
+  answer(call.id, got.ok ? `"${src.title}" answers:\n${got.text}` : `Could not ask "${src.title}": ${got.text}`, !got.ok);
+}
+
+// What an item is and how it is done, or why it cannot be; nothing here runs before the sheet's yes.
+async function sheetRow(it: CleanupItem, me: string): Promise<SheetRow> {
+  const no = (label: string, refused: string): SheetRow => ({ ...it, label, refused, apply: async () => ({ ok: false, note: refused }) });
+  if (it.action === "close" || it.action === "shelve") {
+    const x = sessions.get(it.target);
+    if (!x) return no(it.target, "no open session has this id");
+    const label = `${x.project} · ${rowLabel(x)}`;
+    if (x.id === me) return no(label, "that is the fleet session itself");
+    if (it.action === "shelve" && !canShelve(x)) return no(label, "this session cannot be resumed, so it cannot be shelved");
+    return {
+      ...it, label, refused: null,
+      apply: async () => {
+        if (it.action === "shelve") shelveSession(x.id); else closeSession(x.id);
+        return { ok: !sessions.has(x.id), note: "" };
+      },
+    };
+  }
+  if (it.action === "forget") {
+    const d = dormants.find((r) => r.id === it.target || r.resumeId === it.target);
+    if (!d) return no(it.target, "no shelved session has this id");
+    return { ...it, label: `${d.project} · ${d.title || d.branch || "session"}`, refused: null,
+      apply: async () => { forgetDormant(d.id); return { ok: !dormants.some((r) => r.id === d.id), note: "its conversation stays in History" }; } };
+  }
+  const want = pathKey(it.target);
+  for (const key of knownRepos()) {
+    const h = (worktreesByRepo.get(key) ?? []).find((w) => pathKey(w.path) === want);
+    if (!h) continue;
+    const label = `${projectName(key)} · ${h.branch || h.path}`;
+    if (h.is_main) return no(label, "the main checkout is the repository itself");
+    const ds = h.exists ? await invoke<DiffStat | null>("git_diffstat", { workdir: h.path }).catch(() => null) : null;
+    if (ds && ds.dirty > 0) return no(label, `${ds.dirty} uncommitted file${ds.dirty === 1 ? "" : "s"}`);
+    // The sheet's yes is the only one asked, so it must name what the removal closes with it.
+    const inside = [...sessions.values()].filter((x) => pathKey(x.workdir) === want);
+    return { ...it, label, refused: null, warn: closesText(inside.length, inside.filter((x) => midWork(x)).length),
+      apply: () => removeWorktreeAt(projectName(key), key, h.path, h.branch, true) };
+  }
+  return no(it.target, "not a checkout of any project Episko knows");
+}
+
+let building = false; // claimed before the rows are read, or two parallel calls would both open the sheet
+
+async function proposeCleanup(call: McpCall) {
+  const items = cleanupArgs(call.args);
+  if (typeof items === "string") return answer(call.id, items, true);
+  if (cleanupOpen() || building) return answer(call.id, "A cleanup sheet is already in front of the user; wait for its answer (fleet_status reports it).", true);
+  const me = sessions.get(call.sessionId)!;
+  building = true;
+  let sheet: ReturnType<typeof openCleanup>;
+  try {
+    const rows = await Promise.all(items.map((it) => sheetRow(it, me.id)));
+    sheet = openCleanup(rowLabel(me), rows);
+  } finally {
+    building = false;
+  }
+  const wait = waitSeconds(call.args.wait_seconds) * 1000;
+  const got = await Promise.race([sheet, new Promise<null>((r) => setTimeout(() => r(null), wait))]);
+  if (got) return answer(call.id, outcomeText(got.outcomes, got.kept));
+  answer(call.id, "The sheet is in front of the user. fleet_status reports what they did once they have decided.");
+  void sheet.then((r) => lateCleanup.set(me.id, outcomeText(r.outcomes, r.kept)));
 }
 
 export async function onMcpCall(call: McpCall) {
@@ -345,6 +542,9 @@ export async function onMcpCall(call: McpCall) {
     if (call.tool === "start_session") return await startSession(call);
     if (call.tool === "session_status") return await sessionStatus(call);
     if (call.tool === "list_sessions") return await listSessions(call);
+    if (call.tool === "fleet_status") return await fleetStatus(call);
+    if (call.tool === "ask_session") return await askSession(call);
+    if (call.tool === "propose_cleanup") return await proposeCleanup(call);
     answer(call.id, `Unknown tool "${call.tool}".`, true);
   } catch (e) {
     dlog("error", `mcp ${call.tool} failed: ${e}`);
