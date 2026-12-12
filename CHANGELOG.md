@@ -17,6 +17,10 @@ Markers: `+` new · `~` changed · `!` fixed
   (*Settings › Launching*) adds tool calls, files and questions.
 + The New session dialog's agent chip picks the agent for that one session; the project keeps its own.
 + *Kill N orphaned* in the servers popover kills every orphaned port and left-behind tree in one go.
+~ A running task's card names everything its dev stack brought up: the other panes with their
+  addresses, the Compose containers with their health and ports, and any page the stack declares.
+  A server that never prints its address, such as uvicorn under its own logging, now shows the port
+  it listens on.
 ! A session whose agent had `cd`'d into another worktree no longer vanishes from *Pick back up* on the
   next start. Episko followed it there, but its conversation stayed filed where it began, so the
   restore found nothing and dropped the row. A row still pointing at the wrong folder is repaired.
