@@ -89,10 +89,17 @@ pub(crate) fn spawn_claude(
     resume: Option<String>,
     mode: Option<String>,
     tools: bool,
+    spawn: bool,
+    prompt: Option<String>,
     account: Option<String>,
 ) -> Result<(), String> {
     // Before anything is written: a token that cannot be read is a launch that cannot happen.
     let token = account.as_deref().map(|a| crate::accounts::token_for(&app, a)).transpose()?;
+    let claude = resolve_claude();
+    let prompt = prompt.filter(|_| resume.is_none());
+    if let Some(p) = &prompt {
+        first_prompt_ok(p, prompt_arg_safe(&claude))?;
+    }
     let port = state.port.load(std::sync::atomic::Ordering::Relaxed);
     // A resume must land in its ORIGINAL cwd: Claude looks the id up under
     // `~/.claude/projects/<enc(cwd)>/`, and creating the dir would only fail later.
@@ -104,7 +111,7 @@ pub(crate) fn spawn_claude(
         write_instrument_settings(port, &session_id).map_err(|e| format!("write settings: {e}"))?;
     // Settings › Launching, off by default: no file, no token, no flag (docs/mcp.md).
     let mcp_path = tools
-        .then(|| crate::mcp::write_mcp_config(&state, port, &session_id))
+        .then(|| crate::mcp::write_mcp_config(&state, port, &session_id, spawn))
         .transpose()
         .map_err(|e| format!("write mcp config: {e}"))?;
 
@@ -118,7 +125,6 @@ pub(crate) fn spawn_claude(
         })
         .map_err(|e| e.to_string())?;
 
-    let claude = resolve_claude();
     // Not `CommandBuilder::new`: an npm-installed claude is a `.cmd` shim, which portable-pty
     // cannot start. Same detour every other agent CLI already takes.
     let mut cmd = argv_command(&claude, Vec::new());
@@ -142,6 +148,12 @@ pub(crate) fn spawn_claude(
     if let Some(m) = perm {
         cmd.arg("--permission-mode");
         cmd.arg(m);
+    }
+    // Last, after `--`: `--mcp-config` is variadic and would take the prompt as a second
+    // config file (measured). The session starts on it, and nothing is typed (docs/mcp.md).
+    if let Some(p) = &prompt {
+        cmd.arg("--");
+        cmd.arg(p);
     }
     cmd.cwd(&workdir);
     for (k, v) in std::env::vars() {
@@ -169,6 +181,9 @@ pub(crate) fn spawn_claude(
         perm.map(|m| format!(" · {m}")).unwrap_or_default(),
         account.as_deref().map(|a| format!(" · account {a}")).unwrap_or_default()
     );
+    if prompt.is_some() {
+        log::info!("spawn claude · {session_id} · started with a prompt");
+    }
     let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
     drop(pair.slave);
 
@@ -511,6 +526,32 @@ fn task_shell() -> (String, Vec<String>) {
         args.push("-Command".to_string());
     }
     (prog, args)
+}
+
+/// Whether a first prompt may ride in argv. Through `cmd.exe /C` (an npm `.cmd` shim) it would
+/// be parsed as shell text, and an agent wrote it, so only a binary started directly takes one.
+#[cfg(windows)]
+fn prompt_arg_safe(claude: &str) -> bool {
+    win_resolve(claude).is_some_and(|p| win_runs_directly(&p.to_string_lossy()))
+}
+#[cfg(not(windows))]
+fn prompt_arg_safe(_claude: &str) -> bool {
+    true
+}
+
+/// A first prompt Claude reads as the prompt: not an option, not a subcommand's name.
+fn first_prompt_ok(p: &str, arg_safe: bool) -> Result<(), String> {
+    let t = p.trim();
+    if t.is_empty() || t.starts_with('-') || !t.contains(char::is_whitespace) || p.contains('\0') {
+        return Err("the prompt must be a sentence, not a flag or a single word".into());
+    }
+    if p.len() > 24_000 {
+        return Err("the prompt is too long to start a session with (24 KB at most)".into());
+    }
+    if !arg_safe {
+        return Err("this Claude install is a script shim, which cannot be handed a prompt safely; install the native claude.exe".into());
+    }
+    Ok(())
 }
 
 /// Build the command for an `Exec::Argv` task; Windows needs a detour (below).
@@ -2366,6 +2407,18 @@ pub(crate) fn read_bg_log(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_first_prompt_is_a_sentence_and_never_reaches_a_shell() {
+        assert!(first_prompt_ok("Fix the flaky login test", true).is_ok());
+        assert!(first_prompt_ok("line one\nline two & | % ^", true).is_ok());
+        // An option or a subcommand's name ("doctor", "update") would not be read as a prompt.
+        for bad in ["", "   ", "--dangerously-skip-permissions now", "update", "a\0b c"] {
+            assert!(first_prompt_ok(bad, true).is_err(), "{bad:?}");
+        }
+        assert!(first_prompt_ok(&"word ".repeat(6000), true).is_err());
+        assert!(first_prompt_ok("Fix the flaky login test", false).is_err());
+    }
 
     // ---------- what a program reading a secret receives ----------
 

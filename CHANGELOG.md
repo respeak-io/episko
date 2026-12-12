@@ -39,6 +39,10 @@ Markers: `+` new · `~` changed · `!` fixed
   keeps them running instead. Only with *Everything* does Windows end them after a crash too.
 + A session's row shows what it runs beyond itself and the CPU it takes (`2 · 14%`), and the
   inspector lists each process with its runtime, CPU and memory, and a ✕ to kill it.
++ An agent can start sessions of its own: with Episko's tools on, a Claude session hands a brief to a
+  new session in its own worktree and branch, waits for its answer and reads what it changed. Each one
+  is a session like any other, with its pane, row and history, so you can watch it and talk to it.
+  *Settings › Launching* sets how deep they may nest and whether each start asks you first.
 ~ A running task's card names everything its dev stack brought up: the other panes with their
   addresses, the Compose containers with their health and ports, and any page the stack declares.
   A server that never prints its address, such as uvicorn under its own logging, now shows the port

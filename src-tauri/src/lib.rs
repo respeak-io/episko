@@ -94,8 +94,8 @@ pub(crate) struct AppState {
     /// Held-open PermissionRequest HTTP requests, answered by `resolve_permission`.
     pending: Mutex<HashMap<String, tiny_http::Request>>,
     next_perm: std::sync::atomic::AtomicU64,
-    /// Pane id → the bearer token its `--mcp-config` carries (mcp.rs).
-    mcp_tokens: Mutex<HashMap<String, String>>,
+    /// Pane id → the bearer token its `--mcp-config` carries, and what it unlocks (mcp.rs).
+    mcp_tokens: Mutex<HashMap<String, mcp::McpGrant>>,
     /// Pane id → the token and provider an agent-protocol extension reports with (protocol.rs).
     agent_tokens: Mutex<HashMap<String, protocol::AgentToken>>,
     /// Held-open MCP `tools/call` requests and their JSON-RPC ids, answered by `resolve_mcp`.

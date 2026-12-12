@@ -13,7 +13,7 @@ const OWN = [
   "cc-sort", "cc-fleet-sort", "cc-fleet-layout", "cc-fleet-group", "cc-fleet-range", "cc-peek", "cc-outline",
   "cc-markdown", "cc-pr-links", "cc-shelved-tree", "cc-worktree-group", "cc-dash-summaries",
   "cc-perm-modes", "cc-perm-mode", "cc-trusted", "cc-autofetch", "cc-proj-prefs", "cc-agent-tools",
-  "cc-task-prefs", "cc-task-onstop", "cc-task-runner", "cc-task-pins", "cc-task-hidden", "cc-revive", "cc-attn",
+  "cc-agent-spawn", "cc-task-prefs", "cc-task-onstop", "cc-task-runner", "cc-task-pins", "cc-task-hidden", "cc-revive", "cc-attn",
   "cc-caffeinate", "cc-caf-timer", "cc-caf-await", "cc-memory-sync", "cc-vitals", "cc-pane-priority",
   "cc-quit-kills", "cc-pane-kill", "cc-close-preview",
   // A preview's version is not stable's, so What's new keeps a separate tally for each.

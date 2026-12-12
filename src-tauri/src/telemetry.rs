@@ -690,7 +690,7 @@ mod tests {
     fn mcp_refuses_strangers_and_holds_a_tool_call_for_the_ui() {
         use tauri::Listener;
         let (app, port) = mock_telemetry_app();
-        let cfg = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, "pane-1").expect("write mcp config");
+        let cfg = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, "pane-1", false).expect("write mcp config");
         let path = cfg;
         let cfg: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let _ = std::fs::remove_file(&path);
@@ -714,7 +714,22 @@ mod tests {
         assert!(resp.starts_with("HTTP/1.1 202"), "{resp}");
         let list = r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#;
         let resp = read_response(open_post(port, "/mcp?sid=pane-1", &[("Authorization", &auth)], list), wait);
-        assert!(resp.contains(r#""run_task""#), "{resp}");
+        assert!(resp.contains(r#""run_task""#) && !resp.contains("start_session"), "{resp}");
+        // Nor can it call them: the refusal comes from here, before the frontend hears of it.
+        let start = r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"start_session","arguments":{"prompt":"do it now"}}}"#;
+        let resp = read_response(open_post(port, "/mcp?sid=pane-1", &[("Authorization", &auth)], start), wait);
+        assert!(resp.contains(r#""isError":true"#) && resp.contains("without the session tools"), "{resp}");
+
+        // A pane granted sessions lists the session tools and is told about them; its token is its own.
+        let path2 = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, "pane-2", true).expect("write mcp config");
+        let cfg2: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path2).unwrap()).unwrap();
+        let _ = std::fs::remove_file(&path2);
+        let auth2 = cfg2["mcpServers"]["episko"]["headers"]["Authorization"].as_str().unwrap().to_string();
+        let resp = read_response(open_post(port, "/mcp?sid=pane-2", &[("Authorization", &auth2)], list), wait);
+        assert!(resp.contains(r#""start_session""#) && resp.contains(r#""session_status""#), "{resp}");
+        let resp = read_response(open_post(port, "/mcp?sid=pane-2", &[("Authorization", &auth2)], init), wait);
+        assert!(resp.contains("start_session"), "{resp}");
+        crate::mcp::forget_session(&app.state::<AppState>(), "pane-2");
 
         let (tx, rx) = std::sync::mpsc::channel();
         app.listen("mcp-call", move |e| {
@@ -805,7 +820,7 @@ mod tests {
         let cwd = crate::testutil::scratch_dir();
         let sid = throwaway_uuid();
         let (app, port) = mock_telemetry_app();
-        let mcp = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, &sid).expect("write mcp config");
+        let mcp = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, &sid, false).expect("write mcp config");
         // Stands in for the frontend: answer every call with a word the model cannot guess.
         let handle = app.handle().clone();
         app.listen("mcp-call", move |e| {
