@@ -391,8 +391,7 @@ pub fn run() {
                 tauri::image::Image::from_bytes(include_bytes!("../icons/trayTemplate.png"))
                     .unwrap_or_else(|_| app.default_window_icon().unwrap().clone());
             TrayIconBuilder::with_id("main")
-                .icon(tray_icon)
-                .icon_as_template(true)
+                .icon_templated(tray_icon)
                 .tooltip("Episko")
                 .menu(&tray_menu)
                 // macOS never emits DoubleClick (Windows/Linux only); there, use the menu item.
