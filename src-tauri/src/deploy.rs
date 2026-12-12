@@ -186,6 +186,8 @@ struct CurlReport {
     ms: Option<u32>,
     err: Option<String>,
     cert_not_after: Option<u64>,
+    html: bool, // the answer said text/html, so its head may name a preview image
+    at: String, // the URL curl ended on, which a relative og:image is read against
 }
 
 /// Seconds since the epoch for a certificate date in either spelling curl's backends print:
@@ -253,7 +255,99 @@ fn parse_report(out: &str) -> Result<CurlReport, String> {
         ms: v["time_total"].as_f64().map(|t| (t * 1000.0).round() as u32),
         err,
         cert_not_after: leaf_expiry(certs),
+        html: v["content_type"].as_str().is_some_and(|t| t.to_ascii_lowercase().contains("html")),
+        at: v["url_effective"].as_str().unwrap_or_default().to_string(),
     })
+}
+
+// ---------- the preview image a page names ----------
+
+const OG_KEYS: &[&str] = &["og:image", "og:image:url", "og:image:secure_url", "twitter:image", "twitter:image:src"];
+
+/// The preview image a page's head names (`og:image`, else `twitter:image`), resolved against the
+/// URL it was read from; only an absolute http(s) URL, since that is all the image GET will take.
+pub(crate) fn og_image(head: &str, base: &str) -> Option<String> {
+    let base = url::Url::parse(base).ok()?;
+    let metas = crate::icons::raw_tags(head, "<meta");
+    let named = |k: &str| metas.iter().find_map(|t| {
+        let key = crate::icons::tag_attr(t, "property").or_else(|| crate::icons::tag_attr(t, "name"))?;
+        key.trim().eq_ignore_ascii_case(k).then(|| crate::icons::tag_attr(t, "content")).flatten()
+    });
+    let raw = OG_KEYS.iter().find_map(|k| named(k).filter(|v| !v.trim().is_empty()))?;
+    let u = base.join(crate::icons::html_unescape(raw.trim()).as_str()).ok()?;
+    (matches!(u.scheme(), "http" | "https") && u.as_str().len() <= 2048).then(|| u.to_string())
+}
+
+static THUMB_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+const THUMB_DAYS: u64 = 30; // a preview no check has fetched for this long is removed
+
+/// Where previews are kept: the app's cache dir, set once at startup; the temp dir before that.
+pub(crate) fn set_thumb_dir(dir: PathBuf) {
+    let _ = THUMB_DIR.set(dir);
+}
+fn thumb_dir() -> PathBuf {
+    THUMB_DIR.get().cloned().unwrap_or_else(|| std::env::temp_dir().join("cc-launcher")).join("maint-thumbs")
+}
+
+/// A stored preview's file name: its bytes' digest, so a changed image is a new name the webview has
+/// not cached, and the type they say they are. Only a raster type; an SVG or an icon file is no preview.
+fn thumb_name(bytes: &[u8]) -> Option<String> {
+    use sha2::Digest;
+    let ext = match crate::icons::sniff_mime(bytes, "")? {
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        _ => return None,
+    };
+    let hex: String = sha2::Sha256::digest(bytes).iter().take(16).map(|b| format!("{b:02x}")).collect();
+    Some(format!("{hex}.{ext}"))
+}
+
+fn valid_thumb(name: &str) -> bool {
+    let (hex, ext) = name.split_once('.').unwrap_or(("", ""));
+    hex.len() == 32 && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) && matches!(ext, "png" | "jpg" | "gif" | "webp")
+}
+
+/// Fetches each named preview once and keeps it; the answer is each URL's stored name, or none.
+fn fetch_thumbs(urls: &[String], ex: &dyn Exec) -> BTreeMap<String, String> {
+    let dir = thumb_dir();
+    if std::fs::create_dir_all(&dir).is_err() {
+        return BTreeMap::new();
+    }
+    prune_thumbs(&dir);
+    let got: Vec<Option<String>> = std::thread::scope(|s| {
+        let jobs: Vec<_> = urls.iter().map(|u| s.spawn(|| {
+            let bytes = ex.image(u, PROBE_SECS).ok()?;
+            let name = thumb_name(&bytes)?;
+            std::fs::write(dir.join(&name), &bytes).ok()?;
+            Some(name)
+        })).collect();
+        jobs.into_iter().map(|j| j.join().ok().flatten()).collect()
+    });
+    urls.iter().cloned().zip(got).filter_map(|(u, n)| Some((u, n?))).collect()
+}
+
+fn prune_thumbs(dir: &Path) {
+    let old = std::time::Duration::from_secs(THUMB_DAYS * 86_400);
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let stale = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > old);
+        if stale {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// A preview `http_probe` stored, as a data URI for the webview to turn into a blob; only a name it could have written.
+#[tauri::command(async)]
+pub(crate) fn maint_thumb(name: String) -> Result<String, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    if !valid_thumb(&name) {
+        return Err(format!("{name:?} is not a preview"));
+    }
+    let bytes = std::fs::read(thumb_dir().join(&name)).map_err(|e| e.to_string())?;
+    let mime = crate::icons::sniff_mime(&bytes, "").ok_or("not an image")?;
+    Ok(format!("data:{mime};base64,{}", STANDARD.encode(&bytes)))
 }
 
 /// `[deploy] urls` and `version_url`, each asked once, side by side. An address that does not
@@ -265,22 +359,37 @@ pub(crate) fn http_probe(ctx: &Ctx, ex: &dyn Exec) -> Result<Read, Coverage> {
     }
     let truncated = targets.len() > PROBE_CAP;
     let asked = &targets[..targets.len().min(PROBE_CAP)];
-    let answers: Vec<Result<CurlReport, String>> = std::thread::scope(|s| {
+    let answers: Vec<Result<(CurlReport, Option<String>), String>> = std::thread::scope(|s| {
         let jobs: Vec<_> = asked.iter().map(|(_, url)| s.spawn(move || {
             let req = HttpReq { url: url.clone(), body: None, auth: None, secs: PROBE_SECS, report: true };
-            ex.http(&req).and_then(|r| parse_report(&r.body))
+            ex.http(&req).and_then(|r| {
+                let rep = parse_report(&r.body)?;
+                let ok = rep.html && rep.code.is_some_and(|c| (200..300).contains(&c));
+                let image = ok.then(|| og_image(&r.head, if rep.at.is_empty() { url } else { &rep.at })).flatten();
+                Ok((rep, image))
+            })
         })).collect();
         jobs.into_iter().map(|j| j.join().unwrap_or_else(|_| Err("the probe panicked".into()))).collect()
     });
     let (mut items, mut gaps) = (vec![], vec![]);
     for ((name, url), a) in asked.iter().zip(answers) {
         match a {
-            Ok(r) => items.push(Probe { name: name.clone(), url: url.clone(), code: r.code, ms: r.ms, cert_not_after: r.cert_not_after, err: r.err }),
+            Ok((r, image)) => items.push(Probe {
+                name: name.clone(), url: url.clone(), code: r.code, ms: r.ms, cert_not_after: r.cert_not_after, err: r.err, image, thumb: None,
+            }),
             Err(e) => gaps.push(format!("{name}: {e}")),
         }
     }
     if items.is_empty() {
         return Err(Coverage::Error { reason: gaps.join("; ") });
+    }
+    // Each preview once, however many addresses name it; one that cannot be fetched is just not drawn.
+    let mut wanted: Vec<String> = items.iter().filter_map(|p| p.image.clone()).collect();
+    wanted.sort();
+    wanted.dedup();
+    let stored = fetch_thumbs(&wanted, ex);
+    for p in &mut items {
+        p.thumb = p.image.as_ref().and_then(|u| stored.get(u).cloned());
     }
     if truncated {
         gaps.push(format!("only the first {PROBE_CAP} addresses are asked"));
@@ -873,7 +982,8 @@ mod tests {
         assert_eq!((schannel.code, schannel.err.as_deref(), schannel.cert_not_after), (Some(200), None, Some(GITHUB_LEAF)));
         assert!(schannel.ms.is_some_and(|ms| ms > 0));
         let openssl = parse_report(&FakeExec::testdata("curl-openssl.txt")).unwrap();
-        assert_eq!(openssl, CurlReport { code: Some(200), ms: Some(142), err: None, cert_not_after: Some(OPENSSL_LEAF) });
+        assert_eq!(openssl, CurlReport { code: Some(200), ms: Some(142), err: None, cert_not_after: Some(OPENSSL_LEAF), html: false, at: String::new() });
+        assert!(schannel.html && schannel.at == "https://github.com/", "{schannel:?}");
         // No `certs` in the json: the raw block after it is read instead.
         let libressl = parse_report(&FakeExec::testdata("curl-libressl.txt")).unwrap();
         assert_eq!((libressl.code, libressl.cert_not_after), (Some(503), Some(OPENSSL_LEAF + 4 * 86_400)));
@@ -934,6 +1044,59 @@ mod tests {
         let none = probe_repo("[deploy]\nhost = \"prod-1\"\n");
         let ctx = Ctx { root: &none, ..ctx };
         assert!(matches!(http_probe(&ctx, &FakeExec::answering(Ok(""))), Err(Coverage::Unsupported { .. })));
+    }
+
+    #[test]
+    fn a_page_names_its_preview_image_and_only_an_http_one_counts() {
+        let base = "https://app.example.com/en/";
+        assert_eq!(og_image("<meta property=\"og:image\" content=\"/og.png\">", base).as_deref(), Some("https://app.example.com/og.png"));
+        assert_eq!(og_image("<META name='twitter:image' content='card.jpg'/>", base).as_deref(), Some("https://app.example.com/en/card.jpg"));
+        // og:image outranks twitter:image wherever each sits, and an entity in the URL is the byte it spells.
+        let both = "<meta name=twitter:image content=https://cdn.example/t.png><meta property=og:image content=\"https://cdn.example/o.png?a=1&amp;b=2\">";
+        assert_eq!(og_image(both, base).as_deref(), Some("https://cdn.example/o.png?a=1&b=2"));
+        for none in ["", "<meta property=og:image content=\"\">", "<meta property=og:image content=\"data:image/png;base64,xx\">",
+            "<meta property=og:image content=\"javascript:alert(1)\">", "<meta property=og:title content=\"/x.png\">", "<meta data-property=og:image content=/x.png>"] {
+            assert_eq!(og_image(none, base), None, "{none:?}");
+        }
+        assert_eq!(og_image("<meta property=og:image content=/x.png>", "not a url"), None);
+    }
+
+    #[test]
+    fn a_preview_is_stored_under_a_name_only_its_bytes_decide() {
+        let gif = b"GIF89a\x01\x00";
+        let name = thumb_name(gif).unwrap();
+        assert!(name.ends_with(".gif") && valid_thumb(&name), "{name}");
+        assert_ne!(thumb_name(b"GIF89a\x02\x00"), Some(name), "another image is another name");
+        assert_eq!(thumb_name(b"<svg xmlns='x'>"), None, "an SVG is no preview");
+        assert_eq!(thumb_name(b"<html>"), None);
+        for bad in ["../x.png", "0123456789abcdef0123456789abcdef.svg", "0123456789ABCDEF0123456789abcdef.png", "x.png", ""] {
+            assert!(!valid_thumb(bad), "{bad:?}");
+            assert!(maint_thumb(bad.into()).is_err());
+        }
+    }
+
+    #[test]
+    fn the_probe_fetches_the_preview_its_page_names_once() {
+        let root = probe_repo("[deploy]\nurls = { site = \"http://example.com/\", www = \"http://example.com/www\", api = \"http://example.com/api\" }\n");
+        let cfg = crate::maint::read_config(&root);
+        let forge = crate::forge::forge_of(None, None);
+        let ctx = Ctx { root: &root, cfg: &cfg, forge: &forge, account: None, force: true, hosts: &[] };
+        let page = format!("{}\n--HEAD--\n<head><meta property=og:image content=/og.gif></head>", FakeExec::testdata("curl-plain-http.txt"));
+        let json = FakeExec::testdata("curl-openssl.txt"); // no content type: not a page, so nothing is looked for
+        let ex = FakeExec::recorded("curl-openssl.txt")
+            .on(&["curl", "http://example.com/"], Ok(&page)).on(&["curl", "http://example.com/www"], Ok(&page))
+            .on(&["curl", "http://example.com/api"], Ok(&format!("{json}\n--HEAD--\n<meta property=og:image content=/og.gif>")))
+            .on(&["curl", "http://example.com/og.gif", "--image"], Ok("GIF89a\u{1}\u{0}"));
+        let r = http_probe(&ctx, &ex).unwrap();
+        let Facts::Probes { items } = r.facts else { panic!("not probes") };
+        let by = |n: &str| items.iter().find(|p| p.name == n).unwrap();
+        assert_eq!(by("site").image.as_deref(), Some("http://example.com/og.gif"));
+        assert!(by("site").thumb.as_deref().is_some_and(|t| t.ends_with(".gif")), "{:?}", by("site"));
+        assert_eq!(by("www").thumb, by("site").thumb);
+        assert_eq!((by("api").image.as_deref(), by("api").thumb.as_deref()), (None, None));
+        assert_eq!(ex.calls().iter().filter(|c| c.last().map(String::as_str) == Some("--image")).count(), 1, "{:?}", ex.calls());
+        let stored = maint_thumb(by("site").thumb.clone().unwrap()).unwrap();
+        assert!(stored.starts_with("data:image/gif;base64,"), "{stored}");
     }
 
     #[test]

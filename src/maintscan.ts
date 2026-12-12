@@ -51,6 +51,27 @@ export function setMaintRender(f: () => void) { repaint = f; }
 export let maintGen = 0;
 const paint = () => { maintGen++; repaint(); };
 
+// The previews Check prod stored, as blob URLs: a short src keeps each innerHTML guard's string small,
+// and the bytes come off disk, so drawing one never connects anywhere. Never a cc- key.
+const thumbs = new Map<string, string | null>(); // name → blob URL, null while loading or once it failed
+/** The blob URL of every stored preview named that has loaded; one not asked for yet is loaded once, and paints when it lands. */
+export function thumbsFor(names: Iterable<string | null | undefined>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const n of names) {
+    if (!n) continue;
+    const got = thumbs.get(n);
+    if (got) out[n] = got;
+    else if (got === undefined) {
+      thumbs.set(n, null);
+      invoke<string>("maint_thumb", { name: n })
+        .then((uri) => fetch(uri)).then((r) => r.blob())
+        .then((b) => { thumbs.set(n, URL.createObjectURL(b)); paint(); })
+        .catch((e) => dlog("warn", `maint: preview ${n} not loaded: ${e}`));
+    }
+  }
+  return out;
+}
+
 /** How far the running fleet sweep has got, or null when none is out (./maintbadge). */
 export const fleetProgress = (): ScanProgress | null =>
   fleetScanning ? scanProgress(fleetRoots.flatMap((r) => { const e = cache.get(r); return e ? [e] : []; }), fleetRoots.length) : null;

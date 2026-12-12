@@ -12,6 +12,9 @@ somebody read.
 Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
++ *Check prod* now also keeps the preview image each address's page names (`og:image`), and the
+  Servers tab draws one card per project under it, or under the project's own icon on its colour
+  when the page names none. The picture opens the site.
 + Maintenance starts switched off and reads nothing until you say so. A *Set up Maintenance* chip in
   the top bar opens one sheet: every project or only the ones you tick, and what it may ask, grouped by
   where each question goes (this machine, your GitHub or GitLab account, public services, audit tools,

@@ -7,7 +7,7 @@ import { PICK_MARK, sk } from "./dashview"; // the one shimmer and the one tick;
 import {
   ADV_PEEK, advFix, advFold, advVerbs, boardDoor, boardTab, cardsShown, CI_STRIP as CI_RUNS, coverByKind, coverFirst, fixIsCommand, fixPicksAccount, FACET_TAB, findingTarget, HOST_READ, MAINT_TABS, majorsText, peekNames, prodTip, relName, rtName, sourceCover, span, traceAsk, unplacedWhy, upSpan, type AdvFold, type AdvRow, type Band,
   type BoardCol, type BoardId, type Boards, type Cell, type CiBoardRow, type CiStatus, type CoverGroup, type CoverKind, type CoverResult, type CoverRow, type DeployRow, type DomainState, type Door, type ErrIssueRow, type ErrRow, type ErrSummary, type Finding, type FlowRow, type HostBoardRow, type HostDisk, type HostFacts, type HostState, type HostSummary, type HygCount,
-  type Level, type MaintSnap, type MaintTab, type PkgState, type ProbeRow, type RelRow, type RunDot, type SevBucket, type SevGroup, type SnapFinding, type TabModel, type TokenDoor, type Verb,
+  type Level, type MaintSnap, type MaintTab, type PkgState, type ProbeBoardRow, type ProbeRow, type RelRow, type RunDot, type SevBucket, type SevGroup, type SnapFinding, type TabModel, type TokenDoor, type Verb,
   affectedText, sweepTitle, SWEEP_VERDICTS, type SweepAdvisory, type SweepAgent, type SweepCheck, type SweepRow, type SweepState, type SweepVerdict,
   WEEK_LINES, weekFigs, weekNotCompared, weekSummary, type WeekDigest,
   SESSION_MAX, SESSION_OVER, sessionKey, sessionPickable,
@@ -53,6 +53,7 @@ export interface MaintTabView extends TabModel {
   adv: Partial<Record<SevBucket, AdvFold>>; // the advisories' severity groups as folded or opened
   names: Record<string, string>; // every root's project name
   faces: Record<string, ProjFace>; // every root's avatar, as its card draws it
+  thumbs: Record<string, string>; // each stored preview that has loaded, by name: a blob URL
   accounts: Record<string, string> | null; // the forge account each root reads as, only where a picker can change it
   dash?: MaintDashExtra; // the dashboard's: one project for good, so no picker, and its own reads
   sweep?: MaintSweepView; // the fleet's Security tab only: the question is asked of every project
@@ -961,18 +962,34 @@ function hostBoardHtml(v: MaintTabView, b: Boards): string {
     `<div class="mt-hostgrid">${b.hosts.map((r) => hostCardHtml(v, b, r)).join("")}</div>`, "", b.hosts.map((r) => r.allowed ? r.state?.level : null)) : "";
 }
 
+// One card per project: the preview its page names, else its own avatar on its colour, and each address under it.
+function addressCardHtml(v: MaintTabView, b: Boards, root: string, rows: readonly ProbeBoardRow[]): string {
+  const shot = rows.find((r) => r.thumb && v.thumbs[r.thumb]), face = v.faces[root], name = nameOf(v, root);
+  const pic = shot ? `<img src="${escAttr(v.thumbs[shot.thumb!])}" alt="" />`
+    : face?.icon ? `<img class="ic" src="${escAttr(face.icon)}" alt="" />` : `<b>${esc(name.slice(0, 1))}</b>`;
+  const site = shot ?? rows[0];
+  const tip = shot ? `Open ${site.url}\nThe preview image the page names` : `Open ${site.url}\nThe page names no preview image, so this is the project's own icon`;
+  const thumb = `<button class="mt-thumb${shot ? "" : " face"}" style="--acc:${escAttr(face?.accent ?? "var(--muted-2)")}" data-mturl="${escAttr(site.url)}" data-tip="${escAttr(tip)}">${pic}</button>`;
+  const lines = rows.map((r) => `<div class="al" data-tip="${escAttr([r.url, r.err].filter(Boolean).join("\n"))}">`
+    + `<span class="an mono">${esc(r.name)}</span>${doorHtml(esc(r.url), "au mono dim", ["addresses", "address", r.root], r.url)}`
+    + `<span class="mt-n mono ${LEVEL_CLS[r.level]}">${esc(r.code === null ? "no answer" : String(r.code))}</span>`
+    + `<span class="mono dim">${r.ms === null ? DASH : esc(`${r.ms}ms`)}</span>`
+    + `<span class="mono">${r.cert ? `<span class="mt-n ${LEVEL_CLS[r.certLevel]}">${esc(r.cert)}</span>` : DASH}</span>`
+    + `<span class="ax">${r.verb ? verbHtml(r.verb) : ""}</span></div>`).join("");
+  const head = b.one ? "" : `<div class="hh">${projHtml(root, name)}</div>`;
+  return `<article class="mt-addrcard">${thumb}<div class="ab">${head}${lines}</div></article>`;
+}
+
 function addressBoardHtml(v: MaintTabView, b: Boards): string {
   if (!b.probes.length) {
     return b.unchecked ? board("addresses", "Addresses", "from [deploy]", empty("Not checked yet: nothing connects until you ask.")
       + `<p class="fl-none">${prodHtml(v.prod, v.filter?.root)}</p>`) : "";
   }
-  const rows = b.probes.map((r) => `<tr data-tip="${escAttr([r.url, r.err].filter(Boolean).join("\n"))}">${projTd(v, b, r.root)}`
-    + td(`${esc(r.name)} ${doorHtml(esc(r.url), "dim", ["addresses", "address", r.root], r.url)}`, "mono u")
-    + td(`<span class="mt-n ${LEVEL_CLS[r.level]}">${esc(r.code === null ? "no answer" : String(r.code))}</span>`, "r mono")
-    + td(r.ms === null ? DASH : esc(`${r.ms}ms`), "r mono")
-    + td(r.cert ? `<span class="mt-n ${LEVEL_CLS[r.certLevel]}">${esc(r.cert)}</span>` : DASH, "r mono") + verbTd(r.verb) + `</tr>`);
-  return board("addresses", "Addresses", `as last checked · ${readNote(new Set(b.probes.map((r) => r.root)).size)}`,
-    table([...projCol(b), "Address", ">Status", ">Latency", ">Certificate", ""], rows), "", b.probes.map((r) => worse(r.level, r.certLevel)));
+  // probeBoard's order, worst first, kept per project: the first row of a root places its card.
+  const by = new Map<string, ProbeBoardRow[]>();
+  for (const r of b.probes) by.set(r.root, [...by.get(r.root) ?? [], r]);
+  return board("addresses", "Addresses", `as last checked · ${readNote(by.size)}`,
+    `<div class="mt-addrgrid">${[...by].map(([root, rows]) => addressCardHtml(v, b, root, rows)).join("")}</div>`, "", b.probes.map((r) => worse(r.level, r.certLevel)));
 }
 
 // One row per registered domain, as each registry last said; its registrar opens the page a renewal is paid on.

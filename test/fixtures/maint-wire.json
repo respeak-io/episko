@@ -498,8 +498,10 @@
             "certNotAfter": 1795000000,
             "code": 200,
             "err": null,
+            "image": "https://app.example.com/og.png",
             "ms": 120,
             "name": "app",
+            "thumb": "0123456789abcdef0123456789abcdef.png",
             "url": "https://app.example.com"
           }
         ],

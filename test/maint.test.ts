@@ -1772,6 +1772,16 @@ describe("prod, coming up and hosts", () => {
       .toMatchObject({ level: "ok", text: "" });
   });
 
+  it("carries each address's preview, and a scan kept before previews existed still narrows", () => {
+    const shot = { ...p("site", 90), image: "https://a.example/og.png", thumb: "0123456789abcdef0123456789abcdef.png" };
+    const r = probeRows(input(ok("h", probes(shot, p("api", 90)))), MAINT_DEFAULTS, NOW)!;
+    expect(r.rows.map((x) => [x.name, x.thumb, x.image])).toEqual([["site", shot.thumb, shot.image], ["api", null, null]]);
+    const kept = narrowMaint(ok("http-probe", { kind: "probes", items: [p("old", 90)] }), "http-probe");
+    expect(kept.coverage.state).toBe("ok");
+    const bad = narrowMaint(ok("http-probe", { kind: "probes", items: [{ ...p("x", 90), thumb: 7 }] } as unknown as Facts), "http-probe");
+    expect(bad.coverage.state).toBe("error");
+  });
+
   it("asks a click for what a scan may not run, and says it was never asked rather than that it cannot be", () => {
     const d = det(["http-probe", "git-local"], { forge: { kind: "github", host: "github.com", path: "o/r", by: "table" } });
     const inp: MaintInput = { det: d, reports: { "http-probe": { ...not("http-probe", "prod", { state: "notRun" }), cost: "remote" }, "git-local": ok("git-local", hyg()) } };
@@ -2371,9 +2381,9 @@ describe("a host's vitals", () => {
 
   describe("Check prod's words", () => {
     it("names every source it asks by its label, and each host it reaches", () => {
-      expect(prodTip(["http-probe"], [])).toBe("Asks from this machine, once: URL checks: each [deploy] address once, and its certificate. Nothing else connects");
+      expect(prodTip(["http-probe"], [])).toBe("Asks from this machine, once: URL checks: each [deploy] address once, its certificate, and the preview image its page names. Nothing else connects");
       expect(prodTip(["http-probe", "ssh-host"], ["prod-1", "edge"])).toBe(
-        "Asks from this machine, once: URL checks: each [deploy] address once, and its certificate; SSH host: one fixed read-only script (disk, load, pending updates, reboot, containers) on prod-1, edge, over your own ssh. Nothing else connects");
+        "Asks from this machine, once: URL checks: each [deploy] address once, its certificate, and the preview image its page names; SSH host: one fixed read-only script (disk, load, pending updates, reboot, containers) on prod-1, edge, over your own ssh. Nothing else connects");
     });
 
     it("asks only what no opt-in could let a scan run: a public source keeps its own door", () => {
@@ -4417,11 +4427,12 @@ describe("nothing scans until a person asks", () => {
     return { scans, bodies, reaches };
   };
 
+  // thumbsFor reads a preview Check prod stored off disk; it never connects, so it is no scan.
   const fleet = callGraph("fleetui.ts",
     ["maintOf", "maintInput", "maintSnap", "maintWeek", "maintPrefs", "maintOn", "maintAny", "fleetCheckedAt", "fleetScanning", "fleetProgress", "projectProgress", "askingFor", "maintStale", "maintChip", "maintEarlier", "maintPicked", "maintAdv", "quietOpen",
-      "MaintHost", "sweeps", "shownSweep", "SweepRun"],
+      "MaintHost", "sweeps", "shownSweep", "SweepRun", "thumbsFor"],
     ["maint_read", "maint_detect"]);
-  const dash = callGraph("dashboard.ts", ["maintOf", "maintInput", "maintSnap", "maintOn", "maintStale", "projectProgress", "askingFor", "maintAdv", "MaintHost"], ["loadMaint", "maint_read", "maint_detect"]);
+  const dash = callGraph("dashboard.ts", ["maintOf", "maintInput", "maintSnap", "maintOn", "maintStale", "projectProgress", "askingFor", "maintAdv", "MaintHost", "thumbsFor"], ["loadMaint", "maint_read", "maint_detect"]);
 
   it("finds the functions it is about, and a walk that can see a scan", () => {
     for (const f of ["openFleet", "loadFleet", "renderFleet", "buildView", "buildMaint"]) expect(fleet.bodies.has(f), f).toBe(true);

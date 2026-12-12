@@ -3456,6 +3456,23 @@ span.mt-chip.res:hover { color: var(--muted); border-color: var(--hair-strong); 
 .mt-host .mt-rn { max-width: none; font-size: 11px; }
 .mt-host .mt-v { flex: none; max-width: 35%; }
 /* The Hosts board on Servers: a card per host, muted; only a part that needs you is coloured. */
+/* Addresses: one card per project, the preview its page names on top, else its avatar on its colour. */
+.mt-addrgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 8px; margin-top: 6px; }
+.mt-addrcard { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--hair); border-radius: var(--radius-sm); overflow: hidden; }
+.mt-addrcard .mt-thumb { display: grid; place-items: center; width: 100%; aspect-ratio: 1200 / 630; padding: 0; border: 0; border-bottom: 1px solid var(--hair);
+  background: var(--lift); cursor: pointer; overflow: hidden; }
+.mt-addrcard .mt-thumb > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mt-addrcard .mt-thumb.face { background: color-mix(in srgb, var(--acc) 22%, transparent); }
+.mt-addrcard .mt-thumb.face > img.ic { width: 56px; height: 56px; object-fit: contain; border-radius: 12px; }
+.mt-addrcard .mt-thumb.face > b { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 12px; background: var(--acc); color: #fff; font-size: 26px; }
+.mt-addrcard .mt-thumb:hover { filter: brightness(1.08); }
+.mt-addrcard .ab { display: flex; flex-direction: column; gap: 3px; padding: 7px 10px 8px; min-width: 0; }
+.mt-addrcard .hh { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.mt-addrcard .hh .mt-rn { max-width: none; font-size: 12px; font-weight: 600; }
+.mt-addrcard .al { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; gap: 8px; align-items: baseline; font-size: 11px; }
+.mt-addrcard .al .an { font-weight: 600; }
+.mt-addrcard .al .au { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.mt-addrcard .al .ax:empty { display: none; }
 .mt-hostgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 8px; margin-top: 6px; }
 .mt-hostcard { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 8px 10px 6px; border: 1px solid var(--hair); border-radius: var(--radius-sm); }
 .mt-hostcard .hh { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-width: 0; }

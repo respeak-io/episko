@@ -38,7 +38,7 @@ import {
   ciRows, clampMaint, coverRows, coverSetups, domainStates, errorSummary, FACET_TAB, facetCells, findings, forgeText, hostSummary, offers, outdatedText, probeRows, prodChecks, projectBand,
   tabFindings, tabModel, type BoardId, type Door, type MaintInput,
 } from "./maint";
-import { askingFor, maintInput, maintOf, maintOn, maintSnap, maintStale, projectProgress, scanProject } from "./maintscan";
+import { askingFor, maintInput, maintOf, maintOn, maintSnap, maintStale, projectProgress, scanProject, thumbsFor } from "./maintscan";
 import { progressText, readingNow } from "./maintbadge";
 import { findSource, type Facet } from "./maintsources";
 import { maintAdv, maintClick, maintKey, type MaintHost } from "./maintui";
@@ -1341,6 +1341,7 @@ function maintNow(now: number): MaintDash {
   const host = hostSummary(inp, th, now);
   const prog = projectProgress(r);
   const busy = [...new Set([...e?.live ?? []].flatMap((id): Facet[] => { const f = findSource(id)?.facet; return f ? [f] : []; }))];
+  const model = tabModel(dashSub === "overview" ? null : dashSub, [{ path: r, inp, cells, rows }], r, now);
   return {
     card: {
       path: r, name: nm, accent: accentFor(r), icon: iconFor(r), sub: "", cells, findings: rows, band: projectBand(cells),
@@ -1350,7 +1351,7 @@ function maintNow(now: number): MaintDash {
     rows, offers: offers(r, inp), setups: coverSetups(r, inp), checked: e?.at ?? 0,
     progress: prog && { frac: prog.frac, text: progressText(prog, true), now: readingNow(prog) },
     tab: {
-      ...tabModel(dashSub === "overview" ? null : dashSub, [{ path: r, inp, cells, rows }], r, now),
+      ...model, thumbs: thumbsFor(model.boards?.probes.map((x) => x.thumb) ?? []),
       sub: dashSub, filter: { root: r, name: nm }, adv: { ...maintAdv }, names: { [r]: nm },
       faces: { [r]: { icon: iconFor(r), accent: accentFor(r) } }, accounts: ghReadsAs([r], ghAccountFor, ghLogins),
       prod: { projects: prod.length ? 1 : 0, checking: askingFor(r, prod), sources: prod, hosts: host?.allowed ? [host.alias] : [] },

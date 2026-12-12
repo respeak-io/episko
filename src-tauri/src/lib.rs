@@ -317,6 +317,9 @@ pub fn run() {
             platform::warm_shell_path();
             // Maintenance's sealed tokens: maint_read has no AppHandle, so the folder is named once.
             maint_tokens::init(app.path().app_config_dir().unwrap_or_default().join("maint-tokens"));
+            if let Ok(dir) = app.path().app_cache_dir() {
+                deploy::set_thumb_dir(dir);
+            }
 
             let server =
                 tiny_http::Server::http("127.0.0.1:0").expect("bind telemetry server on 127.0.0.1");
@@ -571,6 +574,7 @@ pub fn run() {
             stack::write_stack,
             deploy::deploy_config,
             deploy::episko_toml_path,
+            deploy::maint_thumb,
             deploy::propose_deploy,
             deploy::stop_propose,
             deploy::write_deploy,

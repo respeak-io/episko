@@ -195,6 +195,8 @@ pub(crate) struct Probe {
     pub(crate) ms: Option<u32>,
     pub(crate) cert_not_after: Option<u64>, // the leaf's; None is unknown, never fine
     pub(crate) err: Option<String>,
+    pub(crate) image: Option<String>, // the preview image the page's head names
+    pub(crate) thumb: Option<String>, // that image as stored by `deploy::maint_thumb`'s name, once fetched
 }
 
 /// A registered domain as its own registry answered for it; `expires: None` is a registry that publishes none.
@@ -1230,11 +1232,17 @@ pub(crate) mod exec {
         Sealed { kind: &'static str, slot: String },
     }
 
+    /// `head`: a report's first `HEAD_CAP` bytes of the page, where its `og:image` is named; empty otherwise.
     #[derive(Debug)]
     pub(crate) struct HttpResp {
         pub(crate) code: u16,
         pub(crate) body: String,
+        pub(crate) head: String,
     }
+
+    /// How much of a probed page is kept to look for its preview image, and how big that image may be.
+    pub(crate) const HEAD_CAP: usize = 256 * 1024;
+    pub(crate) const IMAGE_CAP: u64 = 2 * 1024 * 1024;
 
     pub(crate) trait Exec: Sync {
         fn gh(&self, root: &str, account: Option<&str>, args: &[&str]) -> Result<String, String>;
@@ -1245,6 +1253,8 @@ pub(crate) mod exec {
         fn glab(&self, root: &str, args: &[&str]) -> Result<String, String>;
         fn tool(&self, root: &str, bin: &str, args: &[&str], secs: u64) -> Result<Output, String>;
         fn http(&self, req: &HttpReq) -> Result<HttpResp, String>;
+        /// A GET of one image, at most `IMAGE_CAP` bytes; anything but a 200 is an error.
+        fn image(&self, url: &str, secs: u64) -> Result<Vec<u8>, String>;
         fn ssh(&self, alias: &str, script: &str, secs: u64) -> Result<Output, String>;
         fn on_path(&self, bin: &str) -> bool;
         /// Whether a sealed credential of `kind` is saved for `slot`, so a read with none asks nobody.
@@ -1271,29 +1281,58 @@ pub(crate) mod exec {
     const CURL: &str = r"C:\Windows\System32\curl.exe";
     #[cfg(not(windows))]
     const CURL: &str = "/usr/bin/curl";
-    #[cfg(windows)]
-    pub(crate) const NULL_DEV: &str = "NUL";
-    #[cfg(not(windows))]
-    pub(crate) const NULL_DEV: &str = "/dev/null";
 
-    /// A probe: the body is thrown away, and a failed transfer is still a report, since `%{json}`
-    /// carries curl's exit code and message. `-g`: a `[1-9]` in a committed URL is one address.
-    pub(crate) fn report_cmd(req: &HttpReq) -> Result<std::process::Command, String> {
+    /// A probe: the body goes to `out` (only its head is read back), and a failed transfer is still a
+    /// report, since `%{json}` carries curl's exit code and message. `-g`: a `[1-9]` in a committed URL is one address.
+    pub(crate) fn report_cmd(req: &HttpReq, out: &std::path::Path) -> Result<std::process::Command, String> {
         if req.body.is_some() || req.auth.is_some() {
             return Err("a report sends nothing".into());
         }
         let mut cmd = sys_command(CURL);
-        cmd.args(["-q", "-sSg", "-o", NULL_DEV, "--max-time"]).arg(req.secs.to_string());
+        cmd.args(["-q", "-sSg", "-o"]).arg(out).arg("--max-time").arg(req.secs.to_string());
         cmd.args(["-w", r"%{json}\n%{certs}"]).arg(&req.url);
         Ok(cmd)
     }
 
+    /// A file of our own under the temp dir for one transfer, removed when dropped.
+    struct Scratch(std::path::PathBuf);
+    impl Scratch {
+        fn new(tag: &str) -> Self {
+            static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Self(std::env::temp_dir().join(format!("episko-{tag}-{}-{n}", std::process::id())))
+        }
+        fn read_capped(&self, cap: u64) -> Vec<u8> {
+            use std::io::Read;
+            let mut buf = vec![];
+            if let Ok(f) = std::fs::File::open(&self.0) {
+                let _ = f.take(cap).read_to_end(&mut buf);
+            }
+            buf
+        }
+    }
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
     fn report(req: &HttpReq) -> Result<HttpResp, String> {
-        let out = run_fed(report_cmd(req)?, None, req.secs + 5)?;
+        let page = Scratch::new("probe");
+        let out = run_fed(report_cmd(req, &page.0)?, None, req.secs + 5)?;
         if out.stdout.trim().is_empty() {
             return Err(format!("curl printed no report: {}", out.stderr.trim()));
         }
-        Ok(HttpResp { code: 0, body: out.stdout })
+        let head = String::from_utf8_lossy(&page.read_capped(HEAD_CAP as u64)).into_owned();
+        Ok(HttpResp { code: 0, body: out.stdout, head })
+    }
+
+    /// The preview image's GET: nothing sent but the request, no redirect followed, refused past `IMAGE_CAP`.
+    pub(crate) fn image_cmd(url: &str, secs: u64, out: &std::path::Path) -> std::process::Command {
+        let mut cmd = sys_command(CURL);
+        cmd.args(["-q", "-sSg", "-o"]).arg(out).arg("--max-time").arg(secs.to_string());
+        cmd.arg("--max-filesize").arg(IMAGE_CAP.to_string()).args(["-w", "%{http_code}"]).arg(url);
+        cmd
     }
 
     /// A value from data on argv: one whole element, never a flag (`ssh_hostname`'s rule).
@@ -1477,7 +1516,7 @@ pub(crate) mod exec {
             let e = out.stderr.trim();
             return Err(if e.is_empty() { "no HTTP answer".into() } else { e.to_string() });
         }
-        Ok(HttpResp { code, body: body.to_string() })
+        Ok(HttpResp { code, body: body.to_string(), head: String::new() })
     }
 
     /// The real seam, made per read with that source's cost.
@@ -1530,6 +1569,24 @@ pub(crate) mod exec {
             let (cmd, input) = http_cmd(req, self.cost, crate::maint_tokens::open)?;
             let header = req.auth.as_ref().and(input.clone());
             http_answer(run_fed(cmd, input, req.secs + 5)?).map_err(|e| redact(e, header.as_deref()))
+        }
+
+        fn image(&self, url: &str, secs: u64) -> Result<Vec<u8>, String> {
+            self.trust("curl")?;
+            let low = url.get(..8).unwrap_or(url).to_ascii_lowercase();
+            if !(low.starts_with("https://") || low.starts_with("http://")) {
+                return Err(format!("{url} is not an http(s) URL"));
+            }
+            let file = Scratch::new("image");
+            let out = run_fed(image_cmd(url, secs, &file.0), None, secs + 5)?;
+            if out.stdout.trim() != "200" || out.code != Some(0) {
+                return Err(format!("the image answered {}", out.stdout.trim()));
+            }
+            let bytes = file.read_capped(IMAGE_CAP + 1);
+            if bytes.len() as u64 > IMAGE_CAP {
+                return Err("the image is too big".into());
+            }
+            Ok(bytes)
         }
 
         fn ssh(&self, alias: &str, script: &str, secs: u64) -> Result<Output, String> {
@@ -1674,7 +1731,14 @@ pub(crate) mod exec {
             let token: Vec<&str> = token.iter().map(String::as_str).collect();
             let argv = Self::argv("curl", &[&[req.url.as_str()][..], mode, &token].concat());
             let code = self.codes.iter().find(|(p, _)| argv.starts_with(p)).map_or(200, |(_, c)| *c);
-            self.answer(argv).map(|body| HttpResp { code, body })
+            // A report's answer may carry the page after a `--HEAD--` line, as `report` reads it back.
+            self.answer(argv).map(|text| {
+                let (body, head) = text.split_once("\n--HEAD--\n").map_or((text.as_str(), ""), |(b, h)| (b, h));
+                HttpResp { code, body: body.to_string(), head: head.to_string() }
+            })
+        }
+        fn image(&self, url: &str, _secs: u64) -> Result<Vec<u8>, String> {
+            self.answer(Self::argv("curl", &[url, "--image"])).map(String::into_bytes)
         }
         fn ssh(&self, alias: &str, _script: &str, _secs: u64) -> Result<Output, String> {
             let (code, stderr) = self.exit.clone();
@@ -2321,8 +2385,10 @@ mod tests {
         assert!(SysExec { cost: Cost::Remote }.http(&req).unwrap_err().contains("not a token"), "only allowlisted env names");
         assert!(SysExec { cost: Cost::Remote }.http(&HttpReq { report: true, ..req }).unwrap_err().contains("sends nothing"));
         let probe = HttpReq { url: "HTTPS://x.example/[1-3]".into(), body: None, auth: None, secs: 5, report: true };
-        let argv: Vec<_> = exec::report_cmd(&probe).unwrap().get_args().map(|a| a.to_string_lossy().to_string()).collect();
-        assert_eq!(argv, ["-q", "-sSg", "-o", exec::NULL_DEV, "--max-time", "5", "-w", r"%{json}\n%{certs}", "HTTPS://x.example/[1-3]"], "no glob, no body");
+        let argv: Vec<_> = exec::report_cmd(&probe, Path::new("page")).unwrap().get_args().map(|a| a.to_string_lossy().to_string()).collect();
+        assert_eq!(argv, ["-q", "-sSg", "-o", "page", "--max-time", "5", "-w", r"%{json}\n%{certs}", "HTTPS://x.example/[1-3]"], "no glob, no body");
+        let argv: Vec<_> = exec::image_cmd("https://cdn.example/og.png", 5, Path::new("img")).get_args().map(|a| a.to_string_lossy().to_string()).collect();
+        assert_eq!(argv, ["-q", "-sSg", "-o", "img", "--max-time", "5", "--max-filesize", "2097152", "-w", "%{http_code}", "https://cdn.example/og.png"], "no redirect, capped");
         for bad in ["-oProxyCommand=x", "a b", ""] {
             assert!(data_arg(bad).is_err(), "{bad:?}");
         }
@@ -2727,7 +2793,7 @@ off = [\"prod\"]
         assert!(exec::http_cmd(&req("https://sentry.acme.com/", "sentry.acme.com"), Cost::Remote, open).unwrap_err().contains("no sentry token"), "nothing saved, nothing sent");
         let both = HttpReq { body: Some("{}".into()), ..req("https://sentry.io/", "sentry.io") };
         assert!(exec::http_cmd(&both, Cost::Remote, open).unwrap_err().contains("cannot share"));
-        assert!(exec::report_cmd(&req("https://sentry.io/", "sentry.io")).is_err(), "a probe carries no credential");
+        assert!(exec::report_cmd(&req("https://sentry.io/", "sentry.io"), Path::new("x")).is_err(), "a probe carries no credential");
         // The real seam refuses before anything is opened or spawned, an env token outside ENV_TOKENS included.
         assert!(SysExec { cost: Cost::Public }.http(&req("https://sentry.io/", "sentry.io")).unwrap_err().contains("never sent by a public"));
         let env = HttpReq { auth: Some(Auth::Env { head: "Authorization: Bearer ", name: "HOME" }), ..req("https://sentry.io/", "sentry.io") };
@@ -2945,7 +3011,8 @@ off = [\"prod\"]
         };
         let probe = Probe {
             name: "app".into(), url: "https://app.example.com".into(), code: Some(200), ms: Some(120),
-            cert_not_after: Some(1_795_000_000), err: None,
+            cert_not_after: Some(1_795_000_000), err: None, image: Some("https://app.example.com/og.png".into()),
+            thumb: Some("0123456789abcdef0123456789abcdef.png".into()),
         };
         let blank = |env: &str, tier: EnvTier| Deployed {
             env: env.into(), tier, sha: Some("a".repeat(40)), tag: None, branch: None, at: Some(1_789_000_000), url: None,

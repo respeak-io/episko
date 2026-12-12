@@ -25,7 +25,7 @@ import {
 import { findSource, type Facet, type MaintCap } from "./maintsources";
 import {
   askingFor, fleetCheckedAt, fleetProgress, fleetScanning, maintAny, maintInput, maintOf, maintOn, maintPrefs, maintStale, maintSnap, maintWeek,
-  projectProgress, scanFleet, shownSweep, sweeps, type SweepRun,
+  projectProgress, scanFleet, shownSweep, sweeps, thumbsFor, type SweepRun,
 } from "./maintscan";
 import { progressText, readingNow, readingSub } from "./maintbadge";
 import { maintClick, maintChip, maintEarlier, maintKey, maintAdv, maintPicked, quietOpen, type MaintHost, type PickRow } from "./maintui";
@@ -540,9 +540,10 @@ function buildMaint(now: number): MaintView {
   const only = liveFilter();
   const nameOf = (r: string) => byRoot.get(r)?.name ?? basename(r);
   const sweep = fleetProgress();
+  // The dashboard builds the same model for its one project (docs/maintenance.md).
+  const model = tabModel(maintSub === "overview" ? null : maintSub, seen, only, now);
   return {
-    // The dashboard builds the same model for its one project (docs/maintenance.md).
-    ...tabModel(maintSub === "overview" ? null : maintSub, seen, only, now),
+    ...model, thumbs: thumbsFor(model.boards?.probes.map((r) => r.thumb) ?? []),
     cards: ranked, chip: maintChip, quietOpen, checked: fleetCheckedAt, scanning: fleetScanning, scanOf: sweep?.projects ?? 0,
     progress: sweep && { frac: sweep.frac, text: progressText(sweep, false), now: readingNow(sweep, nameOf) },
     kept: Math.max(0, ...[...byRoot.keys()].map((r) => maintOf(r)).filter((e) => e?.kept).map((e) => e!.at)),

@@ -45,7 +45,10 @@ export interface PkgLatest {
   latest: string | null; dev: boolean | null; url: string | null; why: string | null; // why: it could not be placed
 }
 export interface ForgeRelease { tag: string; name: string; at: number | null; url: string | null }
-export interface Probe { name: string; url: string; code: number | null; ms: number | null; certNotAfter: number | null; err: string | null }
+export interface Probe {
+  name: string; url: string; code: number | null; ms: number | null; certNotAfter: number | null; err: string | null;
+  image?: string | null; thumb?: string | null; // the preview its page names, and that image as stored (absent from an older scan)
+}
 export interface Disk { mount: string; sizeKb: number; usedKb: number; availKb: number }
 /** A container as its host's runtime reports it; `state` is the runtime's own word. */
 export interface HostContainer {
@@ -185,7 +188,10 @@ const isAdvisory = shape({
   ranges: (v) => v === undefined || list(str)(v), installed: (v) => v === undefined || opt(list(str))(v),
 });
 const isPr = shape({ number: num, title: str, url: str, branch: str, draft: bool, at: opt(num), checks: oneOf(CI_STATUSES) });
-const isProbe = shape({ name: str, url: str, code: opt(num), ms: opt(num), certNotAfter: opt(num), err: opt(str) });
+const isProbe = shape({
+  name: str, url: str, code: opt(num), ms: opt(num), certNotAfter: opt(num), err: opt(str),
+  image: (v) => v === undefined || opt(str)(v), thumb: (v) => v === undefined || opt(str)(v),
+});
 const isDisk = shape({ mount: str, sizeKb: num, usedKb: num, availKb: num });
 const isContainer = shape({
   name: str, image: str, state: str, health: opt(str), restarts: num, exit: opt(num), startedAt: opt(num), project: opt(str), service: opt(str),
@@ -1599,7 +1605,7 @@ export const HOST_READ = "one fixed read-only script (disk, load, pending update
 // What each click-only prod source does and needs, by what it sees: Check prod's tip and its empty
 // toast name every source by its label, so a new one needs a row here and no new sentence.
 const PROD_ASKS: Partial<Record<MaintCap, { does: (hosts: readonly string[]) => string; needs: string }>> = {
-  "prod.status": { does: () => "each [deploy] address once, and its certificate", needs: "an address in [deploy]" },
+  "prod.status": { does: () => "each [deploy] address once, its certificate, and the preview image its page names", needs: "an address in [deploy]" },
   "prod.host": { does: (h) => `${HOST_READ} on ${h.join(", ") || "each allowed host"}, over your own ssh`, needs: "a [deploy] host allowed on this machine" },
   "prod.errors": {
     does: () => "the unresolved issues and newest release of the project [deploy] names, sent its name and the token saved for its host",
@@ -2720,6 +2726,7 @@ export interface ProbeRow {
   name: string; url: string; err: string | null; code: number | null; ms: number | null;
   status: string; level: Level; // "200 · 140ms", "no answer"
   cert: string; certLevel: Level; // "" for plain http, where there is no certificate to read
+  image: string | null; thumb: string | null; // the page's preview image, and its stored copy
 }
 
 /** The Runs on card's addresses as last checked, or null when nothing was; prodRule's levels, row by row. */
@@ -2736,7 +2743,7 @@ export function probeRows(inp: MaintInput, th: MaintThresholds = MAINT_DEFAULTS,
       : left <= 0 ? ["cert expired", "bad"] : [`cert ${span(left)}`, left < th.certWarnDays * DAY ? "warn" : "ok"];
     return { name: p.name, url: p.url, err: p.err, code: p.code, ms: p.ms,
       status: p.code === null ? "no answer" : `${p.code}${p.ms !== null ? ` · ${p.ms}ms` : ""}`,
-      level: down ? "bad" : p.code! >= 400 ? "warn" : "ok", cert, certLevel };
+      level: down ? "bad" : p.code! >= 400 ? "warn" : "ok", cert, certLevel, image: p.image ?? null, thumb: p.thumb ?? null };
   });
   return { at: Math.max(...reps.map((r) => r.at ?? 0)) || null, rows };
 }
