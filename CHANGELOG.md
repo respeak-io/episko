@@ -12,6 +12,7 @@ somebody read.
 Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
+
 + *Check prod* only asks what a project's `[deploy]` table names, so the Servers tab now lists every
   project that has none. *Find where these run* has Claude read each one's deploy scripts, compose
   files and CI, two at a time and read-only, and you apply each answer yourself. *Check prod* also
@@ -25,10 +26,6 @@ Markers: `+` new · `~` changed · `!` fixed
   your servers). Its × hides the offer for good. *Settings › Maintenance* has the same switch and
   sheet, and a project's own settings can switch it on or off for that project alone. Switched off,
   the board, the dashboard's Maintenance tab and the top bar chip are gone.
-! A Dependabot alert whose fix is already in the project's lockfile no longer reads as open work.
-  GitHub closes an alert only when it scans the lockfile again, and never while the repository's
-  dependency graph is off; the Dependencies overlay and the Maintenance board now check the
-  lockfile themselves, set such an alert aside, and say which version is already installed.
 + A *Maintenance* view beside *Activity* on the all-projects screen, and *Today | Maintenance* tabs
   on a project's dashboard, show what is rotting while nobody looks: CI and flaky jobs, security
   advisories, dependencies and packages behind their newest major, releases and deployments, git,
@@ -78,26 +75,6 @@ Markers: `+` new · `~` changed · `!` fixed
 + Back and forward, the mouse's side buttons included, step through those tabs as a browser's do:
   *Activity* and *Maintenance*, a Maintenance tab and the project it is narrowed to, and a
   dashboard's *Today* and *Maintenance*.
-~ Pull request checks and update-bot checks read GitHub's states through one vocabulary. In the
-  review pane a check GitHub marked *stale* now counts as failed (it showed as neutral); on the
-  Dependencies card a required status that has not reported yet counts as running (it counted as
-  failed).
-~ A check state Episko does not recognise, or a finished check with no conclusion, reads as still
-  running in both places, never as neutral or failed.
-~ The Dependencies card files pull requests from the bot logins `[maintenance] bots` names in
-  `.episko/episko.toml` (a self-hosted Renovate) as update-bot PRs, not as open work, and the
-  brief it sends an agent speaks of security advisories rather than naming Dependabot.
-~ Every tooltip in the app is drawn in Episko's own style, next to the control it explains, instead
-  of the system's plain box. Moving along a row of buttons shows the next one at once, and a click
-  puts it away until you move on.
-~ While an agent reads a project to propose settings (*Propose with an agent*, *Re-check…*,
-  *Describe tasks…*), the button that started it shows what it is doing: the files it has read and
-  the searches it has run, with a *Stop* that ends the read and writes nothing.
-! The usage heatmap and bar chart show one tooltip again, not two.
-! A proposal's review dialog lists each value on a line of its own with its reason in small print
-  underneath, in a wider dialog. A reason under a list of addresses used to collapse the whole list
-  into one paragraph of literal dashes.
-
 + Antigravity CLI panes show their phase, context and Gemini limits; an opt-in plugin
   (*Settings › Launching*) adds tool calls, files and questions.
 + The New session dialog's agent chip picks the agent for that one session; the project keeps its own.
@@ -133,6 +110,21 @@ Markers: `+` new · `~` changed · `!` fixed
   asks sessions that are open or shelved from a throwaway copy of their conversation (nothing is
   typed into them, nothing new appears), starts reviews or commits as sessions of their own, and
   puts what it would close in front of you, each with its reason. Nothing closes until you confirm.
+~ Pull request checks and update-bot checks read GitHub's states through one vocabulary. In the
+  review pane a check GitHub marked *stale* now counts as failed (it showed as neutral); on the
+  Dependencies card a required status that has not reported yet counts as running (it counted as
+  failed).
+~ A check state Episko does not recognise, or a finished check with no conclusion, reads as still
+  running in both places, never as neutral or failed.
+~ The Dependencies card files pull requests from the bot logins `[maintenance] bots` names in
+  `.episko/episko.toml` (a self-hosted Renovate) as update-bot PRs, not as open work, and the
+  brief it sends an agent speaks of security advisories rather than naming Dependabot.
+~ Every tooltip in the app is drawn in Episko's own style, next to the control it explains, instead
+  of the system's plain box. Moving along a row of buttons shows the next one at once, and a click
+  puts it away until you move on.
+~ While an agent reads a project to propose settings (*Propose with an agent*, *Re-check…*,
+  *Describe tasks…*), the button that started it shows what it is doing: the files it has read and
+  the searches it has run, with a *Stop* that ends the read and writes nothing.
 ~ A running task's card names everything its dev stack brought up: the other panes with their
   addresses, the Compose containers with their health and ports, and any page the stack declares.
   A server that never prints its address, such as uvicorn under its own logging, now shows the port
@@ -146,6 +138,14 @@ Markers: `+` new · `~` changed · `!` fixed
   looking at is on stage again. Sessions you had shelved stay shelved. A turn the update cut off
   waits for you at the prompt rather than carrying on, and the update's confirmation says how many
   that is. Terminals and tasks still close.
+! A Dependabot alert whose fix is already in the project's lockfile no longer reads as open work.
+  GitHub closes an alert only when it scans the lockfile again, and never while the repository's
+  dependency graph is off; the Dependencies overlay and the Maintenance board now check the
+  lockfile themselves, set such an alert aside, and say which version is already installed.
+! The usage heatmap and bar chart show one tooltip again, not two.
+! A proposal's review dialog lists each value on a line of its own with its reason in small print
+  underneath, in a wider dialog. A reason under a list of addresses used to collapse the whole list
+  into one paragraph of literal dashes.
 ! A session whose agent had `cd`'d into another worktree no longer vanishes from *Pick back up* on the
   next start. Episko followed it there, but its conversation stayed filed where it began, so the
   restore found nothing and dropped the row. A row still pointing at the wrong folder is repaired.
@@ -300,6 +300,10 @@ very large pull request in full.
   once are marked, the bar says how many, and the header gives GitHub's commit count. *Since your
   review* no longer calls the branch rewritten when your review is older than the newest 100.
 ! Showing more lines around a change in a review no longer clears that file's *Viewed* tick.
+=======
+! A Claude turn you interrupt with Ctrl+C or Esc goes back to idle. Claude sends no hook for an
+  interrupt, so the row used to keep pulsing amber until your next prompt.
+>>>>>>> pr239
 
 ## 0.38.0 — 2026-10-29
 The servers menu shows what each pane runs and what it left behind, an agent can be asked to tidy
