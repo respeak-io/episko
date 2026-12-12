@@ -324,6 +324,18 @@ export async function runSource(root: string, id: string): Promise<SourceReport>
 
 const forgotten = new Map<string, number>(); // per root: an answer asked before a forget is the other identity's
 
+/** Detection again, for projects already read: local and cheap, so Check prod sees a [deploy] written
+ *  since the last scan. Reports stay; only what the project names changes. */
+export async function redetect(roots: readonly string[]): Promise<void> {
+  await Promise.all(roots.filter((r) => cache.has(r) && maintOn(r)).map(async (root) => {
+    const g = forgotten.get(root) ?? 0;
+    const det = await slot(() => invoke<unknown>("maint_detect", { root, force: true }), true).then(narrowDetection, () => null);
+    const e = cache.get(root);
+    if (e && det && (forgotten.get(root) ?? 0) === g) e.det = det;
+  }));
+  paint();
+}
+
 /** A token saved or forgotten: what that kind read is unasked again, as maint.rs's forget_token_reads left it,
  *  here and in what the next boot paints (the kept scans, and the snapshots' lines). */
 export function forgetTokenReads(kind: string): void {

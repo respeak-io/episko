@@ -45,7 +45,7 @@ import {
   setCmpBase, shelveSessionAsked, closeSessionAsked, tickRevive,
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setCopyChord, setCloseAskIdle,
   setPaneLow, syncPanePriority,
-  openDevtools, onProposeStep, openTeamFile, proposeDeploy, stopProposal, proposeMaint, proposeStack, saveMaintSetup, maintSwitchOff, hideMaintPromo, setProjectMaint, setMaintGlobal, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
+  openDevtools, onProposeStep, openTeamFile, proposeDeploy, proposeDeploys, stopDeploys, stopProposal, proposeMaint, proposeStack, saveMaintSetup, maintSwitchOff, hideMaintPromo, setProjectMaint, setMaintGlobal, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
   toggleInsp, toggleProjGroup, toggleRail,
   onLimitHit, syncShownAccount, launchTogether,
   saveClaudeAccts, listClaudeTokens, checkClaudeAcct, addClaudeToken, setupClaudeToken, removeClaudeAcct,
@@ -375,6 +375,7 @@ setFleetHost({
   terminal: (project, path, cmd) => { void handToTerminal(project, path, cmd, { colorKey: path }); },
   openSettings: openSettingsOn,
   pickAccount: (at, root, then) => openGhPicker(at, root, then),
+  findDeploys: (roots) => { if (roots) proposeDeploys(roots); else stopDeploys(); },
 });
 wireFleet();
 setMaintRender(renderAll); // coalesced: a sweep's answers land in bursts

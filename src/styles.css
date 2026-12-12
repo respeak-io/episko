@@ -3456,6 +3456,13 @@ span.mt-chip.res:hover { color: var(--muted); border-color: var(--hair-strong); 
 .mt-host .mt-rn { max-width: none; font-size: 11px; }
 .mt-host .mt-v { flex: none; max-width: 35%; }
 /* The Hosts board on Servers: a card per host, muted; only a part that needs you is coloured. */
+/* Servers' projects with no [deploy]: named, with the door that asks an agent where each runs. */
+.mt-nowhere { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px dashed var(--hair-strong); border-radius: var(--radius-sm); }
+.mt-nowhere p { margin: 0; font-size: 12px; }
+.mt-nwchips { display: flex; flex-wrap: wrap; gap: 4px; }
+.mt-nwchips .mt-chip .st { font-size: 10px; color: var(--muted-2); }
+.mt-nwacts { display: flex; align-items: center; gap: 10px; }
+.mt-nwacts:empty { display: none; }
 /* Addresses: one card per project, the preview its page names on top, else its avatar on its colour. */
 .mt-addrgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 8px; margin-top: 6px; }
 .mt-addrcard { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--hair); border-radius: var(--radius-sm); overflow: hidden; }

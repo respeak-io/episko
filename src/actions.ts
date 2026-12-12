@@ -20,7 +20,7 @@ import { checkProposal, proposalText, stackSummary, type StackCfg, type StackPro
 import { checkRun, describePrompt, runSummaryText, taskCmd, type RunInfo } from "./runinfo";
 import {
   checkDeploy, checkMaintCfg, deployPrompt, deployText, isEmptyDeploy, maintCfgLosses, maintCfgText, maintPrompt, narrowDeploy,
-  isEmptyMaintCfg, narrowMaintCfg, NO_FILE, type DeployProposal, type MaintCfgProposal,
+  isEmptyMaintCfg, narrowMaintCfg, NO_FILE, type DeployCfg, type DeployProposal, type MaintCfgProposal,
 } from "./deploy";
 import { coverRows, SESSION_EXTERNAL, sessionDone, type SessionLaunch } from "./maint";
 import { queueRosterSave } from "./mirror";
@@ -59,7 +59,7 @@ import {
   projPrefs, setProjPrefs, permissionModeFor,
   claudeAccts, setClaudeAccts, acctChecks, foundTokens, setFoundTokens,
   maintTokens, setMaintTokens, maintTokenChecks, type MaintToken,
-  proposals,
+  proposals, whereQueued,
   type SortMode, type WtGroup,
 } from "./state";
 import { addStep, startProposing, stepOf, type ProposeKind } from "./proposing";
@@ -892,7 +892,7 @@ async function watchProposal<T>(root: string, kind: ProposeKind, said: string, r
   if (proposals.has(root)) { toast("Already reading this project"); return null; }
   proposals.set(root, startProposing(kind, Date.now()));
   renderAll();
-  toast(said);
+  if (said) toast(said);
   try {
     return await read();
   } finally {
@@ -1179,26 +1179,60 @@ async function writeTable(root: string, table: string, write: (create: boolean) 
 // written until Apply, and nothing connects anywhere until a click (docs/maintenance.md).
 export async function proposeDeploy(root: string): Promise<void> {
   try {
-    const got = await watchProposal(root, "deploy", "Claude is reading the project to find where it runs. This can take a minute or two", async () => {
-      const current = await invoke<unknown>("deploy_config", { dir: root }).then(narrowDeploy, () => null);
-      return { current, p: await invoke<DeployProposal>("propose_deploy", { dir: root, prompt: deployPrompt(current) }) };
-    });
-    if (!got) return;
-    const { current, p } = got;
-    const checked = checkDeploy(p);
-    const text = deployText(p, checked, current);
-    if (isEmptyDeploy(checked.deploy)) {
-      await ask(text, { title: "Nowhere to point at", kind: "info", wide: true, okLabel: "OK", cancelLabel: "Close" });
-      return;
-    }
-    if (!await ask(text, { title: `Where ${basename(root)} runs`, kind: "info", wide: true, okLabel: "Apply", cancelLabel: "Discard" })) return;
-    const deploy = checked.deploy;
-    if (!await writeTable(root, "deploy", (create) => invoke("write_deploy", { dir: root, deploy, create }))) return;
-    toast("[deploy] written. Commit .episko/ to share it");
-    // Only a project Maintenance already read: the write dropped the detection and the old probe.
-    if (maintOf(root)) void scanProject(root, false);
+    const got = await readDeploy(root, "Claude is reading the project to find where it runs. This can take a minute or two");
+    if (got) await applyDeploy(root, got);
   } catch (e) {
     proposeFailed("deploy", e);
+  }
+}
+
+type DeployRead = { current: DeployCfg | null; p: DeployProposal };
+const readDeploy = (root: string, said: string) => watchProposal(root, "deploy", said, async (): Promise<DeployRead> => {
+  const current = await invoke<unknown>("deploy_config", { dir: root }).then(narrowDeploy, () => null);
+  return { current, p: await invoke<DeployProposal>("propose_deploy", { dir: root, prompt: deployPrompt(current) }) };
+});
+
+async function applyDeploy(root: string, { current, p }: DeployRead): Promise<void> {
+  const checked = checkDeploy(p);
+  const text = deployText(p, checked, current);
+  if (isEmptyDeploy(checked.deploy)) {
+    await ask(text, { title: `Nowhere to point at in ${basename(root)}`, kind: "info", wide: true, okLabel: "OK", cancelLabel: "Close" });
+    return;
+  }
+  if (!await ask(text, { title: `Where ${basename(root)} runs`, kind: "info", wide: true, okLabel: "Apply", cancelLabel: "Discard" })) return;
+  const deploy = checked.deploy;
+  if (!await writeTable(root, "deploy", (create) => invoke("write_deploy", { dir: root, deploy, create }))) return;
+  toast(`${basename(root)}: [deploy] written. Commit .episko/ to share it`);
+  // Only a project Maintenance already read: the write dropped the detection and the old probe.
+  if (maintOf(root)) void scanProject(root, false);
+}
+
+// Several projects asked at once (the Servers tab's *Find where they run*): two reads at a time, each
+// answered in its own Apply, which confirm.ts queues and which never holds a read's place.
+const WHERE_AT_ONCE = 2;
+let whereLive = 0;
+export function proposeDeploys(roots: readonly string[]): void {
+  const fresh = roots.filter((r) => !whereQueued.includes(r) && !proposals.has(r));
+  if (!fresh.length) return;
+  whereQueued.push(...fresh);
+  toast(`Claude reads ${fresh.length === 1 ? "1 project" : `${fresh.length} projects`}, two at a time, to find where each runs. Each answer asks before it writes`);
+  pumpWhere();
+  renderAll();
+}
+/** Stop: nothing queued starts, and every read of where a project runs ends without writing. */
+export function stopDeploys(): void {
+  whereQueued.length = 0;
+  for (const [r, p] of proposals) if (p.kind === "deploy") stopProposal(r);
+  renderAll();
+}
+function pumpWhere(): void {
+  while (whereLive < WHERE_AT_ONCE && whereQueued.length) {
+    const root = whereQueued.shift()!;
+    whereLive++;
+    void readDeploy(root, "").then(
+      (got) => { if (got) void applyDeploy(root, got).catch((e) => toast(`${basename(root)}: ${e}`)); },
+      (e) => { if (String(e) !== "stopped") toast(`${basename(root)}: no [deploy] proposal: ${e}`); },
+    ).finally(() => { whereLive--; pumpWhere(); renderAll(); });
   }
 }
 

@@ -2407,6 +2407,7 @@ export interface Boards {
   pkgRead: number; // projects a registry source answered: what the packages board may claim
   read: Partial<Record<Facet, number>>; // projects a source answered, per facet the tab shows
   unchecked: number; // projects in the filter whose addresses nobody has checked yet; a host's card asks for itself
+  nowhere: string[]; // projects read whose [deploy] names nothing, so Check prod has nothing to ask of them
   drawn: string[]; // `root|key` of every line a board carries the verb for; the rest are listed below them
   one: boolean; // narrowed to one project, so no row names it: the column would only repeat the name
 }
@@ -2437,6 +2438,7 @@ export function tabBoards(tab: MaintTab, ps: readonly TabProject[], root: string
     pkgRead: 0,
     read: {},
     unchecked: 0,
+    nowhere: [],
     drawn: [],
     one: root !== null,
   };
@@ -2459,6 +2461,7 @@ export function tabBoards(tab: MaintTab, ps: readonly TabProject[], root: string
     b.probes = probeBoard(ps, root, now);
     b.domains = domainBoard(ps, root, now);
     b.errors = errorBoard(ps, root, now);
+    b.nowhere = mine.filter((p) => p.inp.det && !p.inp.det.config.off.includes("prod") && !p.inp.det.deploy).map((p) => p.path).sort();
     // A check that ran and failed is Coverage's to explain, never "not checked yet".
     b.unchecked = mine.filter((p) => {
       const ids = prodChecks(p.inp).filter((id) => !!findSource(id)?.sees.includes("prod.status"));

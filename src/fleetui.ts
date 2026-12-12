@@ -42,8 +42,8 @@ import type { HistEntry } from "./history";
 import { forecast5h, forecast7d, hasH5Window } from "./rl";
 import { extWorking, GCLASS, GLYPH } from "./sidebarview";
 import {
-  accentFor, activeId, dirtyByFolder, dormants, externals, fleetMirror, ghAccountFor, ghLogins, projGroups, sessions,
-  setActiveId, setMirror, termEngine, worktreesByRepo,
+  accentFor, activeId, dirtyByFolder, dormants, externals, fleetMirror, ghAccountFor, ghLogins, projGroups, proposals, sessions,
+  setActiveId, setMirror, termEngine, whereQueued, worktreesByRepo,
 } from "./state";
 import type { TrailCommit } from "./trail";
 import { phaseText, statusKey, type ExtSession, type Sess, type WtHead } from "./types";
@@ -66,6 +66,7 @@ export interface FleetHost {
   terminal: (project: string, path: string, cmd: string) => void;
   openSettings: (section: string, row?: string) => void; // Maintenance's doors to Settings › Maintenance
   pickAccount: (at: HTMLElement, root: string, then: () => void) => void; // a Coverage row's account picker
+  findDeploys: (roots: string[] | null) => void; // ./actions' proposeDeploys, or null to stop every one
   openUsage: () => void;
   openHistory: () => void;
   // The machine-wide token scan. It lives behind the Usage window, which is where it used to
@@ -82,6 +83,7 @@ let host: FleetHost = {
   terminal: () => {},
   openSettings: () => {},
   pickAccount: () => {},
+  findDeploys: () => {},
   openUsage: () => {},
   openHistory: () => {},
   refreshUsage: () => {},
@@ -544,6 +546,7 @@ function buildMaint(now: number): MaintView {
   const model = tabModel(maintSub === "overview" ? null : maintSub, seen, only, now);
   return {
     ...model, thumbs: thumbsFor(model.boards?.probes.map((r) => r.thumb) ?? []),
+    where: { reading: [...proposals].filter(([, p]) => p.kind === "deploy").map(([r]) => r), queued: [...whereQueued] },
     cards: ranked, chip: maintChip, quietOpen, checked: fleetCheckedAt, scanning: fleetScanning, scanOf: sweep?.projects ?? 0,
     progress: sweep && { frac: sweep.frac, text: progressText(sweep, false), now: readingNow(sweep, nameOf) },
     kept: Math.max(0, ...[...byRoot.keys()].map((r) => maintOf(r)).filter((e) => e?.kept).map((e) => e!.at)),
@@ -694,6 +697,7 @@ const maintHost: MaintHost = {
   session: (label, rows, notes) => host.session(label, rows, notes),
   openSettings: (section, row) => host.openSettings(section, row),
   pickAccount: (at, root, then) => host.pickAccount(at, root, then),
+  findDeploys: (roots) => host.findDeploys(roots),
 };
 
 // One delegated listener, bound once: the markup is rebuilt wholesale on every change.

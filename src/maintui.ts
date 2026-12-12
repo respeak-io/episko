@@ -17,7 +17,7 @@ import {
 } from "./maint";
 import { guideHtml, isGuideId } from "./maintguide";
 import { briefFor, sessionBrief, sweepBrief, sweepPrompt, sweepSessionBrief, type MaintBriefCtx } from "./maintbrief";
-import { askingFor, checkSweep, forgetClicked, maintInput, runSource, runSweep, scanProject, setMaintHost, showSweep, shownSweep } from "./maintscan";
+import { askingFor, checkSweep, forgetClicked, maintInput, redetect, runSource, runSweep, scanProject, setMaintHost, showSweep, shownSweep } from "./maintscan";
 import { FACETS, findSource, tokenRow, type Facet } from "./maintsources";
 import { MAINT_CHIPS, MAINT_SUBS, tabName, type MaintChip, type MaintSub } from "./maintview";
 import { checkoutBusy } from "./grouping";
@@ -50,6 +50,7 @@ export interface MaintHost {
   session?: (label: string, rows: SessionLaunch[], notes?: readonly string[]) => Promise<void>; // one tiled agent per row, each prefilled and never sent; settles once the last has landed
   openSettings?: (section: string, row?: string) => void; // Settings › Maintenance, at a token kind or the public services' switches
   pickAccount?: (at: HTMLElement, root: string, then: () => void) => void; // the project's forge account picker; `then` after a pick
+  findDeploys?: (roots: string[] | null) => void; // the fleet's: an agent asked where each runs, two at a time; null stops them
 }
 
 const stored = localStorage.getItem("cc-maint-chip");
@@ -168,10 +169,14 @@ async function runAll(source: string, host: MaintHost): Promise<void> {
 }
 const FOUND: readonly Level[] = ["bad", "warn", "info"];
 
-// Every address of every project asked, each project's checks as one click-only read per source.
+// Every address of every project asked, each project's checks as one click-only read per source. Detection
+// first, so a [deploy] written since the last scan is asked too; a project never read is named, never skipped quietly.
 async function checkProd(roots: readonly string[]): Promise<void> {
+  await redetect(roots);
+  const unread = roots.filter((r) => !maintInput(r));
   const jobs = roots.flatMap((r) => { const inp = maintInput(r); return inp ? prodChecks(inp).map((id) => [r, id] as const) : []; });
-  if (!jobs.length) { toast(prodNone()); return; }
+  if (unread.length) toast(`${unread.length === 1 ? "1 project was" : `${unread.length} projects were`} never read, so Check prod cannot know what to ask of ${unread.length === 1 ? "it" : "them"}. Check at the top reads every project`);
+  if (!jobs.length) { if (!unread.length) toast(prodNone()); return; }
   const reps = await Promise.all(jobs.map(([r, id]) => runSource(r, id)));
   const failed = reps.filter((x) => x.coverage.state !== "ok").length;
   if (failed) toast(`Prod: ${failed} of ${reps.length} checks could not run. The Prod cell says why`);
@@ -422,6 +427,15 @@ export function maintClick(t: HTMLElement, host: MaintHost, shift = false): bool
   if (view) { host.openView?.(view.dataset.mtview === "branches" ? "branches" : "deps"); return true; }
   const across = t.closest<HTMLElement>("[data-mtacross]");
   if (across) { host.openAcross?.(subOf(across.dataset.mtacross)); return true; }
+  // The Servers tab's projects with no [deploy]: the fleet queues them, a dashboard has its Runs on card's one read.
+  const where = t.closest<HTMLElement>("[data-mtwhere]");
+  if (where) {
+    const roots = (where.dataset.mtroot ?? "").split("\n").filter(Boolean), stop = where.dataset.mtwhere === "stop";
+    if (host.findDeploys) host.findDeploys(stop ? null : roots);
+    else if (stop) for (const r of host.roots()) host.deploy?.(r, "stop");
+    else if (roots[0]) host.deploy?.(roots[0], "propose");
+    return true;
+  }
   const dep = t.closest<HTMLElement>("[data-mtdeploy]");
   if (dep) { host.deploy?.(dep.dataset.mtroot!, doorOf(dep.dataset.mtdeploy)); return true; }
   const cfg = t.closest<HTMLElement>("[data-mtcfg]");

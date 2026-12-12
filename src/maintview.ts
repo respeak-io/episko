@@ -54,6 +54,7 @@ export interface MaintTabView extends TabModel {
   names: Record<string, string>; // every root's project name
   faces: Record<string, ProjFace>; // every root's avatar, as its card draws it
   thumbs: Record<string, string>; // each stored preview that has loaded, by name: a blob URL
+  where: { reading: string[]; queued: string[] }; // projects an agent is asked where they run, now and next
   accounts: Record<string, string> | null; // the forge account each root reads as, only where a picker can change it
   dash?: MaintDashExtra; // the dashboard's: one project for good, so no picker, and its own reads
   sweep?: MaintSweepView; // the fleet's Security tab only: the question is asked of every project
@@ -1050,8 +1051,31 @@ function errorBoardHtml(v: MaintTabView, b: Boards): string {
     table([...projCol(b), "Linked", ">Unresolved", ">New or back", "Release", "Worst", ""], rows) + one, "", b.errors.map((r) => r.level));
 }
 
+// A project whose [deploy] names nothing is invisible to Check prod, so it is named here with the door that fills it in.
+function nowhereHtml(v: MaintTabView, b: Boards): string {
+  const busy = new Set([...v.where.reading, ...v.where.queued]);
+  const inView = (r: string) => r in v.names && (!v.filter || v.filter.root === r);
+  const shown = [...new Set([...b.nowhere, ...[...busy].filter(inView)])];
+  if (!shown.length) return "";
+  const idle = shown.filter((r) => !busy.has(r));
+  const chips = shown.map((r) => {
+    const st = v.where.reading.includes(r) ? "reading…" : v.where.queued.includes(r) ? "waiting" : "";
+    return projChip(v, r, ` data-mtproj="${escAttr(r)}" data-mtname="${escAttr(nameOf(v, r))}"`, `Open ${nameOf(v, r)}`, st ? `<span class="st">${st}</span>` : "");
+  }).join("");
+  const tip = "Claude reads each project's deploy scripts, compose files and CI in the background, read-only, two at a time, and proposes"
+    + " [deploy]: its addresses, ssh host and error tracker. Each answer asks before it writes. One agent run per project, so it costs tokens";
+  const go = idle.length ? `<button class="mt-verb" data-mtwhere="go" data-mtroot="${escAttr(idle.join("\n"))}" data-tip="${escAttr(tip)}">${icon("sparkle")}`
+    + `${esc(idle.length === 1 ? "Find where it runs" : `Find where these ${idle.length} run`)}</button>` : "";
+  const stop = busy.size ? `<span class="fl-when mono">${esc(`${v.where.reading.length} reading${v.where.queued.length ? `, ${v.where.queued.length} waiting` : ""}`)}</span>`
+    + `<button class="aslink" data-mtwhere="stop" data-tip="Stop every read of where a project runs; nothing is written">Stop</button>` : "";
+  const said = b.nowhere.length === 1 ? "1 project names nowhere it runs" : `${b.nowhere.length} projects name nowhere they run`;
+  return `<section class="mt-sec mt-nowhere"><p>${esc(b.nowhere.length ? said : "Finding where they run")}`
+    + `<span class="dim">: without a [deploy] table Check prod has nothing to ask of ${b.nowhere.length === 1 ? "it" : "them"}.</span></p>`
+    + `<div class="mt-nwchips">${chips}</div><div class="mt-nwacts">${go}${stop}</div></section>`;
+}
+
 function serversHtml(v: MaintTabView, b: Boards): string {
-  return hostBoardHtml(v, b) + errorBoardHtml(v, b) + addressBoardHtml(v, b) + domainBoardHtml(v, b);
+  return nowhereHtml(v, b) + hostBoardHtml(v, b) + errorBoardHtml(v, b) + addressBoardHtml(v, b) + domainBoardHtml(v, b);
 }
 
 // ---------- the advisory sweep: one question asked of every project's lockfiles ----------

@@ -1352,6 +1352,7 @@ function maintNow(now: number): MaintDash {
     progress: prog && { frac: prog.frac, text: progressText(prog, true), now: readingNow(prog) },
     tab: {
       ...model, thumbs: thumbsFor(model.boards?.probes.map((x) => x.thumb) ?? []),
+      where: { reading: proposals.get(r)?.kind === "deploy" ? [r] : [], queued: [] },
       sub: dashSub, filter: { root: r, name: nm }, adv: { ...maintAdv }, names: { [r]: nm },
       faces: { [r]: { icon: iconFor(r), accent: accentFor(r) } }, accounts: ghReadsAs([r], ghAccountFor, ghLogins),
       prod: { projects: prod.length ? 1 : 0, checking: askingFor(r, prod), sources: prod, hosts: host?.allowed ? [host.alias] : [] },

@@ -3070,6 +3070,19 @@ describe("the tabs' boards", () => {
     expect(tabBoards("servers", ps, "/broke", NOW).unchecked, "a check that failed is Coverage's to explain").toBe(0);
   });
 
+  it("names the projects whose [deploy] names nothing, since Check prod cannot see them", () => {
+    const cfg = { host: null, compose: [], urls: { site: "https://a.example" }, sentry: null, versionUrl: null, envs: {} };
+    const at = (path: string, o: Partial<Detection>): TabProject => {
+      const inp: MaintInput = { det: det([], o), reports: {} };
+      return { path, inp, cells: facetCells(inp, MAINT_DEFAULTS, NOW), rows: [] };
+    };
+    const off = det([]).config;
+    const ps = [at("/z", {}), at("/a", {}), at("/run", { deploy: cfg }), at("/off", { config: { ...off, off: ["prod"] } }), { ...at("/unread", {}), inp: { det: null, reports: {} } }];
+    expect(tabBoards("servers", ps, null, NOW).nowhere, "sorted; a prod switched off and a project never detected are not listed").toEqual(["/a", "/z"]);
+    expect(tabBoards("servers", ps, "/run", NOW).nowhere).toEqual([]);
+    expect(tabBoards("security", ps, null, NOW).nowhere, "only the Servers tab lists them").toEqual([]);
+  });
+
   it("honours the project filter and sorts the same whatever order the projects came in", () => {
     const probe = (name: string, code: number) => ok("h", { kind: "probes", items: [{ name, url: `https://${name}`, code, ms: 9, certNotAfter: S + 90 * D, err: null }] });
     // /b the bigger on every board, so the reversed order exercises the ranking keys and not only the path tiebreak.
