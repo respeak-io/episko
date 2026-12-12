@@ -138,6 +138,8 @@ Markers: `+` new · `~` changed · `!` fixed
   looking at is on stage again. Sessions you had shelved stay shelved. A turn the update cut off
   waits for you at the prompt rather than carrying on, and the update's confirmation says how many
   that is. Terminals and tasks still close.
+! A Claude turn you interrupt with Ctrl+C or Esc goes back to idle. Claude sends no hook for an
+  interrupt, so the row used to keep pulsing amber until your next prompt.
 ! A Dependabot alert whose fix is already in the project's lockfile no longer reads as open work.
   GitHub closes an alert only when it scans the lockfile again, and never while the repository's
   dependency graph is off; the Dependencies overlay and the Maintenance board now check the
@@ -300,10 +302,6 @@ very large pull request in full.
   once are marked, the bar says how many, and the header gives GitHub's commit count. *Since your
   review* no longer calls the branch rewritten when your review is older than the newest 100.
 ! Showing more lines around a change in a review no longer clears that file's *Viewed* tick.
-=======
-! A Claude turn you interrupt with Ctrl+C or Esc goes back to idle. Claude sends no hook for an
-  interrupt, so the row used to keep pulsing amber until your next prompt.
->>>>>>> pr239
 
 ## 0.38.0 — 2026-10-29
 The servers menu shows what each pane runs and what it left behind, an agent can be asked to tidy
