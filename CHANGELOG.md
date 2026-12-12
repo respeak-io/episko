@@ -22,6 +22,14 @@ Markers: `+` new · `~` changed · `!` fixed
   that holds one. A row whose title does not show the word gets a line from the answer that
   does. ↵ steps through the matches, Esc clears the search, ⌘F (Ctrl+F) gets back to it, and
   *Copy matches* copies just what is listed.
++ Project groups nest. A group can sit inside another, up to four levels deep: drag one group
+  onto another's header, or use *New group inside…* and *Move group to…* in a group's right-click
+  menu. The folder button at the top of the rail makes an empty group to drag projects onto.
+  Deleting a group moves what it held up one level, and a group the rail had folded opens when
+  you rest a dragged row on it for a moment.
++ In the manual sort a group stays where you drag it, even an empty one, instead of following
+  its first project. The activity and attention sorts still move a group with its projects, so
+  one whose project needs you still rises.
 ~ A running task's card names everything its dev stack brought up: the other panes with their
   addresses, the Compose containers with their health and ports, and any page the stack declares.
   A server that never prints its address, such as uvicorn under its own logging, now shows the port
@@ -43,6 +51,8 @@ Markers: `+` new · `~` changed · `!` fixed
   in its marker took the whole row and left the title a sliver at its left edge; the marker now
   shortens instead, and hovering the title still names the branch in full. The branch chip that
   opens on hover no longer crowds the title out either.
+! A project can be dragged above the first group in the sidebar, or below the last. The top and
+  bottom edges of a group's header now drop beside it rather than into it, and Esc cancels a drag.
 
 ## 0.41.0 — 2026-11-18
 Sessions now run below your other apps, so a fleet running its tests at once no longer freezes the
