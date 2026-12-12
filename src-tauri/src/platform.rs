@@ -267,7 +267,10 @@ pub(crate) fn kill_exact(targets: &[(u32, u64)], how: Stop) -> Vec<u32> {
     #[cfg(not(windows))]
     {
         use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, Signal, System};
-        let pids: Vec<Pid> = targets.iter().map(|&(p, _)| Pid::from_u32(p)).collect();
+        // Each pid once: sysinfo drops one it is handed twice.
+        let mut pids: Vec<Pid> = targets.iter().map(|&(p, _)| Pid::from_u32(p)).collect();
+        pids.sort_unstable();
+        pids.dedup();
         let mut sys = System::new();
         sys.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), true, ProcessRefreshKind::nothing());
         let sig = if how == Stop::Ask { Signal::Term } else { Signal::Kill };
@@ -349,7 +352,10 @@ pub(crate) fn alive_exact(targets: &[(u32, u64)]) -> Vec<(u32, u64)> {
     #[cfg(not(windows))]
     {
         use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System};
-        let pids: Vec<Pid> = targets.iter().map(|&(p, _)| Pid::from_u32(p)).collect();
+        // Each pid once: sysinfo drops one it is handed twice.
+        let mut pids: Vec<Pid> = targets.iter().map(|&(p, _)| Pid::from_u32(p)).collect();
+        pids.sort_unstable();
+        pids.dedup();
         let mut sys = System::new();
         sys.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), true, ProcessRefreshKind::nothing());
         targets

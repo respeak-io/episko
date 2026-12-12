@@ -834,13 +834,17 @@ fn pane_procs(
         .iter()
         .map(|(id, root)| (id.as_str(), *root, table.subtree(*root).into_iter().filter(|p| p != root).collect()))
         .collect();
-    let wanted: Vec<Pid> = groups
+    let mut wanted: Vec<Pid> = groups
         .iter()
         .flat_map(|(t, _)| table.subtree(*t))
         .chain(candidates.iter().flat_map(|c| table.subtree(*c)))
         .chain(live.iter().flat_map(|(_, _, pids)| pids.iter().copied()))
         .map(Pid::from_u32)
         .collect();
+    // A pid named twice (a subtree inside another) would be DROPPED: sysinfo flips its
+    // "updated" flag once per mention.
+    wanted.sort_unstable();
+    wanted.dedup();
     if wanted.is_empty() {
         state.proc_last.lock().unwrap().clear();
         return (Vec::new(), Vec::new());
