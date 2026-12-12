@@ -586,6 +586,7 @@ pub fn run() {
             usage::transcript_facts,
             usage::move_session_transcript,
             usage::list_past_sessions,
+            usage::locate_transcripts,
             usage::list_session_history,
             usage::token_usage_by_day,
             usage::claude_usage_limits,
