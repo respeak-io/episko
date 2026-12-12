@@ -43,7 +43,7 @@ import { forecast5h, forecast7d, hasH5Window } from "./rl";
 import { extWorking, GCLASS, GLYPH } from "./sidebarview";
 import {
   accentFor, activeId, dirtyByFolder, dormants, externals, fleetMirror, ghAccountFor, ghLogins, projGroups, proposals, sessions,
-  setActiveId, setMirror, termEngine, whereQueued, worktreesByRepo,
+  setActiveId, setMirror, termEngine, whereAnswering, whereQueued, worktreesByRepo,
 } from "./state";
 import type { TrailCommit } from "./trail";
 import { phaseText, statusKey, type ExtSession, type Sess, type WtHead } from "./types";
@@ -546,7 +546,7 @@ function buildMaint(now: number): MaintView {
   const model = tabModel(maintSub === "overview" ? null : maintSub, seen, only, now);
   return {
     ...model, thumbs: thumbsFor(model.boards?.probes.map((r) => r.thumb) ?? []),
-    where: { reading: [...proposals].filter(([, p]) => p.kind === "deploy").map(([r]) => r), queued: [...whereQueued] },
+    where: { reading: [...proposals].filter(([, p]) => p.kind === "deploy").map(([r]) => r), queued: [...whereQueued], answering: [...whereAnswering] },
     cards: ranked, chip: maintChip, quietOpen, checked: fleetCheckedAt, scanning: fleetScanning, scanOf: sweep?.projects ?? 0,
     progress: sweep && { frac: sweep.frac, text: progressText(sweep, false), now: readingNow(sweep, nameOf) },
     kept: Math.max(0, ...[...byRoot.keys()].map((r) => maintOf(r)).filter((e) => e?.kept).map((e) => e!.at)),

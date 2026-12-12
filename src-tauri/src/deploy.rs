@@ -246,8 +246,10 @@ fn parse_report(out: &str) -> Result<CurlReport, String> {
     let rest = &text[it.byte_offset()..];
     let code = ["response_code", "http_code"].iter().find_map(|k| v[*k].as_u64()).filter(|c| (100..1000).contains(c));
     let exit = v["exitcode"].as_i64().unwrap_or(0);
-    let said = v["errormsg"].as_str().map(str::trim).filter(|m| !m.is_empty()).map(String::from);
-    let err = said.or_else(|| (exit != 0).then(|| format!("curl exited {exit}")));
+    // 23 and 63 are the head we keep: our file or our cap, after the site had answered.
+    let ours = code.is_some() && matches!(exit, 23 | 63);
+    let said = v["errormsg"].as_str().map(str::trim).filter(|m| !m.is_empty() && !ours).map(String::from);
+    let err = said.or_else(|| (exit != 0 && !ours).then(|| format!("curl exited {exit}")));
     // An older curl's json has no `certs`; the raw `%{certs}` after it is the same chain.
     let certs = v["certs"].as_str().filter(|c| !c.is_empty()).unwrap_or(rest);
     Ok(CurlReport {
@@ -275,7 +277,26 @@ pub(crate) fn og_image(head: &str, base: &str) -> Option<String> {
     });
     let raw = OG_KEYS.iter().find_map(|k| named(k).filter(|v| !v.trim().is_empty()))?;
     let u = base.join(crate::icons::html_unescape(raw.trim()).as_str()).ok()?;
-    (matches!(u.scheme(), "http" | "https") && u.as_str().len() <= 2048).then(|| u.to_string())
+    // A page may only point the GET at its own host or a public one, never at loopback or this network.
+    let reach = u.host() == base.host() || u.host().is_some_and(|h| public_host(&h));
+    (matches!(u.scheme(), "http" | "https") && u.as_str().len() <= 2048 && reach).then(|| u.to_string())
+}
+
+/// A host on the public internet: no loopback, private, link-local or shared address, and no local name.
+fn public_host(h: &url::Host<&str>) -> bool {
+    match h {
+        url::Host::Domain(d) => {
+            let d = d.trim_end_matches('.').to_ascii_lowercase();
+            d.contains('.') && !["localhost", "local", "internal", "lan", "home", "test"].iter().any(|t| d == *t || d.ends_with(&format!(".{t}")))
+        }
+        url::Host::Ipv4(a) => !(a.is_private() || a.is_loopback() || a.is_link_local() || a.is_unspecified() || a.is_broadcast()
+            || (a.octets()[0] == 100 && (64..128).contains(&a.octets()[1]))),
+        url::Host::Ipv6(a) => {
+            let s = a.segments()[0];
+            !(a.is_loopback() || a.is_unspecified() || (s & 0xfe00) == 0xfc00 || (s & 0xffc0) == 0xfe80
+                || a.to_ipv4_mapped().is_some_and(|v| !public_host(&url::Host::Ipv4(v))))
+        }
+    }
 }
 
 static THUMB_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
@@ -999,6 +1020,12 @@ mod tests {
         let plain = parse_report(&FakeExec::testdata("curl-plain-http.txt")).unwrap();
         assert_eq!((plain.code, plain.cert_not_after), (Some(200), None), "no TLS, so no certificate to read");
         // Certs a curl could not print leave the date unknown, never fine.
+        // The cap and the scratch file are ours: the site answered, so it is not down.
+        for ours in [23, 63] {
+            let r = parse_report(&format!(r#"{{"http_code":200,"exitcode":{ours},"errormsg":"Exceeded the maximum allowed file size"}}"#)).unwrap();
+            assert_eq!((r.code, r.err), (Some(200), None), "{ours}");
+        }
+        assert!(parse_report(r#"{"http_code":0,"exitcode":23,"errormsg":"Failure writing output"}"#).unwrap().err.is_some(), "no answer is still no answer");
         let bare = parse_report(r#"{"http_code":200,"exitcode":0}"#).unwrap();
         assert_eq!((bare.code, bare.cert_not_after), (Some(200), None));
         for junk in ["", "<html>oops</html>", "{}", "[1]", "%{json}"] {
@@ -1059,6 +1086,12 @@ mod tests {
             assert_eq!(og_image(none, base), None, "{none:?}");
         }
         assert_eq!(og_image("<meta property=og:image content=/x.png>", "not a url"), None);
+        // Never loopback or this network, unless that is the very host the page was read from.
+        for inner in ["http://127.0.0.1:8080/x.png", "http://192.168.1.1/cgi-bin/x.png", "http://10.0.0.2/x.png", "http://localhost/x.png",
+            "http://nas.local/x.png", "http://[::1]/x.png", "http://[fd00::1]/x.png", "http://169.254.169.254/x.png", "http://100.64.0.1/x.png", "http://intranet/x.png"] {
+            assert_eq!(og_image(&format!("<meta property=og:image content={inner}>"), base), None, "{inner}");
+        }
+        assert_eq!(og_image("<meta property=og:image content=/x.png>", "http://192.168.1.5/").as_deref(), Some("http://192.168.1.5/x.png"), "a home server's own preview");
     }
 
     #[test]

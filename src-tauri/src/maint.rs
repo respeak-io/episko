@@ -1282,25 +1282,30 @@ pub(crate) mod exec {
     #[cfg(not(windows))]
     const CURL: &str = "/usr/bin/curl";
 
-    /// A probe: the body goes to `out` (only its head is read back), and a failed transfer is still a
-    /// report, since `%{json}` carries curl's exit code and message. `-g`: a `[1-9]` in a committed URL is one address.
+    /// A probe: at most `HEAD_CAP` of the body goes to `out` (curl then stops with 63, which `parse_report` reads as
+    /// ours), and a failed transfer is still a report, since `%{json}` carries curl's exit code and message.
+    /// `-g`: a `[1-9]` in a committed URL is one address.
     pub(crate) fn report_cmd(req: &HttpReq, out: &std::path::Path) -> Result<std::process::Command, String> {
         if req.body.is_some() || req.auth.is_some() {
             return Err("a report sends nothing".into());
         }
         let mut cmd = sys_command(CURL);
         cmd.args(["-q", "-sSg", "-o"]).arg(out).arg("--max-time").arg(req.secs.to_string());
-        cmd.args(["-w", r"%{json}\n%{certs}"]).arg(&req.url);
+        cmd.arg("--max-filesize").arg(HEAD_CAP.to_string()).args(["-w", r"%{json}\n%{certs}"]).arg(&req.url);
         Ok(cmd)
     }
 
-    /// A file of our own under the temp dir for one transfer, removed when dropped.
+    /// A file of our own for one transfer, removed when dropped. Created exclusively under a random name
+    /// before curl opens it, so a link planted in a shared temp dir is refused, never written through.
     struct Scratch(std::path::PathBuf);
     impl Scratch {
-        fn new(tag: &str) -> Self {
-            static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-            let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            Self(std::env::temp_dir().join(format!("episko-{tag}-{}-{n}", std::process::id())))
+        fn new(tag: &str) -> Result<Self, String> {
+            let mut b = [0u8; 12];
+            getrandom::fill(&mut b).map_err(|e| e.to_string())?;
+            let name: String = b.iter().map(|x| format!("{x:02x}")).collect();
+            let p = std::env::temp_dir().join(format!("episko-{tag}-{name}"));
+            std::fs::OpenOptions::new().write(true).create_new(true).open(&p).map_err(|e| format!("no scratch file: {e}"))?;
+            Ok(Self(p))
         }
         fn read_capped(&self, cap: u64) -> Vec<u8> {
             use std::io::Read;
@@ -1318,7 +1323,7 @@ pub(crate) mod exec {
     }
 
     fn report(req: &HttpReq) -> Result<HttpResp, String> {
-        let page = Scratch::new("probe");
+        let page = Scratch::new("probe")?;
         let out = run_fed(report_cmd(req, &page.0)?, None, req.secs + 5)?;
         if out.stdout.trim().is_empty() {
             return Err(format!("curl printed no report: {}", out.stderr.trim()));
@@ -1577,7 +1582,7 @@ pub(crate) mod exec {
             if !(low.starts_with("https://") || low.starts_with("http://")) {
                 return Err(format!("{url} is not an http(s) URL"));
             }
-            let file = Scratch::new("image");
+            let file = Scratch::new("image")?;
             let out = run_fed(image_cmd(url, secs, &file.0), None, secs + 5)?;
             if out.stdout.trim() != "200" || out.code != Some(0) {
                 return Err(format!("the image answered {}", out.stdout.trim()));
@@ -2386,7 +2391,7 @@ mod tests {
         assert!(SysExec { cost: Cost::Remote }.http(&HttpReq { report: true, ..req }).unwrap_err().contains("sends nothing"));
         let probe = HttpReq { url: "HTTPS://x.example/[1-3]".into(), body: None, auth: None, secs: 5, report: true };
         let argv: Vec<_> = exec::report_cmd(&probe, Path::new("page")).unwrap().get_args().map(|a| a.to_string_lossy().to_string()).collect();
-        assert_eq!(argv, ["-q", "-sSg", "-o", "page", "--max-time", "5", "-w", r"%{json}\n%{certs}", "HTTPS://x.example/[1-3]"], "no glob, no body");
+        assert_eq!(argv, ["-q", "-sSg", "-o", "page", "--max-time", "5", "--max-filesize", "262144", "-w", r"%{json}\n%{certs}", "HTTPS://x.example/[1-3]"], "no glob, a capped body");
         let argv: Vec<_> = exec::image_cmd("https://cdn.example/og.png", 5, Path::new("img")).get_args().map(|a| a.to_string_lossy().to_string()).collect();
         assert_eq!(argv, ["-q", "-sSg", "-o", "img", "--max-time", "5", "--max-filesize", "2097152", "-w", "%{http_code}", "https://cdn.example/og.png"], "no redirect, capped");
         for bad in ["-oProxyCommand=x", "a b", ""] {

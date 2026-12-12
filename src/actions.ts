@@ -59,7 +59,7 @@ import {
   projPrefs, setProjPrefs, permissionModeFor,
   claudeAccts, setClaudeAccts, acctChecks, foundTokens, setFoundTokens,
   maintTokens, setMaintTokens, maintTokenChecks, type MaintToken,
-  proposals, whereQueued,
+  proposals, whereAnswering, whereQueued,
   type SortMode, type WtGroup,
 } from "./state";
 import { addStep, startProposing, stepOf, type ProposeKind } from "./proposing";
@@ -910,6 +910,7 @@ export function onProposeStep(ev: { dir: string; tool: string; input: unknown })
 }
 
 export function stopProposal(root: string) {
+  dequeueWhere(root);
   void invoke<boolean>("stop_propose", { dir: root }).catch(() => false);
 }
 
@@ -1178,12 +1179,22 @@ async function writeTable(root: string, table: string, write: (create: boolean) 
 // The stack describer's agent with a narrower question, read-only and headless; nothing is
 // written until Apply, and nothing connects anywhere until a click (docs/maintenance.md).
 export async function proposeDeploy(root: string): Promise<void> {
+  if (whereAnswering.has(root)) { toast(`${basename(root)}: its proposal is waiting for your answer`); return; }
+  dequeueWhere(root); // asked here, so the fleet's queue must not read it a second time
   try {
     const got = await readDeploy(root, "Claude is reading the project to find where it runs. This can take a minute or two");
-    if (got) await applyDeploy(root, got);
+    if (got) await answering(root, applyDeploy(root, got));
   } catch (e) {
     proposeFailed("deploy", e);
   }
+}
+
+const dequeueWhere = (root: string) => { const i = whereQueued.indexOf(root); if (i >= 0) whereQueued.splice(i, 1); };
+// A read is done but its Apply is not: the project is held until the person answers.
+async function answering(root: string, apply: Promise<void>): Promise<void> {
+  whereAnswering.add(root);
+  renderAll();
+  try { await apply; } finally { whereAnswering.delete(root); renderAll(); }
 }
 
 type DeployRead = { current: DeployCfg | null; p: DeployProposal };
@@ -1212,7 +1223,7 @@ async function applyDeploy(root: string, { current, p }: DeployRead): Promise<vo
 const WHERE_AT_ONCE = 2;
 let whereLive = 0;
 export function proposeDeploys(roots: readonly string[]): void {
-  const fresh = roots.filter((r) => !whereQueued.includes(r) && !proposals.has(r));
+  const fresh = roots.filter((r) => !whereQueued.includes(r) && !proposals.has(r) && !whereAnswering.has(r));
   if (!fresh.length) return;
   whereQueued.push(...fresh);
   toast(`Claude reads ${fresh.length === 1 ? "1 project" : `${fresh.length} projects`}, two at a time, to find where each runs. Each answer asks before it writes`);
@@ -1230,7 +1241,7 @@ function pumpWhere(): void {
     const root = whereQueued.shift()!;
     whereLive++;
     void readDeploy(root, "").then(
-      (got) => { if (got) void applyDeploy(root, got).catch((e) => toast(`${basename(root)}: ${e}`)); },
+      (got) => { if (got) void answering(root, applyDeploy(root, got)).catch((e) => toast(`${basename(root)}: ${e}`)); },
       (e) => { if (String(e) !== "stopped") toast(`${basename(root)}: no [deploy] proposal: ${e}`); },
     ).finally(() => { whereLive--; pumpWhere(); renderAll(); });
   }

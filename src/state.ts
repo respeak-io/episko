@@ -199,8 +199,10 @@ export const removingWt = new Map<string, string>();
 // The headless proposals out right now, project root → what they have looked at (./proposing).
 // Not persisted: the read dies with the app.
 export const proposals = new Map<string, Proposing>();
-// The projects waiting for a read of where they run (./actions' proposeDeploys), in the order they will be read.
+// The projects waiting for a read of where they run (./actions' proposeDeploys), in the order they will be read,
+// and those whose read is done and whose Apply is not answered yet: neither may be asked again meanwhile.
 export const whereQueued: string[] = [];
+export const whereAnswering = new Set<string>();
 export let externals: ExtSession[] = [];
 export function setExternals(l: ExtSession[]) { externals = l; }
 export let dormants: Restorable[] = [];
