@@ -138,6 +138,8 @@ Markers: `+` new · `~` changed · `!` fixed
   looking at is on stage again. Sessions you had shelved stay shelved. A turn the update cut off
   waits for you at the prompt rather than carrying on, and the update's confirmation says how many
   that is. Terminals and tasks still close.
+~ Dependencies: Tauri 2.13 with `tauri-plugin-dialog` 2.9, `marked` 18.2.1, and the provider logos
+  from `@lobehub/icons-static-svg` 1.104.
 ! A Claude turn you interrupt with Ctrl+C or Esc goes back to idle. Claude sends no hook for an
   interrupt, so the row used to keep pulsing amber until your next prompt.
 ! A Dependabot alert whose fix is already in the project's lockfile no longer reads as open work.
@@ -174,6 +176,8 @@ Markers: `+` new · `~` changed · `!` fixed
   says so and brings its window back.
 ! A task's Stop and Re-run buttons in the inspector no longer miss a click that lands while
   the panel repaints.
+! A row whose agents had all reported back goes ✓ when the turn ends, with the chime. It used to
+  show ◐ for another 90 seconds and then turn ✓ silently, so the finished turn was easy to miss.
 
 ## 0.41.0 — 2026-11-18
 Sessions now run below your other apps, so a fleet running its tests at once no longer freezes the
