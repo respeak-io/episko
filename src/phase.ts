@@ -211,6 +211,24 @@ function endTurn(s: Sess) {
 // Also from PreToolUse: a /resume or a queued message has no prompt. s.revive survives (see endTurn).
 function newTurn(s: Sess) { s.apiErr = null; }
 
+// Whether a StopFailure now can be a turn ending. A turn gets Stop or StopFailure, never both,
+// yet Claude Code also fires it for a request made between turns (docs/architecture.md).
+// `idle` counts as open: the stall rule moves a turn stuck in its first request there.
+export const turnOpen = (s: Sess): boolean =>
+  !(s.phase === "done" || s.phase === "ended" || (s.phase === "error" && !!s.apiErr));
+
+// Payload fields every hook carries, and the ones holding conversation text: never logged.
+const LOG_SKIP = new Set(["session_id", "claude_session_id", "transcript_path", "cwd", "hook_event_name",
+  "permission_mode", "error_details", "last_assistant_message", "message"]);
+/** The log line for a StopFailure: what the hook carried, and whether a turn was open to end. */
+export function stopFailureLine(data: any, phase: Phase, open: boolean): string {
+  const extra = Object.keys(data ?? {}).filter((k) => !LOG_SKIP.has(k))
+    .map((k) => { const v = data[k]; return typeof v === "object" && v ? `${k}={…}` : `${k}=${abbr(String(v), 40)}`; });
+  const detail = abbr(String(data?.error_details ?? data?.message ?? ""), 120);
+  return `phase=${phase} · ${open ? "in turn" : "between turns, ignored"} · keys=[${Object.keys(data ?? {}).join(",")}]`
+    + (extra.length ? ` · ${extra.join(" ")}` : "") + (detail ? ` · "${detail}"` : "");
+}
+
 // The lifecycle verbs provider adapters use instead of forging Claude payloads.
 export function beginAgentTurn(s: Sess) {
   clearPending(s); newTurn(s); s.curTool = ""; s.curArg = ""; setPhase(s, "thinking");
@@ -302,6 +320,7 @@ export function applyHook(s: Sess, data: any) {
     }
     // The only hook that says why the API killed the turn: `error` is an enum, `error_details` the message.
     case "StopFailure":
+      if (!turnOpen(s)) break; // a background request's failure: no turn of ours died
       s.apiErr = { kind: String(data.error ?? "unknown"), detail: abbr(String(data.error_details ?? data.message ?? "")), at: Date.now() };
       // Left set, the flag would excuse the next turn's honest Stop; the phase stays error regardless.
       s.queuedPrompt = false;

@@ -126,7 +126,7 @@ import { closeProjectSettings, openProjectSettings, projSettingsOpen, renderProj
 import { closeHistory, histOpen, initHistoryEvents, openHistory } from "./historyui";
 import {
   applyHook, applyStatusline, permCmd, riskLevel, setOnPrompt, setOnSessionTouched, setOnTurnEnd,
-  setPhase,
+  setPhase, stopFailureLine, turnOpen,
 } from "./phase";
 import {
   activeId, ALL_ENGINES, availEngines, dashMirror, dirtyStale, dormants, externals, extMirrorId,
@@ -676,9 +676,12 @@ listen<{ kind: string; data: any }>("telemetry", (e) => {
   const rlBefore = { h5: rl.h5, d7: rl.d7, acct: account?.id };
   if (kind === "statusline") { applyStatusline(s, data); syncShownAccount(); }
   else {
-    dlog("info", `hook ${data.hook_event_name ?? "?"} · ${sid!.slice(0, 8)}`);
+    const failed = data.hook_event_name === "StopFailure", errBefore = s.apiErr;
+    dlog("info", `hook ${data.hook_event_name ?? "?"} · ${sid!.slice(0, 8)}`
+      + (failed ? ` · ${stopFailureLine(data, s.phase, turnOpen(s))}` : ""));
     applyHook(s, data);
-    if (data.hook_event_name === "StopFailure" && s.apiErr?.kind === "rate_limit") onLimitHit(s);
+    // Only a failure that ended a turn: one between turns left apiErr as it was.
+    if (failed && s.apiErr !== errBefore && s.apiErr?.kind === "rate_limit") onLimitHit(s);
   }
   const ev = hookSound(before, soundSnap(s));
   if (ev) playSound(ev);

@@ -4,6 +4,7 @@
 
 // `ReviveState` is a `Sess` field, so it lives in ./types; defining it here would be a cycle.
 import { isAgent, isCommunityProvider, type ReviveState, type Sess } from "./types";
+import { quotaText } from "./accounts";
 export type { ReviveState };
 
 // ---------- what kind of failure this was ----------
@@ -21,7 +22,7 @@ export const REVIVE_KINDS: ReviveKindDef[] = [
   { id: "server_error", glyph: "!", label: "Server error",
     hint: "A 5xx that isn't capacity. Usually transient, occasionally not." },
   { id: "rate_limit", glyph: "◷", label: "Rate limited",
-    hint: "Your own quota, not the API's health. The wait that clears it can be hours, so let the ladder run long." },
+    hint: "A passing 429. A used-up quota (one that names its reset) is never retried: Claude Code resumes it itself at the reset." },
   { id: "other", glyph: "?", label: "Unrecognised failures",
     hint: "A failure kind Episko doesn't have a name for — including any Anthropic adds after this build. Off means a new kind of outage silently gets no retry." },
 ];
@@ -40,9 +41,12 @@ const NAMED: Readonly<Record<string, ReviveKind>> = {
 const NETWORKISH = /\b(e?notfound|econn|etimedout|enetunreach|ehostunreach|eai_again|dns|socket|network|offline|unreachable|timed?[ _-]?out|timeout|connect)/i;
 
 /** The bucket a raw `StopFailure` kind falls into, or null when it must never be retried. */
-export function reviveKind(raw: string): ReviveKind | null {
+export function reviveKind(raw: string, detail = ""): ReviveKind | null {
   const k = (raw || "").trim().toLowerCase();
   if (TERMINAL_KINDS.has(k)) return null;
+  // A spend or usage cap arrives as `rate_limit` too, and waits hours for its reset; Claude Code
+  // schedules that resume itself, and each continue typed before it is one more refused turn.
+  if (quotaText(detail)) return null;
   if (NAMED[k]) return NAMED[k];
   return NETWORKISH.test(k) ? "network" : "other";
 }
@@ -169,7 +173,7 @@ export function reviveStep(
   // No fan-out guard, on purpose: agents killed with their parent never send SubagentStop, so
   // `liveCount` would hold this off for an hour with nothing behind it (docs/sessions.md).
 
-  const kind = reviveKind(s.apiErr.kind);
+  const kind = reviveKind(s.apiErr.kind, s.apiErr.detail);
   if (!kind || !p.kinds.includes(kind)) return { do: "none", why: "kind" };
 
   const st = s.revive;
@@ -231,7 +235,7 @@ export function reviveDeadline(list: Iterable<Sess>, p: RevivePrefs, now: number
     if (s.phase !== "error" || !s.apiErr || s.attention) continue;
     // The same gate `reviveStep` applies, or unticking a bucket leaves a countdown
     // running towards a send that answers `why: "kind"` and never happens.
-    const kind = reviveKind(s.apiErr.kind);
+    const kind = reviveKind(s.apiErr.kind, s.apiErr.detail);
     if (!kind || !p.kinds.includes(kind)) continue;
     if (st.dueAt < now) return now; // already overdue — the next tick sends it
     if (at === null || st.dueAt < at) at = st.dueAt;

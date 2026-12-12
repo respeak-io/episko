@@ -9,7 +9,8 @@ import { rl, rlSamples, fcLog, midSnap, resetAccount, rlAccts, showAccount, toke
 import { usage, usageDetail, resetCostBaselines } from "../src/usage";
 import {
   abbr, applyHook, applyPlan, applyStatusline, applyTodos, clearPending, parseWorkflowMeta,
-  permCmd, pushHist, riskLevel, setOnPrompt, setOnTurnEnd, setPhase, STRAGGLER_MS, toolArg, TURN_STALL_MS,
+  permCmd, pushHist, riskLevel, setOnPrompt, setOnTurnEnd, setPhase, STRAGGLER_MS, stopFailureLine, toolArg,
+  TURN_STALL_MS,
 } from "../src/phase";
 import { DETAIL_CAP } from "../src/toolio";
 
@@ -246,6 +247,39 @@ describe("applyHook — the lifecycle state machine", () => {
       hook(s, "Stop");
       expect(s.phase).toBe("error");
       expect(runs).toBe(0); // verifying half-written files helps nobody
+    });
+    it("ignores one that arrives between turns, which killed no turn of ours", () => {
+      // Seen live: Stop at 12:28, then a StopFailure at 13:21 with no prompt in between, for a
+      // request Claude Code made on its own; the watchdog then typed six continues into it.
+      for (const phase of ["done", "ended"] as const) {
+        const s = sess({ phase });
+        hook(s, "StopFailure", { error: "rate_limit", error_details: "You've hit your monthly spend limit" });
+        expect(s, phase).toMatchObject({ phase, apiErr: null });
+      }
+      const failed = { kind: "overloaded", detail: "", at: 1 };
+      const s = sess({ phase: "error", apiErr: failed });
+      hook(s, "StopFailure", { error: "rate_limit" });
+      expect(s.apiErr).toBe(failed); // the turn that did die keeps its own reason and timing
+    });
+    it("still takes one from a turn stuck in its first request", () => {
+      // The stall rule moves such a turn to idle; its eventual StopFailure is the revive case.
+      const s = sess({ phase: "idle" });
+      hook(s, "StopFailure", { error: "overloaded" });
+      expect(s).toMatchObject({ phase: "error", apiErr: { kind: "overloaded" } });
+      const t = sess({ phase: "error", apiErr: null }); // a failed tool call, turn still running
+      hook(t, "StopFailure", { error: "overloaded" });
+      expect(t.apiErr).toMatchObject({ kind: "overloaded" });
+    });
+    it("logs which fields the hook carried, and never the conversation", () => {
+      const line = stopFailureLine({
+        session_id: "x", hook_event_name: "StopFailure", error: "rate_limit", apiError: "usage_limit_reached",
+        error_details: "You've hit your monthly spend limit", last_assistant_message: "secret", info: { a: 1 },
+      }, "done", false);
+      expect(line).toContain("phase=done · between turns, ignored");
+      expect(line).toContain("keys=[session_id,hook_event_name,error,apiError,error_details,last_assistant_message,info]");
+      expect(line).toContain("error=rate_limit apiError=usage_limit_reached info={…}");
+      expect(line).toContain(`"You've hit your monthly spend limit"`);
+      expect(line).not.toContain("secret");
     });
     it("clears the moment the session starts another turn", () => {
       for (const [ev, extra] of [["UserPromptSubmit", {}], ["PreToolUse", { tool_name: "Read" }], ["SessionStart", {}], ["SessionEnd", {}]] as const) {
@@ -614,6 +648,7 @@ await parallel(DIMENSIONS.map((d) => () => agent(d.prompt, { label: \`audit:\${d
         // Both outrank a fleet: Claude blocked on you now, or a turn that will not come back.
         expect(statusKey(fleet({ attention: "permission: Bash" }))).toBe("attention");
         const err = fleet();
+        setPhase(err, "working"); // the parent's next turn, killed
         hook(err, "StopFailure", { error: "overloaded" });
         expect(statusKey(err)).toBe("error");
       });
