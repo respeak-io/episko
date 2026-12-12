@@ -14,6 +14,7 @@
     "test": "vitest run",
     "coverage": "vitest run --coverage",
     "tauri": "tauri",
+    "site:dev": "pnpm dlx wrangler@4 dev --port 8788",
     "site:stamp": "node scripts/stamp-site-version.mjs",
     "site:deploy": "node scripts/stamp-site-version.mjs && wrangler deploy",
     "changelog": "node scripts/changelog.mjs"

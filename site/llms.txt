@@ -37,6 +37,13 @@ Built with Tauri v2: a Rust backend with a vanilla-TypeScript frontend.
 - macOS on Apple silicon, or Windows 10/11. Linux is not yet packaged.
 - On Windows the embedded terminal is supported; the external-terminal engines (Ghostty, Terminal.app, iTerm2) are macOS-only.
 
+## Pages
+
+- [Maintenance](https://episko.dev/maintenance): one board for every project, worst first, covering CI, security advisories, dependencies, unreleased work, branches and production, with a brief for an agent on each finding.
+- [Pull request review and code checks](https://episko.dev/review): reviewing a GitHub pull request inside episko, and the checks that mark lines in a checkout's changes worth a second look.
+- [Dev servers and stacks](https://episko.dev/servers): the list of dev servers, serving tasks and listening ports in episko's header, and dev stacks with their Docker Compose containers.
+- [Sync and session handoff](https://episko.dev/sync): a self-hosted sync server for settings, spend and projects across machines, and handing a stopped Claude Code session to another machine or a teammate.
+
 ## Links
 
 - [Homepage](https://episko.dev/)

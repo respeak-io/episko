@@ -1,0 +1,155 @@
+/* Shared by every page of episko.dev: fonts, theme, base type, the top bar, buttons, the footer. */
+@font-face{font-family:'Big Shoulders Display';font-style:normal;font-weight:800;font-display:swap;src:url(/fonts/big-shoulders-display-latin-800.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:'GFS Neohellenic';font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/gfs-neohellenic-greek-ext-400.woff2) format('woff2');unicode-range:U+1F00-1FFF}
+@font-face{font-family:'GFS Neohellenic';font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/gfs-neohellenic-greek-400.woff2) format('woff2');unicode-range:U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF}
+@font-face{font-family:'GFS Neohellenic';font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/gfs-neohellenic-latin-400.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:'GFS Neohellenic';font-style:normal;font-weight:700;font-display:swap;src:url(/fonts/gfs-neohellenic-greek-ext-700.woff2) format('woff2');unicode-range:U+1F00-1FFF}
+@font-face{font-family:'GFS Neohellenic';font-style:normal;font-weight:700;font-display:swap;src:url(/fonts/gfs-neohellenic-greek-700.woff2) format('woff2');unicode-range:U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF}
+@font-face{font-family:'GFS Neohellenic';font-style:normal;font-weight:700;font-display:swap;src:url(/fonts/gfs-neohellenic-latin-700.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:'Hanken Grotesk';font-style:normal;font-weight:400 700;font-display:swap;src:url(/fonts/hanken-grotesk-latin-ext.woff2) format('woff2');unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
+@font-face{font-family:'Hanken Grotesk';font-style:normal;font-weight:400 700;font-display:swap;src:url(/fonts/hanken-grotesk-latin.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400 700;font-display:swap;src:url(/fonts/jetbrains-mono-latin-ext.woff2) format('woff2');unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400 700;font-display:swap;src:url(/fonts/jetbrains-mono-latin.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400 700;font-display:swap;src:url(/fonts/jetbrains-mono-greek.woff2) format('woff2');unicode-range:U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF}
+
+:root{
+  --bg:#e5e9e2; --paper:#f8f8f3; --ink:#15191c; --muted:#5a635e; --rule:#c8cec6;
+  --accent:#2c43c4;
+  --grass:#9db38a; --grass-2:#87a074; --orb:#f0c457; --star:transparent; --sky:#dfe6df;
+  --st-work:#b9781c; --st-attn:#cf3a63; --st-done:#18925d; --st-err:#c94343; --st-bg:#6d55c9;
+  --f-greek:"GFS Neohellenic","Palatino Linotype",Palatino,Georgia,serif;
+  --f-display:"Big Shoulders Display","Arial Narrow",Impact,sans-serif;
+  --f-body:"Hanken Grotesk",-apple-system,"Segoe UI",system-ui,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0e1113; --paper:#171b1e; --ink:#e7eae4; --muted:#8f9892; --rule:#283034;
+  --accent:#8d9cff;
+  --grass:#24331f; --grass-2:#1b2818; --orb:#e7eae4; --star:rgba(231,234,228,.55); --sky:#0b0e12;
+  --st-work:#e0a44a; --st-attn:#fb6f92; --st-done:#37c98b; --st-err:#f26d6d; --st-bg:#a78bfa;
+  color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#0e1113; --paper:#171b1e; --ink:#e7eae4; --muted:#8f9892; --rule:#283034;
+  --accent:#8d9cff;
+  --grass:#24331f; --grass-2:#1b2818; --orb:#e7eae4; --star:rgba(231,234,228,.55); --sky:#0b0e12;
+  --st-work:#e0a44a; --st-attn:#fb6f92; --st-done:#37c98b; --st-err:#f26d6d; --st-bg:#a78bfa;
+  color-scheme:dark;
+}
+
+*{box-sizing:border-box}
+html{overflow-x:clip;scroll-padding-top:60px}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:17px;line-height:1.55;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+.wrap{max-width:1160px;margin:0 auto;padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+.mono{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+.gk{font-family:var(--f-greek)}
+
+/* top bar */
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background:var(--bg);border-bottom:1px solid var(--rule)}
+.top .wrap{display:flex;align-items:center;gap:20px;height:58px}
+.mark{display:flex;align-items:center;gap:10px;text-decoration:none;font-family:var(--f-display);font-weight:800;font-size:25px;letter-spacing:.03em;text-transform:uppercase}
+.mark svg{width:22px;height:24px}
+.top nav{display:flex;gap:24px;margin-left:auto;font-size:15px}
+.top nav a{text-decoration:none;color:var(--muted)}
+.top nav a:hover{color:var(--ink)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:48px;padding:0 22px;border-radius:6px;font:600 15px var(--f-body);text-decoration:none;border:1.5px solid var(--ink);transition:transform .15s;cursor:pointer}
+.btn:hover{transform:translateY(-1px)}
+.btn-solid{background:var(--ink);color:var(--bg)}
+.btn-line{background:transparent;color:var(--ink)}
+.top .btn{height:36px;padding:0 14px;font-size:14px}
+.theme{flex:none;display:grid;place-items:center;width:36px;height:36px;padding:0;border:1.5px solid var(--rule);border-radius:6px;background:transparent;color:var(--ink);cursor:pointer}
+.theme:hover{border-color:var(--ink)}
+.theme svg{width:18px;height:18px;shape-rendering:crispEdges}
+.theme .moon{display:none}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .theme .sun{display:none}:root:not([data-theme="light"]) .theme .moon{display:block}}
+:root[data-theme="dark"] .theme .sun{display:none}:root[data-theme="dark"] .theme .moon{display:block}
+.top nav+.theme{margin-left:-4px}
+@media (max-width:720px){.top nav{display:none}.top nav+.theme{margin-left:auto}}
+
+/* headings and sections */
+h1{font-family:var(--f-body);font-weight:700;font-size:clamp(26px,3.4vw,40px);line-height:1.15;letter-spacing:-.015em;margin:30px 0 0;max-width:22em;text-wrap:balance}
+.ctas{display:flex;flex-wrap:wrap;gap:12px}
+.fine{font-size:14px;color:var(--muted)}
+section{padding-block:80px}
+.kicker{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;margin:0 0 10px;font:14px var(--f-mono);color:var(--muted)}
+.kicker .gk{font-size:24px;color:var(--ink)}
+h2{font-family:var(--f-body);font-weight:700;font-size:clamp(28px,3.4vw,40px);line-height:1.12;letter-spacing:-.015em;margin:0;max-width:20em;text-wrap:balance}
+code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule);border-radius:4px;padding:1px 5px}
+
+/* a screenshot in a dark frame */
+.shot{border-radius:8px;overflow:hidden;border:1px solid var(--rule);background:#0c0b11;box-shadow:0 30px 60px -32px rgba(0,0,0,.5)}
+.shot img{display:block;width:100%;height:auto}
+
+footer{border-top:1px solid var(--rule);padding-block:36px 52px;font-size:14px;color:var(--muted)}
+footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px 32px}
+footer p{margin:0;max-width:44em}
+footer .fnav{display:flex;flex-wrap:wrap;gap:20px 56px}
+footer .links{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+footer .links b{color:var(--ink);font-weight:600}
+footer .links a{text-decoration:none}
+footer .links a:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+
+/* A feature page's header: the landing's sky and pasture in small, the words on the left and a
+   wordless pixel scene on the right. A scene's resting state is its finished picture, which is all
+   reduced motion shows. */
+:root{--hill:#b4c6a2;--hill-2:#cbd8bf;--glow:rgba(255,255,255,.55);--night:0}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--hill:#17221a;--hill-2:#121a16;--glow:rgba(141,156,255,.09);--night:1}}
+:root[data-theme="dark"]{--hill:#17221a;--hill-2:#121a16;--glow:rgba(141,156,255,.09);--night:1}
+.phead,.phead+section{border-top:0}
+.phead{position:relative;overflow:hidden;isolation:isolate;padding:0;border-bottom:1px solid var(--rule);
+  background:radial-gradient(120% 300px at 50% 100%,var(--glow),transparent 70%),var(--sky)}
+.ph-in{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px 56px;align-items:end;padding-top:40px}
+.ph-words{align-self:center;padding-bottom:84px}
+.crumbs{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none;font:13px var(--f-mono);color:var(--muted)}
+.crumbs li+li::before{content:"/";margin-right:6px;opacity:.6}
+.crumbs a{text-decoration:none}
+.crumbs a:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.crumbs [aria-current]{color:var(--ink)}
+.phead .kicker{margin-top:28px}
+.phead h1{margin-top:6px}
+.phead .lede{color:var(--muted);font-size:19px;margin:18px 0 0;max-width:30em}
+.ph-hills{position:absolute;left:0;right:0;bottom:44px;height:56px;pointer-events:none}
+.ph-hills svg{position:absolute;inset:0;width:100%;height:100%}
+.ph-ground{position:absolute;left:0;right:0;bottom:0;height:46px;background:
+  repeating-linear-gradient(90deg,var(--grass-2) 0 4px,transparent 4px 28px) 0 0/100% 4px no-repeat,
+  repeating-linear-gradient(90deg,transparent 0 12px,var(--grass-2) 12px 16px,transparent 16px 44px) 0 4px/100% 4px no-repeat,
+  var(--grass)}
+.ph-orb{position:absolute;right:6%;top:30px;width:32px;height:32px;background:var(--orb);
+  clip-path:polygon(25% 0,75% 0,75% 12.5%,87.5% 12.5%,87.5% 25%,100% 25%,100% 75%,87.5% 75%,87.5% 87.5%,75% 87.5%,75% 100%,25% 100%,25% 87.5%,12.5% 87.5%,12.5% 75%,0 75%,0 25%,12.5% 25%,12.5% 12.5%,25% 12.5%)}
+.ph-star{position:absolute;width:2px;height:2px;background:var(--star)}
+@media (prefers-reduced-motion:no-preference){.ph-star{animation:ph-twinkle 3.4s ease-in-out infinite}.ph-star:nth-child(2n){animation-duration:4.6s;animation-delay:-1.2s}.ph-star:nth-child(3n){animation-duration:5.8s;animation-delay:-2.5s}}
+@keyframes ph-twinkle{50%{opacity:.15}}
+
+/* The scene: 120 by 56 units, standing on the grass. One unit is --u pixels. */
+.scene{--u:4px;position:relative;width:calc(120 * var(--u));height:calc(56 * var(--u));margin-bottom:22px}
+.scene .sp,.scene .px{position:absolute;left:calc(var(--x) * var(--u));bottom:calc(var(--y,0) * var(--u))}
+.scene .sp{width:calc(var(--w,11) * var(--u))}
+.scene .sp svg{display:block;width:100%;height:auto;image-rendering:pixelated}
+.scene .px{width:calc(var(--pw) * var(--u));height:calc(var(--ph) * var(--u));background:var(--c,var(--ink))}
+.scene .glow{position:absolute;left:calc(var(--x) * var(--u));bottom:calc(var(--y,0) * var(--u) - 6px);width:calc(34 * var(--u));height:calc(16 * var(--u));transform:translateX(-50%);
+  background:radial-gradient(closest-side,rgba(255,160,60,.42),transparent);opacity:calc(.35 + var(--night) * .65);pointer-events:none}
+.scene .bub{position:absolute;left:calc(var(--x) * var(--u));bottom:calc(var(--y) * var(--u));width:24px;height:22px;transform:translateX(-50%);display:grid;place-items:center;
+  font:700 13px/1 var(--f-mono);color:#fff;background:var(--c);border-radius:3px}
+.scene .bub::after{content:"";position:absolute;left:50%;top:100%;transform:translateX(-50%);border:4px solid transparent;border-top-color:var(--c)}
+@media (prefers-reduced-motion:no-preference){
+  .scene .bob svg{animation:ph-bob 1.1s steps(2) infinite}
+  .scene .flick svg{animation:ph-flick .45s steps(1) infinite}
+}
+@keyframes ph-bob{50%{transform:translateY(calc(-.5 * var(--u)))}}
+@keyframes ph-flick{50%{transform:scaleX(-1)}}
+
+@media (max-width:900px){
+  .ph-in{grid-template-columns:minmax(0,1fr);padding-top:28px}
+  .ph-words{padding-bottom:8px}
+  .scene{justify-self:center;--u:min(4px,calc((100vw - 40px) / 120))}
+}
+@media (max-width:540px){.phead .lede{font-size:17px}.ph-orb{width:24px;height:24px;top:18px}}
+
+/* The page's first picture, right under the header. */
+.show{padding-block:56px 72px}
+.ph-sky{position:absolute;inset:0;pointer-events:none}
+.scene .fly{opacity:0}

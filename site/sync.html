@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<script>try{var t=localStorage.getItem('episko-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+<title>Sync and session handoff · episko</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="description" content="Run your own Episko sync server so settings, spend and projects follow you between machines, and hand a stopped Claude session to another machine or a teammate." />
+<link rel="canonical" href="https://episko.dev/sync" />
+<meta name="author" content="Respeak GmbH" />
+<meta name="theme-color" content="#e5e9e2" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#0e1113" media="(prefers-color-scheme: dark)" />
+<meta name="color-scheme" content="light dark" />
+
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="episko" />
+<meta property="og:title" content="Sync and session handoff · episko" />
+<meta property="og:description" content="Run your own Episko sync server so settings, spend and projects follow you between machines, and hand a stopped Claude session to another machine or a teammate." />
+<meta property="og:url" content="https://episko.dev/sync" />
+<meta property="og:image" content="https://episko.dev/og.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:image" content="https://episko.dev/og.png" />
+
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<link rel="stylesheet" href="/site.css" />
+<style>
+/* sync and handoff: a story in five panels, each a small dark piece of the app */
+main>section{border-top:1px solid var(--rule)}
+
+.row{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:56px;align-items:center}
+.row.flip{grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr)}
+.row.flip .copy{order:2}
+@media (max-width:900px){.row,.row.flip{grid-template-columns:minmax(0,1fr);gap:32px}.row.flip .copy{order:0}}
+.copy p:not(.kicker){margin:14px 0 0;max-width:30em;font-size:18px;color:var(--muted)}
+.copy p.fine{font-size:14px}
+
+/* a tile around each mock, like the landing page's bento */
+.frame{margin:0;background:var(--paper);border:1px solid var(--rule);border-radius:14px;padding:22px;min-width:0}
+@media (max-width:560px){.frame{padding:10px;border-radius:12px}}
+
+/* the app is always dark, like the real one */
+.app{--a-bg:#16131d;--a-pn:#1e1a27;--a-ln:rgba(255,255,255,.08);--a-tx:#ebe7f2;--a-mu:#8c869b;
+  --w:#e0a44a;--at:#fb6f92;--dn:#37c98b;--er:#f26d6d;--bgc:#a78bfa;
+  background:var(--a-bg);color:var(--a-tx);border-radius:10px;font:13px/1.5 var(--f-mono);min-width:0;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.05),0 14px 30px -18px rgba(0,0,0,.5);position:relative;overflow:hidden}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .app{--a-bg:#0c0a10;--a-pn:#17141e}}
+:root[data-theme="dark"] .app{--a-bg:#0c0a10;--a-pn:#17141e}
+.app p{margin:0}
+.app [hidden]{display:none}
+.mu{color:var(--a-mu)}
+.add{color:var(--dn)}.del{color:var(--er)}
+
+/* a dialog inside the app */
+.dh{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--a-ln);font:600 14px var(--f-body)}
+.dh svg{width:16px;height:16px;flex:none;fill:none;stroke:var(--bgc);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.db{display:flex;flex-direction:column;gap:10px;padding:14px 16px}
+.df{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--a-ln)}
+.df .hint{flex:1 1 0;min-width:9em;color:var(--a-mu);font-size:12px}
+.b{display:inline-flex;align-items:center;height:30px;padding:0 12px;border-radius:6px;border:1px solid var(--a-ln);color:var(--a-tx);font:600 12.5px var(--f-body);white-space:nowrap}
+.b.go{background:var(--bgc);border-color:var(--bgc);color:#120e1a}
+.lbl{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin-top:4px!important;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--a-mu)}
+.lbl span{letter-spacing:0;text-transform:none;font-size:12px}
+.what{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;font-family:var(--f-body)}
+.what b{font-size:15px;font-weight:600}
+.tick{position:relative;flex:none;width:14px;height:14px;border-radius:3px;border:1.5px solid var(--a-mu)}
+.tick.on{background:var(--bgc);border-color:var(--bgc)}
+.tick.on::after{content:"";position:absolute;left:3.5px;top:.5px;width:3px;height:7px;border:solid #120e1a;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.tick.rd{border-radius:50%}
+.tick.rd.on{background:transparent}
+.tick.rd.on::after{left:2.5px;top:2.5px;width:6px;height:6px;border:0;border-radius:50%;background:var(--bgc);transform:none}
+.opt{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:6px;border:1px solid var(--a-ln);font-family:var(--f-body);font-size:13.5px}
+.opt.on{border-color:rgba(167,139,250,.55);background:rgba(167,139,250,.08)}
+.fld{display:flex;flex-direction:column;gap:4px;font-family:var(--f-body)}
+.fld>span{font-size:12px;color:var(--a-mu)}
+.fine2{font-family:var(--f-body);font-size:12px;color:var(--a-mu)}
+.fld>p{background:var(--a-pn);border:1px solid var(--a-ln);border-radius:6px;padding:7px 10px;font:12.5px/1.5 var(--f-mono)}
+.priv{padding:10px 12px;border-radius:6px;background:rgba(251,111,146,.07);box-shadow:inset 3px 0 0 var(--at);font-family:var(--f-body);font-size:13px;line-height:1.45}
+
+/* hero: a session walks from one machine to the other */
+.duo{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,190px) minmax(0,1fr);align-items:center;gap:0;margin:0}
+.win{padding:0 0 10px}
+.wbar{display:flex;align-items:center;gap:7px;padding:10px 14px;border-bottom:1px solid var(--a-ln);color:var(--a-mu);font-size:12px}
+.wbar i{width:10px;height:10px;border-radius:50%;background:#3a3446}
+.wbar span{margin-left:8px;color:var(--a-tx);font:600 13px var(--f-body)}
+.grp{padding:12px 14px 4px;font:600 12px var(--f-body);color:var(--a-tx)}
+.r{display:flex;align-items:center;gap:9px;margin:2px 8px!important;padding:7px 8px;border-radius:6px;min-width:0}
+.r .g{width:14px;flex:none;text-align:center}
+.r .n{flex:none;font-family:var(--f-body);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:62%}
+.r .t{min-width:0;margin-left:auto;color:var(--a-mu);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r.hl{background:rgba(167,139,250,.1)}
+.g.work{color:var(--w)}.g.done{color:var(--dn)}.g.attn{color:var(--at)}.g.hand{color:var(--bgc)}
+.r.new{animation:rin .5s ease-out}
+@keyframes rin{from{opacity:0;transform:translateY(-4px)}}
+.road{position:relative;height:110px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+.hub{position:absolute;top:8px;left:50%;transform:translateX(-50%);white-space:nowrap;font:12px var(--f-mono);color:var(--muted);
+  border:1px solid var(--rule);background:var(--paper);border-radius:6px;padding:4px 9px}
+.path{position:relative;width:100%;height:40px;border-bottom:2px dashed var(--rule);margin-bottom:34px}
+.walker{position:absolute;bottom:3px;left:calc(50% - 13px);width:26px}
+.walker svg{display:block;width:100%;height:auto;image-rendering:pixelated}
+@media (prefers-reduced-motion:no-preference){
+  .duo.on .walker{animation:cross 5.2s ease-in-out infinite}
+  .duo.on .walker svg{animation:bob .45s steps(2) infinite}
+}
+@keyframes cross{0%,10%{left:0;opacity:0}18%{opacity:1}82%{opacity:1}90%,100%{left:calc(100% - 26px);opacity:0}}
+@keyframes bob{50%{transform:translateY(-2px)}}
+@media (max-width:760px){
+  .duo{grid-template-columns:minmax(0,1fr);margin-top:32px}
+  .road{height:96px}
+  .path{width:2px;height:100%;border-bottom:0;border-left:2px dashed var(--rule);margin:0}
+  .hub{top:50%;transform:translate(14px,-50%);left:50%}
+  .walker{left:-13px;bottom:auto;top:calc(50% - 14px)}
+  @keyframes cross{0%,10%{top:0;opacity:0}18%{opacity:1}82%{opacity:1}90%,100%{top:calc(100% - 28px);opacity:0}}
+}
+
+/* the server: your machines above, a teammate below, one server between */
+.hubmap{display:flex;flex-direction:column;align-items:center;padding:24px 18px}
+.nodes{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.nd{border:1px solid var(--a-ln);border-radius:8px;background:var(--a-pn);padding:9px 12px;font-family:var(--f-body);font-size:13.5px;display:flex;align-items:center;gap:8px;min-width:150px}
+.nd .dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--dn)}
+.nd small{margin-left:auto;padding-left:10px;font:11px var(--f-mono);color:var(--a-mu)}
+.srvn{text-align:center;border:1px solid rgba(167,139,250,.55);border-radius:10px;padding:10px 18px;background:rgba(167,139,250,.08)}
+.srvn b{display:block;font:600 13px var(--f-mono);color:var(--a-tx)}
+.srvn span{font-size:11px;color:var(--a-mu)}
+.wire{position:relative;width:2px;height:56px;background:var(--a-ln)}
+.wire .wl{position:absolute;top:50%;left:14px;transform:translateY(-50%);font-size:11px;line-height:1.35;color:var(--a-mu);width:max-content;max-width:min(190px,36vw)}
+.wire i{position:absolute;left:-3px;top:0;width:8px;height:8px;border-radius:2px;background:var(--bgc);opacity:0}
+@media (prefers-reduced-motion:no-preference){
+  .hubmap.on .wire i{animation:pkt 2.6s linear infinite}
+  .hubmap.on .wire i+i{animation-delay:1.3s}
+  .hubmap.on .wire.rev i{animation-name:pktr}
+}
+@keyframes pkt{0%{top:0;opacity:0}12%{opacity:1}88%{opacity:1}100%{top:calc(100% - 8px);opacity:0}}
+@keyframes pktr{0%{top:calc(100% - 8px);opacity:0}12%{opacity:1}88%{opacity:1}100%{top:0;opacity:0}}
+.hubfoot{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;padding:14px 18px;border-top:1px solid var(--a-ln);font-size:12px;color:var(--a-mu)}
+.hubfoot b{display:block;color:var(--a-tx);font:600 12.5px var(--f-body);margin-bottom:2px}
+@media (max-width:640px){.hubfoot{grid-template-columns:minmax(0,1fr)}}
+
+/* settings from your other machines */
+.it{display:flex;flex-direction:column;gap:5px;padding:10px 12px;border-radius:8px;background:var(--a-pn)}
+.it.off{opacity:.55}
+.ih{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-family:var(--f-body)}
+.ih b{font-weight:600;font-size:14px}
+.ih .mu{font-size:12px}
+.keep{margin-left:auto;font-size:11.5px;color:var(--a-mu);border:1px solid var(--a-ln);border-radius:5px;padding:1px 7px}
+.dl2{padding-left:24px;font-size:12.5px}
+.dl2 .dp{color:var(--a-mu);margin-right:8px}
+.dl2 .del{text-decoration:line-through;text-decoration-color:rgba(242,109,109,.5);margin-right:6px}
+.dl2 .add{margin-left:6px}
+
+/* the offer on the other machine */
+.ul{margin:0;padding:0 0 0 18px;font-family:var(--f-body);font-size:13.5px}
+.ul li{margin:2px 0}
+.note{font-family:var(--f-body);font-size:13.5px;line-height:1.45}
+
+/* memory: who gets which file */
+.mt{width:100%;border-collapse:collapse;font-size:12.5px}
+.mt th{text-align:left;font:500 11px var(--f-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--a-mu);padding:12px 14px;border-bottom:1px solid var(--a-ln)}
+.mt td{padding:11px 14px;border-bottom:1px solid var(--a-ln);vertical-align:top}
+.mt tr:last-child td{border-bottom:0}
+.mt .fn{display:block;color:var(--a-tx);overflow-wrap:anywhere}
+.mt .ty{font-size:11.5px;color:var(--a-mu)}
+.yes{color:var(--dn)}.no{color:var(--er)}.ask{color:var(--bgc)}
+.mt caption{caption-side:bottom;text-align:left;padding:12px 14px;border-top:1px solid var(--a-ln);font-size:12px;color:var(--a-mu)}
+@media (max-width:480px){.mt th,.mt td{padding:10px 9px}}
+
+/* what stays here */
+.ledger{margin:0;display:grid;grid-template-columns:1fr 1fr;gap:0;border:1.5px dashed var(--rule);border-radius:16px;background:var(--paper);overflow:hidden}
+.ledger>div{padding:22px 22px 20px}
+.ledger>div+div{border-left:1px solid var(--rule)}
+.ledger h3{margin:0 0 10px;font:13px var(--f-mono);color:var(--muted);font-weight:400}
+.ledger ul{list-style:none;margin:0;padding:0;font-size:15.5px}
+.ledger li{padding:7px 0 7px 22px;position:relative;border-top:1px solid var(--rule)}
+.ledger li:first-child{border-top:0}
+.ledger .go li::before{content:"✓";position:absolute;left:0;color:var(--st-done)}
+.ledger .stay li::before{content:"✕";position:absolute;left:0;color:var(--st-err)}
+.ledger .warn{grid-column:1/-1;border-left:0;border-top:1px solid var(--rule);font-size:15px}
+.ledger .warn p{margin:0}
+.ledger blockquote{margin:10px 0 0;padding:10px 14px;border-left:3px solid var(--st-attn);background:var(--bg);border-radius:0 6px 6px 0;font-size:15px}
+@media (max-width:640px){.ledger{grid-template-columns:minmax(0,1fr)}.ledger>div+div{border-left:0;border-top:1px solid var(--rule)}.ledger>div{padding:18px 16px}}
+
+/* closing call */
+.close{text-align:center}
+.close .wrap{display:flex;flex-direction:column;align-items:center}
+.close h2{font-size:clamp(32px,4.4vw,52px)}
+.close p{margin:12px 0 0;color:var(--muted);font-size:18px;max-width:32em}
+.close .ctas{justify-content:center;margin-top:28px}
+.close .fine{margin-top:18px}
+.close .fine a{color:var(--ink)}
+/* header scene: settings travel laptop → your server → studio, then a session walks the same way */
+.sc-sy .p1{--dx:47;--dy:2}.sc-sy .p2{--dx:45;--dy:-4}
+@media (prefers-reduced-motion:no-preference){
+  .sc-sy .led{animation:blink 1.2s steps(1) infinite}
+  .sc-sy .p1{animation:sy-a1 2.6s ease-in-out infinite}
+  .sc-sy .p2{animation:sy-a1 2.6s ease-in-out 1.3s infinite}
+  .sc-sy .wk{animation:sy-walk 10s linear infinite}
+  .sc-sy .wk svg{animation:ph-bob .32s steps(2) infinite}
+  .sc-sy .came{animation:sy-came 10s steps(1) infinite}
+}
+@keyframes blink{50%{opacity:.2}}
+@keyframes sy-a1{0%{opacity:0;translate:0 0}8%{opacity:1}50%{translate:calc(var(--dx) * var(--u) * .5) calc((var(--dy) + 12) * var(--u) * -1)}92%{opacity:1}100%{opacity:0;translate:calc(var(--dx) * var(--u)) calc(var(--dy) * var(--u) * -1)}}
+@keyframes sy-walk{0%,30%{opacity:0;translate:calc(-77 * var(--u)) calc(-9 * var(--u));scale:.2}33%{opacity:1;translate:calc(-77 * var(--u)) calc(-11 * var(--u));scale:1}36%{translate:calc(-74 * var(--u)) 0}82%,92%{opacity:1;translate:0 0;scale:1}97%,100%{opacity:0;translate:0 0}}
+@keyframes sy-came{0%,82%{opacity:0}82.5%,97%{opacity:1}97.5%,100%{opacity:0}}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="mark" href="/" aria-label="Episko home"><svg id="logo" viewBox="0 0 11 12" aria-hidden="true"></svg>Episko</a>
+    <nav aria-label="Sections">
+      <a href="/#features">Features</a>
+      <a href="/#local">Privacy</a>
+      <a href="/#faq">FAQ</a>
+      <a href="https://github.com/respeak-io/episko">GitHub</a>
+    </nav>
+    <button type="button" class="theme" id="themeBtn" aria-label="Switch to dark mode">
+      <svg class="sun" viewBox="0 0 9 9" aria-hidden="true" fill="currentColor"><path d="M3 2h3v1h1v3H6v1H3V6H2V3h1zM4 0h1v1H4zM4 8h1v1H4zM0 4h1v1H0zM8 4h1v1H8zM1 1h1v1H1zM7 1h1v1H7zM1 7h1v1H1zM7 7h1v1H7z"/></svg>
+      <svg class="moon" viewBox="0 0 9 9" aria-hidden="true" fill="currentColor"><path d="M3 1h3v1H4v1H3v3h1v1h3v1H3V7H2V6H1V3h1V2h1z"/></svg>
+    </button>
+    <a class="btn btn-solid" href="/#gather">Download</a>
+  </div>
+</header>
+
+<main>
+  <section class="phead">
+    <div class="ph-sky" aria-hidden="true"><i class="ph-star" style="left:8%;top:22%"></i><i class="ph-star" style="left:21%;top:10%"></i><i class="ph-star" style="left:37%;top:30%"></i><i class="ph-star" style="left:52%;top:14%"></i><i class="ph-star" style="left:66%;top:34%"></i><i class="ph-star" style="left:79%;top:8%"></i><i class="ph-star" style="left:91%;top:26%"></i><i class="ph-orb"></i></div>
+    <div class="ph-hills" data-seed="9"></div>
+    <div class="ph-ground"></div>
+    <div class="wrap ph-in">
+      <div class="ph-words">
+        <ol class="crumbs"><li><a href="/">Episko</a></li><li><a href="/#features">Features</a></li><li aria-current="page">Sync and handoff</li></ol>
+        <p class="kicker"><span class="gk" lang="grc">κοινωνία</span><span>koinōnia · the sharing</span></p>
+        <h1>Pick up on the other machine where you left off</h1>
+        <p class="lede">Run a small <a href="https://github.com/respeak-io/episko/tree/main/episko-server">sync server</a> of your own, and your settings, spend and projects follow you between machines. A Claude session can go to another machine or a teammate, with a brief and its code.</p>
+      </div>
+      <div class="scene sc-sy" aria-hidden="true">
+        <span class="sp" data-sp="flower" style="--x:30"></span><span class="sp" data-sp="flower" style="--x:76"></span><span class="sp" data-sp="flower" style="--x:86"></span>
+        <span class="sp" data-sp="laptop" style="--x:4"></span>
+        <i class="px" style="--x:8;--y:6;--pw:6;--ph:1;--c:#a78bfa"></i><i class="px" style="--x:8;--y:4;--pw:8;--ph:1;--c:#6d6a78"></i>
+        <span class="sp" data-sp="server" style="--x:55"></span><i class="px led" style="--x:61;--y:7;--pw:1;--ph:1;--c:#f6c34a"></i>
+        <span class="sp" data-sp="monitor" style="--x:96"></span>
+        <i class="px" style="--x:99;--y:10;--pw:9;--ph:1;--c:#6d6a78"></i><i class="px" style="--x:99;--y:8;--pw:12;--ph:1;--c:#6d6a78"></i>
+        <i class="px came" style="--x:99;--y:5;--pw:7;--ph:1;--c:#a78bfa"></i>
+        <i class="px fly p1" style="--x:12;--y:10;--pw:2;--ph:2;--c:var(--accent)"></i>
+        <i class="px fly p2" style="--x:59;--y:12;--pw:2;--ph:2;--c:var(--accent)"></i>
+        <span class="sp wk" data-sp="agent" style="--x:83"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="show">
+    <div class="wrap">
+
+      <figure class="duo" id="duo" aria-label="Illustration: a session on the MacBook is sent through your sync server and picked up on the Studio">
+        <div class="app win" aria-hidden="true">
+          <p class="wbar"><i></i><i></i><i></i><span>MacBook</span></p>
+          <p class="grp">billing-api</p>
+          <p class="r hl"><span class="g hand" id="aG">⇢</span><span class="n">Retry failed webhooks</span><span class="t" id="aT">→ Studio · waiting, 72h left</span></p>
+          <p class="r"><span class="g done">✓</span><span class="n">Bump stripe-node</span></p>
+          <p class="grp">site</p>
+          <p class="r"><span class="g work">●</span><span class="n">Pricing page copy</span></p>
+        </div>
+        <div class="road" aria-hidden="true">
+          <span class="hub">your sync server</span>
+          <span class="path"><span class="walker" id="walker"></span></span>
+        </div>
+        <div class="app win" aria-hidden="true">
+          <p class="wbar"><i></i><i></i><i></i><span>Studio</span></p>
+          <p class="grp">billing-api</p>
+          <p class="r hl" id="bRow"><span class="g hand" id="bG">⇠</span><span class="n" id="bN">Retry failed webhooks</span><span class="t" id="bT">from MacBook</span></p>
+          <p class="r"><span class="g done">✓</span><span class="n">Nightly export check</span></p>
+          <p class="grp">infra</p>
+          <p class="r"><span class="g attn">◆</span><span class="n">Rotate staging certs</span></p>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <section id="server">
+    <div class="wrap row">
+      <div class="copy">
+        <p class="kicker"><span>the server</span></p>
+        <h2>A server of your own</h2>
+        <p>Sync runs through a small server you host yourself: one binary and one SQLite file, or a Docker container. Each machine pairs once with a code. Teammates join under their own name and see shared notes, claims and who has a session open. Your settings, spend and limits go only to machines under your name.</p>
+      </div>
+      <figure class="frame">
+        <div class="app" aria-label="Diagram: your two machines and a teammate's laptop connected to one sync server" role="img">
+          <div class="hubmap" id="hubmap">
+            <div class="nodes">
+              <p class="nd"><i class="dot"></i>MacBook<small>you</small></p>
+              <p class="nd"><i class="dot"></i>Studio<small>you</small></p>
+            </div>
+            <div class="wire"><span class="wl">settings, spend, projects</span><i></i><i></i></div>
+            <div class="srvn"><b>episko-server</b><span>episko.db</span></div>
+            <div class="wire rev"><span class="wl">notes, claims, open sessions</span><i></i><i></i></div>
+            <div class="nodes">
+              <p class="nd"><i class="dot"></i>Ana's laptop<small>teammate</small></p>
+            </div>
+          </div>
+          <div class="hubfoot">
+            <p><b>Your machines</b>share one name, so they share your preferences, spend, limits and projects.</p>
+            <p><b>A teammate</b>sees shared notes, claims and open sessions.</p>
+          </div>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <section id="follow">
+    <div class="wrap row flip">
+      <div class="copy">
+        <p class="kicker"><span>your machines</span></p>
+        <h2>Your setup follows you, once you say yes</h2>
+        <p>Change a setting on one machine and your others show it to you as a before and after, ticked to apply. Untick any you want to leave as it is. Favourites, groups, colours and icons travel by the repo's first commit, so a checkout at another path is still the same project. Today's spend is the sum of every machine.</p>
+      </div>
+      <figure class="frame">
+        <div class="app" role="img" aria-label="Mock-up of the dialog that shows settings from your other machines, each as a before and after with a tick box">
+          <p class="dh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/></svg>Settings from your other machines</p>
+          <div class="db">
+            <div class="it">
+              <p class="ih"><span class="tick on"></span><b>Sounds</b><span class="mu">from Studio · 3m ago</span><span class="keep">Keep mine, always</span></p>
+              <p class="dl2"><span class="dp">volume</span><span class="del">60</span>→<span class="add">30</span></p>
+            </div>
+            <div class="it">
+              <p class="ih"><span class="tick on"></span><b>Terminal font size</b><span class="mu">from Studio · 3m ago</span><span class="keep">Keep mine, always</span></p>
+              <p class="dl2"><span class="del">12.5</span>→<span class="add">14</span></p>
+            </div>
+            <div class="it off">
+              <p class="ih"><span class="tick"></span><b>Sidebar sort</b><span class="mu">from Studio · 1h ago</span><span class="keep">Keep mine, always</span></p>
+              <p class="dl2"><span class="del">manual</span>→<span class="add">attention</span></p>
+            </div>
+          </div>
+          <div class="df"><span class="hint">Unticked ones keep this machine's value</span><span class="b">Later</span><span class="b">Apply 2</span><span class="b go">Apply and reload</span></div>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <section id="send">
+    <div class="wrap row">
+      <div class="copy">
+        <p class="kicker"><span>sending</span></p>
+        <h2>Hand a session to another machine</h2>
+        <p><i>Send to…</i> stops a Claude session and drafts a short brief from the conversation: what it was doing, where it stands and what comes next. You can edit all of it before it goes. Code that isn't on the remote yet travels as a pushed branch or packed into the handoff, and you pick which.</p>
+        <p class="fine">Handoff works with Claude Code sessions only.</p>
+      </div>
+      <figure class="frame">
+        <div class="app" role="img" aria-label="Mock-up of the send sheet: a brief for the Studio, a choice of how the code travels, and the privacy warning">
+          <p class="dh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg>Send to Studio</p>
+          <div class="db">
+            <p class="lbl">Brief for Studio</p>
+            <div class="fld"><span>What it was doing</span><p>Adding retries with backoff to the webhook sender. The queue side is done.</p></div>
+            <div class="fld"><span>Where it stands</span><p>Retries work. The cap is still hard-coded.</p></div>
+            <div class="fld"><span>Next steps, one per line</span><p>Read the retry cap from config<br>Test the give-up path</p></div>
+            <p class="lbl">Code <span>3 changed files: choose how they travel.</span></p>
+            <p class="opt"><span class="tick rd"></span>Push it as a branch to origin</p>
+            <p class="opt on"><span class="tick rd on"></span>Pack it into the handoff</p>
+            <p class="opt"><span class="tick rd"></span>Send only the conversation</p>
+            <p class="priv">The transcript holds everything the agent read, including file contents, command output and any secret that passed through it. Your sync server keeps it until someone picks it up, for at most 72 hours.</p>
+            <p class="fine2">This server accepts up to 64 MiB. A snapshot leaves out files like <span class="mono">.env</span> and keys.</p>
+          </div>
+          <div class="df"><span class="hint">to Studio</span><span class="b">Cancel</span><span class="b go">Send</span></div>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <section id="receive">
+    <div class="wrap row flip">
+      <div class="copy">
+        <p class="kicker"><span>receiving</span></p>
+        <h2>Pick it up where it stopped</h2>
+        <p>The other machine shows the session as a row under its project. Open it to read the brief, and <i>Resume here</i> downloads it, lands the code and resumes the conversation. Only one machine can take it, and nothing is written there until it has changed hands. If you decline it, the sender gets the session back.</p>
+      </div>
+      <figure class="frame">
+        <div class="app" role="img" aria-label="Mock-up of the offer on the receiving machine: the brief, how the code arrives, which checkout to resume in, and Resume here">
+          <p class="dh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>From MacBook</p>
+          <div class="db">
+            <p class="what"><b>Retry failed webhooks</b><span class="mu">billing-api · from MacBook</span></p>
+            <p class="lbl">Brief</p>
+            <p class="note">Adding retries with backoff to the webhook sender. The queue side is done.</p>
+            <p class="note mu">Retries work. The cap is still hard-coded.</p>
+            <p class="lbl">Next steps</p>
+            <ul class="ul"><li>Read the retry cap from config</li><li>Test the give-up path</li></ul>
+            <p class="lbl">Code</p>
+            <p class="note">feat/webhook-retry at 4e1c9a2, with the uncommitted work as it was, packed into the handoff; a new worktree is made for it.</p>
+            <p class="lbl">Resume in</p>
+            <p class="opt on"><span class="tick rd on"></span><span class="mono">~/code/billing-api</span></p>
+          </div>
+          <div class="df"><span class="hint">held for 72h at most</span><span class="b">Later</span><span class="b">Decline</span><span class="b go">Resume here</span></div>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <section id="memory">
+    <div class="wrap row">
+      <div class="copy">
+        <p class="kicker"><span>memory</span></p>
+        <h2>Claude's memory comes along</h2>
+        <p>Switch memory sync on, on the server and in Episko, and the memory files Claude keeps for each project reach your other machines. When two machines edit the same file, the later edit wins. When each already had its own file of one name, both copies are kept. A teammate gets memories only inside a handoff, ticked one by one, and never your user or feedback memories.</p>
+      </div>
+      <figure class="frame">
+        <div class="app">
+          <table class="mt">
+            <caption>Who gets which of a project's memory files. MEMORY.md, the index, never travels.</caption>
+            <thead><tr><th scope="col">Memory</th><th scope="col">Your machines</th><th scope="col">A teammate</th></tr></thead>
+            <tbody>
+              <tr><td><span class="fn">release-steps.md</span><span class="ty">project</span></td><td class="yes">✓ synced</td><td class="ask">if you tick it</td></tr>
+              <tr><td><span class="fn">staging-urls.md</span><span class="ty">reference</span></td><td class="yes">✓ synced</td><td class="ask">if you tick it</td></tr>
+              <tr><td><span class="fn">prefers-pnpm.md</span><span class="ty">user</span></td><td class="yes">✓ synced</td><td class="no">✕ never</td></tr>
+              <tr><td><span class="fn">no-mocks-in-tests.md</span><span class="ty">feedback</span></td><td class="yes">✓ synced</td><td class="no">✕ never</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <section id="private">
+    <div class="wrap row flip">
+      <div class="copy">
+        <p class="kicker"><span>what stays here</span></p>
+        <h2>Permissions and tasks stay on this machine</h2>
+        <p>Permission modes, trusted folders and tasks never leave this machine. A conversation leaves only inside a session you send. With the server down, Episko works as it does without one.</p>
+      </div>
+      <figure class="ledger" aria-label="What sync carries, what it never carries, and the warning every handoff shows">
+        <div class="go">
+          <h3>goes to your other machines</h3>
+          <ul>
+            <li>Display and keyboard settings</li>
+            <li>Favourites, groups, colours, icons</li>
+            <li>Daily spend and limit readings</li>
+            <li>Claude's memory, if you switch it on</li>
+          </ul>
+        </div>
+        <div class="stay">
+          <h3>never leaves this machine</h3>
+          <ul>
+            <li>Permission modes</li>
+            <li>Trusted folders and tasks</li>
+            <li>Auto-fetch</li>
+            <li>Prompts, transcripts, diffs, session titles</li>
+          </ul>
+        </div>
+        <div class="warn">
+          <p>Handoff is the exception. It stays off until whoever runs the server turns it on, and every send shows the warning below. A snapshot of uncommitted work leaves out <code>.env</code> files and keys, and permission modes stay behind, even the one the transcript records.</p>
+          <blockquote>The transcript holds everything the agent read, including file contents, command output and any secret that passed through it. Your sync server keeps it until someone picks it up, for at most 72 hours.</blockquote>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <section class="close">
+    <div class="wrap">
+      <h2>Try it on two machines</h2>
+      <p>Episko is free and open source, and the sync server is in the same repository.</p>
+      <div class="ctas">
+        <a class="btn btn-solid" href="/#gather">Download Episko</a>
+        <a class="btn btn-line" href="https://github.com/respeak-io/episko">View on GitHub</a>
+      </div>
+      <p class="fine">Setting up the server: <a href="https://github.com/respeak-io/episko/tree/main/episko-server">episko-server on GitHub</a></p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Episko is an open-source project by Respeak GmbH. Not affiliated with Anthropic or OpenAI. Claude and Claude Code are trademarks of Anthropic, PBC.</p>
+    <nav class="fnav" aria-label="More pages">
+      <div class="links">
+        <b>Features</b>
+        <a href="/maintenance">Maintenance</a>
+        <a href="/review">Pull request review</a>
+        <a href="/servers">Dev servers</a>
+        <a href="/sync">Sync and handoff</a>
+      </div>
+      <div class="links">
+        <b>Project</b>
+        <a href="https://github.com/respeak-io/episko">GitHub</a>
+        <a href="https://github.com/respeak-io/episko/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/respeak-io/episko/blob/main/LICENSE">License</a>
+        <a href="/impressum">Imprint</a>
+        <a href="/impressum#privacy">Privacy</a>
+      </div>
+    </nav>
+  </div>
+</footer>
+
+<script src="/site.js"></script>
+<script>
+(function(){
+  var reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  document.getElementById('walker').innerHTML=episko.svg(episko.AGENT,{b:'#a78bfa',d:'#171320',s:'#f0ecf8'});
+
+  // Animations run only while their figure is on screen.
+  function onScreen(el,fn){
+    if(!('IntersectionObserver' in window)){ fn(true); return }
+    new IntersectionObserver(function(e){ fn(e[0].isIntersecting) }).observe(el);
+  }
+  var duo=document.getElementById('duo'), hub=document.getElementById('hubmap');
+  onScreen(hub,function(on){ hub.classList.toggle('on',on) });
+
+  // The hero walks through one handoff: sent, offered, picked up, handed over.
+  var STEPS=[
+    {at:'→ Studio · sending 40%', b:null},
+    {at:'→ Studio · waiting, 72h left', b:['⇠','hand','from MacBook']},
+    {at:'Studio is picking it up', b:['⇠','hand','receiving from MacBook 60%']},
+    {at:'handed to Studio', b:['●','work','']}
+  ];
+  var aT=document.getElementById('aT'), bRow=document.getElementById('bRow'), bG=document.getElementById('bG'), bT=document.getElementById('bT');
+  var i=1, timer=null;
+  function show(){
+    var s=STEPS[i];
+    aT.textContent=s.at;
+    bRow.hidden=!s.b;
+    if(s.b){ bG.textContent=s.b[0]; bG.className='g '+s.b[1]; bT.textContent=s.b[2]; bRow.classList.toggle('hl',s.b[1]==='hand') }
+    if(i===1){ bRow.classList.remove('new'); void bRow.offsetWidth; bRow.classList.add('new') }
+  }
+  function tick(){ i=(i+1)%STEPS.length; show() }
+  onScreen(duo,function(on){
+    duo.classList.toggle('on',on);
+    clearInterval(timer); timer=(on&&!reduce)?setInterval(tick,2600):null;
+  });
+})();
+</script>
+</body>
+</html>
