@@ -26,6 +26,10 @@ Markers: `+` new · `~` changed · `!` fixed
   watchdog kept sending continues that were refused until the limit reset hours later. The
   inspector now says the quota is used up, and that `/model` can switch to a model with room left.
 ! Windows services (svchost, TeamViewer, …) no longer show up as a closed pane's orphaned servers.
+! A sidebar row keeps its title when the session writes into another checkout. A long branch name
+  in its marker took the whole row and left the title a sliver at its left edge; the marker now
+  shortens instead, and hovering the title still names the branch in full. The branch chip that
+  opens on hover no longer crowds the title out either.
 
 ## 0.41.0 — 2026-11-18
 Sessions now run below your other apps, so a fleet running its tests at once no longer freezes the
