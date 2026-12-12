@@ -38,6 +38,11 @@ Markers: `+` new · `~` changed · `!` fixed
   GitHub's dashed outline and its line starts with *draft*. The thread reader marks it *draft*
   where it used to say *open*. *What's next* lists drafts below the open issues, since nobody is
   asked to review one yet; a draft you are working on yourself stays at the top.
+~ Updating Episko no longer leaves your sessions on the shelf. The agent sessions that were running
+  come back by themselves after the restart, each with its conversation, and the one you were
+  looking at is on stage again. Sessions you had shelved stay shelved. A turn the update cut off
+  waits for you at the prompt rather than carrying on, and the update's confirmation says how many
+  that is. Terminals and tasks still close.
 ! A session whose agent had `cd`'d into another worktree no longer vanishes from *Pick back up* on the
   next start. Episko followed it there, but its conversation stayed filed where it began, so the
   restore found nothing and dropped the row. A row still pointing at the wrong folder is repaired.
