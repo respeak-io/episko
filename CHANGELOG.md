@@ -26,6 +26,10 @@ Markers: `+` new · `~` changed · `!` fixed
   addresses, the Compose containers with their health and ports, and any page the stack declares.
   A server that never prints its address, such as uvicorn under its own logging, now shows the port
   it listens on.
+~ A draft pull request says so. In *What's next*, *Open work* and the reader's list its chip has
+  GitHub's dashed outline and its line starts with *draft*. The thread reader marks it *draft*
+  where it used to say *open*. *What's next* lists drafts below the open issues, since nobody is
+  asked to review one yet; a draft you are working on yourself stays at the top.
 ! A session whose agent had `cd`'d into another worktree no longer vanishes from *Pick back up* on the
   next start. Episko followed it there, but its conversation stayed filed where it began, so the
   restore found nothing and dropped the row. A row still pointing at the wrong folder is repaired.
