@@ -585,7 +585,11 @@ mod tests {
         refs.push(("lodash", "4.17.20"));
         let many = repo(&[("package-lock.json", &npm_lock(&refs))]);
         // A 400 reaches the registry, so the stop rule above cannot race lodash's answer out of this case.
-        let ex = answers().coded(&["curl", &npm_url("lodash")], 200).coded(&["curl"], 400);
+        // The fallback answers too: an Err would be a transport failure, which the stop rule counts.
+        let ex = FakeExec::answering(Ok(""))
+            .on(&["curl", &npm_url("lodash")], Ok(&FakeExec::testdata("npm-dist-tags-lodash.json")))
+            .coded(&["curl", &npm_url("lodash")], 200)
+            .coded(&["curl"], 400);
         let r = read(&many, &ex, &NPM, &fresh(), true).unwrap();
         assert_eq!((facts(&r).0.len(), r.gaps.len(), r.gaps.last().unwrap().as_str()), (21, GAPS_SHOWN + 1, "12 more names failed"), "every name stays unplaced, and the tip stays short");
     }
