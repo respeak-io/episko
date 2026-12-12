@@ -13,9 +13,9 @@ import { forgetDormant } from "./mirror";
 import { removeWorktreeAt } from "./worktree";
 import { cleanupOpen, openCleanup, type SheetRow } from "./cleanupui";
 import {
-  askArgs, askKey, cleanupArgs, fleetText, inFleet, outcomeText, pathKey, repoMatches, type CleanupItem, type FleetCheckout, type FleetRepo, type FleetSess,
+  askArgs, askKey, cleanupArgs, closesText, fleetText, inFleet, outcomeText, pathKey, repoMatches, type CleanupItem, type FleetCheckout, type FleetRepo, type FleetSess,
 } from "./fleetagent";
-import { canShelve, CLAUDE_CLI, phaseText, type DiffStat, type Restorable } from "./types";
+import { canShelve, CLAUDE_CLI, midWork, phaseText, type DiffStat, type Restorable } from "./types";
 import type { BranchInfo } from "./branches";
 import {
   freeBranch, mayStart, sessionsText, type LateStart, settled, startArgs, startedText, statusText, type SessFacts, type StartArgs,
@@ -431,7 +431,8 @@ async function askSession(call: McpCall) {
   if (a.id === call.sessionId) return answer(call.id, "That is you; ask_session is for the other sessions.", true);
   const x = sessions.get(a.id);
   const d = x ? undefined : dormants.find((r) => r.id === a.id || r.resumeId === a.id);
-  const src = x ? { provider: x.provider ?? "", workdir: x.workdir, resumeId: x.resumeId, title: rowLabel(x) }
+  // A pane that tracked its agent to another checkout keeps its transcript under the folder it started in.
+  const src = x ? { provider: x.provider ?? "", workdir: x.home?.workdir ?? x.workdir, resumeId: x.resumeId, title: rowLabel(x) }
     : d ? { provider: d.provider, workdir: d.workdir, resumeId: d.resumeId, title: d.title || d.branch || "session" } : null;
   if (!src) return answer(call.id, `No session with id "${a.id}"; fleet_status lists them.`, true);
   if (src.provider !== CLAUDE_CLI.id) return answer(call.id, `"${src.title}" runs ${src.provider || "another agent"}; only a Claude conversation can be asked.`, true);
@@ -485,18 +486,29 @@ async function sheetRow(it: CleanupItem, me: string): Promise<SheetRow> {
     if (h.is_main) return no(label, "the main checkout is the repository itself");
     const ds = h.exists ? await invoke<DiffStat | null>("git_diffstat", { workdir: h.path }).catch(() => null) : null;
     if (ds && ds.dirty > 0) return no(label, `${ds.dirty} uncommitted file${ds.dirty === 1 ? "" : "s"}`);
-    return { ...it, label, refused: null, apply: () => removeWorktreeAt(projectName(key), key, h.path, h.branch, true) };
+    // The sheet's yes is the only one asked, so it must name what the removal closes with it.
+    const inside = [...sessions.values()].filter((x) => pathKey(x.workdir) === want);
+    return { ...it, label, refused: null, warn: closesText(inside.length, inside.filter((x) => midWork(x)).length),
+      apply: () => removeWorktreeAt(projectName(key), key, h.path, h.branch, true) };
   }
   return no(it.target, "not a checkout of any project Episko knows");
 }
 
+let building = false; // claimed before the rows are read, or two parallel calls would both open the sheet
+
 async function proposeCleanup(call: McpCall) {
   const items = cleanupArgs(call.args);
   if (typeof items === "string") return answer(call.id, items, true);
-  if (cleanupOpen()) return answer(call.id, "A cleanup sheet is already in front of the user; wait for its answer (fleet_status reports it).", true);
+  if (cleanupOpen() || building) return answer(call.id, "A cleanup sheet is already in front of the user; wait for its answer (fleet_status reports it).", true);
   const me = sessions.get(call.sessionId)!;
-  const rows = await Promise.all(items.map((it) => sheetRow(it, me.id)));
-  const sheet = openCleanup(rowLabel(me), rows);
+  building = true;
+  let sheet: ReturnType<typeof openCleanup>;
+  try {
+    const rows = await Promise.all(items.map((it) => sheetRow(it, me.id)));
+    sheet = openCleanup(rowLabel(me), rows);
+  } finally {
+    building = false;
+  }
   const wait = waitSeconds(call.args.wait_seconds) * 1000;
   const got = await Promise.race([sheet, new Promise<null>((r) => setTimeout(() => r(null), wait))]);
   if (got) return answer(call.id, outcomeText(got.outcomes, got.kept));

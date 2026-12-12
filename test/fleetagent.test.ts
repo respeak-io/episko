@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  applyOrder, askArgs, askKey, cleanupArgs, cleanupGoText, fleetText, gitFacts, inFleet, outcomeText, pathKey, repoMatches,
+  applyOrder, askArgs, askKey, cleanupArgs, cleanupGoText, closesText, fleetText, gitFacts, inFleet, outcomeText, pathKey, repoMatches,
   type CleanupRow, type FleetCheckout, type FleetRepo,
 } from "../src/fleetagent";
 
@@ -102,6 +102,12 @@ describe("the sheet", () => {
   it("names the whole outcome on its button, counting ticked rows that are not refused", () => {
     expect(cleanupGoText(rows, new Set([0, 1, 2, 3]))).toBe("Clean up · close 1, remove 1 worktree, forget 1");
     expect(cleanupGoText(rows, new Set([2]))).toBe("");
+  });
+  it("names what a worktree removal closes with it, the working ones above all", () => {
+    expect(closesText(0, 0)).toBeUndefined();
+    expect(closesText(1, 0)).toBe("Also closes the session in it");
+    expect(closesText(1, 1)).toBe("Also closes the session in it, which is still working");
+    expect(closesText(3, 2)).toBe("Also closes the 3 sessions in it, 2 of them still working");
   });
   it("closes sessions before removing the worktrees they may sit in", () => {
     expect([...rows].sort(applyOrder).map((r) => r.action)).toEqual(["close", "shelve", "remove_worktree", "forget"]);

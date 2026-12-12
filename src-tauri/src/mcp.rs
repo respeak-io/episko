@@ -336,6 +336,14 @@ pub(crate) fn fleet_dir(app: AppHandle) -> Result<String, String> {
     Ok(crate::platform::norm_path(&dir.to_string_lossy()))
 }
 
+/// The frontend's `inFleet` comparison: either slash, no trailing one, and case only where the
+/// file system ignores it, so a launch it calls a fleet session is never refused here.
+pub(crate) fn same_folder(a: &str, b: &str) -> bool {
+    let key = |p: &str| crate::platform::norm_path(p).replace('\\', "/").trim_end_matches('/').to_string();
+    let (a, b) = (key(a), key(b));
+    if cfg!(any(windows, target_os = "macos")) { a.eq_ignore_ascii_case(&b) } else { a == b }
+}
+
 /// Answer a held `tools/call` with the frontend's text.
 #[tauri::command]
 pub(crate) fn resolve_mcp(state: State<AppState>, id: String, text: String, is_error: bool) {
@@ -380,6 +388,15 @@ mod tests {
                 assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);
             }
         }
+    }
+
+    #[test]
+    fn the_fleet_folder_matches_however_it_is_spelled_and_nothing_else() {
+        assert!(same_folder("/data/fleet/", "/data/fleet"));
+        assert!(!same_folder("/data/fleet-2", "/data/fleet"));
+        assert!(!same_folder("/data/fleet/sub", "/data/fleet"));
+        #[cfg(windows)]
+        assert!(same_folder(r"C:\Users\Mail\fleet\", r"c:\users\mail\fleet"));
     }
 
     #[test]

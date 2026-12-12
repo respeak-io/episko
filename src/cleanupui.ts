@@ -18,6 +18,7 @@ export const cleanupOpen = (): boolean => settle !== null;
 
 /** Shows the sheet; settles once the user cleans up (outcomes) or closes it (null). */
 export function openCleanup(by: string, list: SheetRow[]): Promise<SheetResult> {
+  if (settle) return Promise.reject(new Error("a cleanup sheet is already open"));
   rows = list;
   ticked = new Set(list.flatMap((r, i) => (r.refused ? [] : [i])));
   busy = false;
@@ -35,7 +36,7 @@ function paint() {
       + `<span class="srv-h"><input type="checkbox" data-cu="${i}"${on ? " checked" : ""}${r.refused ? " disabled" : ""}>`
       + `<span class="cu-act cu-${r.action}">${esc(ACTION_WORD[r.action])}</span><b>${esc(r.label)}</b></span>`
       + `<span class="cu-why">${esc(r.reason)}</span>`
-      + (r.refused ? `<span class="cu-no">Can't: ${esc(r.refused)}</span>` : "")
+      + (r.refused ? `<span class="cu-no">Can't: ${esc(r.refused)}</span>` : r.warn ? `<span class="cu-no">${esc(r.warn)}</span>` : "")
       + `</label>`;
   }).join("");
   const go = cleanupGoText(rows, ticked);

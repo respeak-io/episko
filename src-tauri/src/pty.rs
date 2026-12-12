@@ -95,7 +95,7 @@ pub(crate) fn spawn_claude(
     account: Option<String>,
 ) -> Result<(), String> {
     // The fleet tools reach every project, so they go to the fleet folder and nowhere else.
-    if fleet && crate::platform::norm_path(&workdir) != crate::mcp::fleet_dir(app.clone())? {
+    if fleet && !crate::mcp::same_folder(&workdir, &crate::mcp::fleet_dir(app.clone())?) {
         return Err("the fleet tools are only for a session in Episko's fleet folder".into());
     }
     // Before anything is written: a token that cannot be read is a launch that cannot happen.

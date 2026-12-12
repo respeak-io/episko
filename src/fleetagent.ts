@@ -107,7 +107,14 @@ export function cleanupArgs(a: Record<string, unknown>): CleanupItem[] | string 
 }
 
 /** An item as the sheet shows it: refused ones are listed, unticked, with why. */
-export interface CleanupRow extends CleanupItem { label: string; refused: string | null }
+export interface CleanupRow extends CleanupItem { label: string; refused: string | null; warn?: string }
+
+/** What removing a checkout closes with it, since the sheet is the only question asked. */
+export function closesText(open: number, working: number): string | undefined {
+  if (!open) return undefined;
+  const s = `Also closes ${open === 1 ? "the session" : `the ${open} sessions`} in it`;
+  return working ? `${s}, ${working === 1 && open === 1 ? "which is" : `${working} of them`} still working` : s;
+}
 export interface CleanupOutcome { row: CleanupRow; done: boolean; note: string }
 
 export const ACTION_WORD: Record<CleanupAction, string> = {
