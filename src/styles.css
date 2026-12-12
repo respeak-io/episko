@@ -2413,6 +2413,13 @@ select.in-ctl { cursor: pointer; }
 .srv-body .sync-del { color: var(--st-error); text-decoration: line-through; opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .srv-body .sync-add { color: var(--st-done); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .srv-body .sync-dim { color: var(--muted-2); font-size: 10.5px; }
+/* The cleanup sheet (./cleanupui) borrows the review list above. */
+.cu-item .srv-h b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cu-act { flex: none; font: 600 9.5px var(--font-mono); text-transform: uppercase; letter-spacing: .04em; padding: 1px 5px; border-radius: 4px; color: var(--muted); background: var(--surface-2); }
+.cu-act.cu-remove_worktree, .cu-act.cu-close { color: var(--st-error); background: color-mix(in srgb, var(--st-error) 12%, transparent); }
+.cu-why { padding-left: 21px; font-size: 10.5px; color: var(--muted); }
+.cu-no { padding-left: 21px; font-size: 10.5px; color: var(--st-working); }
+#cuGo:disabled { opacity: .45; cursor: default; filter: none; }
 .cfm-head b { font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 /* a drawn box around a letter, not ⚠/ℹ️: those land as colour emoji in half the fonts (see ./confirm) */
 .cfm-ic { flex: none; width: 20px; height: 20px; border-radius: 7px; display: grid; place-items: center; font: 700 11px var(--font-ui); }

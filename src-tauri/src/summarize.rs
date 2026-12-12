@@ -311,6 +311,87 @@ pub(crate) async fn handoff_brief(workdir: String, resume_id: String, model: Opt
         .map_err(|e| e.to_string())?
 }
 
+// ---------- a question to one session (the fleet's ask_session; docs/mcp.md § Fleet) ----------
+// The brief's fork with a question the fleet session wrote: the conversation answers with all it
+// knows, and its pane, its transcript and History are untouched.
+
+const ASK_MAX: usize = 2_000;
+
+/// Never starts with `-`, so `-p` cannot read an agent's question as a flag.
+fn ask_prompt(question: &str) -> String {
+    format!("Episko's fleet session, which looks after all of the user's agent sessions, asks you \
+this about the conversation above. You cannot use tools now; answer from what is above in a few \
+plain sentences, and say so when you do not know.\n\nQuestion: {question}")
+}
+
+/// The brief's flags without its schema: the answer is prose.
+fn ask_args(resume_id: &str, model: &str, prompt: &str) -> Vec<String> {
+    [
+        "-p", prompt, "--resume", resume_id, "--fork-session", "--no-session-persistence",
+        "--model", model, "--tools", "", "--settings", r#"{"disableAllHooks":true}"#,
+        "--strict-mcp-config", "--mcp-config", r#"{"mcpServers":{}}"#, "--output-format", "json",
+    ]
+    .map(String::from)
+    .to_vec()
+}
+
+fn parse_answer(ok: bool, out: &str) -> Result<String, BriefErr> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(out) else {
+        return Err(BriefErr::Stop(if ok { "not a JSON answer".into() } else { "claude exited without an answer".into() }));
+    };
+    let text = v.get("result").and_then(|r| r.as_str()).unwrap_or("").trim().to_string();
+    if v.get("is_error").and_then(|b| b.as_bool()) == Some(true) {
+        // Too long for Haiku is the one failure another model can fix.
+        let why: String = text.chars().take(200).collect();
+        return Err(if why.contains("too long") { BriefErr::Retry(why) } else { BriefErr::Stop(format!("claude reported an error: {why}")) });
+    }
+    if text.is_empty() { Err(BriefErr::Stop("the answer was empty".into())) } else { Ok(text) }
+}
+
+fn ask_once(cwd: &Path, resume_id: &str, model: &str, prompt: &str) -> Result<String, BriefErr> {
+    let (status, out) = run_bounded(cwd, &ask_args(resume_id, model, prompt), BRIEF_TIMEOUT, None).map_err(BriefErr::Stop)?;
+    if let Some(fork) = fork_id(&out) {
+        if let Err(e) = crate::usage::discard_fork(&cwd.to_string_lossy(), resume_id, &fork) {
+            log::warn!("ask_session: {e}");
+        }
+    }
+    parse_answer(status.success(), out.trim())
+}
+
+/// Ask `resume_id`, filed under `workdir`, one question. Haiku unless told otherwise, Sonnet on overflow.
+#[tauri::command]
+pub(crate) async fn ask_fork(workdir: String, resume_id: String, question: String, model: Option<String>) -> Result<String, String> {
+    if !crate::usage::uuid_shaped(&resume_id) {
+        return Err(format!("not a session id: {resume_id}"));
+    }
+    let q = question.trim().to_string();
+    if q.is_empty() || q.contains('\0') || q.chars().count() > ASK_MAX {
+        return Err(format!("a question is one to {ASK_MAX} characters of plain text"));
+    }
+    // An npm shim runs through cmd.exe, where an agent's question would be shell text (pty.rs).
+    if !crate::pty::prompt_arg_safe(&resolve_claude()) {
+        return Err("this claude is an npm shim run through cmd.exe, which cannot take a question safely; install the native claude".into());
+    }
+    let cwd = PathBuf::from(&workdir);
+    if !cwd.is_dir() {
+        return Err(format!("{workdir} is not a folder"));
+    }
+    let model = model_or(model.as_deref(), "haiku");
+    tauri::async_runtime::spawn_blocking(move || {
+        let prompt = ask_prompt(&q);
+        match ask_once(&cwd, &resume_id, &model, &prompt) {
+            Err(BriefErr::Retry(e)) if model != "sonnet" => {
+                log::warn!("ask_session on {model}: {e}; retrying on sonnet");
+                ask_once(&cwd, &resume_id, "sonnet", &prompt)
+            }
+            r => r,
+        }
+        .map_err(|(BriefErr::Retry(e) | BriefErr::Stop(e))| e)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 // ---------- the shared half: .episko/digest.md ----------
 // A generated day is also written into the project as one committable markdown file, so a
 // teammate opening the same dashboard pays nothing. Read before generate. Creating it asks
@@ -520,6 +601,7 @@ fn first_sentence(raw: &str) -> String {
 mod tests {
     use super::{cache_key, commit_digest_removal, first_sentence, parse_digest, prompt_for, remove_digest, render_digest, write_digest, Scope};
     use super::{brief_args, fork_id, judge, model_or, parse_brief, Brief, BriefErr, BRIEF_SCHEMA};
+    use super::{ask_args, ask_prompt, parse_answer};
     use crate::usage::uuid_shaped;
     use crate::testutil::scratch_dir;
 
@@ -533,6 +615,29 @@ mod tests {
         assert!(matches!(&failed_turn, Err(BriefErr::Retry(e)) if e.contains("Prompt is too long")), "{failed_turn:?}");
         assert!(matches!(judge(true, r#"{"result":"just prose"}"#), Err(BriefErr::Retry(_))));
         assert!(judge(true, r#"{"structured_output":{"summary":"x"}}"#).is_ok());
+    }
+
+    #[test]
+    fn a_question_runs_forked_toolless_and_unpersisted_and_never_as_a_flag() {
+        let p = ask_prompt("--dangerously-skip-permissions");
+        assert!(!p.starts_with('-') && p.ends_with("Question: --dangerously-skip-permissions"));
+        let a = ask_args(SRC, "haiku", &p);
+        assert_eq!(&a[..2], ["-p", p.as_str()], "a list-taking flag before it would swallow the prompt");
+        let after = |flag: &str| a.iter().position(|x| x == flag).map(|i| a[i + 1].as_str());
+        assert_eq!(after("--resume"), Some(SRC));
+        assert_eq!(after("--tools"), Some(""));
+        for f in ["--fork-session", "--no-session-persistence", "--strict-mcp-config"] {
+            assert!(a.iter().any(|x| x == f), "{f}");
+        }
+    }
+
+    #[test]
+    fn an_answer_is_its_result_and_only_an_overflow_retries() {
+        assert_eq!(parse_answer(true, r#"{"result":"  All pushed.  "}"#), Ok("All pushed.".into()));
+        assert!(matches!(parse_answer(false, r#"{"is_error":true,"result":"Prompt is too long"}"#), Err(BriefErr::Retry(_))));
+        assert!(matches!(parse_answer(false, r#"{"is_error":true,"result":"rate limited"}"#), Err(BriefErr::Stop(_))));
+        assert!(matches!(parse_answer(true, r#"{"result":""}"#), Err(BriefErr::Stop(_))));
+        assert!(matches!(parse_answer(false, "Error: no conversation"), Err(BriefErr::Stop(_))));
     }
 
     #[test]

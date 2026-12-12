@@ -20,6 +20,11 @@ Markers: `+` new · `~` changed · `!` fixed
   new session in its own worktree and branch, waits for its answer and reads what it changed. Each one
   is a session like any other, with its pane, row and history, so you can watch it and talk to it.
   *Settings › Launching* sets how deep they may nest and whether each start asks you first.
++ A fleet agent that sees every project. Open it from the all-projects dashboard and ask what is
+  still open: it reads each checkout's uncommitted work, unpushed commits and merged branches,
+  asks sessions that are open or shelved from a throwaway copy of their conversation (nothing is
+  typed into them, nothing new appears), starts reviews or commits as sessions of their own, and
+  puts what it would close in front of you, each with its reason. Nothing closes until you confirm.
 
 ## 0.41.0 — 2026-11-18
 Sessions now run below your other apps, so a fleet running its tests at once no longer freezes the

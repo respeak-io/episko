@@ -43,12 +43,13 @@ import { addIo, ioCreditBps, ioExcludedMb } from "./usage";
 import { execCmd, exitWaiters, replacedRuns, runnableIn, taskPrefs, type TaskLaunchOpts } from "./tasks";
 import { runRunnable } from "./taskui";
 import { childDepth, mayStart } from "./spawn";
+import { inFleet } from "./fleetagent";
 import {
   accentFor, acctChecks, activeId, agentDef, agentToolsFor, agentDiscoveryReady, claudeAccts, autoFetchFor, availAgents, backendLive, collapsedRuns, dashMirror, reviewMirror, dirtyByFolder, dirtyStale, dormants, fleetMirror, foundTokens,
   fetchedByRepo,
   effectiveAgent, engineDef,
   externals, extMirrorId, FAVORITES, ioAll, openReviews, pastMirrorId, permissionModeFor,
-  sessions, setActiveId, setBackendLive, setDormants, setStageGroup, spawnPrefs, stageGroup, termEngine,
+  fleetDir, fleetDirReady, sessions, setActiveId, setBackendLive, setDormants, setStageGroup, spawnPrefs, stageGroup, termEngine,
   termFontSize, termScrollback, termSplit, titlePrefs, worktreesByRepo, wtSig,
 } from "./state";
 import { providerPermissionMode } from "./providers";
@@ -172,13 +173,16 @@ export interface LaunchOpts {
 }
 export async function launch(project: string, workdir: string, opts: LaunchOpts = {}): Promise<string | null> {
   await agentDiscoveryReady;
+  await fleetDirReady;
   const id = crypto.randomUUID();
   const colorKey = opts.colorKey ?? workdir;
+  // The fleet session is told apart by its folder alone, so a restore or a resume is one too.
+  const fleet = inFleet(workdir, fleetDir);
   // The provider first: a resume carries its own, an explicit opts.agent overrides the
   // project preference, and only Claude uses the hook-backed spawner below.
   const agent = opts.resume
     ? resumeAgent(opts.resumeProvider, availAgents)
-    : agentDef(opts.agent ?? "") ?? effectiveAgent(colorKey);
+    : agentDef(fleet ? CLAUDE_CLI.id : opts.agent ?? "") ?? effectiveAgent(colorKey);
   // A restore row's provider is identity, not a preference: refuse before any pane,
   // session or roster mutation rather than open the conversation under Claude.
   if (!agent) {
@@ -197,7 +201,7 @@ export async function launch(project: string, workdir: string, opts: LaunchOpts 
   const accent = accentFor(colorKey);
   probeIcon(colorKey);
   // A started-with-a-prompt pane is embedded whatever the engine: an external one's argv goes through a shell.
-  const engine = opts.prompt ? "embedded" : termEngine;
+  const engine = opts.prompt || fleet ? "embedded" : termEngine; // the fleet's tools ride on the embedded pane
   const external = engine !== "embedded";
   const account = external ? null : opts.account !== undefined ? opts.account : launchAccount();
   const eng = engineDef(engine);
@@ -237,9 +241,9 @@ export async function launch(project: string, workdir: string, opts: LaunchOpts 
     if (engine === "ghostty") await invoke("spawn_ghostty", { sessionId: id, workdir, accent, title: project, resume: opts.resume ?? null, mode });
     else if (external) await invoke("spawn_external_terminal", { sessionId: id, workdir, engine, title: project, resume: opts.resume ?? null, mode });
     else {
-      const tools = agentToolsFor(colorKey);
+      const tools = fleet || agentToolsFor(colorKey);
       const spawn = tools && mayStart(spawnPrefs, s.spawnDepth ?? 0);
-      await invoke("spawn_claude", { sessionId: id, workdir, rows: term!.rows || 24, cols: term!.cols || 80, resume: opts.resume ?? null, mode, tools, spawn, prompt: opts.prompt ?? null, account });
+      await invoke("spawn_claude", { sessionId: id, workdir, rows: term!.rows || 24, cols: term!.cols || 80, resume: opts.resume ?? null, mode, tools, spawn, fleet, prompt: opts.prompt ?? null, account });
     }
   } catch (e) {
     spawned = false;
@@ -265,6 +269,14 @@ export async function launch(project: string, workdir: string, opts: LaunchOpts 
 // hooks it is about to receive. The questions alone and from the whole file, since a tail read
 // of a day's work holds none of them (docs/sessions.md); ./outline refuses a second seeding.
 const SEED_READ = 200; // what the outline would keep anyway (PROMPT_CAP)
+/** The fleet session (docs/mcp.md § Fleet): the one already open, else a new one in Episko's folder. */
+export async function openFleetAgent(): Promise<void> {
+  if (!fleetDir) { toast("The fleet folder could not be made; see the debug console"); return; }
+  const open = [...sessions.values()].find((x) => x.kind === "agent" && inFleet(x.workdir, fleetDir));
+  if (open) { setActive(open.id); return; }
+  await launch("Fleet", fleetDir, { colorKey: fleetDir, agent: CLAUDE_CLI.id, title: "Fleet" });
+}
+
 async function seedOutline(s: Sess, resumeId: string) {
   if (!s.provider) return;
   try {

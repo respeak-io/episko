@@ -114,6 +114,16 @@ export function setAgentTools(on: boolean) { agentTools = on; }
 export const agentToolsFor = (colorKey: string): boolean => toolsFor(agentTools, projPrefs, colorKey);
 // Whether an agent with those tools may start sessions of its own, and how deep (./spawn).
 export let spawnPrefs: SpawnPrefs = clampSpawnPrefs(safeParse(localStorage.getItem("cc-agent-spawn")));
+// The fleet session's folder (fleet_dir), asked once at boot; a session there gets the fleet tools.
+// Launches wait for it, or a fleet session restored at boot would come back with a project's tools.
+export let fleetDir = "";
+let finishFleetDir: (() => void) | null = null;
+export const fleetDirReady = new Promise<void>((resolve) => { finishFleetDir = resolve; });
+export function setFleetDir(d: string) {
+  fleetDir = d;
+  finishFleetDir?.();
+  finishFleetDir = null;
+}
 export function setSpawnPrefs(p: SpawnPrefs) { spawnPrefs = clampSpawnPrefs(p); }
 // Settings › Accounts: setup-token accounts in priority order; empty launches on the login (./accounts).
 export let claudeAccts: ClaudeAcct[] = clampAccts(safeParse(localStorage.getItem("cc-claude-accounts")));
