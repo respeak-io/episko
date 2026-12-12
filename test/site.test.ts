@@ -45,7 +45,8 @@ describe("every page on the shared stylesheet is wired the same way", () => {
   it.each(SHARED)("%s loads /site.js and names itself canonical", (f) => {
     expect(HTML[f]).toContain('<script src="/site.js"></script>');
     const canon = /<link rel="canonical" href="([^"]+)"/.exec(HTML[f])?.[1];
-    expect(canon).toBe(ORIGIN + pathOf(f));
+    // The 404 is served at whatever address missed, so it names none.
+    expect(canon).toBe(f === "404.html" ? undefined : ORIGIN + pathOf(f));
   });
 
   it("carries one header and one footer", () => {
