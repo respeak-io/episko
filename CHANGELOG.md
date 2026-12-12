@@ -16,15 +16,16 @@ Markers: `+` new · `~` changed · `!` fixed
 + Antigravity CLI panes show their phase, context and Gemini limits; an opt-in plugin
   (*Settings › Launching*) adds tool calls, files and questions.
 + The New session dialog's agent chip picks the agent for that one session; the project keeps its own.
++ *Kill N orphaned* in the servers popover kills every orphaned port and left-behind tree in one go.
 ! A session whose agent had `cd`'d into another worktree no longer vanishes from *Pick back up* on the
   next start. Episko followed it there, but its conversation stayed filed where it began, so the
   restore found nothing and dropped the row. A row still pointing at the wrong folder is repaired.
-
 ! A session that had already finished no longer turns red when Claude Code reports a failed request
   of its own between turns, and the revive watchdog no longer types continues into it.
 ! A used-up spend or usage limit is no longer retried. Claude Code files it as a rate limit, so the
   watchdog kept sending continues that were refused until the limit reset hours later. The
   inspector now says the quota is used up, and that `/model` can switch to a model with room left.
+! Windows services (svchost, TeamViewer, …) no longer show up as a closed pane's orphaned servers.
 
 ## 0.41.0 — 2026-11-18
 Sessions now run below your other apps, so a fleet running its tests at once no longer freezes the
