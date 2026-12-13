@@ -15,22 +15,23 @@ import {
 import { agentLogo } from "./providers/logos";
 import {
   allAgents, attnPrefs, autoFetchPrefs, availEngines, defaultAgentDef, engineDef, footPrefs,
-  motionPrefs,
+  installedAgents, motionPrefs,
   keyPrefs, missingAgents,
   mdPrefs, outlinePrefs, peekPrefs, permissionModeFor, revivePrefs, sessions, termScrollback, titlePrefs, vitalsPrefs,
   setTermFontSize, TERM_FONT_DEFAULT,
-  SORT_META, SORT_MODES, sortMode, soundPrefs, termEngine, termFontSize, termSplit, driftAuto, prLinksInApp, copyChord, closeAskIdle, paneLow, wtGroup, shelvedInTree,
+  SORT_META, SORT_MODES, sortMode, soundPrefs, termEngine, termFontSize, termSplit, driftAuto, prLinksInApp, copyChord, closeAskIdle, paneLow, quitKills, paneKill, closePreview, wtGroup, shelvedInTree,
   type SortMode, type WtGroup,
-  FAVORITES, projOrder, shareModeOf, agentByProject, projPrefs, agentTools,
-  claudeAccts, acctChecks, foundTokens,
+  FAVORITES, projOrder, shareModeOf, agentByProject, projPrefs, agentTools, spawnPrefs,
+  claudeAccts, acctChecks, foundTokens, maintTokens, maintTokenChecks,
 } from "./state";
 import { acctFull, acctReady, addAcct, moveAcct, pickAcct, toggleAcct, validLabel, type ClaudeAcct } from "./accounts";
-import { accountsPanelHtml } from "./accountsview";
+import { accountsPanelHtml, maintTokensHtml } from "./accountsview";
 import {
   ATTN_DEFAULTS, ATTN_HIGHLIGHT_RANGE, ATTN_HIGHLIGHT_STEP, ATTN_ORDERS,
   isDefaultAttnPrefs, type AttnOrder, type AttnPrefs,
 } from "./attn";
 import { AUTOFETCH_DEFAULTS, AUTOFETCH_EVERY, type AutoFetchPrefs } from "./autofetch";
+import { SPAWN_DEFAULTS, SPAWN_DEPTHS, type SpawnPrefs } from "./spawn";
 import {
   isDefaultRevivePrefs, REVIVE_ATTEMPTS_RANGE, REVIVE_BASE_RANGE, REVIVE_DEFAULTS,
   REVIVE_FACTOR_RANGE, REVIVE_FACTOR_STEP, REVIVE_JITTER_RANGE, REVIVE_JITTER_STEP,
@@ -69,7 +70,7 @@ import { isDone, parseTourState, pickerChapters, TOUR_KEY } from "./tour";
 import { costPopHtml, ioPopHtml, usageRow } from "./usageview";
 import { enginePopHtml, popGoHtml, shortPopHtml } from "./footerview";
 import { acctReading, accountName, loginAcct, TOKEN_ID, type Forecast } from "./rl";
-import { providerAdapter, providerPermissionMode } from "./providers";
+import { installedPluginProviders, providerAdapter, providerPermissionMode } from "./providers";
 import { ask } from "./confirm";
 import {
   activity as syncActivity, devices as syncDevices, excluded as syncExcluded, health as syncHealthNow, invite as syncInvite,
@@ -79,8 +80,15 @@ import {
 import { syncPanelHtml, syncSummary, type ProjectSyncRow, type SyncDraft } from "./syncview";
 import { overriders } from "./projprefs";
 import { deviceName, devicesByUser, parseHeaders } from "./sync";
+import { disclosure, facetDef, SOURCES, tokenKinds, tokenRow, type TokenDef } from "./maintsources";
+import { deployHosts, maintPrefs, setMaintHost, setMaintOff, setMaintPublic } from "./maintscan";
+import { tokenSends } from "./maint";
+import { COST_WORD } from "./maintguide";
+import { sourceLogo } from "./maintlogos";
 import { CHANNEL, updateChannel } from "./channelhook";
+import { isGroupToken } from "./projgroups";
 import type { Channel } from "./channel";
+import { paneKillMode, type PaneKill } from "./closeplan";
 
 // What this dialog changes but does not own; main.ts fills it at startup, no-ops until then.
 export interface SettingsHost {
@@ -95,6 +103,9 @@ export interface SettingsHost {
   setCopyChord: (on: boolean) => void;
   setCloseAskIdle: (on: boolean) => void;
   setPaneLow: (on: boolean) => void;
+  setQuitKills: (on: boolean) => void;
+  setPaneKill: (m: PaneKill) => void;
+  setClosePreview: (on: boolean) => void;
   bumpFont: (d: number) => void;
   applyFontSize: () => void;
   // The setters below must be the app-level ones (./actions), which clamp, persist and
@@ -112,6 +123,9 @@ export interface SettingsHost {
   setAttnPrefs: (p: AttnPrefs) => void;
   setAutoFetchPrefs: (p: AutoFetchPrefs) => void;
   setAgentTools: (on: boolean) => void;
+  setSpawnPrefs: (p: SpawnPrefs) => void;
+  setMaintOn: (on: boolean) => void;
+  openMaintSetup: () => void;
   setFootSeg: (id: FootSeg) => void;
   setFx: (id: VisualFx) => void;
   setRevivePrefs: (p: RevivePrefs) => void;
@@ -148,8 +162,15 @@ export interface SettingsHost {
   addClaudeToken: (label: string, token: string) => Promise<boolean>;
   setupClaudeToken: (label: string) => Promise<void>;
   removeClaudeAcct: (label: string) => Promise<void>;
+  // Maintenance's service tokens, the same shape: saved, checked and forgotten by kind and host, never read back.
+  listMaintTokens: () => Promise<unknown>;
+  addMaintToken: (kind: string, host: string, token: string) => Promise<boolean>;
+  checkMaintToken: (kind: string, host: string) => Promise<void>;
+  removeMaintToken: (kind: string, host: string) => Promise<void>;
   // Keeps the choice and checks at once (./update), so a switch is offered from here.
   setUpdateChannel: (c: Channel) => void;
+  // Re-probe the agent catalogue after installing/removing a provider plugin so capabilities update.
+  refreshAgents: () => Promise<void>;
 }
 // Computed rather than fixed: with one agent installed, the useful half is that others
 // exist and where to look for them.
@@ -184,11 +205,11 @@ function permissionControl(): SetControl {
 
 let host: SettingsHost = {
   startTour: () => {},
-  setSort: () => {}, setEngine: () => {}, setTermSplit: () => {}, setDriftAuto: () => {}, setPrLinks: () => {}, setShelvedTree: () => {}, setCopyChord: () => {}, setCloseAskIdle: () => {}, setPaneLow: () => {},
+  setSort: () => {}, setEngine: () => {}, setTermSplit: () => {}, setDriftAuto: () => {}, setPrLinks: () => {}, setShelvedTree: () => {}, setCopyChord: () => {}, setCloseAskIdle: () => {}, setPaneLow: () => {}, setQuitKills: () => {}, setPaneKill: () => {}, setClosePreview: () => {},
   bumpFont: () => {}, applyFontSize: () => {},
   setWtGroup: () => {}, setPermMode: () => {}, setDefaultAgent: () => {}, setPeekPrefs: () => {}, setSoundPrefs: () => {},
   setTitlePrefs: () => {},
-  setKeyPrefs: () => {}, setAttnPrefs: () => {}, setAutoFetchPrefs: () => {}, setAgentTools: () => {}, setFootSeg: () => {}, setFx: () => {}, setRevivePrefs: () => {},
+  setKeyPrefs: () => {}, setAttnPrefs: () => {}, setAutoFetchPrefs: () => {}, setAgentTools: () => {}, setSpawnPrefs: () => {}, setMaintOn: () => {}, openMaintSetup: () => {}, setFootSeg: () => {}, setFx: () => {}, setRevivePrefs: () => {},
   setVitalsPrefs: () => {}, setOutlinePrefs: () => {}, setMdPrefs: () => {}, setScrollback: () => {}, openDevtools: () => {}, reloadUi: () => {}, resetCompositor: () => {},
   fullDiskAccess: () => Promise.resolve(false), openPrivacyPane: () => Promise.resolve(),
   resetAppDataPrompts: () => Promise.resolve(), privacyAsks: () => Promise.resolve([]),
@@ -199,7 +220,10 @@ let host: SettingsHost = {
   syncReview: () => {},
   saveClaudeAccts: () => {}, listClaudeTokens: () => Promise.resolve([]), checkClaudeAcct: () => Promise.resolve(),
   addClaudeToken: () => Promise.resolve(false), setupClaudeToken: () => Promise.resolve(), removeClaudeAcct: () => Promise.resolve(),
+  listMaintTokens: () => Promise.resolve([]), addMaintToken: () => Promise.resolve(false), checkMaintToken: () => Promise.resolve(),
+  removeMaintToken: () => Promise.resolve(),
   setUpdateChannel: () => {},
+  refreshAgents: () => Promise.resolve(),
 };
 export function setSettingsHost(h: SettingsHost) { host = h; }
 
@@ -231,15 +255,19 @@ type SetShape =
   // peek, sound, attn, revive, keys and title are each one control with a panel under it:
   // they are one decision, and the panel folds behind its summary.
   | { kind: "peek" } | { kind: "sound" } | { kind: "keys" } | { kind: "attn" } | { kind: "revive" } | { kind: "title" }
-  | { kind: "toggle"; set: string; on: () => boolean; preview?: () => string; cadence?: SetCadence }
+  | { kind: "toggle"; set: string; on: () => boolean; preview?: () => string; cadence?: SetCadence; disabled?: () => boolean; note?: () => string }
   // Prose with no control under it: a rule governing the group below.
   | { kind: "note"; hint: string }
   | { kind: "guide" }
   | { kind: "sync" }
   | { kind: "accounts" }
+  | { kind: "maintTokens"; token: TokenDef }
   | { kind: "multi"; set: string; on: () => string[]; segs: () => SetSeg[]; empty?: string }
+  // Named switches behind one fold, each with the sentence that decides it; `data-val` is the item, and toggles.
+  | { kind: "switches"; set: string; items: () => SetSwitch[] }
   // A verb rather than a stored choice, on the same data-set/data-val join; `danger` is the confirm dialog's red.
   | { kind: "action"; set: string; btn: string; danger?: boolean; preview?: () => string };
+interface SetSwitch { value: string; label: string; sub: string; on: boolean; logo?: string; idle?: string } // `logo`: trusted markup; `idle`: why it decides nothing now
 type SetControl = SetMeta & SetShape;
 type SetGroupId = "look" | "work" | "app";
 // `when`: a section about an OS the app is not running on is worse than none; `os` tags its rows for `@mac`.
@@ -254,7 +282,7 @@ const MD_WIDTH_LABEL: Record<MdWidth, { label: string; glyph: string; sub: strin
   full: { label: "Full", glyph: "▬", sub: "As wide as the window" },
 };
 // Where this file's tables mean something other than ./svgicons' shared glyph map.
-const SET_IC: Record<string, IconName> = { "▤": "squareTerminal", "⧉": "appWindow", "◎": "circleUser" };
+const SET_IC: Record<string, IconName> = { "▤": "squareTerminal", "⧉": "appWindow", "◎": "circleUser", "🔧": "wrench" };
 const setIcon = (g?: string) => (!g ? "" : SET_IC[g] ? icon(SET_IC[g], "solo") : glyphIcon(g));
 const MD_SIZE_LABEL: Record<MdSize, string> = { s: "Small", m: "Medium", l: "Large" };
 const SORT_SHORT: Record<SortMode, string> = { manual: "Manual", active: "Active", attention: "Attention" };
@@ -521,11 +549,54 @@ const SET_TABS: SetTab[] = [
         dim: () => termEngine !== "embedded",
         on: () => agentTools, elsewhere: () => overriders(projPrefs, "tools"),
         isDefault: () => !agentTools, reset: () => host.setAgentTools(false) },
+      { kind: "toggle", set: "spawn:on", key: "cc-agent-spawn", label: "Let agents start sessions of their own",
+        hint: "A Claude session with Episko's tools can hand work to a new session: its own pane, row and worktree, which you can watch and talk to.",
+        more: "The agent writes the brief and Episko starts it as a session like any other, by default in a new worktree on its own branch, with this project's permission mode rather than one the agent picks. The agent can wait for its answer and read what it changed. Depth counts sessions started by sessions, so 1 lets only the ones you started do it. Needs the task tools above. Turning it on reaches sessions started from now on; turning it off also stops the ones already running.",
+        aliases: ["start_session", "subagent", "sub-agent", "orchestrator", "spawn", "delegate", "worktree", "fleet", "depth", "recursion"], since: "0.42.0",
+        dim: () => termEngine !== "embedded" || !agentTools,
+        on: () => spawnPrefs.on,
+        isDefault: () => spawnPrefs.on === SPAWN_DEFAULTS.on && spawnPrefs.depth === SPAWN_DEFAULTS.depth,
+        reset: () => host.setSpawnPrefs({ ...spawnPrefs, on: SPAWN_DEFAULTS.on, depth: SPAWN_DEFAULTS.depth }),
+        cadence: {
+          set: "spawn:depth", label: "Levels deep", active: () => String(spawnPrefs.depth),
+          segs: () => SPAWN_DEPTHS.map((d) => ({
+            value: String(d), label: d ? String(d) : "No limit",
+            sub: d === 1 ? "Only a session you started can start others"
+              : d === 0 ? "Any session can start more, however deep" : `A chain of ${d} sessions below yours, at most`,
+          })),
+        } },
+      { kind: "toggle", set: "spawn:ask", key: "cc-agent-spawn", label: "Ask before an agent starts a session",
+        hint: "Each start shows you the agent's brief and where it will work, and waits for your yes.",
+        more: "Off, it starts at once, the way Claude's own subagents do; you see it arrive in the sidebar and can close it. A no is passed back to the agent as a refusal.",
+        aliases: ["confirm", "approve", "start_session", "spawn", "permission"], since: "0.42.0",
+        dim: () => termEngine !== "embedded" || !agentTools || !spawnPrefs.on,
+        on: () => spawnPrefs.ask,
+        isDefault: () => spawnPrefs.ask === SPAWN_DEFAULTS.ask, reset: () => host.setSpawnPrefs({ ...spawnPrefs, ask: SPAWN_DEFAULTS.ask }) },
+      ...providerPluginControls(),
       { kind: "toggle", set: "panelow", key: "cc-pane-priority", label: "Run sessions below your other apps",
         hint: "What agents, tasks and shells start gives way to the apps you are using, so a fleet running its tests at once cannot freeze the machine.",
         more: "They still get every core nothing else wants, so on an idle machine nothing runs slower; only while you work alongside them do builds and tests wait their turn. On Windows a change reaches sessions already running; on macOS it applies to the next one started, since only an administrator can raise a process back. A Docker container or a system service a command talks to keeps its own priority.",
         aliases: ["cpu", "priority", "nice", "below normal", "slow", "freeze", "frozen", "unresponsive", "load", "100%", "background", "throttle", "limit", "tests"], since: "0.41.0",
         on: () => paneLow, isDefault: () => paneLow, reset: () => host.setPaneLow(true) },
+      { kind: "seg", set: "panekill", key: "cc-pane-kill", label: "When a session closes",
+        hint: "How much of what a session started ends when you close or shelve it.",
+        more: "Its own work ends either way: the servers, watchers and builds it ran, including one whose parent already exited, which is how a watcher outlives its script. Spare windows leaves anything with a window of its own, such as an editor started from its shell or a browser a login opened, the build daemons other sessions share (Gradle, turbo, nx, sccache), and everything those started. Everything ends the whole tree, editor and browser included. On Windows, while sessions run below your other apps, an app kept this way stays at that lower priority until you restart it.",
+        aliases: ["close", "shelve", "kill", "tree", "job", "editor", "vs code", "browser", "daemon", "gradle", "turbo", "safe", "aggressive", "everything", "spare"], since: "0.42.0",
+        active: () => paneKill, isDefault: () => paneKill === "safe", reset: () => host.setPaneKill("safe"),
+        segs: () => [
+          { value: "safe", label: "Spare windows", sub: "Editors, browsers and shared daemons stay open" },
+          { value: "aggressive", label: "Everything", sub: "The whole tree the session started" },
+        ] },
+      { kind: "toggle", set: "closepreview", key: "cc-close-preview", label: "List what a close will end",
+        hint: "Before closing or shelving a session ends more than the session itself, say what goes and what stays.",
+        more: "The list is the plan the close then carries out, so the two cannot disagree. A session's own tool servers are left off it, since they always end with it. Closing several at once, as signing off or removing a worktree does, asks once for all of them. The question's own tick turns this off.",
+        aliases: ["preview", "list", "processes", "close", "shelve", "confirm", "what ends", "don't show again"], since: "0.42.0",
+        on: () => closePreview, isDefault: () => closePreview, reset: () => host.setClosePreview(true) },
+      { kind: "toggle", set: "quitkills", key: "cc-quit-kills", label: "Quitting Episko ends what sessions started",
+        hint: "Dev servers, watchers and anything else a session left running stop when Episko quits.",
+        more: "Closing or shelving a session always ends what it started, sparing what When a session closes says to. Quitting follows that same rule; this switch decides only whether it ends anything at all. Off, on Windows servers keep running after Episko is gone, and the next start lists them under Left behind if they run in a project it knows. On macOS quitting closes every session's terminal, so a server still running in one gets a hangup and usually stops either way. With Everything, Windows ends them even if Episko crashes; with Spare windows Episko ends them itself on the way out, so a crash leaves them running.",
+        aliases: ["quit", "exit", "close", "kill", "orphan", "left behind", "dev server", "background", "process", "cleanup"], since: "0.42.0",
+        on: () => quitKills, isDefault: () => quitKills, reset: () => host.setQuitKills(true) },
       { kind: "toggle", set: "closeask", key: "cc-close-ask", label: "Ask before closing a finished session",
         hint: "Closing an agent that has finished its turn asks first; off, it closes at once.",
         more: "A session that is still working always asks, whatever this says, since closing stops the turn it is in. Either way the conversation comes back from History. The question's own tick turns this off.",
@@ -666,6 +737,60 @@ const SET_TABS: SetTab[] = [
     ],
   },
   {
+    // This machine's half of Maintenance: all of it local, since it changes what leaves the machine (docs/maintenance.md).
+    id: "maint", label: "Maintenance", glyph: "🔧", group: "work", sub: "What it may ask from here, and with what",
+    controls: () => [
+      { kind: "note", label: "This machine's half",
+        hint: "Nothing here syncs, since it decides what leaves this machine. What a project tracks and when something counts as drifting are the team's, in its .episko/episko.toml: [maintenance], which Project settings › Maintenance sets up, and [maintenance.thresholds]." },
+      { kind: "toggle", set: "maint:on", key: "cc-maint-prefs", label: "Read every project",
+        hint: "Maintenance checks each project's CI, security advisories, dependencies, releases, branches and production. Off, it reads nothing.",
+        more: "Off by default, since some of its sources leave this machine. A project's own settings can switch it on or off for that project alone; with this off and none switched on, the board, the dashboard's Maintenance tab and the header chip are gone.",
+        aliases: ["maintenance", "enable", "disable", "switch off", "turn off", "hide", "board", "opt in"], since: "0.42.0",
+        on: () => maintPrefs.on === true, elsewhere: () => overriders(projPrefs, "maint"),
+        isDefault: () => maintPrefs.on !== true, reset: () => host.setMaintOn(false) },
+      { kind: "action", set: "maint:setup", label: "Projects and sources", btn: "Choose…",
+        hint: "One sheet for which projects Maintenance reads and what it may ask, grouped by where each question goes.",
+        aliases: ["maintenance", "setup", "set up", "projects", "which projects", "onboarding"], since: "0.42.0" },
+      { kind: "multi", set: "maintread", key: "cc-maint-prefs", label: "Sources to read",
+        hint: "Everything Maintenance can read. Switch one off and this machine never asks it, on a check or on a click.",
+        more: "A skipped source reads as skipped here on its cards and in Coverage, never as healthy, and the next check reads it again once it is back on. A project can switch a whole facet off for the team in its own file; this list is yours.",
+        aliases: ["skip", "skipped here", "source", "sources", "maintenance", "ci", "forge", "facet", "read"], since: "0.42.0",
+        summary: () => { const n = skippedSources().length; return n ? `${SOURCES.length - n} of ${SOURCES.length}` : `all ${SOURCES.length}`; },
+        lines: () => SOURCES.map((s) => ({ label: s.label, value: maintPrefs.off.includes(s.id) ? "skipped" : "read" })),
+        on: () => SOURCES.filter((s) => !maintPrefs.off.includes(s.id)).map((s) => s.id),
+        segs: () => SOURCES.map((s) => ({ value: s.id, label: s.label, sub: `${facetDef(s.facet).label} · ${COST_WORD[s.cost]}`, logo: sourceLogo(s.id) })),
+        isDefault: () => !skippedSources().length, reset: () => setMaintOff([]) },
+      // One row for every public source; each switch keeps its disclosure beside it, since it says what that switch sends.
+      { kind: "switches", set: "maintpub", key: "cc-maint-prefs", label: "Public services every check may ask",
+        hint: `${listOf(publicSources().map((s) => s.label))} answer from the names a project's files list. Off, one is asked only when you click Check with it on a project; the list says what each receives.`,
+        more: "On, the same is sent on every check instead of on a click. This machine only: none of it syncs, because it changes what leaves the machine. A source switched off under Sources to read is never asked, whatever its switch here says.",
+        aliases: ["maintenance", "security", "public", "privacy", "every check", "on a click", "vulnerability", "advisory", "lockfile", "cve",
+          "dependencies", "runtime", "end of life", "eol", "outdated", "major", "behind", "latest", "registry", "upgrade",
+          "domain", "registration", "expiry", "registrar", "renewal", "prod"],
+        summary: () => { const n = askedPublic().length, all = publicSources().length; return !n ? "none" : n === all ? `all ${all}` : `${n} of ${all}`; },
+        lines: () => publicSources().map((s) => ({ label: s.label, value: maintPrefs.public.includes(s.id) ? "every check" : "on a click" })),
+        items: () => publicSources().map((s) => ({ value: s.id, label: s.label, sub: disclosure(s) ?? "", on: maintPrefs.public.includes(s.id), logo: sourceLogo(s.id),
+          idle: maintPrefs.off.includes(s.id) ? "Switched off under Sources to read, so it is not asked at all." : undefined })),
+        isDefault: () => !askedPublic().length, reset: () => askedPublic().forEach((s) => setMaintPublic(s.id, false)) },
+      // A trust list like Trusted projects: allowing is a grant, so it has no reset.
+      { kind: "multi", set: "mainthost", key: "cc-maint-prefs", label: "Servers this machine may check",
+        hint: "The [deploy] hosts Check prod may reach from here, over your own ssh. Click one to allow it or take it back.",
+        more: "A project's host is committed, and a teammate's push must not choose where this machine connects, so none is allowed until you say so, here or with Allow on its card. Allowing connects nowhere: Check prod still asks, with one read-only script, and nothing is written under ~/.ssh.",
+        aliases: ["ssh", "host", "server", "deploy", "prod", "production", "allow", "disallow", "vps", "check prod"], since: "0.42.0",
+        summary: () => { const n = maintPrefs.hosts.length; return n ? `${n} allowed` : "none allowed"; },
+        lines: () => hostSegs().map((s) => ({ label: s.label, value: maintPrefs.hosts.includes(s.value) ? "allowed" : "not allowed" })),
+        on: () => maintPrefs.hosts, segs: hostSegs,
+        empty: "No project read here names a [deploy] host. A project's Runs on card sets one, and Allow there lets this machine check it." },
+      // One per kind of service token the manifest names: its label, default host, page and scopes are data.
+      ...tokenKinds().map((t): SetControl => ({
+        kind: "maintTokens", token: t, id: tokenRow(t.id), label: `${t.label} tokens`,
+        hint: "Tokens Maintenance reads errors in production with, only on a click, kept in this machine's keychain.",
+        more: `A token needs the scopes ${t.scopes.join(", ")}. ${tokenSends(t.label)} A host the team's .episko/episko.toml names picks among the tokens saved here and never gets one that is not. Nothing shows a token again once it is saved, and it never syncs.`,
+        aliases: [t.label.toLowerCase(), "error tracker", "errors", "token", "auth token", "api token", "maintenance", "prod", "keychain", "accounts"],
+        summary: () => tokSummary(t.id) })),
+    ],
+  },
+  {
     id: "keys", label: "Keys", glyph: "⌨", group: "work", sub: "Every chord, rebindable",
     controls: () => [
       { kind: "keys", id: "keys", key: "cc-keys", label: "Keyboard shortcuts", hint: "Click a chord and press the one you want.",
@@ -799,11 +924,14 @@ let query = "";                         // the search box, mirrored so a repaint
 const openPanels = new Set<string>();  // folded panels opened by hand; a search hit opens one without touching this
 const openWhy = new Set<string>();
 let spyHold = 0;                        // the spy stands down until then: a rail click is scrolling
+let landed: { row: string; at: number } | null = null; // a door's row, lit through the repaints its listings cause
+const LIT_MS = 3200;                    // styles.css's `set-lit`
 
 export function settingsOpen() { return $("setDlg").classList.contains("show"); }
 export function openSettings() {
-  $("scrim").classList.add("show"); $("setDlg").classList.add("show"); refreshAccess(); renderSettings();
+  $("scrim").classList.add("show"); $("setDlg").classList.add("show"); refreshAccess(); refreshProviderPlugins(); renderSettings();
   void host.listClaudeTokens(); // a token added by hand since shows up without a restart
+  void host.listMaintTokens();
   $("setQ").focus(); // typing filters at once
 }
 // `setTab` is a module `let` and an ESM import of it is read-only, so this is the seam.
@@ -814,13 +942,16 @@ export function openSettings() {
 export function openSettingsOn(tab: string, row?: string) {
   setQuery("");
   setTab = tab;
+  landed = null;
+  // A row whose switches all sit behind its fold lands open: its summary alone changes nothing.
+  if (row && findControl(row)?.kind === "switches") openPanels.add(row);
   openSettings();
   const body = $("setBody");
   const hit = body.querySelector<HTMLElement>(`[data-setrow="${CSS.escape(row ?? tab)}"]`);
   const target = hit ?? body.querySelector<HTMLElement>(`.set-sec[data-sec="${CSS.escape(tab)}"]`);
   if (!target) return;
   scrollBodyTo(target, hit ? 120 : 0);
-  if (hit) { hit.classList.remove("set-lit"); void hit.offsetWidth; hit.classList.add("set-lit"); }
+  if (hit) { hit.classList.remove("set-lit"); void hit.offsetWidth; hit.classList.add("set-lit"); landed = { row: row ?? tab, at: Date.now() }; }
   markTab(tab);
 }
 export function closeSettings() {
@@ -828,6 +959,10 @@ export function closeSettings() {
   stopKeyRec();
   $("setDlg").classList.remove("show");
   dropScrim();
+  landed = null;
+  // A token pasted and never saved is not written back on the next open: the fields are write-only.
+  acctDraft.token = "";
+  for (const d of Object.values(tokDrafts)) d.token = "";
 }
 function setQuery(v: string) {
   query = v;
@@ -899,9 +1034,25 @@ export function renderSettings() {
   }
   const body = $("setBody");
   const sc = body.scrollTop; // preserved across the rebuild; a stepper press must not jump the page
+  // An answer landing mid-typing (a token's Check) hands the field back as it was: focus and caret.
+  const typing = document.activeElement instanceof HTMLInputElement && document.activeElement.id && body.contains(document.activeElement)
+    ? { id: document.activeElement.id, from: document.activeElement.selectionStart, to: document.activeElement.selectionEnd } : null;
   body.innerHTML = html || `<div class="set-none">Nothing matches <b>${esc(query.trim())}</b>.<p>Fewer words, or ${
     SEARCH_FILTERS.map((f) => `<button class="set-chip" data-setq="${f}">${f}</button>`).join(" ")}.</p></div>`;
   body.scrollTop = sc;
+  const field = typing && document.getElementById(typing.id);
+  if (typing && field instanceof HTMLInputElement) {
+    field.focus({ preventScroll: true });
+    try { field.setSelectionRange(typing.from, typing.to); } catch { /* a type with no caret */ }
+  }
+  // A door's row stays lit, mid-animation, through the repaints its own listings cause, and its scroll goes on.
+  const since = landed ? Date.now() - landed.at : Infinity;
+  const lit = landed && since < LIT_MS ? body.querySelector<HTMLElement>(`[data-setrow="${CSS.escape(landed.row)}"]`) : null;
+  if (lit) {
+    lit.style.animationDelay = `-${since}ms`;
+    lit.classList.add("set-lit");
+    if (since < 700) scrollBodyTo(lit, 120);
+  }
   // The rail: a count per section while searching, a dot where something is changed.
   const tabHtml = (t: SetTab) => {
     const n = counts.get(t.id) ?? 0;
@@ -1549,6 +1700,14 @@ function renderSetControl(c: SetControl, hit: SearchHit | null, words: string[])
       always = true;
       break;
     }
+    case "maintTokens": {
+      ctl = `<span class="set-nil">${esc(c.summary!())}</span>`;
+      const mine = (maintTokens ?? []).filter((x) => x.kind === c.token.id);
+      panel = maintTokensHtml({ def: c.token, listed: maintTokens !== null, draft: tokDraftOf(c.token), now: Date.now(), sends: tokenSends(c.token.label),
+        rows: mine.map((x) => ({ host: x.host, check: maintTokenChecks[`${x.kind}@${x.host}`] })) });
+      always = true;
+      break;
+    }
     case "sync":
       ctl = `<span class="set-nil">${esc(c.summary!())}</span>`;
       panel = syncPanelHtml({
@@ -1571,11 +1730,13 @@ function renderSetControl(c: SetControl, hit: SearchHit | null, words: string[])
     case "toggle": {
       const on = c.on();
       const cad = c.cadence;
+      const disabled = c.disabled?.() ?? false;
       ctl = (c.preview ? fold(c.previewLabel ?? "preview") : "")
-        + `<button class="sw${on ? " on" : ""}" data-set="${c.set}" data-val="${on ? "0" : "1"}" role="switch" aria-checked="${on}"></button>`
+        + `<button class="sw${on ? " on" : ""}" data-set="${c.set}" data-val="${on ? "0" : "1"}" role="switch" aria-checked="${on}"${disabled ? " disabled" : ""}></button>`
         // Dimmed rather than disabled while the switch is off: the stored choice is still there.
         + (cad ? `<span class="set-cad${on ? "" : " off"}"><span class="set-cadl">${esc(cad.label)}</span>`
           + `${segInline({ set: cad.set, label: `${c.label} · ${cad.label}` }, cad.segs(), cad.active())}</span>` : "");
+      if (c.note) note = c.note();
       if (c.preview && open) panel = c.preview();
       break;
     }
@@ -1593,9 +1754,17 @@ function renderSetControl(c: SetControl, hit: SearchHit | null, words: string[])
       ctl = fold(c.summary?.() ?? String(on.length));
       panel = `<div class="chips">${segs.map((s) =>
         `<button class="chip-opt ${on.includes(s.value) ? "on" : ""}" data-set="${c.set}" data-val="${escAttr(s.value)}" title="${escAttr(s.sub || s.label)}">`
-        + `${s.glyph ? `<span class="seg-glyph">${setIcon(s.glyph)}</span>` : ""}${esc(s.label)}</button>`).join("")}</div>`;
+        + `${s.logo ? `<span class="chip-logo">${s.logo}</span>` : s.glyph ? `<span class="seg-glyph">${setIcon(s.glyph)}</span>` : ""}${esc(s.label)}</button>`).join("")}</div>`;
       break;
     }
+    case "switches":
+      ctl = fold(c.summary?.() ?? "");
+      panel = `<div class="sndlist set-sws">${c.items().map((it) => `<div class="sndev${it.idle ? " off" : ""}"><div class="sndev-h">`
+        + `${it.logo ? `<span class="sndev-g set-swlogo">${it.logo}</span>` : ""}`
+        + `<div class="sndev-t"><div class="sndev-l">${highlight(it.label, words)}</div><div class="sndev-s">${esc(it.sub)}</div>`
+        + `${it.idle ? `<div class="sndev-s set-swidle">${esc(it.idle)}</div>` : ""}</div>`
+        + `${sw(it.on, `data-set="${c.set}" data-val="${escAttr(it.value)}" aria-label="${escAttr(it.label)}"`)}</div></div>`).join("")}</div>`;
+      break;
     case "seg": {
       const active = c.active();
       const segs = c.segs();
@@ -1688,6 +1857,65 @@ export function refreshAccess() {
   void host.fullDiskAccess().then((ok) => { fdaHeld = ok; renderSettings(); });
 }
 
+interface PluginRowState { installed: boolean | null; busy: boolean; verb: string; err: string | null }
+const pluginStates = new Map<string, PluginRowState>();
+const pluginState = (id: string): PluginRowState => {
+  let st = pluginStates.get(id);
+  if (!st) pluginStates.set(id, st = { installed: null, busy: false, verb: "", err: null });
+  return st;
+};
+
+function refreshProviderPlugins() {
+  for (const p of installedPluginProviders(installedAgents())) {
+    const st = pluginState(p.id);
+    if (st.busy) continue;
+    // A toggle started meanwhile owns the row; this answer predates it.
+    void p.plugin.status()
+      .then((on) => { if (!st.busy) { st.installed = on; st.err = null; } })
+      .catch((e) => { if (!st.busy) st.err = String(e); })
+      .finally(() => { if (settingsOpen()) renderSettings(); });
+  }
+}
+
+function providerPluginControls(): SetControl[] {
+  return installedPluginProviders(installedAgents()).map((p): SetControl => {
+    const st = pluginState(p.id);
+    return {
+      kind: "toggle", id: `plugin:${p.id}`, set: `plugin:${p.id}`,
+      label: p.plugin.label, hint: p.plugin.hint, more: p.plugin.more, aliases: p.plugin.aliases,
+      on: () => st.installed === true,
+      disabled: () => st.busy || (st.installed === null && !st.err),
+      note: () => st.busy ? st.verb : st.err ? st.err : st.installed === null ? "Checking\u2026" : "",
+    };
+  });
+}
+
+function toggleProviderPlugin(id: string, want: boolean) {
+  const adapter = providerAdapter(id);
+  if (!adapter?.plugin) return;
+  const st = pluginState(id);
+  if (st.busy) return;
+  st.busy = true; st.verb = want ? "Installing\u2026" : "Removing\u2026"; st.err = null;
+  renderSettings();
+  const op = want ? adapter.plugin.install() : adapter.plugin.uninstall();
+  void op
+    .then(async () => {
+      st.installed = want;
+      await host.refreshAgents();
+      toast(want
+        ? `${adapter.plugin!.label} installed — new sessions will report tools and files`
+        : `${adapter.plugin!.label} removed`);
+    })
+    .catch((e) => {
+      st.err = String(e);
+      toast(String(e));
+    })
+    .finally(() => {
+      st.busy = false; st.verb = "";
+      if (settingsOpen()) renderSettings();
+    });
+}
+
 function fdaPreview(): string {
   const txt = fdaHeld === null
     ? "Checking\u2026"
@@ -1775,8 +2003,43 @@ function applyAcctSetting(verb: string) {
   }
 }
 
+// Maintenance's tokens: a draft per kind, its token field write-only as the accounts' is.
+const tokDrafts: Record<string, { host: string; token: string }> = {};
+const tokDraftOf = (t: TokenDef) => (tokDrafts[t.id] ??= { host: t.host, token: "" });
+function tokSummary(kind: string): string {
+  const hosts = (maintTokens ?? []).filter((x) => x.kind === kind).map((x) => x.host);
+  return maintTokens === null ? "not listed yet" : hosts.length ? hosts.join(", ") : "none saved";
+}
+// Only ids the manifest still knows: a skipped source it dropped decides nothing.
+const skippedSources = () => SOURCES.filter((s) => maintPrefs.off.includes(s.id));
+const publicSources = () => SOURCES.filter((s) => s.cost === "public");
+const askedPublic = () => publicSources().filter((s) => maintPrefs.public.includes(s.id));
+const listOf = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : xs[0] ?? "");
+// Every host a project read here names, and any allowed one none does now, so a grant can still be taken back.
+function hostSegs(): SetSeg[] {
+  const named = deployHosts();
+  return [...new Set([...named.keys(), ...maintPrefs.hosts])].sort().map((h) => {
+    const by = named.get(h) ?? [];
+    return { value: h, label: h, sub: by.length ? `Named by ${by.map(basename).join(", ")}` : "No project read here names it now" };
+  });
+}
+function applyTokSetting(verb: string) {
+  const [v, kind = "", slot = ""] = verb.split("|");
+  const def = tokenKinds().find((t) => t.id === kind);
+  if (!def) return;
+  if (v === "check") void host.checkMaintToken(kind, slot);
+  else if (v === "remove") void host.removeMaintToken(kind, slot);
+  else if (v === "save") {
+    const d = tokDraftOf(def), token = d.token.replace(/\s+/g, "");
+    if (!d.host.trim() || !token) { toast(d.host.trim() ? "Paste the token first" : "Name the host the token is for"); return; }
+    void host.addMaintToken(kind, d.host.trim(), token).then((ok) => {
+      if (ok) { tokDrafts[kind] = { host: def.host, token: "" }; renderSettings(); }
+    });
+  }
+}
+
 function syncProjects(): ProjectSyncRow[] {
-  const keys = [...new Set([...projOrder, ...FAVORITES.map((f) => f.path)])].filter(Boolean);
+  const keys = [...new Set([...projOrder.filter((e) => !isGroupToken(e)), ...FAVORITES.map((f) => f.path)])].filter(Boolean);
   return keys.map((key) => ({ key, name: basename(key), mode: shareModeOf(key) }));
 }
 
@@ -1812,6 +2075,9 @@ function applySetting(set: string, val: string) {
   else if (set === "copychord") host.setCopyChord(val === "1");
   else if (set === "closeask") host.setCloseAskIdle(val === "1");
   else if (set === "panelow") host.setPaneLow(val === "1");
+  else if (set === "quitkills") host.setQuitKills(val === "1");
+  else if (set === "panekill") host.setPaneKill(paneKillMode(val));
+  else if (set === "closepreview") host.setClosePreview(val === "1");
   else if (set === "sort") host.setSort(val as SortMode);
   else if (set === "channel") host.setUpdateChannel(val as Channel);
   else if (set.startsWith("permmode:")) host.setPermMode(set.slice("permmode:".length), val);
@@ -1843,6 +2109,15 @@ function applySetting(set: string, val: string) {
   else if (set === "md:images") host.setMdPrefs({ ...mdPrefs, images: val === "1" });
   else if (set === "md:remote") host.setMdPrefs({ ...mdPrefs, remote: val === "1" });
   else if (set === "agenttools") host.setAgentTools(val === "1");
+  else if (set === "spawn:on") host.setSpawnPrefs({ ...spawnPrefs, on: val === "1" });
+  else if (set === "spawn:ask") host.setSpawnPrefs({ ...spawnPrefs, ask: val === "1" });
+  else if (set === "spawn:depth") host.setSpawnPrefs({ ...spawnPrefs, depth: +val });
+  else if (set === "maint:on") host.setMaintOn(val === "1");
+  else if (set === "maint:setup") { closeSettings(); host.openMaintSetup(); return; }
+  else if (set === "maintpub") setMaintPublic(val, !maintPrefs.public.includes(val));
+  else if (set === "maintread") setMaintOff(maintPrefs.off.includes(val) ? maintPrefs.off.filter((x) => x !== val) : [...maintPrefs.off, val]);
+  else if (set === "mainthost") setMaintHost(val, !maintPrefs.hosts.includes(val));
+  else if (set.startsWith("plugin:")) { toggleProviderPlugin(set.slice("plugin:".length), val === "1"); return; }
   else if (set === "fetch:on") host.setAutoFetchPrefs({ ...autoFetchPrefs, enabled: val === "1" });
   else if (set === "fetch:every") host.setAutoFetchPrefs({ ...autoFetchPrefs, everyMs: +val });
   else if (set === "perf:vitals") host.setVitalsPrefs({ ...vitalsPrefs, enabled: val === "1" });
@@ -2056,6 +2331,8 @@ $("setBody").addEventListener("click", (e) => {
   if (sy) { applySyncSetting(sy.dataset.setsync!); return; }
   const ac = (e.target as HTMLElement).closest<HTMLElement>("[data-setacct]");
   if (ac) { applyAcctSetting(ac.dataset.setacct!); return; }
+  const tk = (e.target as HTMLElement).closest<HTMLElement>("[data-settok]");
+  if (tk) { applyTokSetting(tk.dataset.settok!); return; }
   const rv = (e.target as HTMLElement).closest<HTMLElement>("[data-setrevive]");
   if (rv) { applyReviveSetting(rv.dataset.setrevive!); return; }
   const sd = (e.target as HTMLElement).closest<HTMLElement>("[data-setsound]");
@@ -2084,6 +2361,9 @@ $("setBody").addEventListener("input", (e) => {
   if (sf) syncDraft[sf.dataset.syncfield as keyof SyncDraft] = sf.value;
   const af = (e.target as HTMLElement).closest<HTMLInputElement>("[data-acctfield]");
   if (af) acctDraft[af.dataset.acctfield as "name" | "token"] = af.value;
+  const tf = (e.target as HTMLElement).closest<HTMLInputElement>("[data-tokfield]");
+  const def = tf && tokenKinds().find((t) => t.id === tf.dataset.tokkind);
+  if (tf && def) tokDraftOf(def)[tf.dataset.tokfield === "host" ? "host" : "token"] = tf.value;
 });
 
 // Delegated on the persistent #setBody: renderSettings() replaces the demo DOM on every press.

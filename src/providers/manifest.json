@@ -23,5 +23,15 @@
       "resume",
       "history"
     ]
+  },
+  "antigravity": {
+    "capabilities": [
+      "session-state",
+      "activity",
+      "context",
+      "usage",
+      "launch-permissions",
+      "resume"
+    ]
   }
 }

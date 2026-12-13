@@ -5,20 +5,21 @@ import { basename, esc, escAttr, relTime, tilde } from "./format";
 import { handoffBusy, rowText } from "./handoff";
 import { handoffRowHtml } from "./handoffview";
 import {
-  apiErrText, fanoutTally, hasSessionState, isAgent, liveCount, liveJobs, orphanAgents, statusKey,
+  apiErrText, fanoutTally, hasSessionState, isAgent, liveCount, liveJobs, orphanAgents, ptyGone, statusKey,
   taskStateText, type ExtSession, type Restorable, type Sess,
 } from "./types";
 import {
   accentFor, activeId, collapsedRuns, extMirrorId, folderDirty, handoffs, pastMirrorId, removingWt,
-  peekPrefs, reviewMirror, shelvedInTree, stageGroup, wtGroup,
+  peekPrefs, reviewMirror, sessions, shelvedInTree, stageGroup, wtGroup,
 } from "./state";
 import {
   checkoutOf, clusterByWorktree, clusterIsLive, dormantBusy, foldRunGroups, placeDormants, placeReviews, reviewCheckout,
-  shellElsewhere, type GroupSummary, type ProjGroup, type RunItem, type WtCluster,
+  shellElsewhere, stageMembers, type GroupSummary, type ProjGroup, type RunItem, type WtCluster,
 } from "./grouping";
 import { openReviewTag, type OpenReview } from "./review";
 import { peekStaysOpen } from "./peek";
 import { glyphIcon, icon } from "./svgicons";
+import { branchLabels, nameList, paneLoad, type PaneLoad } from "./servers";
 import type { GroupDef } from "./projgroups";
 
 // ---------- the header of a user-defined project group ----------
@@ -92,6 +93,20 @@ export function rowGlyph(s: Sess): { glyph: string; cls: string } {
     : { glyph: GLYPH[k], cls: GCLASS[k] };
 }
 
+// Sessions an agent started (start_session): a child names who started it, a parent counts the
+// ones still open, and one in the middle of a chain is both. They sit in their own checkouts'
+// clusters, so this is the only link.
+function spawnTag(s: Sess): string {
+  const by = s.spawnedBy ? sessions.get(s.spawnedBy) : undefined;
+  const kids = [...sessions.values()].filter((x) => x.spawnedBy === s.id);
+  const tips = [
+    s.spawnedBy ? (by ? `Started by ${rowLabel(by)}` : "Started by an agent session that has closed") : "",
+    kids.length ? `Started ${kids.length} session${kids.length === 1 ? "" : "s"}: ${kids.map((k) => rowLabel(k)).join(", ")}` : "",
+  ].filter(Boolean);
+  if (!tips.length) return "";
+  return `<span class="sspawn" title="${esc(tips.join("\n"))}">${icon("bot")}${kids.length || ""}</span>`;
+}
+
 function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
   const k = statusKey(s);
   const label = rowLabel(s, nested);
@@ -111,14 +126,28 @@ function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
     ? `<span class="sdrift" title="${esc(`Writing to ${s.drift.dir}`)}">${icon("route")}${esc(s.drift.branch)}</span>`
     : s.home ? `<span class="sdrift tracked" title="${esc(`Started in ${s.home.workdir}`)}">from ${esc(s.home.branch || basename(s.home.workdir))}</span>` : "";
   const fanHtml = fan ? `<span class="sfan" title="${esc(`${fan.done} of ${fan.total} background agents done`)}">${fan.done}/${fan.total}</span>` : "";
+  const load = sessLoad(s);
+  // Empty on purpose: the figures move every poll and are patched in (./sidebar `applyLoads`),
+  // or the row's markup would change every 4s and defeat #projects' innerHTML guard.
+  const loadHtml = load
+    ? `<span class="sload" data-sload="${s.id}" title="${escAttr(`Running ${nameList(branchLabels(load.work), 3)}. The inspector lists each process.`)}">${icon("cpu")}<b></b></span>`
+    : "";
+  // Inside the row's data-sel: the dispatcher's closest() lands on the tag first, and tiles the group again.
+  const tiles = s.group ? stageMembers(s.group.id).length : 0;
+  const grpHtml = s.group && tiles >= 2
+    ? `<span class="sgrp" data-rungroup="${esc(s.group.id)}" title="${esc(`${s.group.label} · ${tiles} panes: show them side by side`)}">${icon("layoutGrid", "solo")}${tiles}</span>` : "";
   // One cell for every tag: `.srow`'s columns are fixed by CSS (`.o3` adds the fourth).
-  const tags = drift + fanHtml + chipHtml;
+  const tags = drift + fanHtml + grpHtml + spawnTag(s) + loadHtml + chipHtml;
   return `<div class="srow${tags ? " o3" : ""}${s.drift ? " drifted" : ""} ${s.id === activeId ? "active" : ""}" data-sel="${s.id}">
     <span class="sglyph ${gcls}">${glyphIcon(glyph)}</span>
     <span class="sbranch" title="${esc(tip)}">${labelHtml(rowParts(s, nested))}</span>${tags ? `<span class="stags">${tags}</span>` : ""}
     <span class="sctx">${s.kind === "task" ? esc(taskStateText(s)) : s.ctxPct != null ? Math.round(s.ctxPct) + "%" : ""}</span>
     <span class="sclose" data-close="${s.id}" title="Close session">${icon("x", "solo")}</span></div>`;
 }
+/** What a pane runs beyond itself, as of the last servers poll; null while nothing works. */
+export const sessLoad = (s: Sess): PaneLoad | null =>
+  s.procs && !ptyGone(s) ? paneLoad(s.procs.pane, isAgent(s), s.procs.cores) : null;
+
 // One `dependsOn` launch as a block: the header carries the aggregate phase and tiles the
 // members; the ▸ is its own hit target, since "show all" and "show the steps" differ.
 function runGroupRow(it: Extract<RunItem, { kind: "group" }>, chip?: WtCluster): string {

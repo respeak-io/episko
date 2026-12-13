@@ -40,6 +40,7 @@ let host: {
   openProjectFiles: () => void;
   openUsage: () => void;
   openFleet: () => void;
+  openFleetAgent: () => void;
   settingsItems: () => { key: string; label: string; sub: string; run: () => void }[];
 } = {
   setActive: () => {}, resolvePermission: () => {},
@@ -47,7 +48,7 @@ let host: {
   cycleSort: () => {}, toggleInsp: () => {}, toggleRail: () => {},
   requestLaunch: () => {},
   revealActiveFolder: () => {}, openProjectFolder: () => {}, openProjectFiles: () => {},
-  openUsage: () => {}, openFleet: () => {}, settingsItems: () => [],
+  openUsage: () => {}, openFleet: () => {}, openFleetAgent: () => {}, settingsItems: () => [],
 };
 export function setPaletteHost(h: typeof host) { host = h; }
 
@@ -108,6 +109,7 @@ const PAL_CMDS: { key: string; label: string; glyph: string; run: () => void; ac
   { key: "cmd:rail", label: "Toggle the sidebar", glyph: "◧", run: () => host.toggleRail(), act: "sidebar" },
   { key: "cmd:usage", label: "Usage & spend · where the money and tokens went", glyph: "▥", run: () => host.openUsage() },
   { key: "cmd:fleet", label: "All projects · the fleet dashboard", glyph: "▦", run: () => host.openFleet() },
+  { key: "cmd:fleetagent", label: "Fleet agent · a session that sees every project", glyph: "◈", run: () => host.openFleetAgent() },
 ];
 // The chord as it stands now, or nothing if cleared: a hint naming a dead shortcut is worse than none.
 function palShortcut(act?: KeyAction): string[] | undefined {

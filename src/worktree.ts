@@ -4,12 +4,13 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { $, dropScrim, toast } from "./dom";
-import { ask } from "./confirm";
+import { ask, askOpt } from "./confirm";
+import { closePlan, closePreviewOff, planLines, PREVIEW_OPT_OUT_MERGED } from "./closepreview";
 import { dlog } from "./debug";
 import { basename, esc } from "./format";
 import { fileSetHtml } from "./patchview";
 import { glyphIcon, icon } from "./svgicons";
-import { agentCapabilitySummary, CLAUDE_CLI, isAgent, isExited, midFlight, type DiffStat, type GitActionResult, type Phase, type PurgeResult, type Sess, type Stranded, type WorkingSet } from "./types";
+import { agentCapabilitySummary, isAgent, isExited, midFlight, type DiffStat, type GitActionResult, type Phase, type PurgeResult, type Sess, type Stranded, type WorkingSet } from "./types";
 import { extWorking } from "./sidebarview";
 import { checkoutDir } from "./gitwatch";
 import { bPopOpen, closeBranchPop, openBranchPop, openCheckoutPop } from "./bpop";
@@ -18,14 +19,15 @@ import {
   trunkOf, trunkOptions, type BranchInfo, type BranchPick, type WtInfo,
 } from "./branches";
 import {
-  cmpBase, effectiveAgent, engineDef, externals, permissionModeFor, removingWt, sessions,
+  agentDef, allAgents, cmpBase, effectiveAgent, engineDef, externals, permissionModeFor, removingWt, sessions,
   termEngine, worktreesByRepo,
 } from "./state";
+import { openMenu } from "./menu";
 import { providerPermissionMode } from "./providers";
 import { agentLogo } from "./providers/logos";
 import { waitForExit } from "./tasks";
 
-type LaunchOpts = { colorKey?: string; worktree?: string | null; branch?: string; resume?: string };
+type LaunchOpts = { colorKey?: string; worktree?: string | null; branch?: string; resume?: string; agent?: string };
 // Must match panes.ts's signature (it resolves to the session id), so a caller that needs
 // the id can't be handed a hook that quietly drops it.
 let launch: (project: string, workdir: string, opts?: LaunchOpts) => Promise<string | null> = async () => null;
@@ -162,11 +164,66 @@ function wtUpstreamHtml(b: BranchInfo): string {
 // ⏎ still starts a session in both: changing what Enter does between modes is a worse trap.
 type WtMode = "launch" | "manage";
 let wtMode: WtMode = "launch";
+// This dialog's agent, for the session it starts only; null is the project's own (never stored).
+let wtAgentPick: string | null = null;
+/** The agent the dialog will start: this launch's pick, else the project's. */
+const wtAgent = () => (wtAgentPick && agentDef(wtAgentPick)) || effectiveAgent(wtCtx?.repoDir ?? "");
+
+// The engine and mode chips follow the agent, so a pick repaints all three.
+function paintWtChips() {
+  if (!wtCtx) return;
+  const { repoDir } = wtCtx;
+  const manage = wtMode === "manage";
+  const ag = wtAgent();
+  const launchEngine = ag.capabilities.includes("external-terminal") ? termEngine : "embedded";
+  const eng = engineDef(launchEngine);
+  $("wtEng").innerHTML = `${icon(launchEngine === "embedded" ? "squareTerminal" : "appWindow", "solo")}${esc(eng.label)}`;
+  ($("wtEng") as HTMLElement).title = launchEngine === termEngine
+    ? `New sessions open in ${eng.label}`
+    : `${ag.label} sessions currently stay embedded`;
+  ($("wtEng") as HTMLElement).style.display = manage ? "none" : "";
+  // Always there when launching: it is how one session runs another agent than the project's.
+  const agEl = $("wtAgent") as HTMLButtonElement;
+  agEl.hidden = manage;
+  agEl.classList.toggle("on", !!wtAgentPick);
+  agEl.innerHTML = `<span class="agent-logo" aria-hidden="true">${agentLogo(ag.id)}</span>${esc(ag.label)}`
+    + icon("chevronDown", "solo");
+  agEl.title = wtAgentPick
+    ? `${ag.label} for this session only; the project keeps ${effectiveAgent(repoDir).label}`
+    : `${ag.label} runs here (${agentCapabilitySummary(ag)}). Click to start this session with another agent.`;
+  const pm = providerPermissionMode(ag.id, permissionModeFor(ag.id, repoDir));
+  const modeEl = $("wtMode") as HTMLElement;
+  // Terminal-only providers manage permissions in their own TUI.
+  modeEl.hidden = manage || !ag.capabilities.includes("launch-permissions") || !pm || pm.id === "default";
+  modeEl.textContent = pm ? `${pm.glyph} ${pm.label}` : "";
+  modeEl.title = pm ? `${ag.label} starts in ${pm.label} mode: ${pm.sub} (Settings › Launching, or this project's settings)` : "";
+}
+
+function openWtAgentPicker() {
+  if (!wtCtx) return;
+  const own = effectiveAgent(wtCtx.repoDir);
+  const cur = wtAgent();
+  openMenu($("wtAgent"), {
+    title: "Agent for this session", sub: `${wtCtx.project} runs ${own.label}; the project keeps it`,
+    // A logo takes the mark's slot in ./menu, so the sub line is what says which one is chosen.
+    groups: [{ items: allAgents().map((a) => ({
+      id: a.id, logo: agentLogo(a.id), label: a.label,
+      sub: [a.id === cur.id ? "starts this session" : "", a.id === own.id ? "the project's agent" : "",
+        a.id !== cur.id && a.id !== own.id ? agentCapabilitySummary(a) : ""].filter(Boolean).join(" · "),
+    })) }],
+    onPick: (id) => {
+      wtAgentPick = id === own.id ? null : id;
+      paintWtChips();
+      ($("wtQ") as HTMLInputElement).focus();
+    },
+  });
+}
+
 // `armSwitch` opens onto the root's switch card rather than switching: every guard, the
 // picker and the dirty-tree handoff live in that card.
 export async function openWt(project: string, repoDir: string, knownBranch?: string | null, opts: { manage?: boolean; focusDir?: string; armSwitch?: boolean } = {}) {
   wtCtx = { project, repoDir };
-  wtSel = 0; wtArmed = ""; wtBusy = false; wtBase = ""; wtSwitchTo = ""; wtFetchedAt = 0;
+  wtSel = 0; wtArmed = ""; wtBusy = false; wtBase = ""; wtSwitchTo = ""; wtFetchedAt = 0; wtAgentPick = null;
   wtRepoBranch = knownBranch || "";   // seeded by requestLaunch, which already asked
   const last = wtLast.get(repoDir);
   wtWts = last?.wts ?? []; wtBranches = last?.branches ?? []; wtRemotes = last?.remotes ?? [];
@@ -183,27 +240,7 @@ export async function openWt(project: string, repoDir: string, knownBranch?: str
   $("wtList").setAttribute("aria-label", manage ? "Checkouts" : "Session destinations");
   $("wtProj").textContent = project;
   $("wtPath").textContent = repoDir;
-  const ag = effectiveAgent(repoDir);
-  const launchEngine = ag.capabilities.includes("external-terminal") ? termEngine : "embedded";
-  const eng = engineDef(launchEngine);
-  $("wtEng").innerHTML = `${icon(launchEngine === "embedded" ? "squareTerminal" : "appWindow", "solo")}${esc(eng.label)}`;
-  ($("wtEng") as HTMLElement).title = launchEngine === termEngine
-    ? `New sessions open in ${eng.label}`
-    : `${ag.label} sessions currently stay embedded`;
-  ($("wtEng") as HTMLElement).style.display = manage ? "none" : "";
-  // The agent chip and the mode chip show only when they differ from the default (Claude,
-  // ask-me), so a chip means "something is different here". Both hidden in manage mode.
-  const agEl = $("wtAgent") as HTMLElement;
-  agEl.hidden = manage || ag.id === CLAUDE_CLI.id;
-  agEl.innerHTML = `<span class="agent-logo" aria-hidden="true">${agentLogo(ag.id)}</span>${esc(ag.label)}`;
-  agEl.title = `${ag.label} runs here — ${agentCapabilitySummary(ag)}. Change it on the `
-    + `project's own menu, or in Settings › Launching.`;
-  const pm = providerPermissionMode(ag.id, permissionModeFor(ag.id, repoDir));
-  const modeEl = $("wtMode") as HTMLElement;
-  // Terminal-only providers manage permissions in their own TUI.
-  modeEl.hidden = manage || !ag.capabilities.includes("launch-permissions") || !pm || pm.id === "default";
-  modeEl.textContent = pm ? `${pm.glyph} ${pm.label}` : "";
-  modeEl.title = pm ? `${ag.label} starts in ${pm.label} mode: ${pm.sub} (Settings › Launching, or this project's settings)` : "";
+  paintWtChips();
   $("scrim").classList.add("show"); $("wtDlg").classList.add("show");
   setTimeout(() => q.focus(), 30);
   clearInterval(wtAgeT); wtAgeT = window.setInterval(wtTickAge, 1000);
@@ -900,13 +937,14 @@ export function closeWt() {
 function wtRun(d: Dest | undefined) {
   if (!d || !wtCtx || wtBusy) return;
   const { project, repoDir } = wtCtx;
-  if (d.kind === "repo") { closeWt(); launch(project, repoDir, { colorKey: repoDir, branch: wtRepoBranch }); return; }
+  const agent = wtAgentPick ?? undefined;   // read before closeWt
+  if (d.kind === "repo") { closeWt(); launch(project, repoDir, { colorKey: repoDir, branch: wtRepoBranch, agent }); return; }
   if (d.kind === "wt") {
     const w = d.wt!;
     if (!w.exists) { toast(`${basename(w.path)} is gone, remove it instead`); return; }
     closeWt();
     // Always a NEW session: a second agent on one branch is normal. The session chips jump to a running one.
-    launch(project, w.path, { colorKey: repoDir, worktree: wtLabelOf(w), branch: d.branch });
+    launch(project, w.path, { colorKey: repoDir, worktree: wtLabelOf(w), branch: d.branch, agent });
     return;
   }
   if (d.clash) { toast(`${basename(d.clash.path)}/ already exists`); return; }
@@ -917,11 +955,12 @@ function wtRun(d: Dest | undefined) {
 async function wtCreate(branch: string, base = "") {
   if (!wtCtx || wtBusy) return;
   const { project, repoDir } = wtCtx;
+  const agent = wtAgentPick ?? undefined;
   wtBusy = true;
   try {
     const path = await invoke<string>("create_worktree", { repoDir, branch, base: base || null });
     closeWt();
-    launch(project, path, { colorKey: repoDir, worktree: branch, branch });
+    launch(project, path, { colorKey: repoDir, worktree: branch, branch, agent });
     toast(`Worktree ${branch} created`);
   } catch (e) {
     dlog("error", `worktree create failed (${branch}): ${e}`);
@@ -935,19 +974,14 @@ async function wtCreate(branch: string, base = "") {
 const KILL_WAIT_MS = 5000;
 
 // Close every session in a checkout and wait for the processes to be gone. Order matters:
-// each waiter is registered BEFORE its kill (a fast exit would resolve into nothing), and
-// `closeSession` comes last because it settles pending waiters itself. Ended panes are
-// skipped: no `pty-exit` is coming for them.
-async function closeSessionsIn(list: Sess[]) {
-  const running = list.filter((s) => s.phase !== "ended");
-  const dead = running.map((s) => {
-    const w = waitForExit(s.id);
-    void invoke("kill_session", { sessionId: s.id }).catch(() => {});
-    return w;
-  });
-  if (dead.length) {
-    await Promise.race([Promise.all(dead), new Promise((r) => setTimeout(r, KILL_WAIT_MS))]);
-  }
+// each waiter is registered BEFORE the end (a fast exit would resolve into nothing), and
+// `closeSession` comes last because it settles pending waiters itself. An ended pane gets no
+// `pty-exit`, but is still ended: what it left running in `folder` would hold the folder.
+async function closeSessionsIn(list: Sess[], folder: string) {
+  const dead = list.filter((s) => s.phase !== "ended").map((s) => waitForExit(s.id));
+  const ended = invoke("end_panes_in", { sessionIds: list.map((s) => s.id), folder })
+    .catch((e) => dlog("warn", `end panes in ${folder}: ${e}`));
+  await Promise.race([Promise.all([...dead, ended]), new Promise((r) => setTimeout(r, KILL_WAIT_MS))]);
   for (const s of list) closeSession(s.id);
 }
 
@@ -1021,14 +1055,14 @@ export function removeWorktreeSession(s: Sess) {
 }
 // Remove the checkout at `path`: guard uncommitted work, close the sessions in it, remove
 // the worktree, safe-delete its branch. Keyed by path because the ⑃ cluster menu may hold
-// no session at all. The backend can't see an external session, so that case is refused:
-// `git worktree remove` would pull the folder from under an agent in someone else's terminal.
-export async function removeWorktreeAt(project: string, repoDir: string, path: string, branch: string) {
+// no session at all. An external session there is refused: git would pull its folder away.
+// `asked`: the cleanup sheet already asked, so a refusal is returned, never handed to a terminal.
+export async function removeWorktreeAt(project: string, repoDir: string, path: string, branch: string, asked = false): Promise<{ ok: boolean; note: string }> {
   const label = branch || basename(path);
   const at = wtNorm(path);
   if (externals.some((e) => wtNorm(e.cwd) === at)) {
     toast(`${label}: a session outside Episko is running there. Close it first`);
-    return;
+    return { ok: false, note: "a session outside Episko is running there" };
   }
   const live = wtSessionsIn(path);
   // Is the folder even there? A checkout removed outside Episko keeps its `.git/worktrees`
@@ -1038,22 +1072,29 @@ export async function removeWorktreeAt(project: string, repoDir: string, path: s
   const known = (worktreesByRepo.get(repoDir) ?? []).find((w) => wtNorm(w.path) === at);
   const gone = known ? !known.exists : false;
   if (gone) {
-    if (!await ask(`Prune ${basename(path)}/?\n\nThe folder is already gone, so this only clears git's record of it. Nothing is lost.`,
-      { title: "Prune worktree", kind: "info", okLabel: "Prune", cancelLabel: "Cancel" })) return;
+    if (!asked && !await ask(`Prune ${basename(path)}/?\n\nThe folder is already gone, so this only clears git's record of it. Nothing is lost.`,
+      { title: "Prune worktree", kind: "info", okLabel: "Prune", cancelLabel: "Cancel" })) return { ok: false, note: "cancelled" };
   } else {
     // Never close a session with a dirty tree; hand over a shell instead. A null diffstat
     // (non-repo) is "clean enough to try": the backend still refuses, without forcing, if wrong.
     const ds = await invoke<DiffStat | null>("git_diffstat", { workdir: path }).catch(() => null);
     if (ds && ds.dirty > 0) {
       toast(`${label}: uncommitted changes; commit or discard first`);
-      await handToTerminal(project, path, "git status", { colorKey: repoDir, worktree: branch, branch });
-      return;
+      if (!asked) await handToTerminal(project, path, "git status", { colorKey: repoDir, worktree: branch, branch });
+      return { ok: false, note: `${ds.dirty} uncommitted file${ds.dirty === 1 ? "" : "s"}` };
     }
     const closes = live.length === 0 ? "Nothing is running in it"
       : live.length === 1 ? "Its session closes"
       : `Its ${live.length} sessions close`;
-    if (!await ask(`Remove the worktree at ${basename(path)}/?\n\n${closes}, the folder goes, and its branch is deleted only if it's fully merged.`,
-      { title: "Remove worktree", kind: "warning", okLabel: "Remove", cancelLabel: "Cancel" })) return;
+    if (!asked) {
+      // What closing its sessions ends beyond them joins this question rather than adding one.
+      const plan = await closePlan(live.map((s) => s.id), path);
+      const list = plan ? `\n\n${planLines(plan, live.length === 1 ? "Closing it also ends" : "Closing them also ends")}` : "";
+      const a = await askOpt(`Remove the worktree at ${basename(path)}/?\n\n${closes}, the folder goes, and its branch is deleted only if it's fully merged.${list}`,
+        { title: "Remove worktree", kind: "warning", okLabel: "Remove", cancelLabel: "Cancel", optOut: plan ? PREVIEW_OPT_OUT_MERGED : undefined });
+      if (!a.ok) return { ok: false, note: "cancelled" };
+      if (a.optOut) closePreviewOff();
+    }
   }
   // Marked BEFORE the sessions close: the rail is drawn from them, so without this the row
   // (and sometimes its whole project) leaves the moment you confirm, seconds before git has
@@ -1062,12 +1103,14 @@ export async function removeWorktreeAt(project: string, repoDir: string, path: s
   renderAll();
   // Wait for the processes to be reaped: git deletes the directory before it unregisters the
   // worktree, and Windows won't delete a directory a live process sits in.
-  await closeSessionsIn(live);
+  await closeSessionsIn(live, path);
+  let out = { ok: false, note: "" };
   try {
     const r = await invoke<GitActionResult>("remove_worktree", { repoDir, path, branch, deleteBranch: true });
     dlog(r.ok ? "info" : "warn", `worktree remove · ${label} · ${r.summary}`);
+    out = { ok: r.ok, note: r.summary };
     // The handoff runs from the repo root: git refuses to remove the tree you're standing in.
-    if (!r.ok && r.suggest) { toast(`${r.summary} → opening a terminal`); await handToTerminal(project, repoDir, r.suggest, { colorKey: repoDir }); }
+    if (!r.ok && r.suggest && !asked) { toast(`${r.summary} → opening a terminal`); await handToTerminal(project, repoDir, r.suggest, { colorKey: repoDir }); }
     else toast(r.summary);
     // The cluster header is drawn from the ⑃ roster, which only a re-read drops. Unconditional:
     // a stranded removal is `ok: true` and has already changed the roster.
@@ -1076,14 +1119,17 @@ export async function removeWorktreeAt(project: string, repoDir: string, path: s
   } catch (e) {
     dlog("error", `worktree remove failed: ${e}`);
     toast("worktree: " + e);
+    out = { ok: false, note: String(e) };
   } finally {
     removingWt.delete(at);
   }
   renderAll();
+  return out;
 }
 
 // ---------- the dialog's own event wiring ----------
 // Rows are indexed into wtRows; the data-wt* attributes are handled here, never in main.ts's dispatcher.
+$("wtAgent").addEventListener("click", openWtAgentPicker);
 $("wtRefresh").addEventListener("click", () => { void wtReadLocal(true).then(() => wtMaybeFetch(true)); });
 // Coming back to the window is when the list is most likely stale. Skipped while the chooser
 // is open: a re-render would swap the element its popover is anchored to.
@@ -1138,7 +1184,7 @@ $("wtDlg").addEventListener("click", (e) => {
       case "doswitch": void wtDoSwitch(); break;
       case "openclash": {
         const c = wtRows[wtSel]?.clash;
-        if (c && wtCtx) { const { project, repoDir } = wtCtx; closeWt(); launch(project, c.path, { colorKey: repoDir, worktree: wtLabelOf(c), branch: c.branch }); }
+        if (c && wtCtx) { const { project, repoDir } = wtCtx; const agent = wtAgentPick ?? undefined; closeWt(); launch(project, c.path, { colorKey: repoDir, worktree: wtLabelOf(c), branch: c.branch, agent }); }
         break;
       }
     }

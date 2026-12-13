@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
-  canShelve, CLAUDE_CLI, isExited, midFlight, midWork, ORPHAN_DEAD_MS, paneDir, pickAgent, resumeAgent, type Agent,
+  canShelve, CLAUDE_CLI, isExited, midFlight, ptyGone, midWork, ORPHAN_DEAD_MS, paneDir, pickAgent, resumeAgent, type Agent,
   type AgentCli, type ExtSession, type Restorable, type Sess, type WtHead,
 } from "../src/types";
 import { store } from "./localstorage"; // must precede the subject imports
@@ -15,7 +15,8 @@ import { ATTN_DEFAULTS } from "../src/attn";
 import {
   adoptIdentity,
   allProjects, attnPending, checkoutOf, clusterByWorktree, clusterIsLive, dashHeads, dormantBusy,
-  foldRunGroups, holdOrder, inStageGroup, railRanks, splitAnchorFor, splitShells, stageKeyOf,
+  checkoutBusy, foldRunGroups, groupFocus, groupKey, holdOrder, inStageGroup, memberTakesStage, paneCapName, railRanks, splitAnchorFor, splitShells,
+  stageKeyOf, stageMembers,
   groupedProjects, groupPhase, groupSummary, needsYou, needsYouSessions,
   nextAfterClose, nextInGroup, orderedSessions, orphanAdoptions, placeDormants, placeReviews, projectList,
   groupReviews, reactorLabel, reactorState, reviewCheckout, shellElsewhere, splitByWorktree, syncAttn, urgencyRank,
@@ -810,8 +811,8 @@ describe("the rail holds still under the pointer", () => {
 
 describe("groupedProjects — the user's named groups folded over that list", () => {
   // A slot flattened for assertions: a project by its path, a group as "Name[member, member]".
-  const shape = (l: SidebarSlot[]) =>
-    l.map((s) => (s.kind === "project" ? s.project.path : `${s.group.name}[${s.projects.map((p) => p.path).join(", ")}]`));
+  const shape = (l: SidebarSlot[]): string[] =>
+    l.map((s) => (s.kind === "project" ? s.project.path : `${s.group.name}[${shape(s.slots).join(", ")}]`));
   const threeFavs = () => setFavorites([{ name: "a", path: "/w/a" }, { name: "b", path: "/w/b" }, { name: "c", path: "/w/c" }]);
 
   it("passes everything through untouched when there are no groups", () => {
@@ -821,7 +822,7 @@ describe("groupedProjects — the user's named groups folded over that list", ()
 
   it("collects a group's members and leaves the rest at the top level", () => {
     threeFavs();
-    setProjGroups({ groups: [{ id: "g1", name: "Work", collapsed: false }], of: { "/w/a": "g1", "/w/c": "g1" } });
+    setProjGroups({ groups: [{ id: "g1", name: "Work", collapsed: false, parent: null }], of: { "/w/a": "g1", "/w/c": "g1" } });
     expect(shape(groupedProjects())).toEqual(["Work[/w/a, /w/c]", "/w/b"]);
   });
 
@@ -829,7 +830,7 @@ describe("groupedProjects — the user's named groups folded over that list", ()
     // The position is derived from the first member, which is why there is no group order to persist.
     threeFavs();
     setProjOrder(["/w/b", "/w/c", "/w/a"]);
-    setProjGroups({ groups: [{ id: "g1", name: "Work", collapsed: false }], of: { "/w/a": "g1", "/w/c": "g1" } });
+    setProjGroups({ groups: [{ id: "g1", name: "Work", collapsed: false, parent: null }], of: { "/w/a": "g1", "/w/c": "g1" } });
     expect(shape(groupedProjects())).toEqual(["/w/b", "Work[/w/c, /w/a]"]);
   });
 
@@ -839,21 +840,21 @@ describe("groupedProjects — the user's named groups folded over that list", ()
       sess({ id: "quiet", project: "b", colorKey: "/w/b", phase: "idle" }),
       sess({ id: "blocked", project: "a", colorKey: "/w/a", attention: "Bash" }),
     );
-    setProjGroups({ groups: [{ id: "g1", name: "Work", collapsed: false }], of: { "/w/a": "g1" } });
+    setProjGroups({ groups: [{ id: "g1", name: "Work", collapsed: false, parent: null }], of: { "/w/a": "g1" } });
     expect(shape(groupedProjects())).toEqual(["Work[/w/a]", "/w/b"]);
   });
 
   it("keeps an emptied group, at the end — it has no member to be ranked by", () => {
     // Dropping it would read as a deleted heading, and it is the only drop target that could refill it.
     threeFavs();
-    setProjGroups({ groups: [{ id: "g1", name: "Work", collapsed: false }], of: {} });
+    setProjGroups({ groups: [{ id: "g1", name: "Work", collapsed: false, parent: null }], of: {} });
     expect(shape(groupedProjects())).toEqual(["/w/a", "/w/b", "/w/c", "Work[]"]);
   });
 
   it("ignores a membership pointing at a group that is gone", () => {
     // clampGroups repairs this on load; the render side must still not lose a project to it.
     threeFavs();
-    setProjGroups({ groups: [{ id: "g1", name: "Work", collapsed: false }], of: { "/w/a": "ghost" } });
+    setProjGroups({ groups: [{ id: "g1", name: "Work", collapsed: false, parent: null }], of: { "/w/a": "ghost" } });
     expect(shape(groupedProjects())).toEqual(["/w/a", "/w/b", "/w/c", "Work[]"]);
   });
 
@@ -862,8 +863,77 @@ describe("groupedProjects — the user's named groups folded over that list", ()
     // must answer with the repo or a grouped one scatters the moment a second worktree opens.
     setWtGroup("toplevel");
     open(sess({ id: "a", workdir: "/w/epi", branch: "main" }), sess({ id: "b", workdir: "/w/wt", branch: "feature" }));
-    setProjGroups({ groups: [{ id: "g1", name: "Work", collapsed: false }], of: { "/w/epi": "g1" } });
+    setProjGroups({ groups: [{ id: "g1", name: "Work", collapsed: false, parent: null }], of: { "/w/epi": "g1" } });
     expect(shape(groupedProjects())).toEqual(["Work[/w/epi, /w/wt]"]);
+  });
+
+  it("draws a group inside its parent, placed by its own first member", () => {
+    threeFavs();
+    setProjOrder(["/w/b", "/w/c", "/w/a"]);
+    setProjGroups({
+      groups: [{ id: "g1", name: "Work", collapsed: false, parent: null }, { id: "g2", name: "Client", collapsed: false, parent: "g1" }],
+      of: { "/w/c": "g2", "/w/a": "g1" },
+    });
+    expect(shape(groupedProjects())).toEqual(["/w/b", "Work[Client[/w/c], /w/a]"]);
+  });
+  it("lists a group's projects in the order drawn, subgroups included, for the summary and ⌘1–9", () => {
+    threeFavs();
+    setProjGroups({
+      groups: [{ id: "g1", name: "Work", collapsed: false, parent: null }, { id: "g2", name: "Client", collapsed: false, parent: "g1" }],
+      of: { "/w/a": "g2", "/w/b": "g1", "/w/c": "g2" },
+    });
+    const [slot] = groupedProjects();
+    expect(slot.kind === "group" && slot.projects.map((p) => p.path)).toEqual(["/w/a", "/w/c", "/w/b"]);
+  });
+  it("keeps an empty subgroup, last inside its parent, and opens an empty parent for it", () => {
+    threeFavs();
+    setProjGroups({
+      groups: [{ id: "g1", name: "Work", collapsed: false, parent: null }, { id: "g2", name: "Sub", collapsed: false, parent: "g1" },
+        { id: "g3", name: "Bare", collapsed: false, parent: null }, { id: "g4", name: "Inner", collapsed: false, parent: "g3" }],
+      of: { "/w/a": "g1" },
+    });
+    expect(shape(groupedProjects())).toEqual(["Work[/w/a, Sub[]]", "/w/b", "/w/c", "Bare[Inner[]]"]);
+  });
+});
+
+describe("groupedProjects — a group placed by hand", () => {
+  const shape = (l: SidebarSlot[]): string[] =>
+    l.map((s) => (s.kind === "project" ? s.project.path : `${s.group.name}[${shape(s.slots).join(", ")}]`));
+  const work = { id: "g1", name: "Work", collapsed: false, parent: null };
+  beforeEach(() => setFavorites([{ name: "a", path: "/w/a" }, { name: "b", path: "/w/b" }, { name: "c", path: "/w/c" }]));
+
+  it("puts a group at its own place in the manual order, above a project ranked before its members", () => {
+    setProjOrder(["group:g1", "/w/a", "/w/b", "/w/c"]);
+    setProjGroups({ groups: [work], of: { "/w/c": "g1" } });
+    expect(shape(groupedProjects())).toEqual(["Work[/w/c]", "/w/a", "/w/b"]);
+  });
+  it("keeps an EMPTY group where it was dropped, instead of at the end", () => {
+    setProjOrder(["/w/a", "group:g1", "/w/b", "/w/c"]);
+    setProjGroups({ groups: [work], of: {} });
+    expect(shape(groupedProjects())).toEqual(["/w/a", "Work[]", "/w/b", "/w/c"]);
+  });
+  it("orders a subgroup among its parent's own members", () => {
+    setProjOrder(["group:g1", "/w/a", "group:g2", "/w/b", "/w/c"]);
+    setProjGroups({ groups: [work, { id: "g2", name: "Sub", collapsed: false, parent: "g1" }], of: { "/w/a": "g1", "/w/b": "g2", "/w/c": "g1" } });
+    expect(shape(groupedProjects())).toEqual(["Work[/w/a, Sub[/w/b], /w/c]"]);
+    // ⌘1–9 and the summary walk the drawn order.
+    const [slot] = groupedProjects();
+    expect(slot.kind === "group" && slot.projects.map((p) => p.path)).toEqual(["/w/a", "/w/b", "/w/c"]);
+  });
+  it("lets an unplaced group fall back to its first member, so an older store reads the same", () => {
+    setProjOrder(["/w/b", "group:gone", "/w/c", "/w/a"]);
+    setProjGroups({ groups: [work], of: { "/w/a": "g1", "/w/c": "g1" } });
+    expect(shape(groupedProjects())).toEqual(["/w/b", "Work[/w/c, /w/a]"]);
+  });
+  it("ignores the hand placement in the attention sort, where a group rises with a member that needs you", () => {
+    setSortMode("attention");
+    setProjOrder(["/w/b", "group:g1"]);
+    open(
+      sess({ id: "quiet", project: "b", colorKey: "/w/b", phase: "idle" }),
+      sess({ id: "blocked", project: "a", colorKey: "/w/a", attention: "Bash" }),
+    );
+    setProjGroups({ groups: [work], of: { "/w/a": "g1" } });
+    expect(shape(groupedProjects())[0]).toBe("Work[/w/a]");
   });
 });
 
@@ -957,12 +1027,12 @@ describe("orderedSessions — the sidebar read as one flat list", () => {
       sess({ id: "c", project: "c", colorKey: "/w/c" }),
     );
     expect(ids(orderedSessions())).toEqual(["a", "b", "c"]);
-    setProjGroups({ groups: [{ id: "g1", name: "W", collapsed: false }], of: { "/w/a": "g1", "/w/c": "g1" } });
+    setProjGroups({ groups: [{ id: "g1", name: "W", collapsed: false, parent: null }], of: { "/w/a": "g1", "/w/c": "g1" } });
     expect(ids(orderedSessions())).toEqual(["a", "c", "b"]);
   });
   it("keeps a collapsed group's sessions reachable — they are still running", () => {
     open(sess({ id: "a", project: "a", colorKey: "/w/a" }), sess({ id: "b", project: "b", colorKey: "/w/b" }));
-    setProjGroups({ groups: [{ id: "g1", name: "W", collapsed: true }], of: { "/w/a": "g1" } });
+    setProjGroups({ groups: [{ id: "g1", name: "W", collapsed: true, parent: null }], of: { "/w/a": "g1" } });
     expect(ids(orderedSessions())).toEqual(["a", "b"]);
   });
 });
@@ -1482,6 +1552,18 @@ describe("isExited — the process behind the pane is gone", () => {
   });
 });
 
+describe("ptyGone — the pane's process exited, not just its conversation", () => {
+  it("ignores the ended phase SessionEnd sets on /clear and /compact", () => {
+    expect(ptyGone(sess({ phase: "ended" }))).toBe(false);
+    expect(ptyGone(sess({ phase: "ended", ptyExited: true }))).toBe(true);
+    expect(ptyGone(sess({ kind: "shell", phase: "idle", ptyExited: true }))).toBe(true);
+  });
+  it("reads a task's exit code", () => {
+    expect(ptyGone(taskSess("t"))).toBe(false);
+    expect(ptyGone(taskSess("t", { phase: "done" }, { exitCode: 0 }))).toBe(true);
+  });
+});
+
 describe("midFlight — work in flight, the question a branch switch asks", () => {
   it("counts a claude pane only while its turn is actually moving", () => {
     expect(midFlight(sess({ phase: "working" }))).toBe(true);
@@ -1750,5 +1832,114 @@ describe("resumeAgent — durable provider identity", () => {
 
   it("refuses an unknown provider instead of silently resuming it as Claude", () => {
     expect(resumeAgent("future-agent", [codex])).toBeUndefined();
+  });
+});
+
+describe("an agent group: a maintenance session's panes on one stage", () => {
+  const member = (id: string, n: number, o: Partial<Sess> = {}) =>
+    sess({ id, project: `p${n}`, group: { id: "g1", label: "Maintenance", what: `line ${n}`, n }, ...o });
+
+  it("is a stage group keyed by its id, and a shell split beside a member is not in it", () => {
+    const m = member("a", 0);
+    const shell = sess({ id: "sh", kind: "shell", splitOf: "a" });
+    expect(groupKey(m)).toBe("g1");
+    expect(stageKeyOf(m)).toBe("g1");
+    expect(inStageGroup(m, "g1")).toBe(true);
+    expect(groupKey(shell)).toBeUndefined();
+    expect(stageKeyOf(shell)).toBe("a");
+    expect(inStageGroup(shell, "g1")).toBe(false);
+    expect(inStageGroup(shell, "a")).toBe(true);
+  });
+
+  it("is never folded in the sidebar: its members sit under their own projects", () => {
+    const items = foldRunGroups([member("a", 0), member("b", 1)]);
+    expect(items.map((i) => i.kind)).toEqual(["one", "one"]);
+  });
+
+  it("orders a session's tiles as ticked, a chain's by when each started", () => {
+    const list = [member("c", 2), member("a", 0), member("b", 1), sess({ id: "x" })];
+    expect(stageMembers("g1", list).map((s) => s.id)).toEqual(["a", "b", "c"]);
+    const chain = [taskSess("late", {}, { groupId: "r", startedAt: 20 }), taskSess("early", {}, { groupId: "r", startedAt: 10 }), taskSess("lone", {}, { startedAt: 5 })];
+    expect(stageMembers("r", chain).map((s) => s.id)).toEqual(["early", "late"]);
+    expect(stageMembers("nobody", chain)).toEqual([]);
+  });
+
+  describe("groupFocus", () => {
+    it("takes a chain to its failure, else its newest step", () => {
+      const a = taskSess("a", {}, { groupId: "r", startedAt: 10 }), b = taskSess("b", {}, { groupId: "r", startedAt: 20 });
+      expect(groupFocus([a, b], null)?.id).toBe("b");
+      expect(groupFocus([a, b], "a")?.id, "a chain ignores the active tile").toBe("b");
+      expect(groupFocus([{ ...a, phase: "error" }, b], null)?.id).toBe("a");
+    });
+
+    it("keeps a session on the tile being read, so a late member never takes the keyboard", () => {
+      const list = [member("a", 0), member("b", 1), member("c", 2, { phase: "error" })];
+      expect(groupFocus(list, "b")?.id).toBe("b");
+      expect(groupFocus(list, "elsewhere")?.id).toBe("a");
+      expect(groupFocus(list, null)?.id).toBe("a");
+    });
+
+    it("has nothing to focus in an empty group", () => {
+      expect(groupFocus([], "a")).toBeNull();
+    });
+  });
+
+  describe("memberTakesStage", () => {
+    it("gives the first member the stage, wherever you are", () => {
+      expect(memberTakesStage(true, "g1", null, null)).toBe(true);
+      expect(memberTakesStage(true, "g1", null, "other")).toBe(true);
+    });
+    it("re-tiles for a later member while a session holds the stage on this group", () => {
+      expect(memberTakesStage(false, "g1", "g1", "a")).toBe(true);
+    });
+    it("never pulls you back to the mosaic from a mirror, which leaves stageGroup set", () => {
+      expect(memberTakesStage(false, "g1", "g1", null)).toBe(false);
+    });
+    it("leaves you on another pane or another group", () => {
+      expect(memberTakesStage(false, "g1", null, "other")).toBe(false);
+      expect(memberTakesStage(false, "g1", "g2", "other")).toBe(false);
+    });
+  });
+
+  describe("paneCapName", () => {
+    it("names a task by its label", () => {
+      expect(paneCapName(taskSess("build"))).toBe("build");
+    });
+    it("names a member by its project and what it is on, until a first prompt gives its title something to say", () => {
+      const asked = [{ id: "p", text: "go", at: 1 }];
+      expect(paneCapName(member("a", 3))).toBe("p3 · line 3");
+      expect(paneCapName(member("a", 3, { title: "Claude Code" })), "the idle REPL's own title").toBe("p3 · line 3");
+      expect(paneCapName(member("a", 3, { title: "Fix the e2e run", prompts: asked }))).toBe("p3 · Fix the e2e run");
+      expect(paneCapName(member("a", 3, { title: "", prompts: asked }))).toBe("p3 · line 3");
+    });
+    it("leaves everything else as it was", () => {
+      expect(paneCapName(sess({ title: "Claude Code" }))).toBe("Claude Code");
+      expect(paneCapName(sess({ title: "", kind: "shell" }))).toBe("shell");
+      expect(paneCapName(sess({ title: "", kind: "agent", provider: "codex" }))).toBe("codex");
+      expect(paneCapName(sess({ title: "", kind: "agent", provider: null }))).toBe("pane");
+    });
+  });
+
+  describe("checkoutBusy", () => {
+    const heads: WtHead[] = [
+      { path: "/w/epi", branch: "main", is_main: true, exists: true },
+      { path: "/wt/maint-ci", branch: "maint/ci", is_main: false, exists: true },
+    ];
+    it("answers for a live agent in that checkout, a subfolder of it included", () => {
+      expect(checkoutBusy("/wt/maint-ci", heads, [sess({ workdir: "/wt/maint-ci", phase: "working" })], [])).toBe(true);
+      expect(checkoutBusy("/wt/maint-ci", heads, [sess({ workdir: "/wt/maint-ci/src", phase: "idle" })], [])).toBe(true);
+    });
+    it("does not count another checkout, an exited agent, or a shell", () => {
+      expect(checkoutBusy("/wt/maint-ci", heads, [sess({ workdir: "/w/epi" })], [])).toBe(false);
+      expect(checkoutBusy("/wt/maint-ci", heads, [sess({ workdir: "/wt/maint-ci", phase: "ended" })], [])).toBe(false);
+      expect(checkoutBusy("/wt/maint-ci", heads, [sess({ workdir: "/wt/maint-ci", kind: "shell" })], [])).toBe(false);
+      expect(checkoutBusy("/wt/maint-ci", heads, [], [])).toBe(false);
+    });
+    it("counts an agent running outside Episko", () => {
+      expect(checkoutBusy("/wt/maint-ci", heads, [], [ext({ cwd: "/wt/maint-ci" })])).toBe(true);
+    });
+    it("still knows a checkout by its exact path when the roster has not caught up", () => {
+      expect(checkoutBusy("/wt/maint-ci", [], [sess({ workdir: "/wt/maint-ci" })], [])).toBe(true);
+    });
   });
 });

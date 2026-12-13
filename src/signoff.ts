@@ -4,6 +4,7 @@
 
 import { $, toast } from "./dom";
 import { esc } from "./format";
+import { confirmEnds } from "./closepreview";
 import { dlog } from "./debug";
 import { sessions } from "./state";
 import { canShelve, midWork, phaseText, taskStateText, type Sess } from "./types";
@@ -128,11 +129,16 @@ export function closeSignoffPop() { $("soPop").classList.remove("show"); }
 
 // Shelve first, then close: closing re-enters `setActive`, and an interleaved pass would
 // hand the stage to a shell about to be closed. Ids are snapshotted: both loops mutate the map.
-function runSignoff() {
+async function runSignoff() {
   const p = plan();
-  const shelveIds = toShelve(p).map((s) => s.id);
-  const closeIds = toClose(p).map((s) => s.id);
+  let shelveIds = toShelve(p).map((s) => s.id);
+  let closeIds = toClose(p).map((s) => s.id);
   closeSignoffPop();
+  // One question for the whole fleet, and only if it ends more than the sessions themselves.
+  const ids = [...shelveIds, ...closeIds];
+  if (ids.length && !await confirmEnds(ids, { lead: "Signing off also ends", title: "Sign off?", okLabel: "Sign off", cancelLabel: "Keep everything" })) return;
+  shelveIds = shelveIds.filter((id) => sessions.has(id));
+  closeIds = closeIds.filter((id) => sessions.has(id));
   // Each pane in its own try: closing re-enters the render layer, and one pane that paints
   // badly must not throw out of the loop. Done means "is the pane gone?", never "did the call
   // return": the throw lands after the map entry is removed, so counting returns invents failures.
@@ -162,5 +168,5 @@ $("soPop").addEventListener("click", (e) => {
   // outside-click handler sees a detached target and closes the sheet (./caffeinate too).
   if (t.closest("[data-sokeep]")) { e.stopPropagation(); keepWorking = !keepWorking; fillSoPop(); return; }
   if (t.closest("[data-soclose]")) { e.stopPropagation(); closeRest = !closeRest; fillSoPop(); return; }
-  if (t.closest("[data-sogo]")) { e.stopPropagation(); runSignoff(); }
+  if (t.closest("[data-sogo]")) { e.stopPropagation(); void runSignoff(); }
 });

@@ -13,6 +13,172 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
++ *Check prod* only asks what a project's `[deploy]` table names, so the Servers tab now lists every
+  project that has none. *Find where these run* has Claude read each one's deploy scripts, compose
+  files and CI, two at a time and read-only, and you apply each answer yourself. *Check prod* also
+  picks up a `[deploy]` written since the last scan, and names any project that was never read.
++ *Check prod* now also keeps the preview image each address's page names (`og:image`). The Servers
+  tab draws one card per project with that image, or with the project's own icon on its colour when
+  the page names none. Clicking the picture opens the site.
++ Maintenance starts switched off and reads nothing until you say so. A *Set up Maintenance* chip in
+  the top bar opens one sheet: every project or only the ones you tick, and what it may ask, grouped by
+  where each question goes (this machine, your GitHub or GitLab account, public services, audit tools,
+  your servers). Its × hides the offer for good. *Settings › Maintenance* has the same switch and
+  sheet, and a project's own settings can switch it on or off for that project alone. Switched off,
+  the board, the dashboard's Maintenance tab and the top bar chip are gone.
++ A *Maintenance* view beside *Activity* on the all-projects screen, and *Today | Maintenance* tabs
+  on a project's dashboard, show what is rotting while nobody looks: CI and flaky jobs, security
+  advisories, dependencies and packages behind their newest major, releases and deployments, git,
+  production, and open work, read from whatever CI, update bot or forge the project uses. A check
+  Episko cannot read says why instead of looking healthy, and every fix prefills a brief for an
+  agent that you send yourself.
++ Production is checked only when you click: the deploy addresses, a server over SSH once you allow
+  it on this machine, when a domain's registration runs out, and new errors in Sentry with a token
+  saved in *Settings › Maintenance*. *Fix* on a new error hands the agent its stack trace.
++ *Settings › Maintenance* holds what this machine may ask: the sources it reads (switch one off and
+  it is never asked from here), whether every check may ask a public service such as OSV.dev or
+  endoflife.date, the servers *Check prod* may reach over SSH, where an allowed one can be taken
+  back, and the error tracker's tokens. None of it syncs. The ⚙ in the Maintenance view's heading
+  opens it.
++ Tick lines on Maintenance cards and *Brief N agents* starts one agent per line, tiled, each on a
+  fix branch of its own, or in the project folder for a line that changes nothing.
++ *Since last week* on the all-projects screen says what changed since the checks a week ago.
++ A Maintenance chip in the top bar shows the project you are looking at as seven dots, red or amber
+  where something needs you, or, on the all-projects screen, how many projects do. Click it for the
+  project's facets, what to do there and the worst projects elsewhere, each one click from its board.
+  The (i) in its heading explains each shape the chip takes and when.
++ A Maintenance check shows its progress: a bar with how many projects are done, what is being read
+  right now, and a spinner on each card's facet while it is read. *Since last week* holds still until
+  the check finishes instead of counting up project by project. Going from the all-projects view to a
+  project's Maintenance tab and back reads a project again only once its last check is ten minutes
+  old; the ⟳ beside *checked* always reads again.
++ Maintenance's *Coverage* sorts what it could not read by what closes the gap: a click, a login or
+  token, a switch on GitHub, a retry. Each group says what it means, each row says why under its
+  name, and each project is a chip with its icon that does the row's fix for it: click it to check
+  that project, open its settings page or pick the GitHub account it reads as. *Check all* asks a
+  public service for every project at once, and a fix that is a command opens in a terminal with it
+  typed in, for you to press Enter. After a check, the row stays where it was and each project's chip
+  says what came back, such as *node 18 EOL* or *nothing found*; click it for the board that shows it.
+  A board that appears above while you read no longer pushes the page down.
++ A project's Maintenance *Overview* is laid out like its tabs: *To do* and *Runs on* side by side
+  with *Coverage* across both, each card with its icon and its red and amber counted on its head.
+  *Coverage* there groups what could not be read the way a tab's does, with the same fixes, and
+  names every source that read cleanly on one line instead of a row each.
++ Maintenance's *Advisories and findings* are grouped by severity. Critical and high open on their
+  first five rows, medium and low start folded, and each group's head names the projects it hits.
+  Each row has its own *Patch* for that advisory alone, and *Patch all* briefs one agent per project
+  on every advisory there.
++ Every Maintenance card has an (i) that says what it shows, what it reads, how to read its colours
+  and what you can do there. A card with something red or amber in it counts those in its head and
+  wears the colour down its edge, an empty one says *none open* in one line, and each tab says what
+  it answers under its bar.
++ Back and forward, the mouse's side buttons included, step through those tabs as a browser's do:
+  *Activity* and *Maintenance*, a Maintenance tab and the project it is narrowed to, and a
+  dashboard's *Today* and *Maintenance*.
++ Antigravity CLI panes show their phase, context and Gemini limits; an opt-in plugin
+  (*Settings › Launching*) adds tool calls, files and questions.
++ The New session dialog's agent chip picks the agent for that one session; the project keeps its own.
++ *Kill N orphaned* in the servers popover kills every orphaned port and left-behind tree in one go.
++ The Questions sheet has a search box. Typing narrows the list and the thread to the questions
+  whose text or answer mentions every word, marks each hit, and opens a pasted block or summary
+  that holds one. A row whose title does not show the word gets a line from the answer that
+  does. ↵ steps through the matches, Esc clears the search, ⌘F (Ctrl+F) gets back to it, and
+  *Copy matches* copies just what is listed.
++ Project groups nest. A group can sit inside another, up to four levels deep: drag one group
+  onto another's header, or use *New group inside…* and *Move group to…* in a group's right-click
+  menu. The folder button at the top of the rail makes an empty group to drag projects onto.
+  Deleting a group moves what it held up one level, and a group the rail had folded opens when
+  you rest a dragged row on it for a moment.
++ In the manual sort a group stays where you drag it, even an empty one, instead of following
+  its first project. The activity and attention sorts still move a group with its projects, so
+  one whose project needs you still rises.
++ *Settings › Launching › When a session closes* can end everything a session started instead,
+  editor and browser included.
++ Before closing, shelving or stopping a session ends more than the session itself, Episko lists
+  what goes and what stays, from the servers popover's ✕ too. A rerun asks nothing.
+  *Don't show this again* turns the list off, and *Settings › Launching* brings it back.
++ Quitting Episko ends the dev servers and watchers your sessions started; *Settings › Launching*
+  keeps them running instead. Only with *Everything* does Windows end them after a crash too.
++ A session's row shows what it runs beyond itself and the CPU it takes (`2 · 14%`), and the
+  inspector lists each process with its runtime, CPU and memory, and a ✕ to kill it.
++ An agent can start sessions of its own: with Episko's tools on, a Claude session hands a brief to a
+  new session in its own worktree and branch, waits for its answer and reads what it changed. Each one
+  is a session like any other, with its pane, row and history, so you can watch it and talk to it.
+  *Settings › Launching* sets how deep they may nest and whether each start asks you first.
++ A fleet agent that sees every project. Open it from the all-projects dashboard and ask what is
+  still open: it reads each checkout's uncommitted work, unpushed commits and merged branches,
+  asks sessions that are open or shelved from a throwaway copy of their conversation (nothing is
+  typed into them, nothing new appears), starts reviews or commits as sessions of their own, and
+  puts what it would close in front of you, each with its reason. Nothing closes until you confirm.
+~ Pull request checks and update-bot checks read GitHub's states through one vocabulary. In the
+  review pane a check GitHub marked *stale* now counts as failed (it showed as neutral); on the
+  Dependencies card a required status that has not reported yet counts as running (it counted as
+  failed).
+~ A check state Episko does not recognise, or a finished check with no conclusion, reads as still
+  running in both places, never as neutral or failed.
+~ The Dependencies card files pull requests from the bot logins `[maintenance] bots` names in
+  `.episko/episko.toml` (a self-hosted Renovate) as update-bot PRs, not as open work, and the
+  brief it sends an agent speaks of security advisories rather than naming Dependabot.
+~ Every tooltip in the app is drawn in Episko's own style, next to the control it explains, instead
+  of the system's plain box. Moving along a row of buttons shows the next one at once, and a click
+  puts it away until you move on.
+~ While an agent reads a project to propose settings (*Propose with an agent*, *Re-check…*,
+  *Describe tasks…*), the button that started it shows what it is doing: the files it has read and
+  the searches it has run, with a *Stop* that ends the read and writes nothing.
+~ A running task's card names everything its dev stack brought up: the other panes with their
+  addresses, the Compose containers with their health and ports, and any page the stack declares.
+  A server that never prints its address, such as uvicorn under its own logging, now shows the port
+  it listens on.
+~ A draft pull request says so. In *What's next*, *Open work* and the reader's list its chip has
+  GitHub's dashed outline and its line starts with *draft*. The thread reader marks it *draft*
+  where it used to say *open*. *What's next* lists drafts below the open issues, since nobody is
+  asked to review one yet; a draft you are working on yourself stays at the top.
+~ Updating Episko no longer leaves your sessions on the shelf. The agent sessions that were running
+  come back by themselves after the restart, each with its conversation, and the one you were
+  looking at is on stage again. Sessions you had shelved stay shelved. A turn the update cut off
+  waits for you at the prompt rather than carrying on, and the update's confirmation says how many
+  that is. Terminals and tasks still close.
+~ Dependencies: Tauri 2.13 with `tauri-plugin-dialog` 2.9, `marked` 18.2.1, and the provider logos
+  from `@lobehub/icons-static-svg` 1.104.
+! A Claude turn you interrupt with Ctrl+C or Esc goes back to idle. Claude sends no hook for an
+  interrupt, so the row used to keep pulsing amber until your next prompt.
+! A Dependabot alert whose fix is already in the project's lockfile no longer reads as open work.
+  GitHub closes an alert only when it scans the lockfile again, and never while the repository's
+  dependency graph is off; the Dependencies overlay and the Maintenance board now check the
+  lockfile themselves, set such an alert aside, and say which version is already installed.
+! The usage heatmap and bar chart show one tooltip again, not two.
+! A proposal's review dialog lists each value on a line of its own with its reason in small print
+  underneath, in a wider dialog. A reason under a list of addresses used to collapse the whole list
+  into one paragraph of literal dashes.
+! A session whose agent had `cd`'d into another worktree no longer vanishes from *Pick back up* on the
+  next start. Episko followed it there, but its conversation stayed filed where it began, so the
+  restore found nothing and dropped the row. A row still pointing at the wrong folder is repaired.
+! A session that had already finished no longer turns red when Claude Code reports a failed request
+  of its own between turns, and the revive watchdog no longer types continues into it.
+! A used-up spend or usage limit is no longer retried. Claude Code files it as a rate limit, so the
+  watchdog kept sending continues that were refused until the limit reset hours later. The
+  inspector now says the quota is used up, and that `/model` can switch to a model with room left.
+! Windows services (svchost, TeamViewer, …) no longer show up as a closed pane's orphaned servers.
+! A sidebar row keeps its title when the session writes into another checkout. A long branch name
+  in its marker took the whole row and left the title a sliver at its left edge; the marker now
+  shortens instead, and hovering the title still names the branch in full. The branch chip that
+  opens on hover no longer crowds the title out either.
+! A project can be dragged above the first group in the sidebar, or below the last. The top and
+  bottom edges of a group's header now drop beside it rather than into it, and Esc cancels a drag.
+! Closing or shelving a session ends the servers, watchers and builds it started, including a
+  watcher whose script had already exited, which used to keep running on Windows. An editor, a
+  browser or a shared build daemon it opened keeps running. An app that runs from the session's
+  own project folder does not: a Tauri or Electron dev app ends with its task, so rerunning the
+  task no longer hits a locked exe or a busy port.
+! Removing a worktree also ends an editor or app that runs from the worktree or sits in it,
+  which used to keep the folder from being deleted.
+! When an update fails to install after your sessions were already ended for it, Episko now
+  says so and brings its window back.
+! A task's Stop and Re-run buttons in the inspector no longer miss a click that lands while
+  the panel repaints.
+! A row whose agents had all reported back goes ✓ when the turn ends, with the chime. It used to
+  show ◐ for another 90 seconds and then turn ✓ silently, so the finished turn was easy to miss.
+
 ## 0.41.0 — 2026-11-18
 Sessions now run below your other apps, so a fleet running its tests at once no longer freezes the
 machine. A pull request under review gets its own row in the sidebar, issues and pull requests read

@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { checkoutDir, DRIFT_SETTLE_MS, driftMoved, driftRepair, driftTarget, driftUpdate, gitMutates } from "../src/gitwatch";
-import type { Drift } from "../src/types";
+import {
+  checkoutDir, DRIFT_SETTLE_MS, driftMoved, driftRepair, driftTarget, driftUpdate, filedAfterFollow, gitMutates,
+  refiled, transcriptSlug,
+} from "../src/gitwatch";
+import { filedAt, type Drift, type Home, type Restorable } from "../src/types";
 
 describe("gitMutates", () => {
   it("catches every ordinary way an agent moves HEAD", () => {
@@ -506,5 +509,66 @@ describe("driftRepair", () => {
   });
   it("holds a drift with no recorded move while a fan-out runs", () => {
     expect(driftRepair(write, true, null, true)).toBeNull();
+  });
+});
+
+// The roster bug: a followed `cd` re-pointed the row, the transcript stayed, and the next start
+// dropped the row because its new folder held no transcript (docs/worktrees.md § Drift).
+describe("where a conversation is filed", () => {
+  const main: Home = { workdir: "E:\\Work\\pii-reduction", branch: "dev", worktree: null };
+  const wt = "E:\\tmp\\wt-release";
+  const tp = (slug: string) => `C:\\Users\\me\\.claude\\projects\\${slug}\\afd57a98.jsonl`;
+
+  it("spells the folder name as Claude does, one dash per code point", () => {
+    expect(transcriptSlug("E:\\Work\\pii-reduction")).toBe("E--Work-pii-reduction");
+    expect(transcriptSlug("/Users/tim/dev/.wt/feat_x")).toBe("-Users-tim-dev--wt-feat-x");
+    expect(transcriptSlug("/Users/tim/Förster")).toBe("-Users-tim-F-rster");
+    expect(transcriptSlug("/Users/tim/📁x")).toBe("-Users-tim--x");
+  });
+
+  it("keeps the old folder when a cd moved the shell and not the transcript", () => {
+    expect(filedAfterFollow(main, wt, tp("e--Work-pii-reduction"))).toBe(main);
+  });
+
+  it("keeps it too when no hook has said where the transcript is", () => {
+    expect(filedAfterFollow(main, wt)).toBe(main);
+  });
+
+  it("lets go once the transcript sits under the new folder (EnterWorktree re-homes it)", () => {
+    expect(filedAfterFollow(main, wt, tp("E--tmp-wt-release"))).toBeNull();
+  });
+
+  it("lets go when the cd comes back to where it is filed, whatever the drive letter's case", () => {
+    expect(filedAfterFollow(main, "e:\\Work\\pii-reduction", tp("e--Work-pii-reduction"))).toBeNull();
+  });
+
+  it("is what every resume reads: filed, then a tracked home, then the pane's own folder", () => {
+    const pane = { workdir: wt, branch: "release", worktree: "release" };
+    const home: Home = { workdir: "E:\\Work\\other", branch: "x", worktree: "x" };
+    expect(filedAt({ ...pane, filed: main, home })).toBe(main);
+    expect(filedAt({ ...pane, filed: null, home })).toBe(home);
+    expect(filedAt({ ...pane })).toEqual(pane);
+  });
+
+  const row: Restorable = {
+    id: "c7ae7e4d", resumeId: "afd57a98", provider: "claude", project: "pii-reduction",
+    workdir: wt, colorKey: "E:\\Work\\pii-reduction", worktree: "release/2026-12", branch: "release/2026-12",
+    title: "old", lastActivity: 5,
+  };
+
+  it("moves a row back to its transcript's folder, leaving the branch for the launch to read", () => {
+    const back = refiled(row, { workdir: "E:\\Work\\pii-reduction", title: "Release prep", last_active: 7 });
+    expect(back).toMatchObject({ workdir: "E:\\Work\\pii-reduction", worktree: null, branch: "", title: "Release prep", lastActivity: 7000 });
+    expect(back.id).toBe(row.id);
+    expect(back.resumeId).toBe(row.resumeId);
+  });
+
+  it("names a worktree it lands in by its folder, never by the checkout the pane showed", () => {
+    expect(refiled(row, { workdir: "E:\\Work\\.wt\\feat-a\\\\", title: "", last_active: 0 }))
+      .toMatchObject({ worktree: "feat-a", title: "old", lastActivity: 5 });
+  });
+
+  it("changes only the label when the row was already in the right folder", () => {
+    expect(refiled(row, { workdir: wt, title: "", last_active: 9 })).toEqual(row);
   });
 });

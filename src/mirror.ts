@@ -29,7 +29,7 @@ import {
 } from "./providers";
 import { allProjects, dormantBusy } from "./grouping";
 import {
-  hasAgentCapability, isAgent, isClaudeRow, providerSessionKey,
+  filedAt, hasAgentCapability, isAgent, isClaude, isClaudeRow, providerSessionKey,
   type DiffStat, type ExtSession, type LiveSess, type Prompt, type Restorable, type Sess,
 } from "./types";
 import {
@@ -50,9 +50,9 @@ export function setMirrorRenderAll(fn: typeof renderAll) { renderAll = fn; }
 // A roster row: what was open when Episko last closed; shell panes have nothing to resume.
 // Exported for shelving (./panes), which must build the same row rather than a second
 // kind (docs/sessions.md).
-// A tracked pane (Sess.home) resumes where its transcript is, not where it was shown.
+// A tracked or followed pane resumes where its transcript is filed, not where it was shown.
 export function rosterEntry(s: Sess): Restorable {
-  const at = s.home ?? s;
+  const at = filedAt(s);
   return {
     id: s.id, resumeId: s.resumeId || s.id, project: s.project, workdir: at.workdir,
     colorKey: s.colorKey, worktree: at.worktree, branch: at.branch,
@@ -67,7 +67,11 @@ export function rosterEntry(s: Sess): Restorable {
 export let rosterReady = false;
 function saveRoster() {
   if (!rosterReady) return;
-  const open = [...sessions.values()].filter((s) => hasAgentCapability(s, "resume") && s.workdir).map(rosterEntry);
+  // Only Claude takes the id we launch it with; any other provider's resumeId is still the pane's
+  // own until its first thread names one, and a row for that would resume nothing.
+  const open = [...sessions.values()]
+    .filter((s) => hasAgentCapability(s, "resume") && s.workdir && (isClaude(s) || s.resumeId !== s.id))
+    .map(rosterEntry);
   // Undismissed dormant rows stay, so a partial restore does not quietly discard the rest.
   const live = new Set(open.map((r) => r.id));
   const keep = dormants.filter((d) => !live.has(d.id));

@@ -16,7 +16,7 @@ import { dormants, handoffs, sessions } from "./state";
 import { deviceLabel, devices, handoffDevices, onlineDevices, pathsOfId, serverHandoff, status as syncStatus } from "./synclink";
 import { dormantBusy } from "./grouping";
 import { nfcPath } from "./format";
-import { canShelve, isClaude, isClaudeRow, midWork, phaseText, type Restorable } from "./types";
+import { canShelve, filedAt, isClaude, isClaudeRow, midWork, phaseText, type Restorable } from "./types";
 
 // What the sheet does that this module does not own; one host object (CLAUDE.md seam rule).
 let host: {
@@ -72,7 +72,7 @@ export function sendGateFor(id: string): string | null {
   const busy = handoffBusy(handoffs, s ? s.resumeId || s.id : d!.resumeId);
   if (busy) return `Already ${busy}`;
   const t = s
-    ? { claude: isClaude(s), external: s.external, workdir: (s.home ?? s).workdir, canResume: canShelve(s) }
+    ? { claude: isClaude(s), external: s.external, workdir: filedAt(s).workdir, canResume: canShelve(s) }
     : { claude: isClaudeRow(d!), workdir: d!.workdir, canResume: !dormantBusy(d!) };
   return sendGate(t, serverHandoff, syncStatus.connected, currentTargets().filter((x) => x.ready).length);
 }
@@ -84,7 +84,7 @@ export function openSend(id: string) {
   if (why) { toast(why); return; }
   const s = sessions.get(id);
   const d = s ? undefined : dormants.find((x) => x.id === id)!;
-  const at = s ? s.home ?? s : d!;
+  const at = s ? filedAt(s) : d!;
   const warnings: string[] = [];
   if (s && midWork(s)) warnings.push(`It is still running (${phaseText(s)}). The current turn will not finish.`);
   if (s) {

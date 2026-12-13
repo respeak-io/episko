@@ -10,6 +10,10 @@ import { openRunPicker } from "/src/taskui.ts";
 import { openWt } from "/src/worktree.ts";
 import { openUsage } from "/src/usagedlg.ts";
 import { openDashboard } from "/src/dashboard.ts";
+import { openFleet, showFleetMaint } from "/src/fleetui.ts";
+import { runSource } from "/src/maintscan.ts";
+import { openMaintSetup } from "/src/maintsetupui.ts";
+import WIRE from "/test/fixtures/maint-wire.json";
 const S = window.__stub;
 const H = S.handlers;
 const now = () => Math.floor(Date.now() / 1000);
@@ -315,6 +319,58 @@ if (shot === "permission") {
 else if (shot === "run") await openRunPicker();
 else if (shot === "newsession") await openWt("episko", E);
 else if (shot === "dashboard") openDashboard("episko", E);
+else if (shot === "maint") {
+  // The wire fixture's answers, moved to now and dealt out so the four projects land in different bands.
+  const delta = Math.floor(Date.now() / 1000) - 1793020000;
+  const shift = (v) => Array.isArray(v) ? v.map(shift) : v && typeof v === "object"
+    ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shift(x)]))
+    : typeof v === "number" && v > 1.78e9 && v < 1.8e9 ? v + delta : typeof v === "number" && v > 1.78e12 && v < 1.8e12 ? v + delta * 1000 : v;
+  const ok = (id) => shift(WIRE.reports.find((r) => r.source === id && r.coverage.state === "ok"));
+  const green = (r) => ({ ...r, facts: { ...r.facts, runs: r.facts.runs.map((x) => ({ ...x, status: "pass", raw: "success" })) } });
+  const LOCAL = ["git-local", "git-tags", "changelog"];
+  // One project per band, each short enough that the next card's head is still on screen.
+  const DEAL = {
+    "billing-api": [...LOCAL, "github-actions", "osv", "github-releases", "github-work", "http-probe"],
+    episko: [...LOCAL, "github-actions", "osv", "renovate-prs", "npm-registry", "github-releases", "github-work"],
+    "docs-site": [...LOCAL, "github-actions", "github-releases"],
+    "garden-planner": [...LOCAL, "github-actions", "github-work"],
+  };
+  const fresh = Math.floor(Date.now() / 1000) - 7200;
+  const tidy = (r) => ({ ...r, facts: { ...r.facts, branches: [], gone: [], merged: [], localOnly: [], unpushed: 0, worktrees: [] } });
+  const SET = {
+    "billing-api": { "git-local": tidy, changelog: (r) => ({ ...r, facts: { ...r.facts, unreleased: 0 } }) },
+    episko: { "github-actions": green, osv: (r) => ({ ...r, facts: { ...r.facts, items: [] } }) },
+    "docs-site": { "github-actions": green, "git-local": tidy },
+    "garden-planner": { "github-actions": green, "git-local": tidy, "git-tags": (r) => ({ ...r, facts: { ...r.facts, since: 0, oldestUnreleasedAt: null } }),
+      changelog: (r) => ({ ...r, facts: { ...r.facts, unreleased: 0 } }), "github-work": (r) => ({ ...r, facts: { ...r.facts, reviewRequested: 0, prs: 0 } }) },
+  };
+  H["maint_detect"] = ({ root }) => {
+    const n = nameOf(root), det = shift(WIRE.detection);
+    return { ...det, repoRoot: root, sources: DEAL[n] ?? LOCAL, markers: [],
+      forge: { ...det.forge, path: `acme/${n}` }, deploy: null,
+      config: { ...det.config, off: [], sources: {}, params: {}, bots: [], sarif: [] } };
+  };
+  H["maint_read"] = ({ root, source, mode }) => {
+    let r = ok(source);
+    if (!r) return { source, facet: null, cost: null, coverage: { state: "unsupported" }, at: null, truncated: false, gaps: [], facts: null };
+    if (r.cost === "remote" && mode !== "explicit") return { ...r, coverage: { state: "notRun" }, facts: null, at: null };
+    if (source === "git-tags") r = { ...r, facts: { ...r.facts, fetchedAt: fresh } };
+    return SET[nameOf(root)]?.[source]?.(r) ?? r;
+  };
+  showFleetMaint("overview");
+  openFleet();
+  await wait(2500);
+  await runSource(S.P("billing-api"), "http-probe");
+}
+else if (shot === "maintsetup") {
+  // The sheet as someone mid-choice sees it: picking, with one project left out.
+  openFleet();
+  await wait(800);
+  openMaintSetup();
+  const click = (sel) => document.querySelector(sel)?.click();
+  click('[data-mts="scope|some"]');
+  click(`[data-mts="proj|${S.P("garden-planner")}"]`);
+}
 else if (shot === "usage") {
   openUsage();
   await wait(1200);

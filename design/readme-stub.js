@@ -40,6 +40,10 @@
     "cc-digest-no": [P("episko")],
     "cc-dash-seen": { [P("episko")]: Date.now() - 6 * 864e5 },
   });
+  // Maintenance reads nothing until it is switched on; this shot is of it switched on, public services included.
+  if (window.__SHOT === "maint") Object.assign(seed, {
+    "cc-maint-prefs": { on: true, promoHidden: true, off: [], hosts: ["prod-1"], public: ["osv", "runtime-eol", "npm-registry", "crates-registry", "rdap-domain"] },
+  });
   try { for (const [k, v] of Object.entries(seed)) localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v)); } catch {}
 
   const cbs = new Map(); let nextCb = 1;

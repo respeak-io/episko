@@ -8,6 +8,7 @@ A project's dev environment is rarely one server. `just dev` in one repo brings 
 
 - **A stack is one dev-task launch** (`buildStacks` in ./stack). A run group, or a lone task pane, is a stack when it holds a background task, when `[stack] up` names it, or when a live pane in it **listens on a port**: evidence beats classification, so an undescribed `just app` serving 127.0.0.1:38418 is one whatever its name made tasks.rs guess. A finished one-shot group is history and drops out.
 - **Containers belong to a repo, not a checkout.** Compose projects are per machine: `docker compose` run from a worktree reuses the main checkout's project (same name, same `container_name`s), and the `working_dir` label just names whoever started it last. So a stack takes every Compose container whose `working_dir` is inside any checkout of its repo, and says `from <checkout>` when that is not its own. `[stack] compose` adds projects by name for a stack whose containers live elsewhere.
+- **Maintenance reads a remote host's containers by the same convention.** `ssh-host` asks `docker inspect` over ssh for the Compose project and service labels by name, through its own parser rather than `compose_containers`: `parse_ps` runs docker locally, drops what no Compose project owns, and `norm_path`s a remote path as if it were this machine's (docs/maintenance.md § Adapters).
 - **A container nobody's pane accounts for is a `leftover`**, one block per repo. Only running ones: a stopped container is not something to monitor. A repo Episko does not know is not listed at all.
 - **The summed state needs no config.** `failed`: a member exited non-zero (or a server exited at all), or a container is restarting, unhealthy, or exited non-zero during this stack's life. `starting`: a prep step still runs, a server has not listened yet, or a health check is starting. `ready`: none of those. The block names the member or container behind the state.
 - **An exit counts only if it happened during the stack's life.** Docker reports an exit only as "Exited (1) 3 weeks ago"; `agoMs` reads that back, and an exit older than the stack's first pane is hidden rather than blamed. Without this every later run of a repo with one stale failed container starts red.
@@ -65,7 +66,11 @@ Two doors, one agent. The **▶ Run picker** carries a *Dev stack* strip, since 
 
 **The agent is headless, like the day summary** (`propose_stack`): `claude -p` in the project, with no PTY and no session, `--restricted --tools Read,Glob,Grep --strict-mcp-config`. It can read and search the project and nothing else: no shell, no edits, no web, no MCP, and none of the user's settings files, whose allow rules could otherwise reopen Bash. It is handed the ids discovery found (`stackPrompt`), so it never guesses a slug, and answers with one fenced `toml` block plus a `WHY` line per value naming the file and lines it read. Measured on a real repo: about 13 seconds; the budget is 300.
 
+**A read somebody started is shown while it runs.** `propose_toml` asks for `--output-format stream-json`, so each tool call reaches the webview as a `propose-step` event (the tool and its input, nothing worded) and ./proposing turns it into the line that replaces the button: what it is working out, the files read and searches run, the last three steps, and a Stop. Stop is `stop_propose`, which kills the one run registered for that folder and makes it answer `stopped`, which the frontend reports as nothing written rather than as a failure. The maintenance sweep's per-project checks pass no watcher, so they are neither shown nor stoppable. Two `#[ignore]`d tests in deploy.rs drive the real CLI, because the stream is its format, not ours.
+
 **Nothing is written until Apply.** `checkProposal` drops any `up`/`down` that names no task the project has or the proposal adds, and says so; the review dialog shows each value with its reason. Apply writes the proposed tasks to `.episko/tasks.toml` first (a `down` may name one), then `[stack]` through `toml_edit` (`write_stack`), keeping every other table and comment. Nothing is committed. Creating `.episko/episko.toml` needs no second question: the dialog was it.
+
+**The same agent answers `[deploy]`.** `propose_toml` (deploy.rs) is the one headless read-only run and `fenced` the one reader of its answer's block and `WHY` lines; `propose_stack` and `propose_deploy` each add only their question and their table. Where a project runs is Maintenance's (docs/maintenance.md), and unlike this dialog its Apply asks once more before creating `.episko/episko.toml`.
 
 **It never syncs.** `up` and `down` name tasks Episko runs, the same class as `tasks.toml`, which docs/sync.md keeps in git: a value that arrived through the server would change what ⏹ runs with no commit anyone reviewed.
 
@@ -77,7 +82,7 @@ A process outlives its pane in two ways. The pane closes and something under it 
 - **Found by folder**, for a stray from before this run or from another terminal: a *runtime* or task runner (`RUNTIMES`: node, python, bun, uv, uvx, just, make…) whose parent is gone and whose command line or cwd lies in a checkout Episko knows. The task runners are there because `uv run uvicorn` and `just dev` stay alive as the parent, so the runtime under them is never the orphan. It stays an allowlist, because an editor's own processes carry the project path too and must never be accused.
 - **Not news:** a tree younger than `LEFT_GRACE_MS` (a closing pane takes a beat to die) and the daemons that outlive their parent by design and retire on their own (`DAEMONS`: git's fsmonitor, MSBuild nodes, the Gradle daemon…).
 - **✕ asks, then kills the tree.** `kill_proc_tree` refuses unless its last poll reported that pid with that start time, then names every member, since POSIX `kill -pid` reaches only a group leader's group.
-- **Closing a pane on Windows kills its tree first** (`kill_session`, `taskkill /T` while the root still links it), which is what POSIX's hangup already did. A process that dies on its own still leaves its children, and those are what the section lists.
+- **Closing a pane ends its work first** (`end_pane`: its job on Windows, its start-time-checked descendants and what a poll recorded under it, by `cc-pane-kill`'s rule; docs/sessions.md § Closing a pane). What the safe mode spares (an editor, a browser, a shared daemon) stays in the record marked kept, so neither the record nor the folder match lists it here; a doomed one that could not be ended is listed. A process that dies on its own while its pane runs on still leaves its children, and those are what the section lists.
 
 ## Running in your panes
 
@@ -86,6 +91,43 @@ The same poll lists what every live pane is running now, as a table per pane wit
 - **Started with the agent** (`splitLaunch`): a branch whose top began within `AT_LAUNCH_S` of the pane's root, and is not a shell, is the agent's own helpers, its MCP servers. Measured: up to 35s after `claude.exe` on a busy Windows machine. A shell branch (`bash`, `zsh`, `pwsh`) is how the agent runs a command, so it is work however early it began. A pane running only those is folded into one line at the end of the section. Only an agent pane is split; everything under a shell counts as work.
 - **Wrappers** (`isPlumbing`: shells, console hosts, `npx`/`pnpm`/`uvx`/`just`/`make` launchers, npm under its macOS title `npm exec …`) are hidden and their children lifted to their depth (`procRows`), so `cmd /c npx vite` reads as `vite`. *Show wrappers* puts them back. A package manager's own work (`npm ci`, `pnpm install`: `PM_WORK`) is never a wrapper, on any OS or argv shape, since it has no child to lift. That list names the work because `pnpm dev` is a bare script name, so wrapper verbs cannot be listed.
 - **A retitled process's argv is not sysinfo's `cmd()` on macOS.** `process.title` blanks the argv area while argc still counts, and sysinfo skips the blanks and reads on into the environment, `CLAUDE_CODE_MESSAGING_TOKEN` included. So macOS reads `KERN_PROCARGS2` itself (`macos_argv`, `parse_procargs`) and takes exactly argc strings, blanks counted, which leaves a real `make FOO=1` whole. Telling env strings apart by their shape is what this replaced. A title too long for its argv area leaves no blanks, so a process whose argv[0] is not named after its exec path is also cut at its first non-flag `=`. That costs a real `python app.py FOO=1` its tail in the row, since `python` runs as `Python`.
+
+## On the session itself: the sidebar chip and the Processes card
+
+The poll also puts each pane's tree on its session (`Sess.procs`, with the machine's core count),
+so the session's own row and inspector say what it runs without opening the popover.
+
+- **The sidebar chip** (`sload`) appears only while the pane runs work (`paneLoad`: the same
+  `splitLaunch` as above, so an agent's MCP servers never light it) and reads `2 · 14%`:
+  processes doing work, and their CPU as a share of the whole machine, as Task Manager shows it.
+  Each process's figure is a percent of one core (Activity Monitor's column), so the chip sums
+  them and divides by the logical CPUs, sysinfo's count read once (`logical_cpus`), since
+  `available_parallelism` follows affinity and cgroups. Its tooltip names the branches oldest
+  first, each after its topmost worker (`branchLabels`). It sits in guarded markup, so an order
+  by memory would rewrite the row on every poll.
+- **The Processes card** in the inspector (agent, shell and task panes) lists the session's own
+  process, the work as a tree with wrappers hidden, each with a ✕ (`killProc`, the popover's
+  own kill, confirm included), and the MCP servers as one line. A process the OS gave no start
+  time (ProcTable's 0) shows no runtime, and an agent whose own process has none dates its launch
+  from its earliest non-shell branch, so its MCP servers still fold.
+- **Every figure is patched, never painted.** CPU, memory and runtime move every poll, and both
+  surfaces sit behind an `innerHTML` guard that would otherwise reassign every 4s and drop the
+  click under the pointer. The markup holds names and empty `data-sload`/`data-pstat`/`data-psum`
+  slots; `applyLoads` (./sidebar) and `tickProcs` (./inspector) fill them after a paint and on
+  main.ts's one-second tick, which is also what makes the runtime count up.
+- **CPU is computed here, not read from sysinfo** (`cpu_mark`, `cpu_figures`): the CPU time a
+  process used since the last poll over the wall time between them, in percent of one core, kept
+  by pid and start time in `AppState.proc_cpu`. sysinfo's own `cpu_usage` read ~0 for a
+  process's first two readings on Windows and, on macOS, keeps its last value while a process
+  sits idle, so an idle process would go on reading busy. A process reads 0 on its first poll and
+  its real figure from the second (`a_busy_process_reads_as_busy_from_its_second_poll`).
+- **Each poll reads a fresh `System`** holding only the processes it wants, and `proc_cpu` is
+  rebuilt from exactly those, so nothing that exited keeps an entry, or on Windows an open
+  process handle. Two polls under 500ms apart keep the last figure, since a few clock ticks are noise.
+- **A pane that exited shows no tree.** pty-exit drops `Sess.procs` at once and sets
+  `Sess.ptyExited`, and `ptyGone` gates the row, the inspector and the popover's pane rows, since
+  the next poll is up to four seconds away and every one of them carries a ✕. `isExited` cannot
+  do this: SessionEnd marks a Claude pane `ended` on `/clear` and `/compact` while its REPL runs on.
 
 ## Toasts
 

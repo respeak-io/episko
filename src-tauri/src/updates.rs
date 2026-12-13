@@ -3,6 +3,8 @@
 //! back from a preview is a downgrade. What it finds goes into the webview's resource table
 //! exactly as the plugin's would, so the plugin still downloads and installs it.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, ResourceId, Webview};
@@ -62,8 +64,20 @@ pub(crate) async fn check_update(
     let mut answered = false;
     for src in sources(want) {
         let url = src.parse().map_err(|e| format!("{e}"))?;
+        let app = webview.app_handle().clone();
+        // Windows installs by `process::exit`, past `RunEvent::Exit`: end the panes as a quit
+        // would, then the cleanup this replaces (the plugin's own default, which hides the
+        // window). The installer's launch can still fail after this (a declined UAC prompt).
         let updater = webview
             .updater_builder()
+            .on_before_exit(move || {
+                if crate::pty::end_all_on_quit(&app.state::<crate::AppState>()) {
+                    log::warn!("update · sessions ended before the installer runs");
+                    ENDED_FOR_UPDATE.store(true, Ordering::Relaxed);
+                }
+                HID_FOR_UPDATE.store(true, Ordering::Relaxed);
+                app.cleanup_before_exit();
+            })
             .endpoints(vec![url])
             .and_then(|b| {
                 b.version_comparator(move |cur, rel| offers(build, want, &cur, &rel.version))
@@ -94,6 +108,24 @@ pub(crate) async fn check_update(
         raw_json: u.raw_json.clone(),
         rid: webview.resources_table().add(u),
     }))
+}
+
+/// What `on_before_exit` did, for an install that then fails (./update).
+static ENDED_FOR_UPDATE: AtomicBool = AtomicBool::new(false);
+static HID_FOR_UPDATE: AtomicBool = AtomicBool::new(false);
+
+/// After a failed install: brings back the window the cleanup hid, and says whether the panes
+/// were already ended, so the failure can say so. Plain: a window call.
+#[tauri::command]
+pub(crate) fn panes_ended_for_update(app: tauri::AppHandle) -> bool {
+    if HID_FOR_UPDATE.swap(false, Ordering::Relaxed) {
+        log::warn!("update · the installer did not start; showing the window again");
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    }
+    ENDED_FOR_UPDATE.swap(false, Ordering::Relaxed)
 }
 
 #[cfg(test)]

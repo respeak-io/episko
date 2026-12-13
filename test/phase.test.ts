@@ -8,8 +8,9 @@ import { store } from "./localstorage"; // must precede the subject imports
 import { rl, rlSamples, fcLog, midSnap, resetAccount, rlAccts, showAccount, tokenAccount } from "../src/rl";
 import { usage, usageDetail, resetCostBaselines } from "../src/usage";
 import {
-  abbr, applyHook, applyPlan, applyStatusline, applyTodos, clearPending, parseWorkflowMeta,
-  permCmd, pushHist, riskLevel, setOnPrompt, setOnTurnEnd, setPhase, STRAGGLER_MS, toolArg, TURN_STALL_MS,
+  abbr, applyHook, applyPlan, applyStatusline, applyTodos, clearPending, confirmInterrupt, INTR_MS, noteInterruptKey, parseWorkflowMeta,
+  permCmd, pushHist, riskLevel, setOnPrompt, setOnTurnEnd, setPhase, STRAGGLER_MS, stopFailureLine, toolArg,
+  TURN_STALL_MS,
 } from "../src/phase";
 import { DETAIL_CAP } from "../src/toolio";
 
@@ -246,6 +247,39 @@ describe("applyHook — the lifecycle state machine", () => {
       hook(s, "Stop");
       expect(s.phase).toBe("error");
       expect(runs).toBe(0); // verifying half-written files helps nobody
+    });
+    it("ignores one that arrives between turns, which killed no turn of ours", () => {
+      // Seen live: Stop at 12:28, then a StopFailure at 13:21 with no prompt in between, for a
+      // request Claude Code made on its own; the watchdog then typed six continues into it.
+      for (const phase of ["done", "ended"] as const) {
+        const s = sess({ phase });
+        hook(s, "StopFailure", { error: "rate_limit", error_details: "You've hit your monthly spend limit" });
+        expect(s, phase).toMatchObject({ phase, apiErr: null });
+      }
+      const failed = { kind: "overloaded", detail: "", at: 1 };
+      const s = sess({ phase: "error", apiErr: failed });
+      hook(s, "StopFailure", { error: "rate_limit" });
+      expect(s.apiErr).toBe(failed); // the turn that did die keeps its own reason and timing
+    });
+    it("still takes one from a turn stuck in its first request", () => {
+      // The stall rule moves such a turn to idle; its eventual StopFailure is the revive case.
+      const s = sess({ phase: "idle" });
+      hook(s, "StopFailure", { error: "overloaded" });
+      expect(s).toMatchObject({ phase: "error", apiErr: { kind: "overloaded" } });
+      const t = sess({ phase: "error", apiErr: null }); // a failed tool call, turn still running
+      hook(t, "StopFailure", { error: "overloaded" });
+      expect(t.apiErr).toMatchObject({ kind: "overloaded" });
+    });
+    it("logs which fields the hook carried, and never the conversation", () => {
+      const line = stopFailureLine({
+        session_id: "x", hook_event_name: "StopFailure", error: "rate_limit", apiError: "usage_limit_reached",
+        error_details: "You've hit your monthly spend limit", last_assistant_message: "secret", info: { a: 1 },
+      }, "done", false);
+      expect(line).toContain("phase=done · between turns, ignored");
+      expect(line).toContain("keys=[session_id,hook_event_name,error,apiError,error_details,last_assistant_message,info]");
+      expect(line).toContain("error=rate_limit apiError=usage_limit_reached info={…}");
+      expect(line).toContain(`"You've hit your monthly spend limit"`);
+      expect(line).not.toContain("secret");
     });
     it("clears the moment the session starts another turn", () => {
       for (const [ev, extra] of [["UserPromptSubmit", {}], ["PreToolUse", { tool_name: "Read" }], ["SessionStart", {}], ["SessionEnd", {}]] as const) {
@@ -614,6 +648,7 @@ await parallel(DIMENSIONS.map((d) => () => agent(d.prompt, { label: \`audit:\${d
         // Both outrank a fleet: Claude blocked on you now, or a turn that will not come back.
         expect(statusKey(fleet({ attention: "permission: Bash" }))).toBe("attention");
         const err = fleet();
+        setPhase(err, "working"); // the parent's next turn, killed
         hook(err, "StopFailure", { error: "overloaded" });
         expect(statusKey(err)).toBe("error");
       });
@@ -628,6 +663,34 @@ await parallel(DIMENSIONS.map((d) => () => agent(d.prompt, { label: \`audit:\${d
         vi.setSystemTime(NOW_MS + FANOUT_GRACE_MS + 1000);
         expect(bgWaiting(s)).toBe(false);
         expect(phaseText(s)).toBe("your turn");  // and it really is, now
+      });
+      it("hands the turn back at once when the parent ends one after its agents reported", () => {
+        // The grace window is for a workflow's stage lulls; a Stop after the last SubagentStop
+        // means the parent has read the results, so ◐ would only hide the "your turn".
+        const s = fleet();
+        hook(s, "SubagentStop");
+        hook(s, "UserPromptSubmit", { prompt: "<task-notification>done</task-notification>" });
+        hook(s, "Stop");
+        expect(statusKey(s)).toBe("done");
+        expect(fanoutTally(s)).toBeNull();
+      });
+      it("hands it back after a foreground Task too", () => {
+        const s = sess({ phase: "thinking" });
+        hook(s, "PreToolUse", { tool_name: "Agent", tool_input: {} });
+        hook(s, "SubagentStart"); hook(s, "SubagentStop");
+        hook(s, "PostToolUse", { tool_name: "Agent" });
+        hook(s, "Stop");
+        expect(statusKey(s)).toBe("done");
+      });
+      it("keeps the fleet through the Stop that launched it", () => {
+        // Workflow returns before its first agent has started or finished; that Stop is no report.
+        const s = sess({ phase: "working" });
+        hook(s, "PreToolUse", { tool_name: "Workflow", tool_input: { script: WF } });
+        hook(s, "Stop");
+        expect(statusKey(s)).toBe("background");
+        hook(s, "SubagentStart"); hook(s, "SubagentStop"); hook(s, "SubagentStart");
+        hook(s, "Stop");                          // a turn with one agent still up
+        expect(statusKey(s)).toBe("background");
       });
       it("keeps a long-running agent alive past the window", () => {
         // An agent can run eighteen minutes without one event; a recency rule would drop
@@ -1025,6 +1088,69 @@ describe("applyStatusline — the meters, and the proof a session is alive", () 
       const s = stale({ apiMs: null, apiMsSince: NOW_MS - TURN_STALL_MS });
       applyStatusline(s, {});
       expect(s.phase).toBe("idle");
+    });
+  });
+
+  // Measured against CLI 2.1.314: Ctrl+C and Esc mid-turn fire no Stop and no other hook, only
+  // a statusLine and the title's spinner frame turning into ✳. The pane pulsed amber until the next prompt.
+  describe("an interrupted turn", () => {
+    const SPIN = "◐ Sleep 45 seconds", STILL = "✳ Sleep 45 seconds";
+    const busy = (phase: Sess["phase"] = "working") => sess({ phase, curTool: "Bash", rawTitle: SPIN });
+    const flip = (s: Sess, t = STILL) => { const prev = s.rawTitle; s.rawTitle = t; return confirmInterrupt(s, prev); };
+    it("goes idle when the title stops spinning right after the key", () => {
+      const s = busy();
+      hook(s, "PreToolUse", { tool_name: "Bash", tool_use_id: "t1", tool_input: { command: "sleep 45" } });
+      noteInterruptKey(s);
+      vi.advanceTimersByTime(300);
+      expect(flip(s)).toBe(true);
+      expect(s).toMatchObject({ phase: "idle", curTool: "" });
+      // The cut-off call's row is closed, or the Tools tab times it forever.
+      expect(s.activity[0]).toMatchObject({ durMs: 300, failed: true, out: "interrupted" });
+    });
+    it("keeps the cut-off call's late hook from re-driving the pane", () => {
+      const s = busy();
+      hook(s, "PreToolUse", { tool_name: "Bash", tool_use_id: "t1", tool_input: { command: "sleep 45" } });
+      noteInterruptKey(s);
+      flip(s);
+      hook(s, "PostToolUseFailure", { tool_name: "Bash", tool_use_id: "t1", error: "interrupted" });
+      expect(s.phase).toBe("idle");
+      vi.advanceTimersByTime(STRAGGLER_MS);
+      hook(s, "UserPromptSubmit", { prompt: "next" });
+      hook(s, "PreToolUse", { tool_name: "Bash", tool_input: { command: "ls" } });
+      expect(s.phase).toBe("working");
+    });
+    it("ignores a key that did not stop the turn", () => {
+      const s = busy("thinking");
+      noteInterruptKey(s);
+      expect(flip(s, "◑ Sleep 45 seconds")).toBe(false);
+      vi.advanceTimersByTime(INTR_MS + 1);
+      // A turn that stills on its own later (a permission dialog, the end) is not the key's doing.
+      expect(flip(s)).toBe(false);
+      expect(s.phase).toBe("thinking");
+    });
+    it("needs the key: a still title alone is not an interrupt", () => {
+      expect(flip(busy())).toBe(false);
+    });
+    it("is not armed while the title is already still, nor from a finished pane", () => {
+      const s = sess({ phase: "working", rawTitle: STILL });
+      noteInterruptKey(s);
+      const done = sess({ phase: "done", rawTitle: SPIN });
+      noteInterruptKey(done);
+      expect([s.intrAt, done.intrAt]).toEqual([undefined, undefined]);
+    });
+    it("leaves a held permission standing", () => {
+      const s = busy();
+      hook(s, "PermissionRequest", { tool_name: "Bash", tool_input: { command: "rm x" } });
+      noteInterruptKey(s);
+      expect(flip(s)).toBe(false);
+      expect(s.attention).toBe("permission: Bash");
+    });
+    it("is disarmed by a new prompt", () => {
+      const s = busy();
+      noteInterruptKey(s);
+      hook(s, "UserPromptSubmit", { prompt: "next" });
+      expect(flip(s)).toBe(false);
+      expect(s.phase).toBe("thinking");
     });
   });
 

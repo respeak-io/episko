@@ -2,13 +2,13 @@
 // function here that writes to a session. See test/grouping.test.ts.
 
 import { basename } from "./format";
-import { checkoutDir, sameDir } from "./gitwatch";
+import { checkoutDir, sameCheckout, sameDir } from "./gitwatch";
 import {
-  bgWaiting, hasSessionState, isAgent, paneDir, providerSessionKey,
+  bgWaiting, hasSessionState, isAgent, isExited, paneDir, providerSessionKey,
   type ExtSession, type LiveSess, type Phase, type Restorable, type Sess, type WtHead,
 } from "./types";
 import { attnCleared, attnOrder } from "./attn";
-import { groupOf, type GroupDef } from "./projgroups";
+import { groupOf, groupToken, type GroupDef } from "./projgroups";
 import {
   accentFor, activeId, attnPrefs, backendLive, dormants, externals, FAVORITES, folderDirty, handoffs,
   openReviews, projGroups, projOrder, railHold, removingWt, sessions, sortMode, wtGroup, worktreesByRepo,
@@ -274,32 +274,68 @@ export function dashHeads(list: ProjGroup[], root: string | null): Set<string> {
 // ---------- the user's named groups, folded into that list ----------
 // ./projgroups owns the store and its rules; this is the one place that turns it into rows.
 
+// `projects` is every project anywhere under the group, in display order (the summary and
+// ⌘1–9 read it); `slots` is what is drawn directly inside it.
 export type SidebarSlot =
   | { kind: "project"; project: ProjGroup }
-  | { kind: "group"; group: GroupDef; projects: ProjGroup[] };
+  | { kind: "group"; group: GroupDef; slots: SidebarSlot[]; projects: ProjGroup[] };
+type GroupSlot = Extract<SidebarSlot, { kind: "group" }>;
 
 // `repoRoot` fallback: the user filed the repo, so every checkout of it answers with its group.
 function foldIdOf(p: ProjGroup): string | null {
   return groupOf(projGroups, p.path) ?? (p.repoRoot ? groupOf(projGroups, p.repoRoot) : null);
 }
 
-// A group sits where its first member does under the active sort; no group order is persisted.
-// An empty group stays, after everything else: it is the drop target that refills it.
+// A group sits where its first member (at any depth) does under the active sort; no group order
+// is persisted. An empty group stays, after its siblings: it is the drop target that refills it.
 export function groupedProjects(list: ProjGroup[] = projectList()): SidebarSlot[] {
   const store = projGroups;
   if (!store.groups.length) return list.map((project) => ({ kind: "project" as const, project }));
-  const slots: SidebarSlot[] = [];
-  const open = new Map<string, ProjGroup[]>();
+  const top: SidebarSlot[] = [];
+  const open = new Map<string, GroupSlot>();
+  // Opens the group and, first, every group above it, so a parent lands before its child.
+  const ensure = (g: GroupDef): GroupSlot => {
+    const have = open.get(g.id);
+    if (have) return have;
+    const parent = g.parent ? store.groups.find((x) => x.id === g.parent) : undefined;
+    const into = parent ? ensure(parent).slots : top;
+    const slot: GroupSlot = { kind: "group", group: g, slots: [], projects: [] };
+    open.set(g.id, slot);
+    into.push(slot);
+    return slot;
+  };
   for (const project of list) {
     const gid = foldIdOf(project);
     const group = gid ? store.groups.find((g) => g.id === gid) : undefined;
-    if (!group) { slots.push({ kind: "project", project }); continue; }
-    let projects = open.get(group.id);
-    if (!projects) { projects = []; open.set(group.id, projects); slots.push({ kind: "group", group, projects }); }
-    projects.push(project);
+    (group ? ensure(group).slots : top).push({ kind: "project", project });
   }
-  for (const group of store.groups) if (!open.has(group.id)) slots.push({ kind: "group", group, projects: [] });
-  return slots;
+  for (const group of store.groups) ensure(group);
+  const fill = (slot: GroupSlot): ProjGroup[] =>
+    (slot.projects = slot.slots.flatMap((s) => (s.kind === "project" ? [s.project] : fill(s))));
+  for (const s of top) if (s.kind === "group") fill(s);
+  if (sortMode === "manual") placeByHand(top);
+  return top;
+}
+
+// Manual sort only: a group dragged into place (its token in `projOrder`) stays there. The
+// other sorts keep it floating with its members, so a group whose project needs you rises.
+function placeByHand(slots: SidebarSlot[]) {
+  const at = new Map<string, number>();
+  projOrder.forEach((e, i) => { if (!at.has(e)) at.set(e, i); });
+  const NONE = Number.MAX_SAFE_INTEGER;
+  const rankOf = (p: ProjGroup) => at.get(p.path) ?? NONE;
+  // Unplaced, a group still sits where its first member does, so a store from before reads the same.
+  const rank = (s: SidebarSlot): number => s.kind === "project" ? rankOf(s.project)
+    : at.get(groupToken(s.group.id)) ?? s.projects.reduce((m, p) => Math.min(m, rankOf(p)), NONE);
+  const sortIn = (list: SidebarSlot[]) => {
+    const keyed = list.map((s, i) => ({ s, i, k: rank(s) }));
+    keyed.sort((a, b) => a.k - b.k || a.i - b.i);
+    keyed.forEach(({ s }, i) => { list[i] = s; if (s.kind === "group") sortIn(s.slots); });
+  };
+  sortIn(slots);
+  const refill = (slot: GroupSlot): ProjGroup[] =>
+    (slot.projects = slot.slots.flatMap((s) => (s.kind === "project" ? [s.project] : refill(s))));
+  for (const s of slots) if (s.kind === "group") refill(s);
 }
 
 // `dirty`/`urgent` are for the collapsed state: folding a group must not hide that something waits.
@@ -317,18 +353,52 @@ export function groupSummary(projects: ProjGroup[]): GroupSummary {
   }
   return { count, dirty, urgent };
 }
-// ---------- the stage's groups: run chains and split shells ----------
-// A `dependsOn` chain is one pane per step; folding them is presentational only. A session's
-// split shells (⌘T, `Sess.splitOf`) share its stage the same way, keyed by the session's own id.
+// ---------- the stage's groups: run chains, agent groups and split shells ----------
+// A `dependsOn` chain is one pane per step; folding them is presentational only. A maintenance
+// session's panes (`Sess.group`) tile the same way and are never folded: they sit under their own
+// projects. A session's split shells (⌘T, `Sess.splitOf`) share its stage, keyed by its own id.
 
-// The group a pane is a member of, if any: its chain, or the session it was split beside.
-export const stageKeyOf = (s: Sess): string | undefined => s.run?.groupId ?? s.splitOf;
+// A chain or an agent group, never a split: a split's anchor is the member of nothing.
+export const groupKey = (s: Sess): string | undefined => s.run?.groupId ?? s.group?.id;
+// The group a pane is a member of, if any: that one, or the session it was split beside.
+export const stageKeyOf = (s: Sess): string | undefined => groupKey(s) ?? s.splitOf;
 export const inStageGroup = (s: Sess, gid: string): boolean => s.id === gid || stageKeyOf(s) === gid;
 // In insertion order, which is launch order and the order the tiles stack in.
 export function splitShells(anchorId: string, all: Iterable<Sess> = sessions.values()): Sess[] {
   const out: Sess[] = [];
   for (const s of all) if (s.splitOf === anchorId) out.push(s);
   return out;
+}
+// Tile order: launch order for a chain, ticked order for a session however its worktrees finish.
+export function stageMembers(gid: string, all: Iterable<Sess> = sessions.values()): Sess[] {
+  const rank = (s: Sess) => s.run?.startedAt ?? s.group?.n ?? 0;
+  return [...all].filter((s) => groupKey(s) === gid).sort((a, b) => rank(a) - rank(b));
+}
+// A chain shows its failure, else its newest step. A session keeps the tile being read, so a
+// late member never pulls the keyboard off it.
+export function groupFocus(members: readonly Sess[], active: string | null): Sess | null {
+  if (!members.length) return null;
+  if (!members[0].run) return members.find((m) => m.id === active) ?? members[0];
+  return members.find((m) => m.phase === "error")
+    ?? members.reduce((a, b) => ((b.run?.startedAt ?? 0) > (a.run?.startedAt ?? 0) ? b : a));
+}
+// The first member takes the stage. A later one re-tiles only while a session holds it: leaving for
+// a mirror keeps `stageGroup`, and a tile landing a moment later must never pull you back.
+export const memberTakesStage = (first: boolean, gid: string, onStage: string | null, active: string | null): boolean =>
+  first || (active !== null && onStage === gid);
+// A tile's caption. A group's members need their project and their line: five panes all called
+// "Claude Code" say nothing, and a REPL titles itself that until a first prompt gives it more.
+export function paneCapName(s: Sess): string {
+  if (s.run) return s.run.label;
+  if (s.group) return `${s.project} · ${s.prompts.length && s.title ? s.title : s.group.what}`;
+  return s.title || (s.kind === "shell" ? "shell" : s.provider ?? "pane");
+}
+// Whether an agent is at work in the checkout holding `path`, pane or external, over a repo's `heads`.
+export function checkoutBusy(path: string, heads: readonly WtHead[], all: Iterable<Sess> = sessions.values(),
+  exts: readonly ExtSession[] = externals): boolean {
+  const here = (dir: string) => sameDir(dir, path) || sameCheckout(dir, path, heads);
+  for (const s of all) if (isAgent(s) && !isExited(s) && here(paneDir(s))) return true;
+  return exts.some((e) => here(e.cwd));
 }
 // Where ⌘T from `s` opens: beside it, or beside the session `s` itself is split from. A task
 // is never an anchor (its pane is a run's output, not a workspace), nor an external pane (none).

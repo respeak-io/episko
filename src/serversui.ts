@@ -15,7 +15,7 @@ import {
   markKilled, memOf, nameList, newlyLeft, portOf, procLabel, procRows, reconcilePorts, servingUrls, shownServers,
   splitLaunch, usefulPort, type BgRead, type LeftBehind, type PaneProcs, type ProcInfo, type ProcPoll, type SessionPort,
 } from "./servers";
-import { isAgent, isClaude, isExited, type BgServer, type Sess } from "./types";
+import { isAgent, isClaude, isExited, ptyGone, type BgServer, type Sess } from "./types";
 import { buildStacks, stackTally, type Checkout, type Container, type PaneIn, type Stack, type StackCfg } from "./stack";
 import { stackHtml } from "./stackview";
 import { icon, type IconName } from "./svgicons";
@@ -67,12 +67,17 @@ function paneSplit(t: PaneProcs) {
   return splitLaunch(t, !!s && isAgent(s));
 }
 
+/** What these agents launched with themselves, as of the last poll: a close preview's noise. */
+export function launchOf(ids: string[]): ProcInfo[] {
+  return paneTrees.filter((t) => ids.includes(t.sessionId)).flatMap((t) => paneSplit(t).launch);
+}
+
 // A pane with work started since its launch is listed; a quiet one only when asked for.
 function paneRows(): Row[] {
   const out: Row[] = [];
   for (const t of paneTrees) {
     const s = sessions.get(t.sessionId);
-    if (!s) continue;
+    if (!s || ptyGone(s)) continue; // the poll that drops it is up to 4s away
     const { later } = paneSplit(t);
     const busy = hasWork(later);
     if (!busy && !(showQuiet && hasWork(t.procs))) continue;
@@ -82,7 +87,8 @@ function paneRows(): Row[] {
   return out;
 }
 
-const quietPanes = () => paneTrees.filter((t) => sessions.has(t.sessionId) && !hasWork(paneSplit(t).later) && hasWork(t.procs));
+const livePane = (id: string) => { const s = sessions.get(id); return !!s && !ptyGone(s); };
+const quietPanes = () => paneTrees.filter((t) => livePane(t.sessionId) && !hasWork(paneSplit(t).later) && hasWork(t.procs));
 
 function taskRows(): Row[] {
   const out: Row[] = [];
@@ -371,8 +377,12 @@ function renderServersPop() {
     ? `<div class="sv-h">Stacks<span class="sv-hn">${stacks.length}</span></div>`
       + stacks.map((st) => stackHtml(st, downLabel(st))).join("")
     : "";
+  const strays = strayRows(shown).length;
+  const sweep = strays
+    ? `<button class="sv-hact" data-svsweep="1" title="Kill every orphaned port and left-behind tree listed here">Kill ${strays} orphaned</button>`
+    : "";
   const html = stackPart + (shown.length
-    ? `<div class="sv-h${stackPart ? " sv-h2" : ""}">Running servers<span class="sv-hn">${servers.length}</span></div>`
+    ? `<div class="sv-h${stackPart ? " sv-h2" : ""}">Running servers${sweep}<span class="sv-hn">${servers.length}</span></div>`
       + servers.map((r) => rowHtml(r, rowKey(r) === openRow)).join("")
       + (jobs.length
         ? `<div class="sv-h sv-h2">Background jobs<span class="sv-hn">${jobs.length}</span></div>`
@@ -420,6 +430,11 @@ export function setServersRepaint(f: () => void) { repaint = f; }
 
 let closePane: (id: string) => void = () => {};
 export function setServersCloseSession(f: (id: string) => void) { closePane = f; }
+
+// ./closepreview's question; it imports this module, so main.ts hands it over.
+type ConfirmEnds = (ids: string[], o: { lead: string; title: string; okLabel: string; cancelLabel?: string }) => Promise<boolean>;
+let confirmEnds: ConfirmEnds = async () => true;
+export function setServersConfirmEnds(f: ConfirmEnds) { confirmEnds = f; }
 
 // ---------- stacks ----------
 
@@ -509,10 +524,12 @@ function downLabel(st: Stack): string {
 }
 
 // Closing a pane is what its own ✕ does; the containers stay, and the block becomes a leftover.
-function closeStack(key: string) {
+async function closeStack(key: string) {
   const st = currentStacks().find((x) => x.key === key);
   if (!st) return;
-  for (const m of st.members) closePane(m.sid);
+  const ids = st.members.map((m) => m.sid);
+  if (!await confirmEnds(ids, { lead: "Closing it also ends", title: `Close ${st.label}?`, okLabel: "Close it", cancelLabel: "Keep it" })) return;
+  for (const id of ids) if (sessions.has(id)) closePane(id);
   lastPop = "";
   toast(`Closed ${st.label}`);
 }
@@ -609,9 +626,18 @@ async function refreshProcs(): Promise<boolean> {
   const sig = (l: LeftBehind[]) => l.map((g) => `${leftKey(g)}/${g.procs.length}`).join("|");
   if (sig(next) !== sig(leftTrees)) changed = true;
   leftTrees = next;
-  const psig = (l: PaneProcs[]) => l.map((t) => `${t.sessionId}:${t.procs.map((p) => p.pid).join(",")}`).join("|");
+  // Every field the rows print or nest by: a wrapper that execs into work keeps its pid.
+  const pkey = (p: ProcInfo) => `${p.pid}/${p.ppid}/${p.started}/${p.name}/${p.cmd.join(" ")}/${p.cwd}`;
+  const psig = (l: PaneProcs[]) => l.map((t) => `${t.sessionId}:${t.root ? pkey(t.root) : ""}:${t.procs.map(pkey).join(",")}`).join("|");
   if (psig(got.panes) !== psig(paneTrees)) changed = true;
   paneTrees = got.panes;
+  // The sidebar and inspector read it off the session; their figures are patched, not painted.
+  const byPane = new Map(got.panes.map((t) => [t.sessionId, t]));
+  for (const s2 of sessions.values()) {
+    const t = byPane.get(s2.id);
+    if (t && !ptyGone(s2)) s2.procs = { pane: t, cores: got.cores || 1 };
+    else delete s2.procs;
+  }
   for (const g of newlyLeft(leftTrees, leftTold)) announceLeft(g);
   // Memory moves every poll; an open popover repaints, behind its own innerHTML guard.
   return changed || $("svrPop").classList.contains("show");
@@ -667,6 +693,8 @@ $("svrPop").addEventListener("click", (e) => {
   if (port) { e.stopPropagation(); void killPort(port.dataset.svsid!, port.dataset.svport!); return; }
   const left = t.closest<HTMLElement>("[data-svleft]");
   if (left) { e.stopPropagation(); void killLeft(left.dataset.svleft!); return; }
+  const sweep = t.closest<HTMLElement>("[data-svsweep]");
+  if (sweep) { e.stopPropagation(); void killStrays(); return; }
   const one = t.closest<HTMLElement>("[data-svproc]");
   if (one) { e.stopPropagation(); void killProc(one.dataset.svproc!); return; }
   const all = t.closest<HTMLElement>("[data-svall]");
@@ -674,9 +702,9 @@ $("svrPop").addEventListener("click", (e) => {
   const qt = t.closest<HTMLElement>("[data-svquiet]");
   if (qt) { e.stopPropagation(); showQuiet = !showQuiet; lastPop = ""; renderServersPop(); return; }
   const kill = t.closest<HTMLElement>("[data-svkill]");
-  if (kill) { e.stopPropagation(); stopTask(kill.dataset.svkill!); return; }
+  if (kill) { e.stopPropagation(); void stopTask(kill.dataset.svkill!); return; }
   const stk = t.closest<HTMLElement>("[data-svstack]");
-  if (stk) { e.stopPropagation(); closeStack(stk.dataset.svstack!); return; }
+  if (stk) { e.stopPropagation(); void closeStack(stk.dataset.svstack!); return; }
   const down = t.closest<HTMLElement>("[data-svdown]");
   if (down) { e.stopPropagation(); void stackDown(down.dataset.svdown!); return; }
   // Neither closes the popover: you are still reading the row. A path that no longer
@@ -716,15 +744,17 @@ function askStop(sessionId: string, taskId: string) {
     .catch((e) => toast("send failed: " + e));
 }
 
-// A real stop: the PTY is ours, and `closePane` is what the pane's own ✕ does. No confirm,
-// for the same reason that ✕ has none: a task is a thing you re-run.
-function stopTask(sessionId: string) {
+// A real stop: the PTY is ours, and `closePane` is what the pane's own ✕ does. It asks only
+// when the close ends more than the task itself, as that ✕ does.
+async function stopTask(sessionId: string) {
   const s = sessions.get(sessionId);
   if (!s) { toast("That task is gone"); return; }
   const label = s.run?.label ?? "task";
+  if (!await confirmEnds([sessionId], { lead: "Stopping it also ends", title: "Stop this task?", okLabel: "Stop it", cancelLabel: "Keep it" })) return;
+  if (!sessions.has(sessionId)) return;
+  stopping.set(sessionId, label); // `paneClosing` says it, alone or with what went with it
   closePane(sessionId);
   lastPop = "";
-  if (toldClose !== sessionId) toast(`Stopped ${label}`); // the close's own toast already said more
 }
 
 // The one stop Episko makes behind an agent's back, so it asks first. The backend re-checks
@@ -763,6 +793,47 @@ async function killLeft(key: string) {
   await killTree(g.pid, g.started);
 }
 
+// What nothing in Episko is attached to any more: a port whose pane closed, a left-behind tree.
+type Stray = Extract<Row, { kind: "port" | "left" }>;
+const strayRows = (shown: Row[]): Stray[] =>
+  shown.filter((r): r is Stray => r.kind === "left" || (r.kind === "port" && r.orphan));
+
+// One question for the lot; each kill keeps the backend's own re-check, so a row that went
+// stale since the poll is refused alone rather than stopping the sweep.
+async function killStrays() {
+  const list = strayRows(rows());
+  if (!list.length) { toast("Nothing orphaned left"); return; }
+  const line = (r: Stray) => r.kind === "port"
+    ? `• ${r.name || "a process"} (pid ${r.pid}) on :${r.port} · ${r.project}`
+    : `• ${procLabel(leftLead(r.g), 60)} (pid ${r.g.pid}, ${fmtMb(leftMem(r.g) / 1048576)}) · ${r.project}`;
+  const shownLines = list.slice(0, 12).map(line);
+  if (list.length > 12) shownLines.push(`• … and ${list.length - 12} more`);
+  const ok = await ask(
+    `Kill ${list.length === 1 ? "this process" : `these ${list.length}`} and everything each started?\n\n${shownLines.join("\n")}`,
+    { title: "Kill everything orphaned", kind: "warning", okLabel: "Kill all", cancelLabel: "Cancel" },
+  );
+  if (!ok) return;
+  let done = 0;
+  const failed: string[] = [];
+  const pids = new Set<number>();
+  for (const r of list) {
+    const pid = r.kind === "port" ? r.pid : r.g.pid;
+    if (pids.has(pid)) continue; // one server on several ports is one kill
+    pids.add(pid);
+    try {
+      if (r.kind === "port") await invoke<boolean>("kill_listener", { pid, port: r.port });
+      else await invoke<boolean>("kill_proc_tree", { pid, started: r.g.started });
+      done++;
+    } catch (err) {
+      failed.push(`pid ${pid}: ${err}`);
+    }
+  }
+  toast(failed.length ? `Killed ${done}; ${failed.length} refused (${failed[0]})` : `Killed ${done} orphaned process${done === 1 ? "" : "es"}`);
+  lastPop = "";
+  await pollServers();
+  repaint();
+}
+
 // The backend kills only what its last poll reported with this very start time.
 async function killTree(pid: number, started: number) {
   try {
@@ -776,8 +847,9 @@ async function killTree(pid: number, started: number) {
   repaint();
 }
 
-// One process from a tree's table. Asked first: under a live pane, an agent may be relying on it.
-async function killProc(v: string) {
+// One process from a tree's table, or the inspector's Processes card. Asked first: under a
+// live pane, an agent may be relying on it.
+export async function killProc(v: string) {
   const [pid, started] = v.split(":").map(Number);
   const t = paneTrees.find((x) => x.procs.some((p) => p.pid === pid));
   const all = t?.procs ?? leftTrees.find((g) => g.procs.some((q) => q.pid === pid))?.procs ?? [];
@@ -798,18 +870,56 @@ async function killProc(v: string) {
 
 // ---------- toasts ----------
 
-let toldClose = "";
+// A stopped task's label, until its close's toast takes it in (`paneClosing`).
+const stopping = new Map<string, string>();
+// A close whose end never reports (nothing was left to end) still says the stop, this late.
+const FALLBACK_MS = 5000;
 
-/** A pane is closing: say what went with it, from the last poll's view of its tree. Only work
- *  started since the pane opened counts; the agent's own MCP servers are expected to go. */
+/** What the backend's end of a pane did (`pane-ended`): a safe close keeps editors and daemons. */
+export interface PaneEndedEv { sessionId: string; ended: number[]; kept: [number, string][] }
+
+// The toast needs both halves: the last poll's tree (names, memory) and what the end really
+// ended. Whichever arrives second says it; a half left waiting this long is dropped.
+const JOIN_MS = 15_000;
+const closing = new Map<string, { project: string; later: ProcInfo[]; at: number; stopped?: string }>();
+const endedFirst = new Map<string, { ev: PaneEndedEv; at: number }>();
+
+function pruneJoin(now: number) {
+  for (const [k, v] of closing) if (now - v.at > JOIN_MS) closing.delete(k);
+  for (const [k, v] of endedFirst) if (now - v.at > JOIN_MS) endedFirst.delete(k);
+}
+
+/** A pane is closing: keep the last poll's view of what it started since it opened (the
+ *  agent's own MCP servers are expected to go) until `paneEnded` says what went. */
 export function paneClosing(id: string) {
+  const stopped = stopping.get(id);
+  stopping.delete(id);
   const t = paneTrees.find((x) => x.sessionId === id), s = sessions.get(id);
-  if (!t || !s) return;
-  const { later } = paneSplit(t);
-  const names = branchLabels(later);
-  if (!names.length) return;
-  toldClose = id;
-  actToast(`Closed ${s.project}, and with it ${nameList(names)} (${fmtMb(memOf(later) / 1048576)})`, [], 5000);
+  const later = t ? paneSplit(t).later : [];
+  if (!s || !branchLabels(later).length) { if (stopped) toast(`Stopped ${stopped}`); return; }
+  pruneJoin(Date.now());
+  const ev = endedFirst.get(id);
+  if (ev) { endedFirst.delete(id); sayClosed(s.project, later, ev.ev, stopped); return; }
+  closing.set(id, { project: s.project, later, at: Date.now(), stopped });
+  if (stopped) setTimeout(() => { if (closing.get(id)?.stopped === stopped) { closing.delete(id); toast(`Stopped ${stopped}`); } }, FALLBACK_MS);
+}
+
+export function paneEnded(ev: PaneEndedEv) {
+  pruneJoin(Date.now());
+  const c = closing.get(ev.sessionId);
+  if (c) { closing.delete(ev.sessionId); sayClosed(c.project, c.later, ev, c.stopped); }
+  else endedFirst.set(ev.sessionId, { ev, at: Date.now() });
+}
+
+// Names only what the end reports as ended: a process that died before it is not news.
+function sayClosed(project: string, later: ProcInfo[], ev: PaneEndedEv, stopped?: string) {
+  const ended = new Set(ev.ended), kept = new Set(ev.kept.map(([pid]) => pid));
+  const gone = later.filter((p) => ended.has(p.pid));
+  const names = branchLabels(gone);
+  if (!names.length) { if (stopped) toast(`Stopped ${stopped}`); return; }
+  const stays = branchLabels(later.filter((p) => kept.has(p.pid)));
+  const tail = stays.length ? `; ${nameList(stays)} kept running` : "";
+  actToast(`${stopped ? `Stopped ${stopped}` : `Closed ${project}`}, and with it ${nameList(names)} (${fmtMb(memOf(gone) / 1048576)})${tail}`, [], 5000);
 }
 
 // A tree outlived what started it: say so once, with the two things worth doing about it.

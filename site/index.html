@@ -160,77 +160,10 @@
   ]
 }
 </script>
+<link rel="stylesheet" href="/site.css" />
 <style>
-@font-face{font-family:'Big Shoulders Display';font-style:normal;font-weight:800;font-display:swap;src:url(fonts/big-shoulders-display-latin-800.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
-@font-face{font-family:'GFS Neohellenic';font-style:normal;font-weight:400;font-display:swap;src:url(fonts/gfs-neohellenic-greek-ext-400.woff2) format('woff2');unicode-range:U+1F00-1FFF}
-@font-face{font-family:'GFS Neohellenic';font-style:normal;font-weight:400;font-display:swap;src:url(fonts/gfs-neohellenic-greek-400.woff2) format('woff2');unicode-range:U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF}
-@font-face{font-family:'GFS Neohellenic';font-style:normal;font-weight:400;font-display:swap;src:url(fonts/gfs-neohellenic-latin-400.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
-@font-face{font-family:'GFS Neohellenic';font-style:normal;font-weight:700;font-display:swap;src:url(fonts/gfs-neohellenic-greek-ext-700.woff2) format('woff2');unicode-range:U+1F00-1FFF}
-@font-face{font-family:'GFS Neohellenic';font-style:normal;font-weight:700;font-display:swap;src:url(fonts/gfs-neohellenic-greek-700.woff2) format('woff2');unicode-range:U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF}
-@font-face{font-family:'GFS Neohellenic';font-style:normal;font-weight:700;font-display:swap;src:url(fonts/gfs-neohellenic-latin-700.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
-@font-face{font-family:'Hanken Grotesk';font-style:normal;font-weight:400 700;font-display:swap;src:url(fonts/hanken-grotesk-latin-ext.woff2) format('woff2');unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
-@font-face{font-family:'Hanken Grotesk';font-style:normal;font-weight:400 700;font-display:swap;src:url(fonts/hanken-grotesk-latin.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
-@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400 700;font-display:swap;src:url(fonts/jetbrains-mono-latin-ext.woff2) format('woff2');unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
-@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400 700;font-display:swap;src:url(fonts/jetbrains-mono-latin.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
-@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400 700;font-display:swap;src:url(fonts/jetbrains-mono-greek.woff2) format('woff2');unicode-range:U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF}
 /* Layout: a pasture by day (light) and by night (dark). The name leads, the flock is the demo,
    and each feature is a card holding a small working piece of the real UI. */
-:root{
-  --bg:#e5e9e2; --paper:#f8f8f3; --ink:#15191c; --muted:#5a635e; --rule:#c8cec6;
-  --accent:#2c43c4;
-  --grass:#9db38a; --grass-2:#87a074; --orb:#f0c457; --star:transparent; --sky:#dfe6df;
-  --st-work:#b9781c; --st-attn:#cf3a63; --st-done:#18925d; --st-err:#c94343; --st-bg:#6d55c9;
-  --f-greek:"GFS Neohellenic","Palatino Linotype",Palatino,Georgia,serif;
-  --f-display:"Big Shoulders Display","Arial Narrow",Impact,sans-serif;
-  --f-body:"Hanken Grotesk",-apple-system,"Segoe UI",system-ui,sans-serif;
-  --f-mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
-}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --bg:#0e1113; --paper:#171b1e; --ink:#e7eae4; --muted:#8f9892; --rule:#283034;
-  --accent:#8d9cff;
-  --grass:#24331f; --grass-2:#1b2818; --orb:#e7eae4; --star:rgba(231,234,228,.55); --sky:#0b0e12;
-  --st-work:#e0a44a; --st-attn:#fb6f92; --st-done:#37c98b; --st-err:#f26d6d; --st-bg:#a78bfa;
-  color-scheme:dark;
-}}
-:root[data-theme="dark"]{
-  --bg:#0e1113; --paper:#171b1e; --ink:#e7eae4; --muted:#8f9892; --rule:#283034;
-  --accent:#8d9cff;
-  --grass:#24331f; --grass-2:#1b2818; --orb:#e7eae4; --star:rgba(231,234,228,.55); --sky:#0b0e12;
-  --st-work:#e0a44a; --st-attn:#fb6f92; --st-done:#37c98b; --st-err:#f26d6d; --st-bg:#a78bfa;
-  color-scheme:dark;
-}
-
-*{box-sizing:border-box}
-html{overflow-x:clip}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:17px;line-height:1.55;-webkit-font-smoothing:antialiased;overflow-x:hidden}
-a{color:inherit}
-:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
-.wrap{max-width:1160px;margin:0 auto;padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
-.mono{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
-.gk{font-family:var(--f-greek)}
-
-/* top bar */
-body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
-.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background:var(--bg);border-bottom:1px solid var(--rule)}
-.top .wrap{display:flex;align-items:center;gap:20px;height:58px}
-.mark{display:flex;align-items:center;gap:10px;text-decoration:none;font-family:var(--f-display);font-weight:800;font-size:25px;letter-spacing:.03em;text-transform:uppercase}
-.mark svg{width:22px;height:24px}
-.top nav{display:flex;gap:24px;margin-left:auto;font-size:15px}
-.top nav a{text-decoration:none;color:var(--muted)}
-.top nav a:hover{color:var(--ink)}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:48px;padding:0 22px;border-radius:6px;font:600 15px var(--f-body);text-decoration:none;border:1.5px solid var(--ink);transition:transform .15s}
-.btn:hover{transform:translateY(-1px)}
-.btn-solid{background:var(--ink);color:var(--bg)}
-.btn-line{background:transparent;color:var(--ink)}
-.top .btn{height:36px;padding:0 14px;font-size:14px}
-.theme{flex:none;display:grid;place-items:center;width:36px;height:36px;padding:0;border:1.5px solid var(--rule);border-radius:6px;background:transparent;color:var(--ink);cursor:pointer}
-.theme:hover{border-color:var(--ink)}
-.theme svg{width:18px;height:18px;shape-rendering:crispEdges}
-.theme .moon{display:none}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .theme .sun{display:none}:root:not([data-theme="light"]) .theme .moon{display:block}}
-:root[data-theme="dark"] .theme .sun{display:none}:root[data-theme="dark"] .theme .moon{display:block}
-.top nav+.theme{margin-left:-4px}
-@media (max-width:720px){.top nav{display:none}.top nav+.theme{margin-left:auto}}
 
 /* hero */
 .hero{padding-block:56px 0}
@@ -249,11 +182,8 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .entry{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:baseline;margin:14px 0 0;font-family:var(--f-mono);font-size:14px;color:var(--muted)}
 .entry i{font-style:italic;color:var(--ink)}
 .entry b{font-weight:500;color:var(--ink)}
-h1{font-family:var(--f-body);font-weight:700;font-size:clamp(26px,3.4vw,40px);line-height:1.15;letter-spacing:-.015em;margin:30px 0 0;max-width:22em;text-wrap:balance}
 .hero-row{display:flex;flex-wrap:wrap;align-items:center;gap:14px 24px;margin-top:26px}
 .hero-row .fine{flex-basis:100%}
-.ctas{display:flex;flex-wrap:wrap;gap:12px}
-.fine{font-size:14px;color:var(--muted)}
 
 /* the pasture */
 .pasture{position:relative;height:250px;margin-top:40px;overflow:hidden;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);
@@ -305,14 +235,6 @@ h1{font-family:var(--f-body);font-weight:700;font-size:clamp(26px,3.4vw,40px);li
   .hint{display:none}
 }
 
-/* sections */
-section{padding-block:80px}
-.kicker{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;margin:0 0 10px;font:14px var(--f-mono);color:var(--muted)}
-.kicker .gk{font-size:24px;color:var(--ink)}
-h2{font-family:var(--f-body);font-weight:700;font-size:clamp(28px,3.4vw,40px);line-height:1.12;letter-spacing:-.015em;margin:0;max-width:20em;text-wrap:balance}
-
-.shot{border-radius:8px;overflow:hidden;border:1px solid var(--rule);background:#0c0b11;box-shadow:0 30px 60px -32px rgba(0,0,0,.5)}
-.shot img{display:block;width:100%;height:auto}
 .lead-shot{margin-top:34px}
 
 /* lexicon */
@@ -501,7 +423,6 @@ h2{font-family:var(--f-body);font-weight:700;font-size:clamp(28px,3.4vw,40px);li
 @media (max-width:860px){.tourgrid{grid-template-columns:minmax(0,1fr);gap:40px}}
 .tour-lede{color:var(--muted);font-size:18px;margin:14px 0 0;max-width:26em}
 .tour-cta{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;margin-top:26px}
-.btn{cursor:pointer}
 .stack{position:relative;display:block;width:100%;max-width:640px;justify-self:center;aspect-ratio:16/10;padding:0;border:0;background:none;cursor:pointer;margin-top:24px}
 .sheet{position:absolute;inset:0;border-radius:8px;overflow:hidden;background:#0c0b11;border:1px solid var(--rule);
   box-shadow:0 24px 50px -24px rgba(0,0,0,.55);transition:transform .7s cubic-bezier(.2,.7,.2,1),filter .7s,opacity .35s}
@@ -618,11 +539,6 @@ h2{font-family:var(--f-body);font-weight:700;font-size:clamp(28px,3.4vw,40px);li
   .perch.s-work svg{animation:bob 1.1s steps(2) infinite}
 }
 .perch .pop{bottom:calc(100% + 28px)}
-
-footer{border-top:1px solid var(--rule);padding-block:36px 52px;font-size:14px;color:var(--muted)}
-footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px 32px}
-footer p{margin:0;max-width:44em}
-footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
 
 /* pasture, second pass: depth, hills, a sky that moves, and a shepherd who goes to whoever needs you */
 :root{--hill:#b4c6a2;--hill-2:#cbd8bf;--cloud:rgba(255,255,255,.85)}
@@ -766,6 +682,7 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
 .st-work .g,.g.st-work,.st-boot .g,.g.st-boot{color:var(--w)}.st-attn .g,.g.st-attn{color:var(--at)}
 .st-done .g,.g.st-done,.st-up .g,.g.st-up,.st-sent .g,.g.st-sent{color:var(--dn)}.st-err .g,.g.st-err,.st-down .g,.g.st-down{color:var(--er)}
 .st-bg .g,.g.st-bg,.st-open .g,.g.st-open{color:var(--bgc)}.st-term .g,.g.st-term{color:var(--a-mu)}
+.g.st-stale{color:var(--er)}.g.st-mend{color:var(--w)}
 @media (prefers-reduced-motion:no-preference){.ck-row.st-attn .g{animation:blink 1s ease-in-out infinite}}
 .ck-term{display:flex;flex-direction:column;min-width:0;padding:10px 14px 12px}
 .ck-head{display:flex;align-items:baseline;gap:8px;margin:0 0 6px;padding-bottom:8px;border-bottom:1px solid var(--a-ln);white-space:nowrap;overflow:hidden}
@@ -880,7 +797,19 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
 .ck-comp-h .ck-go{padding:1px 9px}
 /* What else grazes: a dev server is a campfire, a pull request waiting on you a mailbox with its flag up. */
 .s-up{--c:var(--st-done)} .s-down{--c:var(--st-err)} .s-boot{--c:var(--st-work)} .s-open{--c:var(--st-bg)} .s-sent{--c:var(--st-done)} .s-term{--c:var(--muted)}
-.agent.o-srv{--w0:46px}.agent.o-pr{--w0:44px}
+.s-stale{--c:var(--st-err)} .s-mend{--c:var(--st-work)}
+.agent.o-srv{--w0:46px}.agent.o-pr{--w0:44px}.agent.o-maint{--w0:64px}
+.o-maint .fix,.o-maint.s-mend .brk{display:none}
+.o-maint.s-mend .fix{display:block}
+/* the Maintenance board: every project's stale things, worst first */
+.ck-mt p{display:flex;align-items:center;gap:7px;padding:1px 6px;border-radius:3px;color:#d9d4e4!important;transition:background .25s,box-shadow .25s}
+.ck-mt .pj{margin-top:5px;padding-left:0;font:600 12px var(--f-body);color:var(--a-tx)!important}
+.ck-mt .pj i{width:6px;height:6px;border-radius:50%;background:var(--c)}
+.ck-mt .k{width:62px;flex:none;color:var(--a-mu)}
+.ck-mt .ck-go{padding:0 8px}
+.ck-mt .end{font-size:11px}
+.ck-mt .w,.ck-fh .w{color:var(--w)}
+.ck-mt p.lit{background:rgba(242,109,109,.14);box-shadow:inset 2px 0 0 var(--er)}
 .fire{display:block;position:relative}
 .fire .fl{width:69.3%;margin:0 auto;transform-origin:50% 100%;transition:scale .4s}
 .s-boot .fire .fl{scale:.5}
@@ -907,8 +836,22 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
 @keyframes ckup{from{opacity:0;transform:translateY(18px)}}
 @keyframes tin{from{opacity:0}}
 
+/* the care: Maintenance */
+#maint{border-top:1px solid var(--rule)}
+.maintgrid{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:56px;align-items:center}
+@media (max-width:900px){.maintgrid{grid-template-columns:minmax(0,1fr);gap:36px}}
+.maint-lede{color:var(--muted);font-size:18px;margin:14px 0 0;max-width:28em;text-wrap:pretty}
+.more{display:inline-block;margin-top:22px;font-size:15px;font-weight:600;color:var(--ink);text-underline-offset:3px}
+.more:hover{color:var(--accent)}
+.more span{display:inline-block;margin-left:4px;transition:transform .15s}
+.more:hover span{transform:translateX(2px)}
+.tile .more{margin-top:8px;font-size:14px}
+.mshot{position:relative;display:block;width:100%;padding:0;border:0;background:none;cursor:pointer;aspect-ratio:16/10}
+.mshot .sheet{transform:rotate(.8deg)}
+.mshot:hover .sheet,.mshot:focus-visible .sheet{transform:rotate(0) scale(1.01)}
+.mshot .play{opacity:1}
+
 /* sections after the bento: the house, the time, the questions */
-code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule);border-radius:4px;padding:1px 5px}
 #local{border-top:1px solid var(--rule)}
 .localgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:56px;align-items:center}
 @media (max-width:900px){.localgrid{grid-template-columns:minmax(0,1fr);gap:36px}}
@@ -1090,7 +1033,7 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
         <p class="kicker"><span class="gk" lang="grc">ὅρασις</span><span>horasis · the view</span></p>
         <h2>See it working before you install it</h2>
         <p class="tour-lede">A short tour through the real app, one part of the screen at a time.</p>
-        <div class="tour-cta"><button type="button" class="btn btn-solid" id="tourOpen">Take the tour</button><span class="fine">11 stops · about a minute</span></div>
+        <div class="tour-cta"><button type="button" class="btn btn-solid" id="tourOpen">Take the tour</button><span class="fine">14 stops · about a minute</span></div>
       </div>
       <button type="button" class="stack" id="stack" aria-label="Take the tour">
         <span class="sheet"><img src="shots/shot-cockpit.webp" width="2400" height="1500" alt=""></span>
@@ -1142,7 +1085,7 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
         </article>
 
         <article class="tile t-health">
-          <header><h3>Code checks</h3><p class="sub">Flags risky changes in the agent's diff.</p></header>
+          <header><h3>Code checks</h3><p class="sub">Flags risky changes in the agent's diff.</p><a class="more" href="/review#checks">More about code checks<span aria-hidden="true">→</span></a></header>
           <div class="app diff2" id="diff2">
             <p class="df-h"><span>src/auth/session.ts</span><span><b class="add">+84</b> <b class="del">−12</b></span></p>
             <div class="df-lines">
@@ -1158,7 +1101,7 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
         </article>
 
         <article class="tile t-srv">
-          <header><h3>Dev servers</h3><p class="sub">Every server your agents started, in one list.</p></header>
+          <header><h3>Dev servers</h3><p class="sub">Every server your agents started, in one list.</p><a class="more" href="/servers">More about dev servers<span aria-hidden="true">→</span></a></header>
           <div class="app srv" id="srv">
             <p class="srv-pill" id="srvPill"><i></i><span id="srvN">3 servers</span></p>
             <div class="srv-rows" id="srvRows">
@@ -1171,7 +1114,7 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
         </article>
 
         <article class="tile t-hand">
-          <header><h3>Session handoff</h3><p class="sub">Move a session to your other machine.</p></header>
+          <header><h3>Session handoff</h3><p class="sub">Move a session to your other machine.</p><a class="more" href="/sync">More about sync and handoff<span aria-hidden="true">→</span></a></header>
           <div class="app hand" id="hand">
             <div class="mach"><span class="scr"></span><small>MacBook</small></div>
             <div class="road"><span class="walker" id="walker"></span></div>
@@ -1180,7 +1123,7 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
         </article>
 
         <article class="tile t-pr">
-          <header><h3>Pull request reviews</h3><p class="sub">Comment on a PR, send the fixes to an agent.</p></header>
+          <header><h3>Pull request reviews</h3><p class="sub">Comment on a PR, send the fixes to an agent.</p><a class="more" href="/review">More about pull request review<span aria-hidden="true">→</span></a></header>
           <div class="app pr2">
             <p class="pr-l"><i>12</i><span class="add">+ const lease = claim(issue, ttl)</span></p>
             <div class="pr-c"><b>you</b> ttl should come from settings<span class="pr-go">→ agent</span></div>
@@ -1198,6 +1141,21 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
     </div>
   </section>
 
+  <section id="maint">
+    <div class="wrap maintgrid">
+      <div>
+        <p class="kicker"><span class="gk" lang="grc">ἐπιμέλεια</span><span>epimeleia · the care</span></p>
+        <h2>What goes stale while nobody looks</h2>
+        <p class="maint-lede">Maintenance puts every project on one board, worst first. A problem you can fix comes with a brief for an agent, and you send it.</p>
+        <a class="more" href="/maintenance">More about Maintenance<span aria-hidden="true">→</span></a>
+      </div>
+      <button type="button" class="mshot" id="maintShot" aria-label="Tour the Maintenance board">
+        <span class="sheet"><img src="shots/shot-maint.webp" width="2400" height="1500" alt="The Maintenance board: four projects, the worst first, with CI, security, dependencies, release, git and production for each" loading="lazy"></span>
+        <span class="play" aria-hidden="true"><span>▶</span>Tour the board</span>
+      </button>
+    </div>
+  </section>
+
   <section id="local">
     <div class="wrap localgrid">
       <div>
@@ -1207,6 +1165,7 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
           <li><b>No account, no Episko server.</b> There is nothing of ours to sign in to.</li>
           <li><b>Your Claude settings stay as they are.</b> Each launch gets its own throwaway settings file with the hooks in it.</li>
           <li><b>Telemetry only goes to 127.0.0.1.</b> The hooks post to a port Episko opened on your machine.</li>
+          <li><b>Maintenance asks only what you allowed.</b> It is off until you switch it on, and you choose the projects and the services. Public services get package or domain names, never your code.</li>
           <li><b>Your repo gets one folder.</b> Episko writes inside <code>.episko/</code> and asks before it creates a file you would commit.</li>
         </ul>
       </div>
@@ -1259,7 +1218,8 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
         <details><summary>Is it free?</summary><p>Yes. Episko is open source under the MIT license, and there's no paid tier and no account.</p></details>
         <details><summary>Which agents does it work with?</summary><p>Claude Code and Codex get the full cockpit: status, approvals, context and usage. OMP and OpenCode report status, tools, context and cost through community integrations, extensions Episko ships and loads into each session. About twenty other CLIs run in a terminal pane next to them. You need at least one of them installed, because Episko starts the real CLI.</p></details>
         <details><summary>Which systems?</summary><p>macOS on Apple silicon (signed and notarized) and Windows 10 and 11. Intel Macs and Linux aren't packaged yet.</p></details>
-        <details><summary>Does it send my code anywhere?</summary><p>No. Your agents talk to their own APIs with your own login, as they would in a terminal. Episko listens on 127.0.0.1 and has no server of its own. The only thing it fetches is the list of releases on GitHub, to tell you about updates.</p></details>
+        <details><summary>Does it send my code anywhere?</summary><p>No. Your agents talk to their own APIs with your own login, as they would in a terminal. Episko listens on 127.0.0.1 and has no server of its own. It fetches the list of releases on GitHub, to tell you about updates. Maintenance, once you switch it on, reads CI and alerts through your own GitHub or GitLab login. It asks public services like OSV.dev only for the services you allowed, and sends them package names, never code.</p></details>
+        <details><summary>Can I switch Maintenance off?</summary><p>It starts off. When you set it up, you choose which projects it reads and what it may ask. Settings › Maintenance switches it off again for everything, and a project's own settings can do that for one project.</p></details>
         <details><summary>Will an update kill my running sessions?</summary><p>Not without asking. Episko tells you a new version is out and waits, because a restart would end the sessions you have open.</p></details>
         <details><summary>Can I use it on two machines, or with a team?</summary><p>Yes, through a small sync server you run yourself: one binary and one SQLite file, or <code>docker compose up</code>. Settings, spend and limits follow you, and you can hand a session to the other machine. Without the server everything works the same, just locally.</p></details>
         <details><summary>Who makes it?</summary><p>Respeak, a small company in Karlsruhe. It's written in Rust and TypeScript on Tauri, and we use it every day to build it.</p></details>
@@ -1289,13 +1249,23 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
 <footer>
   <div class="wrap">
     <p>Episko is an open-source project by Respeak GmbH. Not affiliated with Anthropic or OpenAI. Claude and Claude Code are trademarks of Anthropic, PBC.</p>
-    <div class="links">
-      <a href="https://github.com/respeak-io/episko">GitHub</a>
-      <a href="https://github.com/respeak-io/episko/blob/main/CHANGELOG.md">Changelog</a>
-      <a href="https://github.com/respeak-io/episko/blob/main/LICENSE">License</a>
-      <a href="/impressum">Imprint</a>
-      <a href="/impressum#privacy">Privacy</a>
-    </div>
+    <nav class="fnav" aria-label="More pages">
+      <div class="links">
+        <b>Features</b>
+        <a href="/maintenance">Maintenance</a>
+        <a href="/review">Pull request review</a>
+        <a href="/servers">Dev servers</a>
+        <a href="/sync">Sync and handoff</a>
+      </div>
+      <div class="links">
+        <b>Project</b>
+        <a href="https://github.com/respeak-io/episko">GitHub</a>
+        <a href="https://github.com/respeak-io/episko/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/respeak-io/episko/blob/main/LICENSE">License</a>
+        <a href="/impressum">Imprint</a>
+        <a href="/impressum#privacy">Privacy</a>
+      </div>
+    </nav>
   </div>
 </footer>
 
@@ -1320,20 +1290,8 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
 </div>
 
 
+<script src="/site.js"></script>
 <script>
-// Day or night: follows the OS until you pick one, then remembers your pick.
-(function(){
-  var b=document.getElementById('themeBtn'), root=document.documentElement, mq=matchMedia('(prefers-color-scheme: dark)');
-  function dark(){ var t=root.getAttribute('data-theme'); return t?t==='dark':mq.matches }
-  function label(){ b.setAttribute('aria-label','Switch to '+(dark()?'light':'dark')+' mode'); b.title=b.getAttribute('aria-label') }
-  b.addEventListener('click',function(){
-    var t=dark()?'light':'dark'; root.setAttribute('data-theme',t);
-    try{ localStorage.setItem('episko-theme',t) }catch(e){}
-    label();
-  });
-  if(mq.addEventListener) mq.addEventListener('change',label);
-  label();
-})();
 (function(){
   try{ if(/Windows/i.test(navigator.userAgent)){
     document.getElementById('dlLabel').textContent='Download for Windows';
@@ -1341,21 +1299,16 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
     document.getElementById('dlPrimary').href=document.getElementById('dlWin').href;
   } }catch(e){}
 
-  // Sprites from the old site's pasture: the shepherd and a little agent.
-  var AGENT=[".....s.....","...bbbbb...","..bbbbbbb..",".bbbbbbbbb.",".bbbbbbbbb.",".bbddbddbb.",".bbddbddbb.",".bbbbbbbbb.",".bbbbbbbbb.","..bbbbbbb..","..bbbbbbb..","...bb.bb..."];
+  // The shepherd; the little agent and svg() come from /site.js, which drew the logo with them.
+  var AGENT=episko.AGENT, svg=episko.svg;
   var SHEP=["..........kk.",".........k..k",".........k...","...hhhhh.k...","..hhhhhhhk...","...sssss.k...","...sssss.k...","..rrrrrrrk...","..rrrrrrr.k..",".rrrrrrrrr.k.",".rrrrrrrrr...","rrrrrrrrrrr..","rrrrrrrrrrr..",".rrrrrrrrr...",".rrrrrrrrr...","..rr...rr...."];
-  function svg(rows,pal){
-    var r='';
-    rows.forEach(function(row,y){for(var x=0;x<row.length;x++){var c=pal[row[x]];if(c)r+='<rect x="'+x+'" y="'+y+'" width="1" height="1" style="fill:'+c+'"/>'}});
-    return '<svg viewBox="0 0 '+rows[0].length+' '+rows.length+'" shape-rendering="crispEdges" aria-hidden="true">'+r+'</svg>';
-  }
   document.getElementById('shep').innerHTML=svg(SHEP,{h:'#4b5563',s:'#e6d3b3',r:'var(--accent)',k:'#b08d57'});
-  document.getElementById('logo').innerHTML=svg(AGENT,{b:'var(--accent)',d:'var(--bg)',s:'var(--accent)'}).replace(/^<svg[^>]*>|<\/svg>$/g,'');
 
-  var GLYPH={work:'●',attn:'◆',done:'✓',err:'✕',bg:'◐',term:'»',up:'▸',down:'✕',boot:'●',open:'●',sent:'✓'};
+  var GLYPH={work:'●',attn:'◆',done:'✓',err:'✕',bg:'◐',term:'»',up:'▸',down:'✕',boot:'●',open:'●',sent:'✓',stale:'✕',mend:'●'};
   var SAYS={work:'working',attn:'needs you',done:'done, your turn',err:'API error',bg:'3 subagents out',term:'terminal only',
-    up:'listening on :3000',down:'EADDRINUSE :3000',boot:'starting…',open:'review requested',sent:'handed to an agent'};
-  // Not only sessions graze here: a dev server is a campfire, a pull request waiting on you a mailbox with its flag up.
+    up:'listening on :3000',down:'EADDRINUSE :3000',boot:'starting…',open:'review requested',sent:'handed to an agent',
+    stale:'CI failing on billing-api',mend:'an agent is fixing CI'};
+  // Not only sessions graze here: a dev server is a campfire, a pull request a mailbox, the projects' upkeep a fence.
   var flock=[
     {t:'Fix the flaky handoff test',p:'episko',pv:'Claude Code',st:'work',x:22,y:52,c:'#a78bfa'},
     {t:'Rewrite the README',p:'episko',pv:'Claude Code',st:'done',x:33,y:80,c:'#7cc7ff'},
@@ -1365,7 +1318,8 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
     {t:'Retry failed webhooks',p:'billing-api',pv:'Codex',st:'work',x:77,y:56,c:'#c3b0ff'},
     {t:'Proofread the quickstart',p:'docs-site',pv:'Gemini',st:'term',x:84,y:78,c:'#a8d0f0',far:1},
     {k:'srv',t:'pnpm serve',p:'docs-site',pv:'task',st:'up',x:39,y:90},
-    {k:'pr',t:'#262 Lease issues to agents',p:'billing-api',pv:'PR',st:'open',x:97,y:60}
+    {k:'pr',t:'#262 Lease issues to agents',p:'billing-api',pv:'PR',st:'open',x:97,y:60},
+    {k:'maint',t:'Maintenance',p:'3 projects',st:'stale',x:12,y:88}
   ];
   var COLORS=flock.map(function(a){ return a.c });
   if(matchMedia('(max-width:640px)').matches) flock=[0,2,3,7,8].map(function(i,k){ var a=flock[i]; a.x=[12,32,52,72,90][k]; return a });
@@ -1484,11 +1438,16 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
   var MB_UP=["..........krr","..........krr","..........k..","..bbbbbbb.k..",".bbbbbbbbbk..",".bdddddddbk..",".bbbbbbbbbk..",".bbbbbbbbb...",".bbbbbbbbb...","....kkk......","....kkk......","....kkk......","...kkkkk....."];
   var MB_DN=[".............",".............",".............","..bbbbbbb....",".bbbbbbbbb...",".bdddddddb...",".bbbbbbbbbkkk",".bbbbbbbbb.rr",".bbbbbbbbb.rr","....kkk......","....kkk......","....kkk......","...kkkkk....."];
   var MB={b:'#8e9bc4',d:'#262a3a',k:'#8a6a44',r:'#e5484d'};
+  var FENCE=[".k......k......k.",".k......k......k.","wkwwwwwwkw.....kw","wkwwwwwwkww....kw",".k......k.ww...k.",".k......k..ww..k.",
+    "wkwwwwwwkwwwwwwkw","wkwwwwwwkwwwwwwkw",".k......k......k.",".k......k......k."];
+  var FENCE_OK=FENCE.slice(); FENCE_OK.splice(2,4,"wkwwwwwwknnnnnnkw","wkwwwwwwknnnnnnkw",".k......k......k.",".k......k......k.");
+  var FN={k:'#6b4a2e',w:'#a8875a',n:'#e6c48c'};
   flock.forEach(function(a){
     var b=document.createElement('button'), body;
     a.k=a.k||'agent';
     if(a.k==='srv') body='<span class="fire">'+svg(SMOKE,{g:'#a3a8a5'}).replace('<svg','<svg class="smoke"')+svg(FIRE,{f:'#e8742c',y:'#f6c34a',w:'#fff4c2'}).replace('<svg','<svg class="fl"')+svg(LOGS,{k:'#7a5232'})+'</span>';
     else if(a.k==='pr') body=svg(MB_UP,MB).replace('<svg','<svg class="up"')+svg(MB_DN,MB).replace('<svg','<svg class="dn"');
+    else if(a.k==='maint') body=svg(FENCE,FN).replace('<svg','<svg class="brk"')+svg(FENCE_OK,FN).replace('<svg','<svg class="fix"');
     else body=svg(AGENT,{b:a.c,d:'#171320',s:'#f0ecf8'});
     b.type='button'; b.className='agent'+(a.k!=='agent'?' obj o-'+a.k:'')+(a.far?' far':'');
     b.innerHTML='<span class="walk"><span class="tag"><span class="tt"></span><small class="ts"></small></span><span class="pop"></span><span class="bubble"></span>'+body+'</span>';
@@ -1582,13 +1541,13 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
   };
   var NEXT=['now add a test for it','looks good, commit it on a branch','also handle the empty case','carry on'];
   var PCOL={episko:'#8d9cff','billing-api':'#f0a6d0','docs-site':'#7cc7ff'};
-  var STV={up:'done',down:'err',boot:'work',open:'bg',sent:'done'};
+  var STV={up:'done',down:'err',boot:'work',open:'bg',sent:'done',stale:'err',mend:'work'};
   var CK=document.getElementById('cockpit'), ckWrap=CK.parentNode, ckSide=document.getElementById('ckSide'), ckHead=document.getElementById('ckHead'),
     ckLog=document.getElementById('ckLog'), ckFoot=document.getElementById('ckFoot'), ckNeed=document.getElementById('ckNeed'),
     ckSrv=document.getElementById('ckSrv'), ckPop=document.getElementById('ckPop'), ckCost=document.getElementById('ckCost'), ckSteps=document.getElementById('ckSteps'),
     ckSel=null, ckUser=0, ckT=null, ckRaf=0, ckN=0, ckLast='', ckHover=false, cost=4.12, lastTs=0, stepEls=[];
   // The scene on screen: its clock, the next beat, and whether you have wandered off it. Hovering the window holds the last frame.
-  var sc={i:0,s:null,t:0,b:0,free:false,press:'',chip:-1,copied:0};
+  var sc={i:0,s:null,t:0,b:0,free:false,press:'',chip:-1,copied:0,m:0};
   function esc(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }
   // An innerHTML that is only replaced when it changes, so a button under the pointer survives the clock.
   function put(el,h){ if(el._h!==h){ el._h=h; el.innerHTML=h } }
@@ -1776,14 +1735,35 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
           (sent?'<span class="okc">✓ waiting in the agent’s input</span>':'<span class="ck-go'+(sc.press==='send'?' press':'')+'" data-ck="send">Send to agent →</span>')+'</p></div>'+
           '<div class="ck-diff"><p><i>13</i>+ return lease</p></div>',
           foot:'<p class="ck-run"><span class="okc">✓ checks 14/14</span><span class="mu">· 2 files · 1 comment</span></p>'};
+      }},
+    // Fix starts an agent with the brief prefilled; Enter is yours, as everywhere else.
+    {label:'Maintenance',f:'Maintenance',dur:9000,key:0,
+      in:function(a){ a.st='stale'; paint(a) },
+      at:[[2800,function(){ sc.press='fix' },1],[3200,function(a){ sc.press=''; sc.m=1; popIt(a,'brief written') }],
+        [5800,function(){ sc.press='enter' },1],[6200,function(a){ sc.press=''; sc.m=2; a.st='mend'; paint(a); popIt(a,'agent started') }]],
+      view:function(){
+        var m=sc.m, P=function(n){ return '<p class="pj" style="--c:'+PCOL[n]+'"><i></i>'+n+'</p>' };
+        return {alt:1,body:'<p class="ck-fh"><span>needs you <b class="erc">1</b></span><span>drifting <b class="w">1</b></span><span>quiet <b class="okc">1</b></span></p><div class="ck-mt">'+
+          P('billing-api')+
+          (m<2?'<p class="lit"><span class="erc">✕</span><span class="k">CI</span>main failing for 2h<span class="ck-go'+(sc.press==='fix'?' press':'')+'" data-ck="fix">Fix</span></p>'
+            :'<p><span class="w">●</span><span class="k">CI</span>main failing<span class="end">agent on it</span></p>')+
+          '<p><span class="att">◆</span><span class="k">security</span>2 advisories<span class="ck-go">Patch</span></p>'+
+          P('episko')+'<p><span class="w">◐</span><span class="k">release</span>14 commits since v0.41.0</p>'+
+          P('docs-site')+'<p><span class="okc">✓</span><span class="k">all</span>quiet</p></div>',
+          foot:m===0?'<p class="ck-run"><span class="mu">reads only what you switched on</span></p>'
+            :m===1?'<div class="ck-comp"><p class="q"><i>&gt;</i> fix CI on main: test/webhooks.rs fails since a3f9c1e<i class="caret"></i></p><p class="ck-comp-h"><span>new agent · not sent yet</span>'+
+              '<span class="ck-go'+(sc.press==='enter'?' press':'')+'" data-ck="enter">↵ send</span></p></div>'
+            :'<p class="ck-run"><span class="ck-spin">✻</span><span class="w">Fixing CI on main…</span><span class="mu">· new session</span></p>'};
       }}
   ].filter(function(s){ s.fig=byT(s.f); s.wf=s.w?byT(s.w):null; if(s.fig) s.fig.scene=s; return !!s.fig });
   function byT(t){ return flock.filter(function(a){ return a.t===t })[0] }
+  // A pull request and the board are no session, so the sidebar has no row for them.
+  function noRow(a){ return a.k==='pr'||a.k==='maint' }
   function catchUp(){ var s=sc.s; while(sc.b<s.at.length&&s.at[sc.b][0]<=sc.t) s.at[sc.b++][1](s.fig) }
   function goScene(i){
     var o=sc.s; if(o&&o.out) o.out(o.fig);
     var s=SC[(i+SC.length)%SC.length];
-    sc.s=s; sc.i=SC.indexOf(s); sc.t=0; sc.b=0; sc.free=false; sc.press=''; sc.chip=-1; sc.copied=0;
+    sc.s=s; sc.i=SC.indexOf(s); sc.t=0; sc.b=0; sc.free=false; sc.press=''; sc.chip=-1; sc.copied=0; sc.m=0;
     s.in(s.fig);
     if(!going){ sc.t=s.key; catchUp() }
     ckSelect(s.fig); paintSteps(); count();
@@ -1828,12 +1808,12 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
   var groups=[];
   flock.forEach(function(a){
     var T=TALK[a.t]||[0,'',[],[]]; a.ctx=T[0]; a.task=T[1]; a.log=T[2].slice(); a.more=T[3]; a.asks=ASK[a.t]; a.mi=0; a.tok=rnd(.4,2); a.t0=Date.now()-rnd(4,40)*1000;
-    if(a.k!=='pr'&&groups.indexOf(a.p)<0) groups.push(a.p);
+    if(!noRow(a)&&groups.indexOf(a.p)<0) groups.push(a.p);
   });
   groups.forEach(function(g){
     ckSide.insertAdjacentHTML('beforeend','<p class="ck-grp" style="--c:'+PCOL[g]+'"><i></i>'+g+'</p>');
     flock.forEach(function(a){
-      if(a.p!==g||a.k==='pr') return;
+      if(a.p!==g||noRow(a)) return;
       var r=document.createElement('div'); r.innerHTML='<span class="g"></span><span class="n"></span><span class="c"></span>';
       r.querySelector('.n').textContent=a.t; a.row=r; ckSide.appendChild(r);
       r.addEventListener('click',function(){ rowClick(a) });
@@ -2039,7 +2019,8 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
 
   // The tour: one region of a screenshot stays sharp, the rest is blurred, and a card explains it.
   var SHOTS={cockpit:['shots/shot-cockpit.webp',1.6],permission:['shots/shot-permission.webp',1.6],palette:['shots/shot-palette.webp',1.6],
-    dashboard:['shots/shot-dashboard.webp',2880/1720],run:['shots/shot-run.webp',1.6],usage:['shots/shot-usage.webp',1.6]};
+    dashboard:['shots/shot-dashboard.webp',2880/1720],run:['shots/shot-run.webp',1.6],usage:['shots/shot-usage.webp',1.6],maint:['shots/shot-maint.webp',1.6],
+    maintsetup:['shots/shot-maintsetup.webp',1.6]};
   var STEPS=[
     {k:'cockpit',at:'bl',kick:'the window',t:'This is Episko',d:'Eight sessions across four projects, all in one window.'},
     {k:'cockpit',r:[0,5.2,19.4,61.5],kick:'the flock',t:'Whoever needs you comes first',d:'Sessions are grouped by project. ◆ is waiting on you, ● is working, ✓ is done.'},
@@ -2051,7 +2032,10 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
     {k:'dashboard',crop:[16.1,4.6,83.9,92.6],at:'br',kick:'the project',t:'A page for every project',d:'Its sessions and checkouts, what moved since you last looked, the working set and the commit graph.'},
     {k:'dashboard',r:[78.3,11.7,21.7,85.3],kick:"what's next",t:'One list of open work',d:'Issues, pull requests, Dependabot advisories and notes, ranked together. ▶ hands one to an agent.'},
     {k:'run',at:'bl',kick:'the tasks',t:"Your project's tasks",d:'Scripts, a justfile and VS Code tasks run in panes next to the agents.'},
-    {k:'usage',at:'br',kick:'the ledger',t:'Where the money went',d:"What you spent, how many tokens it took, and whether you'll hit a limit before it resets."}
+    {k:'usage',at:'br',kick:'the ledger',t:'Where the money went',d:"What you spent, how many tokens it took, and whether you'll hit a limit before it resets."},
+    {k:'maint',crop:[19.3,5.2,80.7,91.4],at:'bl',kick:'the care',t:'What goes stale',d:'Every project on one board, worst first: CI, security, dependencies, releases, git and production. It reads only what you switched on.'},
+    {k:'maint',r:[21.2,55.6,76.9,17.6],kick:'the fix',t:'A fix for every line',d:'Fix, Patch or Upgrade prefills a brief for an agent, and you send it. Tick several lines to start one agent per line.'},
+    {k:'maintsetup',crop:[2,8.2,77.5,83.6],at:'bl',kick:'your say',t:'It asks before it reads',d:'Maintenance starts switched off. You pick the projects and what it may ask: this machine, your GitHub or GitLab account, public services, audit tools or your own servers.'}
   ];
   var tour=document.getElementById('tour'), vp=document.getElementById('vp'), ring=document.getElementById('ring'), card=document.getElementById('tcard');
   var bg=document.getElementById('tBg'), sharp=document.getElementById('tSharp'), dots=document.getElementById('dots');
@@ -2168,10 +2152,10 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
       autoT=setTimeout(function(){ go(cur+1) },STEP_MS);
     }
   }
-  function openTour(){
+  function openTour(at){
     opener=document.activeElement; auto=true; tour.hidden=false; stackRun(false);
     Object.keys(SHOTS).forEach(loaded);
-    document.documentElement.style.overflow='hidden'; go(0); document.getElementById('tClose').focus();
+    document.documentElement.style.overflow='hidden'; go(typeof at==='number'?at:0); document.getElementById('tClose').focus();
   }
   function closeTour(){
     clearTimeout(autoT); clearTimeout(panT); tour.hidden=true; document.documentElement.style.overflow='';
@@ -2179,6 +2163,7 @@ code{font:.9em var(--f-mono);background:var(--paper);border:1px solid var(--rule
   }
   stack.addEventListener('click',openTour);
   document.getElementById('tourOpen').addEventListener('click',openTour);
+  document.getElementById('maintShot').addEventListener('click',function(){ openTour(STEPS.findIndex(function(s){ return s.k==='maint' })) });
   document.getElementById('tClose').addEventListener('click',closeTour);
   document.getElementById('tPrev').addEventListener('click',function(){ auto=false; go(cur-1) });
   document.getElementById('tNext').addEventListener('click',function(){ auto=false; go(cur+1) });

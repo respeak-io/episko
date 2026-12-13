@@ -1,0 +1,46 @@
+{
+  "project_slug": "episko",
+  "languages": ["en"],
+  "name": "Episko",
+  "subtitle": "Run a lot of coding agents at once and see which one is waiting for you.",
+  "chapters": [
+    {
+      "slug": "getting-started",
+      "title": "Getting started",
+      "group": "Basics",
+      "order": 0,
+      "description": "Install Episko and start your first session.",
+      "content": { "en": "en/01_getting-started/_index.md" },
+      "keywords": ["install", "setup", "first steps"],
+      "articles": [
+        {
+          "slug": "install",
+          "en": { "title": "Install Episko", "file": "en/01_getting-started/01_install.md", "description": "Download, install and update on macOS and Windows.", "keywords": ["download", "macos", "windows", "update"] }
+        },
+        {
+          "slug": "first-session",
+          "en": { "title": "Your first session", "file": "en/01_getting-started/02_first-session.md", "description": "Add a project, start an agent and answer its first question.", "keywords": ["project", "session", "permission", "agent"] }
+        }
+      ]
+    },
+    {
+      "slug": "sync",
+      "title": "Sync between machines",
+      "group": "Basics",
+      "order": 1,
+      "description": "Run your own sync server and pair your machines and your team.",
+      "content": { "en": "en/02_sync/_index.md" },
+      "keywords": ["sync", "server", "team", "self-hosted"],
+      "articles": [
+        {
+          "slug": "run-the-server",
+          "en": { "title": "Run the sync server", "file": "en/02_sync/01_run-the-server.md", "description": "Start episko-server with Docker or as a binary, and put a proxy in front.", "keywords": ["docker", "episko-server", "proxy", "caddy", "traefik", "cloudflare"] }
+        },
+        {
+          "slug": "pair-machines",
+          "en": { "title": "Pair your machines", "file": "en/02_sync/02_pair-machines.md", "description": "Connect a machine, add another one of yours, and let teammates join.", "keywords": ["pair", "invite", "registration code", "team"] }
+        }
+      ]
+    }
+  ]
+}

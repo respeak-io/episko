@@ -14,7 +14,7 @@ pub(crate) struct ProjectIcon {
 }
 
 /// Image MIME from magic bytes, falling back to the extension only when nothing matches.
-fn sniff_mime(bytes: &[u8], ext: &str) -> Option<&'static str> {
+pub(crate) fn sniff_mime(bytes: &[u8], ext: &str) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Some("image/png");
     }
@@ -74,12 +74,17 @@ fn read_icon(p: &std::path::Path) -> Option<ProjectIcon> {
 
 /// Raw `<link …>` tags in document order. Quote-aware, since a `data:` URI can hold a `>`.
 fn link_tags(html: &str) -> Vec<&str> {
+    raw_tags(html, "<link")
+}
+
+/// Raw tags opening with `open` (lower case, e.g. `<meta`), in document order; quote-aware.
+pub(crate) fn raw_tags<'a>(html: &'a str, open: &str) -> Vec<&'a str> {
     let low = html.to_ascii_lowercase();
     let b = html.as_bytes();
     let (mut out, mut i) = (Vec::new(), 0usize);
-    while let Some(hit) = low.get(i..).and_then(|s| s.find("<link")) {
+    while let Some(hit) = low.get(i..).and_then(|s| s.find(open)) {
         let start = i + hit;
-        let mut j = start + 5;
+        let mut j = start + open.len();
         let mut quote = 0u8;
         while j < b.len() {
             match b[j] {
@@ -99,7 +104,7 @@ fn link_tags(html: &str) -> Vec<&str> {
 /// `name="value"` out of one raw tag: the search is case-insensitive, the value verbatim,
 /// since a data URI's %-escapes are not. A name only answers as a whole attribute, or
 /// `data-href` would be read as the `href`.
-fn tag_attr(tag: &str, name: &str) -> Option<String> {
+pub(crate) fn tag_attr(tag: &str, name: &str) -> Option<String> {
     let low = tag.to_ascii_lowercase();
     let mut from = 0usize;
     while let Some(hit) = low.get(from..).and_then(|s| s.find(name)) {
@@ -126,7 +131,7 @@ fn rel_is_icon(rel: &str) -> bool {
 }
 
 /// The entities an HTML attribute may spell a URL's bytes with.
-fn html_unescape(s: &str) -> String {
+pub(crate) fn html_unescape(s: &str) -> String {
     s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
 }
 

@@ -4,14 +4,29 @@
 
 mod accounts;
 mod agent;
+mod deploy;
 mod deps;
 mod external;
 mod files;
+mod forge;
 mod git;
+mod github;
 mod handoff;
 mod health;
-mod github;
 mod icons;
+mod lockfile;
+mod maint;
+mod maint_ci;
+mod maint_eol;
+mod maint_err;
+mod maint_git;
+mod maint_host;
+mod maint_pkgs;
+mod maint_rdap;
+mod maint_repo;
+mod maint_sec;
+mod maint_sweep;
+mod maint_tokens;
 mod mcp;
 mod notes;
 mod platform;
@@ -82,16 +97,20 @@ pub(crate) struct AppState {
     seen_ports: Mutex<HashMap<(u32, u16), String>>,
     /// pid → the pane every process was last seen under, so one that outlives it is found.
     seen_procs: Mutex<HashMap<u32, external::SeenProc>>,
+    /// Pane id → its folder once it exited on its own: a later close still knows its own work.
+    pane_dirs: Mutex<HashMap<String, String>>,
     /// Every process the last `process_poll` reported (pid → start time): all `kill_proc_tree` kills.
     proc_last: Mutex<HashMap<u32, u64>>,
+    /// Each polled process's last CPU reading (pid and start → `CpuMark`): CPU is a difference.
+    proc_cpu: Mutex<HashMap<(u32, u64), external::CpuMark>>,
     /// Where the last background-shell log resolved, so each poll does not re-walk the
     /// ladder; `pty::BgRootState` says why the root is remembered and the file never is.
     bg_root: Mutex<pty::BgRootState>,
     /// Held-open PermissionRequest HTTP requests, answered by `resolve_permission`.
     pending: Mutex<HashMap<String, tiny_http::Request>>,
     next_perm: std::sync::atomic::AtomicU64,
-    /// Pane id → the bearer token its `--mcp-config` carries (mcp.rs).
-    mcp_tokens: Mutex<HashMap<String, String>>,
+    /// Pane id → the bearer token its `--mcp-config` carries, and what it unlocks (mcp.rs).
+    mcp_tokens: Mutex<HashMap<String, mcp::McpGrant>>,
     /// Pane id → the token and provider an agent-protocol extension reports with (protocol.rs).
     agent_tokens: Mutex<HashMap<String, protocol::AgentToken>>,
     /// Held-open MCP `tools/call` requests and their JSON-RPC ids, answered by `resolve_mcp`.
@@ -300,6 +319,11 @@ pub fn run() {
             log::info!("episko v{} starting", app.package_info().version);
             // One interactive shell startup, off the main thread, before anyone needs PATH.
             platform::warm_shell_path();
+            // Maintenance's sealed tokens: maint_read has no AppHandle, so the folder is named once.
+            maint_tokens::init(app.path().app_config_dir().unwrap_or_default().join("maint-tokens"));
+            if let Ok(dir) = app.path().app_cache_dir() {
+                deploy::set_thumb_dir(dir);
+            }
 
             let server =
                 tiny_http::Server::http("127.0.0.1:0").expect("bind telemetry server on 127.0.0.1");
@@ -315,7 +339,9 @@ pub fn run() {
                 io_retired: Mutex::new((0, 0)),
                 seen_ports: Mutex::new(HashMap::new()),
                 seen_procs: Mutex::new(HashMap::new()),
+                pane_dirs: Mutex::new(HashMap::new()),
                 proc_last: Mutex::new(HashMap::new()),
+                proc_cpu: Mutex::new(HashMap::new()),
                 bg_root: Mutex::new(pty::BgRootState::default()),
                 pending: Mutex::new(HashMap::new()),
                 next_perm: std::sync::atomic::AtomicU64::new(1),
@@ -365,8 +391,7 @@ pub fn run() {
                 tauri::image::Image::from_bytes(include_bytes!("../icons/trayTemplate.png"))
                     .unwrap_or_else(|_| app.default_window_icon().unwrap().clone());
             TrayIconBuilder::with_id("main")
-                .icon(tray_icon)
-                .icon_as_template(true)
+                .icon_templated(tray_icon)
                 .tooltip("Episko")
                 .menu(&tray_menu)
                 // macOS never emits DoubleClick (Windows/Linux only); there, use the menu item.
@@ -474,6 +499,10 @@ pub fn run() {
             pty::write_pty,
             pty::resize_pty,
             pty::kill_session,
+            pty::pane_kill_plan,
+            pty::end_panes_in,
+            pty::end_panes_for_update,
+            updates::panes_ended_for_update,
             pty::live_sessions,
             pty::read_scrollback,
             pty::read_bg_log,
@@ -501,12 +530,19 @@ pub fn run() {
             git::create_worktree,
             platform::set_caffeinate,
             priority::set_pane_priority,
+            priority::set_quit_kills,
+            priority::set_pane_kill,
             platform::play_wav,
             telemetry::resolve_permission,
             mcp::resolve_mcp,
+            mcp::fleet_dir,
+            summarize::ask_fork,
             agent::resolve_agent_request,
             agent::refresh_agent_state,
             agent::agent_history,
+            agent::antigravity_plugin_status,
+            agent::antigravity_plugin_install,
+            agent::antigravity_plugin_uninstall,
             git::list_worktrees,
             git::worktree_heads,
             git::remove_worktree,
@@ -529,12 +565,32 @@ pub fn run() {
             deps::dep_manifests,
             deps::dep_tools,
             deps::dep_outdated,
+            maint::maint_detect,
+            maint::maint_read,
+            maint::maint_invalidate,
+            maint::maint_setup,
+            maint::propose_maint,
+            maint::write_maint,
+            maint_err::maint_trace,
+            maint_sweep::sweep_advisory,
+            maint_sweep::sweep_match,
+            maint_sweep::sweep_check,
+            maint_tokens::maint_tokens,
+            maint_tokens::maint_token_save,
+            maint_tokens::maint_token_forget,
+            maint_tokens::maint_token_check,
             stack::compose_containers,
             stack::compose_stop,
             stack::stack_config,
             stack::run_infos,
             stack::propose_stack,
             stack::write_stack,
+            deploy::deploy_config,
+            deploy::episko_toml_path,
+            deploy::maint_thumb,
+            deploy::propose_deploy,
+            deploy::stop_propose,
+            deploy::write_deploy,
             github::gh_threads,
             github::gh_issue,
             github::gh_accounts,
@@ -583,6 +639,7 @@ pub fn run() {
             usage::transcript_facts,
             usage::move_session_transcript,
             usage::list_past_sessions,
+            usage::locate_transcripts,
             usage::list_session_history,
             usage::token_usage_by_day,
             usage::claude_usage_limits,
@@ -639,14 +696,17 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         // A log that ends without one of these lines is an abnormal termination.
-        .run(|_app, event| match event {
+        .run(|app, event| match event {
             tauri::RunEvent::ExitRequested { code, .. } => {
                 log::info!(
                     "exit requested{}",
                     code.map(|c| format!(" (code {c})")).unwrap_or_default()
                 );
             }
-            tauri::RunEvent::Exit => log::info!("exit · clean shutdown"),
+            tauri::RunEvent::Exit => {
+                pty::end_all_on_quit(&app.state::<AppState>());
+                log::info!("exit · clean shutdown");
+            }
             _ => {}
         });
 }

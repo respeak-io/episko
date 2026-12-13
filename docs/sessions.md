@@ -58,7 +58,8 @@ overnight fleet nobody is competing with).
   (Chromium sets its renderers' class; it is ignored). Because it is a job, the switch
   reaches running trees: off sets the class to normal, then drops the limit so programs
   may choose again. `BREAKAWAY_OK` stays set, since a program that asks to leave a job
-  fails to start without it. No `KILL_ON_JOB_CLOSE`: quitting kills nothing new.
+  fails to start without it. The priority job never kills on close; each pane's own job
+  does (below).
 - **macOS: `setpriority` to nice 10 at launch**, inherited by everything forked after.
   Only new sessions follow a change: raising a process back takes root, so lowering the
   running ones would be a switch with no way back.
@@ -66,6 +67,118 @@ overnight fleet nobody is competing with).
   even a `.cmd` shim takes milliseconds to start its target), Docker's VM, and system
   services a command calls into — `tasklist` and `wmic` are served by WMI's host.
 - The executed tests (`priority.rs`) spawn real processes and read the class back.
+
+## Closing a pane ends what it started (`end_pane` in `pty.rs`)
+
+Closing or shelving a pane ends **the work it started**, not just its process. The hard case
+is Windows, which kills no child with its parent: a dev script that exits leaves its
+`vite --watch` running with a ppid that names a dead process, so a tree walk from the pane's
+root no longer reaches it (nine of these once held 13 GB). The opposite hazard is just as
+real: everything a pane launches stays in its job, `cmd /c start` and libuv's `detached`
+included, so a close that ends the whole job also ends the VS Code a shell's `code .`
+opened, the browser `gh auth login` started, and the Gradle or turbo daemon other panes use.
+
+- **One plan, shown and carried out.** `external::kill_plan` answers what closing a set of
+  panes ends and spares; `pane_kill_plan` returns it to the frontend's close preview and
+  `end_pane` executes the same call a moment later, so the two cannot disagree. A pane's
+  set is its roots (the PTY child, plus the Codex App Server), their descendants through
+  start-time-checked parent links (`ProcTable`, never a bare ppid), on Windows every pid
+  its job holds (`JobObjectBasicProcessIdList`), and whatever a poll recorded under it
+  (`seen_procs`, pid *and* start time). Episko and its ancestors are never in it.
+- **`cc-pane-kill` decides what is spared** (Settings › Launching, *When a session closes*,
+  `local`). **`safe`, the default**, spares the top of an app's tree when it is on the known
+  list (`APPS`: editors, browsers, file managers) or is a Mac app (`app_bundle`); on Windows
+  the owner of a visible top-level window at any depth (a venv's `python.exe` is a launcher
+  whose same-named child draws the window); a shared build daemon (Gradle, Kotlin, nx, turbo,
+  sccache's server) at any depth; and **every descendant of a spared process** (VS Code's
+  extension host has no window). A browser started with `--headless` or
+  `--remote-debugging-*` is a test runner's and is never spared. The pane's root is never
+  spared. **`aggressive`** spares nothing and terminates the job.
+- **What runs from the pane's own folder is its work.** A process whose executable lies inside
+  the pane's workdir (a `pnpm tauri dev` build in `target/debug`, an Electron in
+  `node_modules`, a venv's python) is never spared for its window, its name or its bundle, and
+  neither is the same-named child a venv launcher starts. Only the shared-daemon rule still
+  applies to it. Without this, rerunning a GUI dev task left the old app holding its exe and
+  its port. Paths compare after `norm_path`, case-insensitively on Windows, against both the
+  spelling the pane was given and its canonical one. A workdir that is a drive root, the home
+  folder or above it is nobody's project and counts for nothing, since every per-user install
+  lives under home. The backend keeps a pane's folder after the pane exits on its own
+  (`AppState.pane_dirs`), so a later close still has it.
+- **Removing a worktree ends what lives in it.** `end_panes_in` ends the worktree's panes like
+  a close, and also ends whatever the safe rule would keep whose executable or cwd is inside
+  the folder being removed, together with everything under it, shared daemons included: a
+  process left in there would keep the folder from being deleted. The removal dialog asks
+  `pane_kill_plan` with the same folder (`removing`), so those processes are listed under what
+  ends. The call returns once the end is done, and the removal waits for it.
+- **A Mac bundle is an app only where apps live.** Every framework Python (Homebrew,
+  python.org, the CLT's `/usr/bin/python3`, and each venv made from one) runs as
+  `…/Python.framework/…/Python.app/Contents/MacOS/Python`, and Cypress runs from a bundle in
+  its cache, so "has a `.app` path" spared a pane's uvicorn. `app_bundle` takes the outermost
+  bundle only when it sits under an `Applications` folder, with no `.framework/` or
+  `node_modules/` on the way and not named for a runtime (`BUNDLE_RUNTIMES`). A real window
+  check (CGWindowList) would be better and is not done.
+- **Ended one pid at a time** (`external::carry_out`, `platform::kill_exact`): the start
+  time is re-checked right before each signal, oldest first so a supervisor cannot restart a
+  child, and a pid whose start time is unknown (0) is never touched. No `taskkill /T` on a
+  tree nobody computed. **Windows** terminates at once (it has no polite signal); **elsewhere
+  the root gets the PTY's SIGHUP and the rest SIGTERM**, and SIGKILL follows 1.5s later (0.8s
+  on quit) only for what is still the same process, so claude's exit handlers and a
+  transcript append before a move or handoff still run. A spared process stays in
+  `seen_procs` marked `kept`, which keeps it out of *Left behind* and out of the folder
+  match; a doomed one that could not be ended (an elevated child, EPERM) stays recorded,
+  so the next poll lists it there rather than nobody.
+- **Safe on Windows looks twice.** Between the plan's snapshot and the kills, the pane's
+  work can start a process that is in its job and in no plan. `straggle` re-reads the job
+  and ends what is new, unless it descends from something kept.
+- **Windows priority outlives the pane.** A process cannot leave a job, so an app a safe
+  close keeps stays in the priority job at below normal, with everything it starts later,
+  until it is restarted. The preview says so while that setting is on.
+- **Windows: one job per pane**, nested inside the priority job (`PanePriority::adopt`
+  assigns the priority job first; assigned second, it would nest above the pane's). A pane
+  gets its job only once an assign succeeded, so a failed one leaves no empty job to trust.
+  The job outlives the pane's own exit and goes only when the pane is closed, so a pane that
+  ended on its own still takes its leftovers with it. What started and escaped the job
+  (`BREAKAWAY_OK` stays set) between two polls (4s) is the gap left.
+- **One end per pane.** Several flows close a pane twice (stop for a transcript, then
+  close; the inspector's Stop, then ✕); `begin_ending` makes the second `kill_session` a
+  no-op, a pane with nothing left returns without a snapshot, and `end_pane` takes one.
+- **The preview** (`cc-close-preview`, on by default): before a close or shelve, the
+  frontend asks for the plan (1.5s at most, then it closes unlisted) and asks only if it
+  ends something beyond the root, the agent's own MCP servers (`splitLaunch`, from the last
+  poll) and wrappers (./closeplan `shownPlan`). An existing mid-turn or idle question takes
+  the list into itself, and a bulk close (sign-off, removing a worktree) asks once for all
+  of its panes. The question's tick, or Settings, turns the list off. Every path a person
+  uses to end a pane goes through it: the header and row ✕, the row menu's Close and Stop,
+  the fleet ✕, the inspector's Stop, and the servers popover's ✕ on a task or a stack.
+  **Rerun is the exception**: it closes the old pane without a list, because what that close
+  ends is the run being replaced, and its app goes with it under the own-folder rule. A second click while one is fetching or asking is
+  dropped (`oneAtATime`), never queued as the same question for a pane already gone. The
+  toast after a close waits for `pane-ended`, so it names only the pids that event reports
+  as ended and says what was kept. A task stopped from the servers popover always gets a toast:
+  the joined one when there is something to name, else *Stopped* with its label, at the latest
+  5s later when no `pane-ended` comes (a pane with nothing left to end emits none).
+- **Quitting** follows `cc-quit-kills` (on by default, `local`), in either mode:
+  `end_all_on_quit` runs one plan over every live pane, every pane that still holds a job and
+  every pane a poll recorded, synchronously on `RunEvent::Exit`, killing directly
+  (`TerminateProcess`, `kill(2)`), never through a spawned process. An update quits by
+  neither road: the Windows installer `process::exit`s inside the updater, so its
+  `on_before_exit` (`updates.rs`) runs the same end, and elsewhere the frontend calls
+  `end_panes_for_update` before `relaunch`, which restarts without `RunEvent::Exit`. On Windows
+  the hook runs before the installer is launched, and that launch can still fail (a declined
+  UAC prompt). The plugin offers no later hook, so the failure is reported instead: the
+  frontend asks `panes_ended_for_update`, which shows the window the plugin's cleanup hid and
+  says whether the panes were already ended, and the toast then says so. The panes show as
+  exited, since each one's `pty-exit` still arrives. Elsewhere the panes are ended only after
+  the install succeeded, so the step left to fail is the relaunch, and the toast says to reopen
+  Episko. **Aggressive** also
+  terminates the jobs, which reaches a breakaway process and a pane whose job could not be
+  made, and keeps `KILL_ON_JOB_CLOSE` on them, so the kernel ends them after a crash too.
+  **Safe** cannot: the kernel cannot filter, so a safe pane job never carries the flag, and
+  **a crash of Episko in safe mode leaves the panes' work running** (the next start lists
+  it under *Left behind*). Off, Windows leaves servers running; on macOS quitting still
+  closes every pane's terminal, so a foreground server gets a hangup and usually stops
+  anyway. A webview reload is not a quit and ends nothing.
+- **Sleep ends nothing and is not a leak**: every process is frozen and resumes as it was.
 
 ## A terminal beside the session (⌘T)
 
@@ -76,10 +189,16 @@ sidebar row. Settings › Launching (`cc-term-split`, on by default) turns it of
 (⌘⌥T) takes whichever layout ⌘T is not set to. With an external launch engine ⌘T still opens the
 external app and the switch dims.
 
-- **One mechanism with run groups.** `stageGroup` holds a run's `groupId` *or* an anchor session's
-  own id; `inStageGroup`/`stageKeyOf` (./grouping) answer membership for both, `paintStage`
-  (./panes) lays either out, and `#terminals.tiled.split` is the grid variant. `groupMembers`, the
-  sidebar header and the run-only verbs stay run-only. A task never anchors — a shell tiled
+- **One mechanism with run groups.** `stageGroup` holds a run's `groupId`, a maintenance session's
+  `Sess.group.id` *or* an anchor session's own id; `inStageGroup`/`stageKeyOf` (./grouping) answer
+  membership for all three, `paintStage` (./panes) lays them out, and `#terminals.tiled.split` is the
+  grid variant. `stageMembers` answers a run or an agent group, never a split. The sidebar header and
+  the run-only verbs stay run-only. An **agent group** is never folded in the sidebar, since its
+  members sit under their own projects: it is reached from a member row's ⊞ N tag and from Back, and
+  it does not survive a quit, like a split. `groupFocus` keeps the active tile, so a late member
+  never takes the keyboard, `memberTakesStage` keeps it off the stage once you have left for a
+  mirror, and `paneCapName` names each tile by its project and, until a first prompt gives its
+  title something to say, by its line (docs/maintenance.md § Maintenance session). A task never anchors — a shell tiled
   into a run's output read as part of the run, and a chain's mosaic is the chain's — nor does an
   external pane (`splitAnchorFor`).
 - **A split shell is never `activeId`.** `setActive(shell)` redirects to its anchor and focuses the
@@ -138,10 +257,18 @@ the cursor, `sameLoc`, the labels); main.ts holds the driver beside `renderAllNo
   Such a flow takes `holdNav()` (./dom) before the close and releases it in a `finally`; while
   held, `renderAllNow` records nothing, and the release schedules the pass that records where it
   landed.
+- **A tab is a place, as it is in a browser.** The fleet's Activity/Maintenance, Maintenance's
+  sub-tab and the project a tab is narrowed to, and a dashboard's Today/Maintenance with its
+  sub-tab, ride on the entry as `Loc.at` (./nav's `Place`); `here()` reads them through
+  `fleetPlace`/`dashPlace`, and `mirror` stays field-less. A switch must schedule a `renderAll`,
+  since the pass is the one recording point and a switch that only repaints its own pane is
+  recorded late or never. A step within one screen only moves the tab (`openFleetAt`,
+  `openDashboardAt`): `openFleet` would forget which session ✕ leads back to, and
+  `openDashboard` re-reads the whole project. Sorts, filter chips and enlarge overlays are not places.
 - **A step moves the cursor before it opens anything**, so the pass after it finds the stage
   already where the cursor says and records nothing; forward survives a step back.
 - **Reopen through the verb a click uses** (`openLoc`): `setActive`, `openRunGroup`,
-  `openExternal`, `openDormant`, `openDashboard`, `openFleet`, `openPrReview`. Nothing here touches
+  `openExternal`, `openDormant`, `openDashboardAt`, `openFleetAt`, `openPrReview`. Nothing here touches
   `takeStage` or `hidden`, so a new stage kind is a new `Loc` arm and a new opener, not a new path.
 - **Identity, not labels.** An external mirror is keyed by pid (its session id rotates on
   `/clear`, the same reason `mirror` carries the pid). A tiled run group is **one** location:
@@ -222,6 +349,7 @@ Restore remembers what resumable provider conversations were on screen rather th
 - **The transcript folder keys on the *physical* workdir** (`project_transcript_dir` canonicalizes via `physical_cwd`: `getcwd()` reports resolved paths, so encoding the user's spelling returns empty and reads as "no past sessions"). Windows canonical form is verbatim `\\?\` and **must** be stripped (`strip_verbatim`, separated so it's testable off-Windows). Both live in `platform.rs` (`repo_root_of` needs the same resolution).
 - **Claude's cost counter survives the relaunch, so the day's baseline must too**: `total_cost_usd` comes back from `--resume` still carrying the previous process's spend (observed across a 25s kill; reset across 10h; undocumented where the line falls), and a new `Sess` with `cost: null` double-books the carried figure; that shipped (~$28 booked twice in one day). `costDelta` (usage.ts) keys the baseline by **Claude's runtime session id** (resume preserves it) and treats a *drop* as the counter restarting. The baseline is **persisted** (`cc-cost-base`), because memory-only missed the commonest route, quit→reopen→restore, and the drop branch is what makes a stale entry harmless, so retention is capped by count rather than age. **Anything that diffs a cumulative telemetry figure against a `Sess` field repeats the bug.**
 - **The roster is a convenience layer rather than a system of record**: Claude transcripts and Codex thread history remain the durable sources.
+- **An update's restart resumes what was running; a quit does not.** A quit is a choice and leaves dormant rows; an update ends sessions nobody chose to end. So `runUpdate` (./update) writes `cc-update-resume` (./carryover: the roster ids of every `canShelve`, un-exited pane, the active one last) together with a roster flush, **after the download and before `install`**, because on Windows `install` exits the app itself and no `beforeunload` runs. The boot spends the mark after `loadDormants` + `settleDue` and resumes those rows through `launch`, 400ms apart. It is removed before the first launch (a crash mid-resume must not loop), ignored when the version did not change (the install never happened) or after six hours, and left unspent under an external engine, which would open a window per session. Shelved rows are not in it, shells and tasks are not resumable, and a turn the restart cut off comes back at the prompt: Episko never types *continue* (the two-Enter rule).
 - **The stage has one owner**: `activeId` and `mirror` (`{kind:"ext"|"past"|"dash"|"fleet"}`) are mutually exclusive; timer-driven inspector repaints must bail on `mirror`, and not merely on the external case; `stageGroup` is a modifier rather than another owner. **`takeStage(show)` in `dom.ts` is the only code that may touch `#extPane`/`#dashPane`/`#fleetPane` and the `stage-*` grid classes**, and **`"home"` is the fleet screen** rather than a splash: `dom.ts` imports nothing, so main.ts hands it `openFleet` through `setStageHome` and every exit from the stage goes through it. `closeExternalView` no longer takes the stage at all — `setActive` takes it for a pane, `leaveMirror` sends it home — because a closer that both clears the pointer and picks the next screen had two callers wanting each half. Openers hiding rivals by hand shipped two-of-four complete: both panes are `position:absolute; inset:0` with **no z-index**, so DOM order decides and a missed hide puts the mirror *behind* an opaque pane, reading as "the click only changed the colours". The dashboard and the fleet each hide the inspector column outright (`.app.stage-dash`, `.app.stage-fleet`); there is no longer a collapsed rail. Add a stage kind by extending `Stage`, never by poking `hidden` at a call site.
 
 ## Shelving (⇩) and sign off
@@ -326,6 +454,8 @@ A resumed pane starts blind: its questions are in the provider's transcript, not
 
 **A compaction is a marker, not a question.** Claude Code files its summary as a `user` line (`isCompactSummary`, ~7–28k characters), which listed it as question *#n* with the wrapper it addresses to the model: the tools it had used, *resume directly*, the transcript path. `transcript_msg` flags it `compact` and keeps up to 40k of it, against 4000 for a question; the flag, not the text, decides, because about one real summary in six opens with `<system-reminder>` and would otherwise be dropped as an envelope. `seedPrompts` turns it into `Prompt.compact` with `compactSummary`'s text (the wrapper off, each `1. Section:` a heading), `outlineItems` gives it no number, and `noteAnswer` passes over it: what the agent says after an auto-compaction answers the question it was on, by the same latest-word rule. The Questions sheet and the shelved stage draw a band with the summary folded under it; the outline draws a rule; History's *what you asked* drops it. Only a transcript read produces one: a live compaction fires `SessionStart` with no summary in it.
 
+**The Questions sheet's search narrows both halves and marks the thread without touching it.** Every term has to appear somewhere in the entry: the question, its answer, a compaction's summary, or the name of whoever relayed it. A quoted run counts as one term. Terms are matched against the raw text read the way it renders (./outline's `plain` drops backticks, `*` and heading marks), so a phrase that `**` or a code span splits in the markdown still matches. When the one-line label of a matching row does not show a term, `hitSnippet` puts the stretch of question or answer around it under the row. The hits in the thread are a CSS custom highlight (`CSS.highlights`) rather than `<mark>` elements: the thread is an `innerHTML`-guarded surface, so a mark would be a node the guard never wrote. The ranges die with each repaint, so every paint marks them again. A paste or summary that holds a hit unfolds when the query changes, and only then, so a fold you close afterwards stays closed. ↵/↓ and ⇧↵/↑ step through the matches. Esc clears the search first and closes the sheet on a second press. The query also survives *Find in terminal* and coming back to the same session.
+
 - **A Claude pane on the fullscreen renderer has no scrollback at all, and that is the whole story.** Claude Code ships two renderers behind the `tui` setting: `"fullscreen"` takes the **alternate screen** — `\x1b[?1049h\x1b[2J\x1b[H` in its first hundred bytes, then `?1000h/?1002h/?1003h/?1006h` to grab the mouse, and no `?1049l` until it exits (probed against the real CLI, not read off a doc) — and keeps a virtualised scrollback of its own; `"default"` is the classic main-screen renderer, which prints into the terminal's history like anything else, and `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1` forces it for one launch. xterm's alternate buffer holds exactly one screen: `baseY` is always 0, `viewportY` never moves, `scrollToLine` is a no-op and `registerMarker` returns a row the next frame paints over. That is why the first cut of this feature jumped to the prompt bar, and why the second — which matched the text — lit up whatever line happened to be showing: the questions were never in the buffer to begin with. The debug line said so at every click (`view 0 → 0`), which is the argument for logging the viewport either side of a jump.
 - **One path per buffer kind, and neither renderer is required.** `scrollToPrompt` branches on `buffer.active.type`. A normal buffer — the classic renderer, a shell, a task, any agent that prints — is the scrollback path below: find the line, `scrollToLine`, mark it. The alternate screen is the hunt: the conversation is the TUI's, so the jump is asked of it **with its own keys** — `PageUp`/`PageDown` to page, `Ctrl+Home`/`Ctrl+End` for the two ends, straight from its key table (context `Scroll`) and each probed against the real CLI — with the text search re-run on every redrawn screen. Keys rather than the wheel, which was the first driver: in this TUI a notch is `scroll:lineUp`, **one line**, so a wheel hunt had to measure what a notch was worth and still crawled, while a page is deterministic and never longer than a screen, so a hit cannot be stepped over. Four rules make the hunt safe and finite. **The nearer end first**, unless the question is on screen already, and *which* end is `huntFromTop`'s (./outline): the list is only what this pane recorded, so it places a question in the conversation only when it starts where the conversation does — a fresh pane always, a resumed one once the seed has restored what came before — and anything else is hunted from the live end. Where it does place one, the **clock** picks the end rather than the list position, since rows pile up with time and not with questions. Reading it off the list alone is what shipped: a resumed pane listing a single live question read as *the first of one*, so every click paged down from the top of a fourteen-hour conversation and gave up six seconds later on a question that was 66 pages up from the live end. A question already showing moves nothing, since jumping to an end would undo the reading you are in. **A page that changes nothing is the far end** (`screenShift` reads 0), which ends a hunt in a young session after one page — and it reads a move in **either** direction, since a page forward moves content *up* and a one-way read let the rows that never move (separators, composer, footer: four to six, against a threshold of four) outvote it, so every hunt from the top ended after one PageDown unless the question was already on the first screen (that shipped, 0.25.0). But *a write is not a redraw*: the footer repaints on its own clock, so "no change" is believed only after the full `FRAME_MS`, or the hunt ends on step one (that shipped, for an afternoon). Nor is *half* a redraw one, so the settle restarts on every chunk and a still screen is re-read after a longer `CONFIRM_MS` before it counts as the end — the first page after an end-jump took 273ms to arrive against the real CLI, and a hunt that reads one slow page as the far end never leaves page one. **A time budget as well as a page count**, so a long conversation gets as far as it can rather than hanging on a click: pages redraw in 30-270ms against the real CLI, so the 15s budget is the bound that matters and `HUNT_PAGES` is only a stop. It is that long because 66 pages was a question nine minutes old, and a click that fails is worse than one that takes a moment and says so — the toast lands at 0.7s, and the next click on any row calls the hunt off. And a hunt that found nothing **returns to the live end**, because failing to find your question must not also lose your place — and it says which of the two failures it was, since a hunt that reached the far end has read the whole conversation and can say the question is not in it, while one the budget stopped can only say it is further back than a click reaches. One hunt at a time (two would page each other), and a slow one says so after ~0.7s rather than looking dead. The log line names the pane, the direction, the page count and why the hunt stopped — never the text.
 - **A paging key is not typing.** This is the only place Episko writes to a live session outside the two documented Enter presses, and it stays outside that rule on purpose: `PageUp` and `Ctrl+End` can put nothing in the composer and confirm nothing, and they are exactly what the user's own keyboard would have sent. Nothing is ever typed to find a question. (Codex's TUI is on the alternate screen too and takes the same path; whether it pages on the same keys is untested, and a TUI that ignores them simply reports *not found*.)
@@ -357,6 +487,12 @@ decides nothing.
   Anthropic added after this build costs the night, silently, on the failure nobody
   anticipated. `TERMINAL_KINDS` (auth, billing, org, invalid request, model, and
   `max_output_tokens`) is the part no preference can switch back on.
+- **A used-up quota is terminal too, though it arrives as `rate_limit`.** A monthly spend
+  cap or a model's usage limit is a 429 to the API, so Claude Code files it under the same
+  enum as a passing one; only `error_details` tells them apart (`quotaText` in ./accounts: a
+  reset time, a usage or spend limit). Its reset is hours out, past any sane ladder, and
+  Claude Code schedules its own continue for it ("set to continue automatically at 4am"),
+  so every continue typed before then was one more refusal on the screen.
 - **`ReviveState.attempts` survives the turns a continue starts.** It is cleared in exactly
   one place — `endTurn`'s success branch in `phase.ts` — and deliberately *not* in
   `newTurn`, which is where it looks like it belongs. Clear it there and a down API (each

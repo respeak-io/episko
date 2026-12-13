@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  clampProjPrefs, fetchFor, overriders, permOverride, toolsFor, withFetch, withPerm, withTools, type ProjPrefStore,
+  clampProjPrefs, fetchFor, maintFor, overriders, permOverride, toolsFor, withFetch, withMaint, withPerm, withTools, type ProjPrefStore,
 } from "../src/projprefs";
 
 const G = { enabled: true, everyMs: 300_000 };
@@ -90,5 +90,22 @@ describe("the agent tools switch", () => {
     expect(overriders(s, "tools")).toEqual(["/a"]);
     expect(withTools(s, "/a", null)).toEqual({});
     expect(withTools({ "/a": { fetch: false, tools: true } }, "/a", null)).toEqual({ "/a": { fetch: false } });
+  });
+});
+
+describe("the Maintenance switch", () => {
+  it("keeps only a boolean", () => {
+    expect(clampProjPrefs({ "/a": { maint: false }, "/b": { maint: 1 } })).toEqual({ "/a": { maint: false } });
+  });
+  it("takes the first of a repo's keys that answers, else Settings", () => {
+    const s: ProjPrefStore = { "/wt": { maint: false }, "/root": { maint: true } };
+    expect(maintFor(false, s, ["/root", "/wt"])).toBe(true);
+    expect(maintFor(true, s, ["/wt", "/root"])).toBe(false);
+    expect(maintFor(true, s, ["/other"])).toBe(true);
+  });
+  it("clears back to Settings and is listed as an override", () => {
+    const s = withMaint({}, "/a", true);
+    expect(overriders(s, "maint")).toEqual(["/a"]);
+    expect(withMaint(s, "/a", null)).toEqual({});
   });
 });

@@ -10,6 +10,7 @@ import { descText, inputText, outputText } from "./toolio";
 import { acctReading, acctSince, applyAccountReadings, applyRlReadings, loginAcct, noteAccount, rl, tokenAccount } from "./rl";
 import { resolveProviderPermission } from "./providers/control";
 import { clearPermissionState, pendingPermissionIds, releaseAnswered } from "./permissions";
+import { titleBusy } from "./format";
 
 // Run-on-stop needs task discovery and panes (main.ts), so it arrives as a seam.
 let onTurnEnd: (s: Sess) => void = () => {};
@@ -40,6 +41,28 @@ export const STRAGGLER_MS = 2_000;
 // on purpose: a single Opus answer can take minutes to finish, and it is the only thing between
 // this rule and calling a live turn dead.
 export const TURN_STALL_MS = 180_000;
+
+// An interrupt (Ctrl+C, Esc) fires no hook at all: Claude only flips its OSC title from a
+// spinner frame to ✳. So a key typed while it spins arms, and that flip, right after, confirms.
+export const INTR_MS = 1_500;
+const busy = (s: Sess) => s.phase === "thinking" || s.phase === "working";
+export function noteInterruptKey(s: Sess) {
+  if (busy(s) && titleBusy(s.rawTitle) === true) s.intrAt = Date.now();
+}
+// From applyOscTitle with the title it replaced; true when it ended the turn.
+export function confirmInterrupt(s: Sess, prev: string | undefined): boolean {
+  if (!s.intrAt || Date.now() - s.intrAt > INTR_MS || !busy(s)) return false;
+  if (titleBusy(prev) !== true || titleBusy(s.rawTitle) !== false) return false;
+  // A permission dialog stills the title too, and its ask must stay answerable.
+  if (pendingPermissionIds(s).length || s.attention?.startsWith("permission")) return false;
+  // Idle, not done: you stopped it, so nothing to badge or chime. A queued prompt goes back to the composer.
+  s.queuedPrompt = false;
+  const now = Date.now();
+  for (const a of s.activity) if (a.durMs == null) { a.durMs = now - a.startMs; a.failed = true; a.out ||= "interrupted"; }
+  setPhase(s, "idle"); clearPending(s); s.curTool = ""; s.curArg = "";
+  onSessionTouched(s, "", {});
+  return true;
+}
 
 export function setPhase(s: Sess, p: Phase) { if (s.phase !== p) { s.phase = p; s.phaseSince = Date.now(); } }
 export function toolArg(tool: string, input: any): string {
@@ -211,6 +234,24 @@ function endTurn(s: Sess) {
 // Also from PreToolUse: a /resume or a queued message has no prompt. s.revive survives (see endTurn).
 function newTurn(s: Sess) { s.apiErr = null; }
 
+// Whether a StopFailure now can be a turn ending. A turn gets Stop or StopFailure, never both,
+// yet Claude Code also fires it for a request made between turns (docs/architecture.md).
+// `idle` counts as open: the stall rule moves a turn stuck in its first request there.
+export const turnOpen = (s: Sess): boolean =>
+  !(s.phase === "done" || s.phase === "ended" || (s.phase === "error" && !!s.apiErr));
+
+// Payload fields every hook carries, and the ones holding conversation text: never logged.
+const LOG_SKIP = new Set(["session_id", "claude_session_id", "transcript_path", "cwd", "hook_event_name",
+  "permission_mode", "error_details", "last_assistant_message", "message"]);
+/** The log line for a StopFailure: what the hook carried, and whether a turn was open to end. */
+export function stopFailureLine(data: any, phase: Phase, open: boolean): string {
+  const extra = Object.keys(data ?? {}).filter((k) => !LOG_SKIP.has(k))
+    .map((k) => { const v = data[k]; return typeof v === "object" && v ? `${k}={…}` : `${k}=${abbr(String(v), 40)}`; });
+  const detail = abbr(String(data?.error_details ?? data?.message ?? ""), 120);
+  return `phase=${phase} · ${open ? "in turn" : "between turns, ignored"} · keys=[${Object.keys(data ?? {}).join(",")}]`
+    + (extra.length ? ` · ${extra.join(" ")}` : "") + (detail ? ` · "${detail}"` : "");
+}
+
 // The lifecycle verbs provider adapters use instead of forging Claude payloads.
 export function beginAgentTurn(s: Sess) {
   clearPending(s); newTurn(s); s.curTool = ""; s.curArg = ""; setPhase(s, "thinking");
@@ -236,11 +277,13 @@ export function applyHook(s: Sess, data: any) {
   // A tool hook must not drive the phase while a fleet is up (its agents' hooks arrive
   // under the PARENT's id) or as a straggler of the ended turn. Bounded on purpose: a bare
   // `phase === "done"` made done absorbing, since most next turns open with a tool call.
-  const bg = () => liveCount(s) > 0 || (s.phase === "done" && nowMs - s.phaseSince < STRAGGLER_MS);
+  // An interrupt's title can beat the cut-off call's own hook, which then lands on the idle pane.
+  const ended = s.phase === "done" || (s.phase === "idle" && !!s.intrAt);
+  const bg = () => liveCount(s) > 0 || (ended && nowMs - s.phaseSince < STRAGGLER_MS);
   switch (ev) {
     // A fresh REPL loses everything in flight, including the SubagentStops still owed.
     case "SessionStart":
-      setPhase(s, "idle"); clearPending(s); newTurn(s); s.agents.clear(); s.fanout = null; s.queuedPrompt = false;
+      setPhase(s, "idle"); clearPending(s); newTurn(s); s.agents.clear(); s.fanout = null; s.queuedPrompt = false; s.intrAt = 0;
       if (clearsOutline(data.source)) s.prompts = [];
       break;
     // A prompt typed mid-turn is queued, so the next Stop is the old turn's; read before setPhase.
@@ -250,6 +293,7 @@ export function applyHook(s: Sess, data: any) {
     case "UserPromptSubmit": {
       const typed = cleanPrompt(data.prompt);
       if (s.phase === "working" && !isEnvelope(typed) && !parseRelay(typed)) s.queuedPrompt = true;
+      s.intrAt = 0;
       recordPrompt(s, data.prompt);
       setPhase(s, "thinking"); clearPending(s); newTurn(s); s.curTool = ""; s.curArg = ""; break;
     }
@@ -291,6 +335,9 @@ export function applyHook(s: Sess, data: any) {
       const queued = s.queuedPrompt;   // endTurn consumes it; run-on-stop still needs it
       noteAnswer(s.prompts, data.last_assistant_message, queued);
       endTurn(s); clearPending(s); s.curTool = ""; s.curArg = "";
+      // A turn that ends after every agent reported back has read their work, so the grace
+      // window would only hide this "your turn" behind ◐ for 90s (docs/architecture.md).
+      if (s.fanout && s.fanout.done > 0 && liveCount(s) === 0) s.fanout = null;
       // Touched on Stop too: the working set must reflect the whole turn, not just its last tool.
       onSessionTouched(s, "Stop", data);
       // Not after a cut-short turn (half-written files) or with a prompt queued (work about to change).
@@ -299,6 +346,7 @@ export function applyHook(s: Sess, data: any) {
     }
     // The only hook that says why the API killed the turn: `error` is an enum, `error_details` the message.
     case "StopFailure":
+      if (!turnOpen(s)) break; // a background request's failure: no turn of ours died
       s.apiErr = { kind: String(data.error ?? "unknown"), detail: abbr(String(data.error_details ?? data.message ?? "")), at: Date.now() };
       // Left set, the flag would excuse the next turn's honest Stop; the phase stays error regardless.
       s.queuedPrompt = false;

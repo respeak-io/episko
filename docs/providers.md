@@ -4,9 +4,10 @@ Episko has one cockpit and several ways to feed it. Shared features depend on
 capabilities; only provider adapters depend on vendor protocols.
 
 ```text
-Claude hooks/statusLine ─┐
-Codex App Server ────────┼─ provider-neutral state/events ─ Sess ─ shared UI
-agent protocol ──────────┘   (OMP, OpenCode: an extension inside the agent translates)
+Claude hooks/statusLine ──────┐
+Codex App Server ─────────────┼─ provider-neutral state/events ─ Sess ─ shared UI
+Antigravity statusLine/hooks ─┤
+agent protocol ───────────────┘   (OMP, OpenCode: an extension inside the agent translates)
 ```
 
 An agent nobody on the team runs is not integrated here: its extension speaks Episko's
@@ -131,3 +132,33 @@ For any change that touches agent sessions:
 If a provider cannot support the feature because its public interface lacks the data,
 leave the capability off and document the limitation. Honest partial support is a
 first-class outcome; fabricated state is not.
+
+## Antigravity CLI (`agy`): two-stage integration
+
+Antigravity CLI splits cleanly into two stages because `agy --settings` accepts
+`statusLine` per launch but rejects `hooks`, which can only be loaded from a customization
+root or an installed plugin:
+
+1. **Per-launch (default, writes nothing to agy's configuration):** `agent.rs` mints a
+   per-pane bearer token in `agent_tokens`, writes it as a 0600 header file in the pane's
+   launch folder (`EPISKO_AUTH`, read by `curl -H @file`, so it is in no process's argv),
+   passes `EPISKO_URL` in the environment, and launches `agy` with a whitelisted `--mode`, optional
+   `--conversation <id>`, and inline `--settings` whose `statusLine` command POSTs to
+   `/agy?sid=<id>&kind=status`. `/agy` strips `email` into an opaque `accountScope` hash
+   and forwards normalized `session-state`, `context`, `usage` (quota) and `resume`
+   events.
+2. **Opt-in hooks plugin (Settings › Launching):** Installing the bundled `episko` plugin
+   (`agy plugin validate`, `install`, then `enable`, since a reinstall keeps a disabled copy
+   disabled) registers `SessionStart`,
+   `PreInvocation`, `PostInvocation`, `PostToolUse` (`*`) and `Stop`, adding prompts,
+   completed tool calls, touched files and `Stop` failure details. `PreToolUse` is
+   deliberately unregistered (an empty `{}` response denies the tool), so live in-flight
+   tool rows, `permissions` and `history` are not claimed. When the plugin is not
+   installed, `list_agents` drops `activity` so the inspector shows its unsupported
+   fallback rather than an empty list. macOS and Linux only: agy runs a plugin hook through
+   `cmd` on Windows.
+
+   The statusLine and the hooks are separate POSTs, so the adapter takes either order: a
+   turn opens on the first `PreInvocation` or `working`, ends on an `idle` statusLine only
+   after a `working` one or a `Stop`, and a tool or a failed `Stop` reported after that
+   `idle` changes no phase it cannot close again.

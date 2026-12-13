@@ -24,6 +24,9 @@ import { parseFootPrefs, type FootPrefs } from "./footprefs";
 import type { GhAccount } from "./ghwork";
 import { parseMotionPrefs, type MotionPrefs } from "./motion";
 import { clampAccts, type ClaudeAcct } from "./accounts";
+import { paneKillMode, type PaneKill } from "./closeplan";
+import { clampSpawnPrefs, type SpawnPrefs } from "./spawn";
+import type { Proposing } from "./proposing";
 
 export interface Favorite { name: string; path: string }
 const DEFAULT_FAVORITES: Favorite[] = [];
@@ -111,6 +114,19 @@ export const autoFetchFor = (colorKey: string): AutoFetchPrefs => fetchFor(autoF
 export let agentTools: boolean = localStorage.getItem("cc-agent-tools") === "1";
 export function setAgentTools(on: boolean) { agentTools = on; }
 export const agentToolsFor = (colorKey: string): boolean => toolsFor(agentTools, projPrefs, colorKey);
+// Whether an agent with those tools may start sessions of its own, and how deep (./spawn).
+export let spawnPrefs: SpawnPrefs = clampSpawnPrefs(safeParse(localStorage.getItem("cc-agent-spawn")));
+// The fleet session's folder (fleet_dir), asked once at boot; a session there gets the fleet tools.
+// Launches wait for it, or a fleet session restored at boot would come back with a project's tools.
+export let fleetDir = "";
+let finishFleetDir: (() => void) | null = null;
+export const fleetDirReady = new Promise<void>((resolve) => { finishFleetDir = resolve; });
+export function setFleetDir(d: string) {
+  fleetDir = d;
+  finishFleetDir?.();
+  finishFleetDir = null;
+}
+export function setSpawnPrefs(p: SpawnPrefs) { spawnPrefs = clampSpawnPrefs(p); }
 // Settings › Accounts: setup-token accounts in priority order; empty launches on the login (./accounts).
 export let claudeAccts: ClaudeAcct[] = clampAccts(safeParse(localStorage.getItem("cc-claude-accounts")));
 export function setClaudeAccts(list: ClaudeAcct[]) { claudeAccts = clampAccts(list); }
@@ -119,6 +135,12 @@ export interface AcctCheck { ok: boolean; error: string | null; at: number; busy
 export const acctChecks: Record<string, AcctCheck> = {};
 export let foundTokens: string[] | null = null; // labels with a token in the keychain, as last listed
 export function setFoundTokens(l: string[] | null) { foundTokens = l; }
+// Maintenance's service tokens (docs/accounts.md), in memory: each kind and host saved, and its last check by `kind@host`.
+export interface MaintToken { kind: string; host: string }
+export interface MaintTokenCheck { ok: boolean; who: string | null; missing: string[]; error: string | null; at: number; busy?: boolean }
+export let maintTokens: MaintToken[] | null = null;
+export function setMaintTokens(l: MaintToken[] | null) { maintTokens = l; }
+export const maintTokenChecks: Record<string, MaintTokenCheck> = {};
 // Keyed by repo, not by checkout: one fetch moves every worktree's behind count at once.
 export const fetchedByRepo = new Map<string, FetchState>();
 
@@ -189,6 +211,13 @@ export const collapsedRuns = new Set<string>(); // not persisted: run ids are pe
 // the end of the removal is what clears an entry. ./grouping keeps the row and its project
 // alive while one is here, because a removal closes the sessions the rail is drawn from.
 export const removingWt = new Map<string, string>();
+// The headless proposals out right now, project root → what they have looked at (./proposing).
+// Not persisted: the read dies with the app.
+export const proposals = new Map<string, Proposing>();
+// The projects waiting for a read of where they run (./actions' proposeDeploys), in the order they will be read,
+// and those whose read is done and whose Apply is not answered yet: neither may be asked again meanwhile.
+export const whereQueued: string[] = [];
+export const whereAnswering = new Set<string>();
 export let externals: ExtSession[] = [];
 export function setExternals(l: ExtSession[]) { externals = l; }
 export let dormants: Restorable[] = [];
@@ -302,6 +331,15 @@ export function setCloseAskIdle(on: boolean) { closeAskIdle = on; }
 // What a pane starts runs below the desktop (on) or at normal priority; the backend applies it.
 export let paneLow: boolean = localStorage.getItem("cc-pane-priority") !== "0";
 export function setPaneLow(on: boolean) { paneLow = on; }
+// Quitting Episko ends what every pane started (on) or leaves it running; the backend applies it.
+export let quitKills: boolean = localStorage.getItem("cc-quit-kills") !== "0";
+export function setQuitKills(on: boolean) { quitKills = on; }
+// How much of what a pane started its close ends; the backend applies it (./closeplan).
+export let paneKill: PaneKill = paneKillMode(localStorage.getItem("cc-pane-kill"));
+export function setPaneKill(m: PaneKill) { paneKill = m; }
+// Before a close that ends more than the pane itself, list what goes and what is kept.
+export let closePreview: boolean = localStorage.getItem("cc-close-preview") !== "0";
+export function setClosePreview(on: boolean) { closePreview = on; }
 export let driftAuto: boolean = localStorage.getItem("cc-drift-auto") !== "0";
 export function setDriftAuto(on: boolean) { driftAuto = on; }
 // Ctrl+Shift+C copies the selection (on) or is left to the webview, whose inspector it opens.

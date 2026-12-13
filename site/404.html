@@ -1,42 +1,98 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>episko — nothing here</title>
+<meta charset="utf-8" />
+<script>try{var t=localStorage.getItem('episko-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+<title>Nothing here · episko</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="robots" content="noindex" />
+<meta name="theme-color" content="#e5e9e2" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#0e1113" media="(prefers-color-scheme: dark)" />
+<meta name="color-scheme" content="light dark" />
 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-<meta name="theme-color" content="#100e15" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<link rel="stylesheet" href="/site.css" />
 <style>
-@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400 700;font-display:swap;src:url(fonts/jetbrains-mono-latin.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;}
-@font-face{font-family:'Space Grotesk';font-style:normal;font-weight:400 700;font-display:swap;src:url(fonts/space-grotesk-latin.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;}
-:root{--bg:#100e15;--text:#efecf5;--muted:#a49eb4;--muted-2:#736d84;--accent:#a78bfa;
-  --hair:rgba(255,255,255,.07);--surface:#1b1824;
-  --font-ui:-apple-system,"SF Pro Text","Segoe UI",system-ui,sans-serif;
-  --font-mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
-  --font-display:"Space Grotesk",var(--font-ui);color-scheme:dark;}
-*{box-sizing:border-box;}
-body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);font-family:var(--font-ui);
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;padding:40px 20px;
-  -webkit-font-smoothing:antialiased;}
-pre{margin:0 0 22px;font-family:var(--font-mono);font-size:12px;line-height:1.25;color:var(--muted-2);}
-pre b{color:var(--accent);font-weight:400;}
-.code{font-family:var(--font-mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);}
-h1{font-family:var(--font-display);font-weight:600;letter-spacing:-.02em;font-size:clamp(26px,5vw,38px);margin:10px 0 8px;}
-p{color:var(--muted);margin:0 0 26px;font-size:15px;}
-a.btn{display:inline-flex;align-items:center;gap:9px;height:40px;padding:0 20px;border-radius:999px;
-  background:var(--surface);border:1px solid var(--hair);color:var(--muted);font-size:14px;font-weight:600;
-  text-decoration:none;transition:color .2s,border-color .2s,transform .2s;}
-a.btn:hover{color:var(--text);border-color:rgba(255,255,255,.2);transform:translateY(-1px);}
+.lost{border-bottom:0}
+.lost .ph-in{min-height:calc(100vh - 59px - 160px);align-items:end}
+.lost .ctas{margin-top:30px}
+.sc-lost .q{opacity:.9}
+@media (prefers-reduced-motion:no-preference){
+  .sc-lost .look svg{animation:lost-look 3.2s steps(1) infinite}
+  .sc-lost .q{animation:lost-q 3.2s ease-in-out infinite}
+  .sc-lost .away{animation:lost-wander 7s ease-in-out infinite alternate}
+}
+@keyframes lost-look{50%{transform:scaleX(-1)}}
+@keyframes lost-q{0%,100%{opacity:0;translate:0 0}20%,80%{opacity:.9;translate:0 calc(-1 * var(--u))}}
+@keyframes lost-wander{to{translate:calc(-8 * var(--u)) 0}}
 </style>
 </head>
 <body>
-<pre aria-hidden="true">     <b>.</b>       <b>.</b>              <b>.</b>
-  ___________________________
- ~ ~   ~    ~   ~  ~     ~   ~</pre>
-<div class="code">404</div>
-<h1>This one wandered off.</h1>
-<p>There's no page at that address. The flock is back on the main pasture.</p>
-<a class="btn" href="/">← Back to episko</a>
+<header class="top">
+  <div class="wrap">
+    <a class="mark" href="/" aria-label="Episko home"><svg id="logo" viewBox="0 0 11 12" aria-hidden="true"></svg>Episko</a>
+    <nav aria-label="Sections">
+      <a href="/#features">Features</a>
+      <a href="/#local">Privacy</a>
+      <a href="/#faq">FAQ</a>
+      <a href="https://github.com/respeak-io/episko">GitHub</a>
+    </nav>
+    <button type="button" class="theme" id="themeBtn" aria-label="Switch to dark mode">
+      <svg class="sun" viewBox="0 0 9 9" aria-hidden="true" fill="currentColor"><path d="M3 2h3v1h1v3H6v1H3V6H2V3h1zM4 0h1v1H4zM4 8h1v1H4zM0 4h1v1H0zM8 4h1v1H8zM1 1h1v1H1zM7 1h1v1H7zM1 7h1v1H1zM7 7h1v1H7z"/></svg>
+      <svg class="moon" viewBox="0 0 9 9" aria-hidden="true" fill="currentColor"><path d="M3 1h3v1H4v1H3v3h1v1h3v1H3V7H2V6H1V3h1V2h1z"/></svg>
+    </button>
+    <a class="btn btn-solid" href="/#gather">Download</a>
+  </div>
+</header>
+
+<main>
+  <section class="phead lost">
+    <div class="ph-sky" aria-hidden="true"><i class="ph-star" style="left:8%;top:22%"></i><i class="ph-star" style="left:21%;top:10%"></i><i class="ph-star" style="left:37%;top:30%"></i><i class="ph-star" style="left:52%;top:14%"></i><i class="ph-star" style="left:66%;top:34%"></i><i class="ph-star" style="left:79%;top:8%"></i><i class="ph-star" style="left:91%;top:26%"></i><i class="ph-orb"></i></div>
+    <div class="ph-hills" data-seed="5"></div>
+    <div class="ph-ground"></div>
+    <div class="wrap ph-in">
+      <div class="ph-words">
+        <ol class="crumbs"><li><a href="/">Episko</a></li><li aria-current="page">404</li></ol>
+        <p class="kicker"><span class="gk" lang="grc">πλάνη</span><span>planē · the wandering</span></p>
+        <h1>This page wandered off</h1>
+        <p class="lede">There is no page at this address. The rest of the flock is on the main pasture.</p>
+        <p class="ctas"><a class="btn btn-solid" href="/">Back to Episko</a><a class="btn btn-line" href="/#features">See the features</a></p>
+      </div>
+      <div class="scene sc-lost" aria-hidden="true">
+        <span class="sp" data-sp="flower" style="--x:30"></span><span class="sp" data-sp="flower" style="--x:76"></span><span class="sp" data-sp="flower" style="--x:92"></span>
+        <span class="sp" data-sp="fencew" style="--x:2"></span>
+        <span class="sp" data-sp="fencew" style="--x:19"></span>
+        <span class="sp" data-sp="fence" style="--x:36"></span>
+        <span class="sp look" data-sp="shep" style="--x:58"></span>
+        <i class="bub q" style="--x:64.5;--y:19;--c:var(--st-bg)">?</i>
+        <span class="sp bob away" data-sp="agent" style="--x:106"></span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Episko is an open-source project by Respeak GmbH. Not affiliated with Anthropic or OpenAI. Claude and Claude Code are trademarks of Anthropic, PBC.</p>
+    <nav class="fnav" aria-label="More pages">
+      <div class="links">
+        <b>Features</b>
+        <a href="/maintenance">Maintenance</a>
+        <a href="/review">Pull request review</a>
+        <a href="/servers">Dev servers</a>
+        <a href="/sync">Sync and handoff</a>
+      </div>
+      <div class="links">
+        <b>Project</b>
+        <a href="https://github.com/respeak-io/episko">GitHub</a>
+        <a href="https://github.com/respeak-io/episko/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/respeak-io/episko/blob/main/LICENSE">License</a>
+        <a href="/impressum">Imprint</a>
+        <a href="/impressum#privacy">Privacy</a>
+      </div>
+    </nav>
+  </div>
+</footer>
+<script src="/site.js"></script>
 </body>
 </html>
