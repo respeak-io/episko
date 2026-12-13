@@ -13,6 +13,13 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
+## 0.42.0 — 2026-12-13
+Maintenance shows what is going stale while nobody looks: CI, advisories, dependencies, releases,
+deployments and production across every project, and it reads nothing until you switch it on.
+Closing a session ends what it started and shows you first what goes. An agent can start sessions
+of its own, a fleet agent proposes a cleanup across every project, and the sessions running when
+Episko updates come back after the restart.
+
 + *Check prod* only asks what a project's `[deploy]` table names, so the Servers tab now lists every
   project that has none. *Find where these run* has Claude read each one's deploy scripts, compose
   files and CI, two at a time and read-only, and you apply each answer yourself. *Check prod* also
