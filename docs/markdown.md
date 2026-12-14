@@ -1,10 +1,11 @@
-# The markdown reader (`markdown.ts`, `mdreader.ts`)
+# The markdown reader and the image viewer (`markdown.ts`, `mdreader.ts`, `imgview.ts`, `imgviewer.ts`)
 
-A `.md` file opened from inside the app is read in `#mdDlg` rather than handed to the OS. The
-three entry points are the ones that already opened files: a MOD+click on a path in a pane
-(`openFilePath` in ./terminal), a Context-card row and ⌘P's ↵ (`openTouchedFile` in ./actions).
-All of them call `openFileOrRead`, the ONE place that decides reader vs. OS; don't add a second
-extension test at a call site. `cc-markdown` holds the Settings › Reader choices.
+A `.md` file opened from inside the app is read in `#mdDlg` rather than handed to the OS, and an
+image file is shown in `#imgDlg`. The entry points are the ones that already opened files: a
+MOD+click on a path in a pane (`openFilePath` in ./terminal), a Context-card row and ⌘P's ↵
+(`openTouchedFile` in ./actions). All of them call `openFileOrRead`, the ONE place that decides
+reader, viewer or OS; don't add a second extension test at a call site. `cc-markdown` holds the
+Settings › Reader choices, the viewer's included (`imgOpen`, `imgBg`).
 
 ## The document is untrusted, and the webview is not sandboxed
 
@@ -42,3 +43,21 @@ at 4 MiB and says so; an image over 12 MiB is refused with the reason drawn in i
 `resolveHref` resolves against the document's folder; a leading `/` resolves against the project
 holding the document (the longest open session workdir that prefixes it), as GitHub does. A
 markdown target opens in place and pushes onto the back stack; any other file goes to the OS.
+
+## Images
+
+`openImage` in ./imgviewer shows one picture on a stage, read through `read_image` as a data URI
+(the same trust story as the reader's images; the cap is 48 MiB rather than 12, since it draws one).
+The picture is laid out at its natural size, centred, and every zoom, pan, turn and mirror is one
+CSS transform from ./imgview, so nothing reflows while it moves. A picture is decoded off the page
+before it replaces the last one, so there is no frame at the wrong size.
+
+- **What ←/→ walks.** Opened from a path, it is the picture's folder: `list_images` returns its
+  images unsorted and `placeIn` orders them as a file manager does, putting the opened one back if
+  the listing missed it. Opened from a picture in a document, it is that document's pictures, in
+  order. A link wins over the picture inside it, so a linked screenshot still follows its link.
+- **Keys stop at the dialog.** `#imgDlg` takes focus and its keydown handler stops the keys it uses,
+  so ←/→ never reach a pane. Esc is also first in main.ts's chain, ahead of the reader it opens over.
+- Neighbours are read ahead into a cache bounded by bytes, not entries: a folder of photos must
+  not pin the webview's memory.
+

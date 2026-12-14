@@ -732,6 +732,8 @@ pub(crate) fn resolve_link_path(bases: Vec<String>, cands: Vec<String>) -> Optio
 const MD_EXTS: &[&str] = &["md", "markdown", "mdown", "mkd", "mkdn", "mdx"];
 const MD_READ_CAP: u64 = 4 * 1024 * 1024;
 const MD_IMAGE_CAP: u64 = 12 * 1024 * 1024;
+const VIEW_IMAGE_CAP: u64 = 48 * 1024 * 1024;
+const LIST_IMAGES_CAP: usize = 5000;
 
 fn ext_of(p: &std::path::Path) -> String {
     p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase()
@@ -774,19 +776,58 @@ fn image_mime(ext: &str) -> Option<&'static str> {
     })
 }
 
-/// An image a markdown document shows, as a data URI: the webview has no asset protocol,
-/// and an `<img>` never runs an SVG's scripts, so a data URI is the whole trust story.
-#[tauri::command(async)]
-pub(crate) fn read_md_image(path: String) -> Result<String, String> {
+/// An image as a data URI: the webview has no asset protocol, and an `<img>` never runs an
+/// SVG's scripts, so a data URI is the whole trust story. `who` names the cap in the refusal.
+fn image_data_uri(path: &str, cap: u64, who: &str) -> Result<String, String> {
     use base64::Engine as _;
-    let p = std::path::Path::new(&path);
+    let p = std::path::Path::new(path);
     let mime = image_mime(&ext_of(p)).ok_or_else(|| format!("not an image: {path}"))?;
     let len = std::fs::metadata(p).map_err(|e| format!("{path}: {e}"))?.len();
-    if len > MD_IMAGE_CAP {
-        return Err(format!("{path}: {} MiB is more than the reader draws", len / (1024 * 1024)));
+    if len > cap {
+        return Err(format!("{path}: {} MiB is more than {who}", len / (1024 * 1024)));
     }
     let bytes = std::fs::read(p).map_err(|e| format!("{path}: {e}"))?;
     Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
+/// An image a markdown document shows.
+#[tauri::command(async)]
+pub(crate) fn read_md_image(path: String) -> Result<String, String> {
+    image_data_uri(&path, MD_IMAGE_CAP, "the reader draws")
+}
+
+/// One image for the image viewer, which draws a single picture and so takes a larger one.
+#[tauri::command(async)]
+pub(crate) fn read_image(path: String) -> Result<String, String> {
+    image_data_uri(&path, VIEW_IMAGE_CAP, "the viewer draws")
+}
+
+#[derive(serde::Serialize)]
+pub(crate) struct ImageEntry {
+    path: String,
+    bytes: u64,
+}
+
+/// The images beside `path`, for the viewer's previous/next. Unsorted: src/imgview.ts orders them.
+#[tauri::command(async)]
+pub(crate) fn list_images(path: String) -> Result<Vec<ImageEntry>, String> {
+    let dir = std::path::Path::new(&path).parent().ok_or_else(|| format!("no folder: {path}"))?;
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
+        if out.len() >= LIST_IMAGES_CAP {
+            break;
+        }
+        let p = e.path();
+        if image_mime(&ext_of(&p)).is_none() {
+            continue;
+        }
+        // `fs::metadata`, not the entry's: a symlinked screenshot is still a picture.
+        match std::fs::metadata(&p) {
+            Ok(m) if m.is_file() => out.push(ImageEntry { path: norm_path(&p.to_string_lossy()), bytes: m.len() }),
+            _ => {}
+        }
+    }
+    Ok(out)
 }
 
 /// Open a file with the OS handler (primary click on a Context row). Separate from
@@ -1836,6 +1877,22 @@ C:\Users\a\.local\bin\claude.exe";
         let uri = read_md_image(root.join("a.png").to_string_lossy().to_string()).unwrap();
         assert!(uri.starts_with("data:image/png;base64,"), "{uri}");
         assert!(read_md_image(root.join("a.md").to_string_lossy().to_string()).is_err());
+    }
+
+    #[test]
+    fn list_images_lists_the_pictures_beside_a_path() {
+        let root = crate::testutil::scratch_dir();
+        std::fs::write(root.join("b.PNG"), [1, 2, 3]).unwrap();
+        std::fs::write(root.join("a.svg"), "<svg/>").unwrap();
+        std::fs::write(root.join("notes.md"), "x").unwrap();
+        std::fs::create_dir(root.join("dir.png")).unwrap();
+        let mut got = list_images(root.join("a.svg").to_string_lossy().to_string()).unwrap();
+        got.sort_by(|a, b| a.path.cmp(&b.path));
+        let names: Vec<_> = got.iter().map(|e| e.path.rsplit(['/', '\\']).next().unwrap().to_string()).collect();
+        assert_eq!(names, ["a.svg", "b.PNG"]);
+        assert_eq!(got[1].bytes, 3);
+        assert!(read_image(root.join("notes.md").to_string_lossy().to_string()).is_err());
+        assert!(read_image(root.join("b.PNG").to_string_lossy().to_string()).unwrap().starts_with("data:image/png;base64,"));
     }
 
     // Real `log show` output: the shape this parser is a join with.

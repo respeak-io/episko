@@ -8,7 +8,8 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { $, dropScrim, toast } from "./dom";
 import { basename, esc, escAttr, tilde } from "./format";
 import { icon } from "./svgicons";
-import { isMarkdownPath, renderMarkdown, type MdHeading } from "./markdown";
+import { isImagePath, isMarkdownPath, renderMarkdown, type MdHeading } from "./markdown";
+import { openImage } from "./imgviewer";
 import { mdPrefs, sessions } from "./state";
 import { dlog } from "./debug";
 
@@ -25,10 +26,11 @@ const IMAGE_CACHE = 48;
 
 export function mdReaderOpen(): boolean { return stack.length > 0; }
 
-/// Every "open this file" in the app comes through here: a markdown file is read in-app
-/// unless Settings › Reader says otherwise, and anything else goes to the OS as before.
+/// Every "open this file" in the app comes through here: a markdown file is read in-app and an
+/// image shown in ./imgviewer unless Settings › Reader says otherwise; anything else goes to the OS.
 export async function openFileOrRead(path: string) {
   if (mdPrefs.enabled && isMarkdownPath(path)) { void openMarkdown(path); return; }
+  if (mdPrefs.imgOpen && isImagePath(path)) { void openImage(path); return; }
   try { await invoke("open_file", { path }); }
   catch (e) { toast(String(e)); }
 }
@@ -107,6 +109,7 @@ function paintHead() {
   d.dataset.width = mdPrefs.width;
   d.dataset.size = mdPrefs.size;
   d.classList.toggle("no-toc", !mdPrefs.outline || source);
+  d.classList.toggle("img-zoom", mdPrefs.imgOpen);
   ($("mdBack") as HTMLButtonElement).disabled = stack.length < 2;
   const tool = (id: string, label: string, tip: string, on = false) =>
     `<button class="mdr-tool${on ? " on" : ""}" type="button" data-mdtool="${id}" title="${escAttr(tip)}">${label}</button>`;
@@ -209,9 +212,16 @@ async function tool(id: string) {
   else if (id === "open") invoke("open_file", { path }).catch((e) => toast(String(e)));
 }
 
+// The pictures drawn in the open document, in its order: the viewer's ←/→ walks these.
+const docImages = (): string[] =>
+  [...new Set([...$("mdDoc").querySelectorAll<HTMLImageElement>("img[data-mdimg][src]")].map((i) => i.dataset.mdimg || ""))].filter(Boolean);
+
 // The reader's own listener, like #fleetPane's: its attributes never reach main.ts's dispatcher.
+// A link wins over the picture inside it, so a linked screenshot still follows its link.
 $("mdDlg").addEventListener("click", (ev) => {
-  const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-mdurl],[data-mdanchor],[data-mdfile],[data-mdtool]");
+  const t = ev.target as HTMLElement;
+  const el = t.closest<HTMLElement>("[data-mdurl],[data-mdanchor],[data-mdfile],[data-mdtool]")
+    ?? t.closest<HTMLElement>("img[data-mdimg][src]");
   if (!el) return;
   ev.preventDefault();
   const d = el.dataset;
@@ -220,8 +230,10 @@ $("mdDlg").addEventListener("click", (ev) => {
   else if (d.mdurl) openUrl(d.mdurl).catch((e) => toast("Couldn't open the link: " + e));
   else if (d.mdfile) {
     if (isMarkdownPath(d.mdfile)) void openMarkdown(d.mdfile, d.mdslug || "");
+    else if (mdPrefs.imgOpen && isImagePath(d.mdfile)) void openImage(d.mdfile);
     else invoke("open_file", { path: d.mdfile }).catch((e) => toast(String(e)));
   }
+  else if (d.mdimg && mdPrefs.imgOpen) void openImage(d.mdimg, docImages());
 });
 $("mdBack").addEventListener("click", () => { void back(); });
 $("mdClose").addEventListener("click", closeMdReader);

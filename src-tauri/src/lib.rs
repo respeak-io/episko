@@ -686,6 +686,8 @@ pub fn run() {
             platform::resolve_link_path,
             platform::read_markdown,
             platform::read_md_image,
+            platform::read_image,
+            platform::list_images,
             pty::session_cwd,
             write_debug_file,
             log_frontend,

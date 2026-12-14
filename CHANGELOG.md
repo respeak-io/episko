@@ -13,6 +13,14 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
++ Images open in a viewer inside Episko, the way markdown files do. That covers a picture's path in
+  a pane, the Context card, ⌘P, a link in a document, or a screenshot in a README. The wheel or a
+  pinch zooms at the pointer, you drag to move, double-click switches between actual size and fit,
+  and you can turn and mirror the picture. ← and → step through the other images in its folder, or
+  through the document's pictures. The footer shows the pixel size, the file size and the pixel
+  under the pointer. Settings › Reader can turn it off, and picks what shows behind a transparent
+  image.
+
 ## 0.42.0 — 2026-12-13
 Maintenance shows what is going stale while nobody looks: CI, advisories, dependencies, releases,
 deployments and production across every project, and it reads nothing until you switch it on.

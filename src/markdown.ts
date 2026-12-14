@@ -4,6 +4,7 @@
 
 import { Marked, type Tokens } from "marked";
 import { esc, escAttr } from "./format";
+import { IMG_BGS, type ImgBg } from "./imgview";
 
 export type MdWidth = "narrow" | "wide" | "full";
 export type MdSize = "s" | "m" | "l";
@@ -14,9 +15,11 @@ export interface MdPrefs {
   outline: boolean;  // the headings rail beside the text
   images: boolean;   // images that live on disk beside the document
   remote: boolean;   // images on the web, which a render would fetch
+  imgOpen: boolean;  // an image file opens in the viewer (./imgviewer) rather than the OS's app
+  imgBg: ImgBg;      // what shows through a transparent picture
 }
 
-export const MD_DEFAULTS: MdPrefs = { enabled: true, width: "narrow", size: "m", outline: true, images: true, remote: false };
+export const MD_DEFAULTS: MdPrefs = { enabled: true, width: "narrow", size: "m", outline: true, images: true, remote: false, imgOpen: true, imgBg: "checker" };
 export const MD_WIDTHS: MdWidth[] = ["narrow", "wide", "full"];
 export const MD_SIZES: MdSize[] = ["s", "m", "l"];
 
@@ -29,6 +32,8 @@ export function clampMdPrefs(p: Partial<MdPrefs> | null | undefined): MdPrefs {
     outline: o.outline !== false,
     images: o.images !== false,
     remote: o.remote === true,
+    imgOpen: o.imgOpen !== false,
+    imgBg: IMG_BGS.includes(o.imgBg as ImgBg) ? o.imgBg as ImgBg : MD_DEFAULTS.imgBg,
   };
 }
 
@@ -36,8 +41,9 @@ export function clampMdPrefs(p: Partial<MdPrefs> | null | undefined): MdPrefs {
 const MD_EXT = /\.(md|markdown|mdown|mkd|mkdn|mdx)$/i;
 export const isMarkdownPath = (p: string): boolean => MD_EXT.test(p.replace(/[#?].*$/, ""));
 
+// Mirrors `image_mime` in platform.rs: what the reader draws and the viewer opens.
 const IMG_EXT = /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i;
-export const isImagePath = (p: string): boolean => IMG_EXT.test(p);
+export const isImagePath = (p: string): boolean => IMG_EXT.test(p.replace(/[#?].*$/, ""));
 
 // ---------- paths ----------
 

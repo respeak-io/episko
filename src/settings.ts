@@ -47,6 +47,7 @@ import {
 } from "./perf";
 import { OUTLINE_DEFAULTS, OUTLINE_LINES, type OutlinePrefs } from "./outline";
 import { MD_DEFAULTS, MD_SIZES, MD_WIDTHS, type MdPrefs, type MdSize, type MdWidth } from "./markdown";
+import { IMG_BGS, type ImgBg } from "./imgview";
 import {
   bindKey, bindableCombo, comboKeys, comboOf, comboText, parseCombo, defaultKeyBinds, defaultKeyPrefs,
   isDefaultBind, isDefaultKeyPrefs, keyActionDef, KEY_GROUPS, resetKey, unbindKey,
@@ -285,6 +286,7 @@ const MD_WIDTH_LABEL: Record<MdWidth, { label: string; glyph: string; sub: strin
 const SET_IC: Record<string, IconName> = { "▤": "squareTerminal", "⧉": "appWindow", "◎": "circleUser", "🔧": "wrench" };
 const setIcon = (g?: string) => (!g ? "" : SET_IC[g] ? icon(SET_IC[g], "solo") : glyphIcon(g));
 const MD_SIZE_LABEL: Record<MdSize, string> = { s: "Small", m: "Medium", l: "Large" };
+const IMG_BG_LABEL: Record<ImgBg, string> = { checker: "Checkerboard", dark: "Dark", light: "Light" };
 const SORT_SHORT: Record<SortMode, string> = { manual: "Manual", active: "Active", attention: "Attention" };
 const WT_GROUP_SEGS: SetSeg[] = [
   { value: "off",       label: "Off",       glyph: "≡", sub: "Flat rows; branch shown only as a fallback label" },
@@ -467,7 +469,7 @@ const SET_TABS: SetTab[] = [
     ],
   },
   {
-    id: "reader", label: "Reader", glyph: "¶", group: "look", sub: "Markdown files and pull requests, read in the app",
+    id: "reader", label: "Reader", glyph: "¶", group: "look", sub: "Markdown files, images and pull requests, read in the app",
     controls: () => {
       const off = () => !mdPrefs.enabled;
       const put = (p: Partial<MdPrefs>) => () => host.setMdPrefs({ ...mdPrefs, ...p });
@@ -498,6 +500,15 @@ const SET_TABS: SetTab[] = [
           more: "Off by default: drawing one fetches it, which tells that server you opened the file. Off, each is a link you can open in your browser.",
           aliases: ["badges", "shields", "network", "privacy", "tracking", "remote"], dim: off,
           on: () => mdPrefs.remote, isDefault: () => mdPrefs.remote === MD_DEFAULTS.remote, reset: put({ remote: MD_DEFAULTS.remote }) },
+        { kind: "toggle", set: "md:img", key: "cc-markdown", label: "Open images in Episko",
+          hint: "An image in a pane, the Context card, ⌘P or a document opens in a viewer here instead of your default app.",
+          more: "Zoom with the wheel or a pinch, drag to move, turn and mirror it, and use ← and → for the other images in its folder. Off, an image goes to whatever your OS opens it with.",
+          aliases: ["image", "picture", "photo", "png", "jpg", "svg", "screenshot", "viewer", "zoom"], since: "0.43.0",
+          on: () => mdPrefs.imgOpen, isDefault: () => mdPrefs.imgOpen === MD_DEFAULTS.imgOpen, reset: put({ imgOpen: MD_DEFAULTS.imgOpen }) },
+        { kind: "seg", set: "md:imgbg", key: "cc-markdown", label: "Behind transparent images", hint: "What the image viewer shows where a picture has no pixels.",
+          aliases: ["transparency", "alpha", "checkerboard", "background"], dim: () => !mdPrefs.imgOpen,
+          active: () => mdPrefs.imgBg, isDefault: () => mdPrefs.imgBg === MD_DEFAULTS.imgBg, reset: put({ imgBg: MD_DEFAULTS.imgBg }),
+          segs: () => IMG_BGS.map((b) => ({ value: b, label: IMG_BG_LABEL[b] })) },
         { kind: "toggle", set: "prlinks", key: "cc-pr-links", label: "Open pull request links in Episko",
           hint: "A github.com pull request link in a pane opens on the review stage instead of your browser.",
           more: "Only when one of your projects is that repository; any other link still goes to the browser. The review's GitHub button still opens it in the browser.",
@@ -2108,6 +2119,8 @@ function applySetting(set: string, val: string) {
   else if (set === "md:outline") host.setMdPrefs({ ...mdPrefs, outline: val === "1" });
   else if (set === "md:images") host.setMdPrefs({ ...mdPrefs, images: val === "1" });
   else if (set === "md:remote") host.setMdPrefs({ ...mdPrefs, remote: val === "1" });
+  else if (set === "md:img") host.setMdPrefs({ ...mdPrefs, imgOpen: val === "1" });
+  else if (set === "md:imgbg") host.setMdPrefs({ ...mdPrefs, imgBg: val as ImgBg });
   else if (set === "agenttools") host.setAgentTools(val === "1");
   else if (set === "spawn:on") host.setSpawnPrefs({ ...spawnPrefs, on: val === "1" });
   else if (set === "spawn:ask") host.setSpawnPrefs({ ...spawnPrefs, ask: val === "1" });
