@@ -605,6 +605,13 @@ pinned by the `--ignored` test above, but every surface below is DOM.
       transparent PNG and the choice survives a restart. In a README with screenshots, clicking one
       opens it and ←/→ walk the document's pictures; Esc closes the viewer and leaves the reader
       open. An SVG with no `width`/`height` still shows, and a 60 MB image says why it doesn't.
+- [ ] **The viewer's strip and frame player.** Open a picture in a folder of 30+ screenshots: the
+      thumbnail row fills as you scroll it (the wheel scrolls it sideways), a click jumps, the
+      current one stays centred as ←/→ walk, and T folds the row away for good until T again. Open
+      an animated GIF and an animated WebP: they play at once, then the player bar appears; Space
+      pauses on the frame you see, `,`/`.` step, the scrubber drags, `[`/`]` change the speed, and
+      zoom/turn/mirror still apply. A static PNG shows no player. A `.tiff` shows; a `.heic` shows
+      on macOS and offers *Open it in its default app* on Windows.
 
 ### Maintenance
 

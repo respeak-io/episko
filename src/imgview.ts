@@ -138,14 +138,75 @@ export function bytesLabel(n: number): string {
 
 /// A file's kind from its name: what the status line calls it.
 export function kindLabel(path: string): string {
-  const ext = /\.([a-z0-9]+)$/i.exec(path)?.[1].toLowerCase() ?? "";
-  return ext === "jpg" ? "JPEG" : ext.toUpperCase();
+  const ext = extOf(path);
+  return JPEG.includes(ext) ? "JPEG" : ext === "tif" ? "TIFF" : ext.toUpperCase();
 }
+const JPEG = ["jpg", "jpeg", "jfif", "pjpeg", "pjp"];
 
 /// Pixels past this zoom are drawn as squares, not smoothed, so a single pixel can be read.
 export const PIXELATE_AT = 4;
 
-export const isVectorPath = (p: string): boolean => /\.svg$/i.test(p);
+export const isVectorPath = (p: string): boolean => extOf(p) === "svg";
 
 /// The rough size of a data URI's payload, for the cache's budget.
 export const uriBytes = (uri: string): number => Math.floor(Math.max(0, uri.length - uri.indexOf(",") - 1) * 3 / 4);
+
+// ---------- formats ----------
+
+const extOf = (p: string): string => /\.([a-z0-9]+)$/i.exec(p.replace(/[#?].*$/, ""))?.[1].toLowerCase() ?? "";
+
+/// Every file the viewer opens; mirrors `way_of` in imaging.rs. HEIC and JPEG XL draw on macOS only.
+export const IMG_EXTS = [
+  "png", "apng", ...JPEG, "gif", "webp", "svg", "bmp", "ico", "avif", "heic", "heif", "jxl",
+  "tif", "tiff", "tga", "qoi", "ppm", "pgm", "pbm", "pam", "pnm",
+];
+/// The ones imaging.rs decodes, so thumbnails itself (`host_decodes`).
+export const HOST_EXTS = ["png", "apng", ...JPEG, "gif", "webp", "bmp", "ico", "tif", "tiff", "tga", "qoi", "ppm", "pgm", "pbm", "pam", "pnm"];
+export const isImageFile = (p: string): boolean => IMG_EXTS.includes(extOf(p));
+
+/// Where a strip thumbnail comes from: made small by the host, or drawn small by the webview
+/// from the whole file (a vector, AVIF, HEIC), which only a modest file is worth.
+export type ThumbWay = "host" | "webview" | "none";
+const WEBVIEW_THUMB_MAX = 8 * 1024 * 1024;
+export function thumbWay(path: string, bytes: number): ThumbWay {
+  const ext = extOf(path);
+  if (HOST_EXTS.includes(ext)) return "host";
+  return IMG_EXTS.includes(ext) && bytes >= 0 && bytes <= WEBVIEW_THUMB_MAX ? "webview" : "none";
+}
+
+/// The kinds that can hold more than one frame; imaging.rs says whether this one does.
+export const mayAnimate = (p: string): boolean => ["gif", "png", "apng", "webp"].includes(extOf(p));
+
+// ---------- animation ----------
+
+/// A frame's time on screen as browsers play it: 10 ms or less is taken as 100 ms.
+export const frameMs = (ms: number): number => (ms > 10 ? ms : 100);
+export const startOf = (delays: number[], i: number): number => delays.slice(0, i).reduce((t, d) => t + frameMs(d), 0);
+export const totalMs = (delays: number[]): number => startOf(delays, delays.length);
+
+/// Playback from frame `i`, `into` ms into it, moved on by `dt` ms; it loops. A long gap (a
+/// hidden window) skips whole loops rather than walking every frame.
+export function advance(delays: number[], i: number, into: number, dt: number): { i: number; into: number } {
+  const n = delays.length;
+  if (n < 2) return { i: 0, into: 0 };
+  let t = into + Math.max(0, dt);
+  const total = totalMs(delays);
+  if (t > total) t %= total;
+  while (t >= frameMs(delays[i])) {
+    t -= frameMs(delays[i]);
+    i = (i + 1) % n;
+  }
+  return { i, into: t };
+}
+
+export const SPEEDS = [0.25, 0.5, 1, 2, 4];
+export function stepSpeed(cur: number, dir: 1 | -1): number {
+  const at = SPEEDS.indexOf(cur);
+  return SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, (at < 0 ? SPEEDS.indexOf(1) : at) + dir))];
+}
+export const speedLabel = (s: number): string => `${s}×`;
+
+const secs = (ms: number): string => `${(ms / 1000).toFixed(2)} s`;
+/// The scrubber's readout: which frame, and where in the loop.
+export const frameLabel = (delays: number[], i: number): string =>
+  `${i + 1} / ${delays.length} · ${secs(startOf(delays, i))} / ${secs(totalMs(delays))}`;

@@ -20,6 +20,13 @@ Markers: `+` new · `~` changed · `!` fixed
   through the document's pictures. The footer shows the pixel size, the file size and the pixel
   under the pointer. Settings › Reader can turn it off, and picks what shows behind a transparent
   image.
++ The image viewer has a row of thumbnails along the bottom for the folder or the document. Click
+  one to jump to it; T or the button in the footer folds the row away, and Episko remembers that.
++ An animated GIF, APNG or WebP can be paused, stepped frame by frame, scrubbed and slowed down or
+  sped up in the image viewer. Space plays and pauses, `,` and `.` step a frame, `[` and `]`
+  change the speed.
++ The image viewer opens TIFF, TGA, QOI and PPM/PGM/PBM files too, and on macOS HEIC and JPEG XL.
+  Where a picture can't be shown, it offers to open it in its default app.
 
 ## 0.42.0 — 2026-12-13
 Maintenance shows what is going stale while nobody looks: CI, advisories, dependencies, releases,

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import {
-  bytesLabel, clampPan, clampZoom, fitScale, flip, isVectorPath, kindLabel, MAX_ZOOM, MIN_ZOOM, newView, pixelAt, placeIn, rotate,
-  samePath, sortImages, stepIndex, stepZoom, transformOf, turned, uriBytes, wheelFactor, zoomAt, zoomLabel, type View,
+  advance, bytesLabel, clampPan, clampZoom, fitScale, flip, frameLabel, frameMs, HOST_EXTS, IMG_EXTS, isImageFile, isVectorPath,
+  kindLabel, MAX_ZOOM, MIN_ZOOM, mayAnimate, newView, pixelAt, placeIn, rotate, samePath, sortImages, stepIndex, stepSpeed,
+  stepZoom, thumbWay, totalMs, transformOf, turned, uriBytes, wheelFactor, zoomAt, zoomLabel, type View,
 } from "../src/imgview";
 
 const stage = { w: 1000, h: 800 };
@@ -151,9 +153,76 @@ describe("the status line", () => {
   it("names the kind from the extension", () => {
     expect(kindLabel("/a/b.jpg")).toBe("JPEG");
     expect(kindLabel("/a/b.Png")).toBe("PNG");
+    expect(kindLabel("/a/b.jfif")).toBe("JPEG");
+    expect(kindLabel("/a/b.tif")).toBe("TIFF");
     expect(kindLabel("/a/b")).toBe("");
   });
   it("estimates a data URI's payload", () => {
     expect(uriBytes("data:image/png;base64,AAAA")).toBe(3);
+  });
+});
+
+// imaging.rs decides what a picture is and how it travels; these lists are its mirror.
+const RS = readFileSync(new URL("../src-tauri/src/imaging.rs", import.meta.url), "utf8");
+const rsExts = (fn: string): string[] => {
+  const body = RS.slice(RS.indexOf(`fn ${fn}(`), RS.indexOf("\n}\n", RS.indexOf(`fn ${fn}(`)));
+  return [...body.matchAll(/"([a-z0-9]+)"(?=\s*(?:\||=>|\)))/g)].map((m) => m[1]);
+};
+
+describe("which files are pictures", () => {
+  it("is imaging.rs's list, both ways", () => {
+    expect([...IMG_EXTS].sort()).toEqual([...new Set(rsExts("way_of"))].sort());
+  });
+  it("thumbnails on the host exactly what imaging.rs decodes", () => {
+    const convert = [...RS.slice(RS.indexOf("fn way_of(")).matchAll(/^\s*((?:"[a-z]+"\s*\|?\s*)+)=> Convert/gm)][0][1];
+    const host = [...new Set([...rsExts("host_decodes"), ...[...convert.matchAll(/"([a-z]+)"/g)].map((m) => m[1])])];
+    expect([...HOST_EXTS].sort()).toEqual(host.sort());
+  });
+  it("reads the name past a query or an anchor, in any case", () => {
+    expect(isImageFile("/a/scan.TIFF")).toBe(true);
+    expect(isImageFile("/a/b.png#top")).toBe(true);
+    expect(isImageFile("/a/b.pngx")).toBe(false);
+  });
+  it("gets each thumbnail where it is cheapest", () => {
+    expect(thumbWay("/a/b.jpg", 30e6)).toBe("host");
+    expect(thumbWay("/a/b.tga", 1)).toBe("host");
+    expect(thumbWay("/a/logo.svg", 2000)).toBe("webview");
+    expect(thumbWay("/a/p.heic", 40e6)).toBe("none");
+    expect(thumbWay("/a/p.avif", -1)).toBe("none");
+  });
+  it("asks about frames only of the kinds that have them", () => {
+    expect(["a.gif", "a.png", "a.apng", "a.WEBP"].every(mayAnimate)).toBe(true);
+    expect(mayAnimate("a.jpg")).toBe(false);
+  });
+});
+
+describe("playing an animation", () => {
+  const d = [100, 50, 0];
+  it("times a frame as browsers do", () => {
+    expect(frameMs(0)).toBe(100);
+    expect(frameMs(10)).toBe(100);
+    expect(frameMs(20)).toBe(20);
+    expect(totalMs(d)).toBe(250);
+  });
+  it("moves on frame by frame and loops", () => {
+    expect(advance(d, 0, 0, 99)).toEqual({ i: 0, into: 99 });
+    expect(advance(d, 0, 0, 100)).toEqual({ i: 1, into: 0 });
+    expect(advance(d, 0, 0, 160)).toEqual({ i: 2, into: 10 });
+    expect(advance(d, 2, 90, 15)).toEqual({ i: 0, into: 5 });
+  });
+  it("skips whole loops after a long gap", () => {
+    expect(advance(d, 0, 0, 250 * 1000 + 120)).toEqual({ i: 1, into: 20 });
+  });
+  it("holds a single frame still", () => {
+    expect(advance([40], 0, 0, 500)).toEqual({ i: 0, into: 0 });
+  });
+  it("steps speed within its stops", () => {
+    expect(stepSpeed(1, 1)).toBe(2);
+    expect(stepSpeed(4, 1)).toBe(4);
+    expect(stepSpeed(0.25, -1)).toBe(0.25);
+    expect(stepSpeed(3, -1)).toBe(0.5);
+  });
+  it("says which frame and when", () => {
+    expect(frameLabel(d, 1)).toBe("2 / 3 · 0.10 s / 0.25 s");
   });
 });

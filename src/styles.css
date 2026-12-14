@@ -1097,6 +1097,31 @@ html.win .wctl { display: flex; }
 .img-foot { flex: none; display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 14px; border-top: 1px solid var(--hair); font: 11px var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
 .img-dot { color: var(--muted-2); }
 .img-px { margin-left: auto; color: var(--muted-2); }
+.img-info { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.img-stripbtn { margin-left: -6px; }
+.img-stripbtn[hidden] { display: none; }
+.img-cv { display: none; }
+.img-stage.drawn.anim .img-cv { display: block; }
+.img-stage.drawn.anim #imgPic { display: none; }
+.img-cv.px { image-rendering: pixelated; }
+.img-msg.err { pointer-events: auto; cursor: default; }
+.img-open { margin-top: 14px; display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--hair-strong); background: var(--panel); color: var(--text); font-size: 12px; cursor: pointer; }
+.img-open:hover { border-color: var(--accent-line); background: var(--accent-wash); }
+/* The frame player: under the stage, only while an animation is held whole. */
+.img-anim { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 10px; border-top: 1px solid var(--hair); }
+.img-anim[hidden] { display: none; }
+.img-scrub { flex: 1 1 auto; min-width: 80px; margin: 0 8px; accent-color: var(--accent); cursor: pointer; }
+.img-ftime { min-width: 150px; text-align: right; font: 11px var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.img-speed { min-width: 40px; font: 11px var(--font-mono); }
+/* The thumbnail strip folds to nothing; the stage grows into the room and refits. */
+.img-strip { flex: none; height: 0; display: flex; align-items: center; gap: 6px; padding: 0 12px; overflow-x: auto; overflow-y: hidden; border-top: 1px solid transparent; transition: height .18s ease, border-color .18s; scrollbar-width: none; }
+.imgdlg.strip .img-strip { height: 86px; border-top-color: var(--hair); }
+.img-th { position: relative; flex: none; width: 96px; height: 64px; padding: 0; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 6px; border: 1px solid var(--hair); cursor: pointer; opacity: .62; background: repeating-conic-gradient(color-mix(in srgb, var(--text) 7%, transparent) 0 25%, transparent 0 50%) 0 0 / 8px 8px, var(--bg-2); transition: opacity .12s, border-color .12s; }
+.img-th:hover { opacity: 1; }
+.img-th.on { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.img-th img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+.img-th img:not([src]) { display: none; }
+.img-th.none::after { content: attr(data-kind); font: 10px var(--font-mono); color: var(--muted-2); }
 
 /* --- the call sheet (modal): one tool call, in full ---
    Sized like Settings > Usage: every payload is an 80-120 column artifact the 296px rail cannot hold.

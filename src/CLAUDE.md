@@ -74,7 +74,7 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `issue.ts` | one thread in full; `mdHtml` (shared with review) |
 | `deps.ts` | dependency work: narrow semver (`null` over a guess), fix verdicts, one row per advisory, briefs (docs/dependencies.md) |
 | `markdown.ts` | the markdown reader: `marked` with author markup overridden, link resolution, slugs, `htmlOut` (docs/markdown.md) |
-| `imgview.ts` | the image viewer's rules: fit, zoom at a point, pan limits, turn and mirror, the pixel under the pointer, folder order |
+| `imgview.ts` | the image viewer's rules: fit, zoom at a point, pan limits, turn and mirror, the pixel under the pointer, folder order, which files are pictures (`IMG_EXTS`), where a thumbnail comes from, animation timing |
 | `changelog.ts` | CHANGELOG.md → releases, `inlineMd`, when *What's new* opens |
 | `compositorreset.ts` | when to hide the webview so Chromium resets frame bookkeeping (Windows) |
 | `claim.ts` | what a dispatch at shared work writes, and where the agent runs |

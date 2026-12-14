@@ -15,11 +15,11 @@ describe("a stored preference is narrowed, never trusted", () => {
     expect(clampMdPrefs({ width: "huge", size: 3 } as any)).toEqual(MD_DEFAULTS);
   });
   it("keeps what is valid", () => {
-    const p = { enabled: false, width: "full", size: "l", outline: false, images: false, remote: true, imgOpen: false, imgBg: "light" } as const;
+    const p = { enabled: false, width: "full", size: "l", outline: false, images: false, remote: true, imgOpen: false, imgBg: "light", imgStrip: false } as const;
     expect(clampMdPrefs(p)).toEqual(p);
   });
   it("opens images in the viewer unless told not to, on a known background", () => {
-    expect(clampMdPrefs({ imgOpen: 0, imgBg: "plaid" } as any)).toMatchObject({ imgOpen: true, imgBg: "checker" });
+    expect(clampMdPrefs({ imgOpen: 0, imgBg: "plaid", imgStrip: "no" } as any)).toMatchObject({ imgOpen: true, imgBg: "checker", imgStrip: true });
   });
   it("loads web images only when asked in so many words", () => {
     expect(clampMdPrefs({ remote: "yes" } as any).remote).toBe(false);

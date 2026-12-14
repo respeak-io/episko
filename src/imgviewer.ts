@@ -5,12 +5,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { $, dropScrim, toast } from "./dom";
-import { basename, esc, tilde } from "./format";
+import { basename, esc, escAttr, tilde } from "./format";
 import { icon } from "./svgicons";
 import {
-  bytesLabel, clampPan, fitScale, flip, IMG_BGS, isVectorPath, kindLabel, newView, PIXELATE_AT, pixelAt, placeIn, rotate,
-  samePath, stepIndex, stepZoom, transformOf, uriBytes, wheelFactor, zoomAt, zoomLabel,
-  type ImgBg, type ImgEntry, type Size, type View,
+  advance, bytesLabel, clampPan, fitScale, flip, frameLabel, IMG_BGS, isVectorPath, kindLabel, mayAnimate, newView, PIXELATE_AT,
+  pixelAt, placeIn, rotate, samePath, SPEEDS, speedLabel, stepIndex, stepSpeed, stepZoom, thumbWay, totalMs, transformOf, uriBytes,
+  wheelFactor, zoomAt, zoomLabel, type ImgBg, type ImgEntry, type Size, type View,
 } from "./imgview";
 import { mdPrefs } from "./state";
 import type { MdPrefs } from "./markdown";
@@ -40,6 +40,7 @@ export function setImgPrefsSaver(f: (p: MdPrefs) => void) { savePrefs = f; }
 export const imgViewerOpen = (): boolean => open;
 
 const pic = () => $("imgPic") as HTMLImageElement;
+const cv = () => $("imgCv") as HTMLCanvasElement;
 const stage = () => $("imgStage");
 const stageSize = (): Size => ({ w: stage().clientWidth, h: stage().clientHeight });
 
@@ -70,6 +71,8 @@ export function closeImgViewer() {
   gen++;
   list = [];
   drawn = false;
+  stopAnim();
+  dropStrip();
   pic().removeAttribute("src");
   $("imgDlg").classList.remove("show");
   dropScrim();
@@ -111,6 +114,7 @@ async function show() {
   if (!e) return;
   const my = ++gen;
   drawn = false;
+  stopAnim();
   paintChrome();
   const slow = setTimeout(() => { if (my === gen) message("Reading…"); }, 150);
   let uri = cache.get(e.path);
@@ -126,16 +130,18 @@ async function show() {
     if (my !== gen) return;
     clearTimeout(slow);
     pic().removeAttribute("src");
-    message(`Couldn't show this image.<br><span>${esc(String(err).replace(/^EncodingError: /, ""))}</span>`);
+    message(`Couldn't show this image.<span>${esc(String(err).replace(/^EncodingError: /, ""))}</span>`
+      + `<button class="img-open" type="button" data-imgtool="open">${icon("externalLink")}Open it in its default app</button>`);
     return;
   }
   clearTimeout(slow);
   if (my !== gen) return;
-  const img = pic();
-  img.src = uri;
+  pic().src = uri;
   // An SVG with no width or height has no size of its own; give it a square to fill.
   nat = { w: probe.naturalWidth || 512, h: probe.naturalHeight || 512 };
-  Object.assign(img.style, { width: `${nat.w}px`, height: `${nat.h}px`, marginLeft: `${-nat.w / 2}px`, marginTop: `${-nat.h / 2}px` });
+  for (const el of [pic(), cv()]) {
+    Object.assign(el.style, { width: `${nat.w}px`, height: `${nat.h}px`, marginLeft: `${-nat.w / 2}px`, marginTop: `${-nat.h / 2}px` });
+  }
   if (list[at]?.path === e.path && list[at].bytes < 0) list[at] = { ...list[at], bytes: uriBytes(uri) };
   drawn = true;
   message("");
@@ -143,6 +149,7 @@ async function show() {
   fit();
   paint();
   preload();
+  if (mayAnimate(e.path)) void loadAnim(e.path, my);
 }
 
 function preload() {
@@ -157,6 +164,7 @@ function preload() {
 
 function message(html: string) {
   $("imgMsg").innerHTML = html;
+  $("imgMsg").classList.toggle("err", html.includes("img-open"));
   stage().classList.toggle("drawn", !html);
 }
 
@@ -174,9 +182,11 @@ function setScale(next: number, px = 0, py = 0) {
 
 /// The picture and what changes with it every frame: transform, zoom readout, status line.
 function paint() {
-  const img = pic();
-  img.style.transform = transformOf(view);
-  img.classList.toggle("px", view.scale >= PIXELATE_AT);
+  const t = transformOf(view);
+  for (const el of [pic(), cv()]) {
+    el.style.transform = t;
+    el.classList.toggle("px", view.scale >= PIXELATE_AT);
+  }
   $("imgZoom").textContent = drawn ? zoomLabel(view.scale) : "";
   pointed = pointer && drawn ? pixelAt(view, nat, pointer.px, pointer.py) : null;
   for (const b of $("imgTools").querySelectorAll<HTMLElement>("[data-imgtool]")) {
@@ -195,11 +205,12 @@ function paintFoot() {
     drawn ? `${nat.w} × ${nat.h}` : "",
     bytesLabel(e.bytes),
     kindLabel(e.path),
+    anim ? `${anim.delays.length} frames · ${(totalMs(anim.delays) / 1000).toFixed(2)} s` : animNote,
     view.rot ? `turned ${view.rot}°` : "",
   ].filter(Boolean);
   const px = pointed ? `<span class="img-px">${pointed.x}, ${pointed.y}</span>` : "";
   const html = bits.map((b) => `<span>${esc(b)}</span>`).join(`<span class="img-dot">·</span>`) + px;
-  const foot = $("imgFoot");
+  const foot = $("imgInfo");
   if (foot.innerHTML !== html) foot.innerHTML = html;
 }
 
@@ -212,6 +223,7 @@ function paintChrome() {
   const many = list.length > 1;
   $("imgPrev").hidden = !many;
   $("imgNext").hidden = !many;
+  paintStrip();
   paint();
 }
 
@@ -240,9 +252,223 @@ async function tool(id: string) {
     savePrefs({ ...mdPrefs, imgBg: IMG_BGS[(IMG_BGS.indexOf(mdPrefs.imgBg) + 1) % IMG_BGS.length] });
     paintBg();
   }
+  else if (id === "strip") { savePrefs({ ...mdPrefs, imgStrip: !mdPrefs.imgStrip }); paintStrip(); }
+  else if (id === "play") togglePlay();
+  else if (id === "fprev" || id === "fnext") stepFrame(id === "fnext" ? 1 : -1);
+  else if (id === "speed") setSpeed(1, true);
   else if (id === "copy") writeText(path).then(() => toast("Path copied")).catch(() => toast("copy failed"));
   else if (id === "reveal") invoke("reveal_file", { path }).catch((e) => toast(String(e)));
   else if (id === "open") invoke("open_file", { path }).catch((e) => toast(String(e)));
+}
+
+// ---------- animation: imaging.rs's frames on the canvas, so they can be stepped and scrubbed ----------
+
+interface AnimInfo { width: number; height: number; delays: number[] }
+interface Anim { frames: ImageBitmap[]; delays: number[]; i: number; into: number; playing: boolean; last: number; raf: number }
+let anim: Anim | null = null;
+let animNote = ""; // why a moving picture plays as the webview plays it, unstepped
+let speed = 1;
+
+/// The `<img>` plays it meanwhile; once every frame is here the canvas takes over from frame 1.
+async function loadAnim(path: string, my: number) {
+  let info: AnimInfo | null;
+  try { info = await invoke<AnimInfo | null>("anim_open", { path }); }
+  catch (err) {
+    if (my === gen && String(err).includes("too long")) { animNote = "too long to step through"; paintFoot(); }
+    return;
+  }
+  if (!info) return;
+  const frames: ImageBitmap[] = [];
+  const drop = () => { for (const f of frames) f.close(); };
+  try {
+    for (let i = 0; i < info.delays.length && my === gen; i++) {
+      const buf = await invoke<ArrayBuffer>("anim_frame", { path, index: i });
+      frames.push(await createImageBitmap(new ImageData(new Uint8ClampedArray(buf), info.width, info.height)));
+    }
+  } catch { drop(); return; }
+  finally { void invoke("anim_close", { path }); }
+  if (my !== gen || info.width !== nat.w || info.height !== nat.h) { drop(); return; }
+  Object.assign(cv(), { width: info.width, height: info.height });
+  anim = { frames, delays: info.delays, i: 0, into: 0, playing: true, last: performance.now(), raf: 0 };
+  drawFrame();
+  stage().classList.add("anim");
+  $("imgAnim").hidden = false;
+  ($("imgScrub") as HTMLInputElement).max = String(frames.length - 1);
+  paintAnim();
+  paintFoot();
+  anim.raf = requestAnimationFrame(tick);
+}
+
+function stopAnim() {
+  animNote = "";
+  if (!anim) return;
+  cancelAnimationFrame(anim.raf);
+  for (const f of anim.frames) f.close();
+  anim = null;
+  stage().classList.remove("anim");
+  $("imgAnim").hidden = true;
+}
+
+function drawFrame() {
+  const ctx = cv().getContext("2d");
+  if (!anim || !ctx) return;
+  ctx.clearRect(0, 0, cv().width, cv().height);
+  ctx.drawImage(anim.frames[anim.i], 0, 0);
+}
+
+function tick(now: number) {
+  if (!anim?.playing) return;
+  const was = anim.i;
+  const next = advance(anim.delays, anim.i, anim.into, (now - anim.last) * speed);
+  Object.assign(anim, next, { last: now });
+  if (anim.i !== was) { drawFrame(); paintAnim(); }
+  anim.raf = requestAnimationFrame(tick);
+}
+
+function paintAnim() {
+  if (!anim) return;
+  ($("imgScrub") as HTMLInputElement).value = String(anim.i);
+  $("imgFrame").textContent = frameLabel(anim.delays, anim.i);
+  $("imgSpeed").textContent = speedLabel(speed);
+  const play = $("imgAnim").querySelector<HTMLElement>('[data-imgtool="play"]');
+  const shows = anim.playing ? "pause" : "play";
+  if (play && play.dataset.shows !== shows) {
+    Object.assign(play, { innerHTML: icon(shows, "solo"), title: anim.playing ? "Pause (Space)" : "Play (Space)" });
+    play.dataset.shows = shows;
+  }
+}
+
+function togglePlay() {
+  if (!anim) return;
+  anim.playing = !anim.playing;
+  cancelAnimationFrame(anim.raf);
+  if (anim.playing) { anim.last = performance.now(); anim.raf = requestAnimationFrame(tick); }
+  paintAnim();
+}
+
+/// A step or a scrub holds the picture on that frame.
+function showFrame(i: number) {
+  if (!anim) return;
+  if (anim.playing) togglePlay();
+  const n = anim.frames.length;
+  Object.assign(anim, { i: ((i % n) + n) % n, into: 0 });
+  drawFrame();
+  paintAnim();
+}
+const stepFrame = (d: 1 | -1) => { if (anim) showFrame(anim.i + d); };
+
+function setSpeed(dir: 1 | -1, round: boolean) {
+  speed = round ? SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length] : stepSpeed(speed, dir);
+  paintAnim();
+}
+
+// ---------- the strip: a thumbnail per picture in the walk, loaded as it scrolls into view ----------
+
+const THUMB_PX = 192;   // the long side asked for: a 96 px box on a 2× screen
+const THUMBS_MAX = 600; // object URLs kept between openings, oldest let go first
+const thumbs = new Map<string, string>();
+const thumbEls = new Map<string, HTMLElement>();
+let stripFor: ImgEntry[] | null = null;
+let wanted: ImgEntry[] = [];
+let busy = 0;
+let io: IntersectionObserver | null = null;
+const strip = () => $("imgStrip");
+
+function paintStrip() {
+  const many = list.length > 1;
+  const on = many && mdPrefs.imgStrip;
+  $("imgDlg").classList.toggle("strip", on);
+  const b = $("imgStripBtn");
+  b.hidden = !many;
+  b.classList.toggle("on", on);
+  b.title = on ? "Hide the thumbnails (T)" : "Show the thumbnails (T)";
+  if (!on) return;
+  if (stripFor !== list) buildStrip();
+  strip().querySelector(".img-th.on")?.classList.remove("on");
+  const cur = strip().children[at] as HTMLElement | undefined;
+  cur?.classList.add("on");
+  cur?.scrollIntoView({ block: "nearest", inline: "center" });
+}
+
+function buildStrip() {
+  stripFor = list;
+  io?.disconnect();
+  wanted = [];
+  thumbEls.clear();
+  strip().innerHTML = list.map((e, i) => `<button class="img-th" type="button" data-imgat="${i}" data-kind="${escAttr(kindLabel(e.path))}"`
+    + ` title="${escAttr(basename(e.path))}"><img alt="" draggable="false"></button>`).join("");
+  io = new IntersectionObserver((seen) => {
+    for (const s of seen) {
+      if (!s.isIntersecting) continue;
+      io?.unobserve(s.target);
+      const e = list[Number((s.target as HTMLElement).dataset.imgat)];
+      if (e && stripFor === list) wanted.push(e);
+    }
+    pump();
+  }, { root: strip(), rootMargin: "0px 300px" });
+  [...strip().children].forEach((el, i) => {
+    const path = list[i].path;
+    thumbEls.set(path, el as HTMLElement);
+    const url = thumbs.get(path);
+    if (url) setThumb(el as HTMLElement, url); else io?.observe(el);
+  });
+}
+
+function setThumb(el: HTMLElement, url: string | null) {
+  const img = el.querySelector("img");
+  if (url && img) img.src = url; else el.classList.add("none");
+}
+
+function pump() {
+  while (busy < 3 && wanted.length) {
+    const e = wanted.pop()!; // the latest scrolled to first
+    const forList = stripFor;
+    busy++;
+    const land = (url: string | null) => {
+      const el = stripFor === forList ? thumbEls.get(e.path) : undefined;
+      if (el) setThumb(el, url);
+    };
+    makeThumb(e).then((url) => { if (url) keepThumb(e.path, url); land(url); }, () => land(null))
+      .finally(() => { busy--; pump(); });
+  }
+}
+
+async function makeThumb(e: ImgEntry): Promise<string | null> {
+  const way = thumbWay(e.path, e.bytes);
+  if (way === "none") return null;
+  if (way === "host") return URL.createObjectURL(new Blob([await invoke<ArrayBuffer>("image_thumb", { path: e.path, size: THUMB_PX })]));
+  // A vector, AVIF or HEIC: the webview decodes the whole file and draws it small.
+  const im = new Image();
+  im.src = cache.get(e.path) ?? await invoke<string>("read_image", { path: e.path });
+  await im.decode();
+  const w = im.naturalWidth || THUMB_PX, h = im.naturalHeight || THUMB_PX;
+  const k = THUMB_PX / Math.max(w, h);
+  const c = Object.assign(document.createElement("canvas"), { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) });
+  c.getContext("2d")?.drawImage(im, 0, 0, c.width, c.height);
+  const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok));
+  return blob ? URL.createObjectURL(blob) : null;
+}
+
+function keepThumb(path: string, url: string) {
+  const old = thumbs.get(path);
+  if (old && old !== url) URL.revokeObjectURL(old);
+  thumbs.delete(path);
+  thumbs.set(path, url);
+  for (const [k, v] of thumbs) {
+    if (thumbs.size <= THUMBS_MAX) break;
+    thumbs.delete(k);
+    URL.revokeObjectURL(v);
+  }
+}
+
+function dropStrip() {
+  io?.disconnect();
+  io = null;
+  wanted = [];
+  stripFor = null;
+  thumbEls.clear();
+  strip().innerHTML = "";
+  $("imgDlg").classList.remove("strip");
 }
 
 // ---------- wiring (once, at import) ----------
@@ -263,13 +489,29 @@ $("imgTools").innerHTML = tb("zoomout", icon("zoomOut", "solo"), "Zoom out (−)
   + gap + tb("copy", icon("copy", "solo"), "Copy the path")
   + tb("reveal", icon("folderOpen", "solo"), "Show it in its folder")
   + tb("open", icon("externalLink", "solo"), "Open it in its default app");
+$("imgScrub").insertAdjacentHTML("beforebegin", tb("play", icon("pause", "solo"), "Pause (Space)")
+  + tb("fprev", icon("skipBack", "solo"), "Previous frame (,)") + tb("fnext", icon("skipForward", "solo"), "Next frame (.)"));
+$("imgFrame").insertAdjacentHTML("afterend", `<button class="mdr-tool img-speed" type="button" id="imgSpeed" data-imgtool="speed" title="Speed ([ and ])"></button>`);
+$("imgStripBtn").innerHTML = icon("panelBottom", "solo");
 $("imgPrev").innerHTML = icon("chevronLeft", "solo");
 $("imgNext").innerHTML = icon("chevronRight", "solo");
 
 $("imgDlg").addEventListener("click", (ev) => {
-  const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-imgtool]");
+  const t = ev.target as HTMLElement;
+  const el = t.closest<HTMLElement>("[data-imgtool]");
   if (el?.dataset.imgtool) void tool(el.dataset.imgtool);
+  const th = t.closest<HTMLElement>("[data-imgat]");
+  const i = Number(th?.dataset.imgat);
+  if (th && i !== at && list[i]) { at = i; void show(); }
+  // Back to the dialog, so Space plays rather than pressing the button again.
+  if (t.closest("button")) $("imgDlg").focus({ preventScroll: true });
 });
+$("imgScrub").addEventListener("input", (ev) => showFrame(Number((ev.target as HTMLInputElement).value)));
+strip().addEventListener("wheel", (ev) => {
+  if (Math.abs(ev.deltaY) <= Math.abs(ev.deltaX)) return;
+  ev.preventDefault();
+  strip().scrollLeft += ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaY;
+}, { passive: false });
 $("imgPrev").addEventListener("click", () => { void go(-1); });
 $("imgNext").addEventListener("click", () => { void go(1); });
 $("imgClose").addEventListener("click", closeImgViewer);
@@ -329,10 +571,12 @@ const KEYS: Record<string, () => void> = {
   "+": () => void tool("zoomin"), "=": () => void tool("zoomin"), "-": () => void tool("zoomout"),
   "0": () => void tool("fit"), "1": () => void tool("actual"), f: () => void tool("fit"),
   r: () => void tool("rotr"), R: () => void tool("rotl"), h: () => void tool("fliph"), v: () => void tool("flipv"),
-  b: () => void tool("bg"), Escape: closeImgViewer,
+  b: () => void tool("bg"), t: () => void tool("strip"), Escape: closeImgViewer,
+  " ": togglePlay, ",": () => stepFrame(-1), ".": () => stepFrame(1), "[": () => setSpeed(-1, false), "]": () => setSpeed(1, false),
 };
 $("imgDlg").addEventListener("keydown", (ev) => {
   if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if ((ev.target as HTMLElement).id === "imgScrub" && ev.key.startsWith("Arrow")) return; // the scrubber's own steps
   const run = KEYS[ev.key];
   if (!run) return;
   ev.preventDefault();
