@@ -10,8 +10,9 @@ import {
 } from "./types";
 import {
   accentFor, activeId, collapsedRuns, extMirrorId, folderDirty, handoffs, pastMirrorId, removingWt,
-  peekPrefs, reviewMirror, sessions, shelvedInTree, stageGroup, wtGroup,
+  peekPrefs, reviewMirror, rowPrefs, sessions, shelvedInTree, stageGroup, wtGroup,
 } from "./state";
+import { rowShown, type RowTag } from "./rowprefs";
 import {
   checkoutOf, clusterByWorktree, clusterIsLive, dormantBusy, foldRunGroups, placeDormants, placeReviews, reviewCheckout,
   shellElsewhere, stageMembers, type GroupSummary, type ProjGroup, type RunItem, type WtCluster,
@@ -137,11 +138,14 @@ function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
   const grpHtml = s.group && tiles >= 2
     ? `<span class="sgrp" data-rungroup="${esc(s.group.id)}" title="${esc(`${s.group.label} · ${tiles} panes: show them side by side`)}">${icon("layoutGrid", "solo")}${tiles}</span>` : "";
   // One cell for every tag: `.srow`'s columns are fixed by CSS (`.o3` adds the fourth).
-  const tags = drift + fanHtml + grpHtml + spawnTag(s) + loadHtml + chipHtml;
+  const on = (t: RowTag, html: string) => (rowShown(rowPrefs, t) ? html : "");
+  const tags = on("drift", drift) + on("fanout", fanHtml) + on("group", grpHtml) + on("spawn", spawnTag(s))
+    + on("load", loadHtml) + on("checkout", chipHtml);
+  const ctx = s.kind === "task" ? esc(taskStateText(s)) : s.ctxPct != null && rowShown(rowPrefs, "ctx") ? Math.round(s.ctxPct) + "%" : "";
   return `<div class="srow${tags ? " o3" : ""}${s.drift ? " drifted" : ""} ${s.id === activeId ? "active" : ""}" data-sel="${s.id}">
     <span class="sglyph ${gcls}">${glyphIcon(glyph)}</span>
     <span class="sbranch" title="${esc(tip)}">${labelHtml(rowParts(s, nested))}</span>${tags ? `<span class="stags">${tags}</span>` : ""}
-    <span class="sctx">${s.kind === "task" ? esc(taskStateText(s)) : s.ctxPct != null ? Math.round(s.ctxPct) + "%" : ""}</span>
+    <span class="sctx">${ctx}</span>
     <span class="sclose" data-close="${s.id}" title="Close session">${icon("x", "solo")}</span></div>`;
 }
 /** What a pane runs beyond itself, as of the last servers poll; null while nothing works. */

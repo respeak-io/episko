@@ -13,6 +13,11 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
++ *Settings › Sidebar › What a session row shows beside its name* switches each tag on a session row
+  on or off: context used, processes and CPU, the checkout mark, another checkout, background agents,
+  run groups and agent-started sessions. Each tag shown takes room from the name, and a hidden one is
+  still in the row's tooltip and the inspector.
+
 ## 0.42.0 — 2026-12-13
 Maintenance shows what is going stale while nobody looks: CI, advisories, dependencies, releases,
 deployments and production across every project, and it reads nothing until you switch it on.

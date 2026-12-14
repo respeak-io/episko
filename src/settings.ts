@@ -17,7 +17,7 @@ import {
   allAgents, attnPrefs, autoFetchPrefs, availEngines, defaultAgentDef, engineDef, footPrefs,
   installedAgents, motionPrefs,
   keyPrefs, missingAgents,
-  mdPrefs, outlinePrefs, peekPrefs, permissionModeFor, revivePrefs, sessions, termScrollback, titlePrefs, vitalsPrefs,
+  mdPrefs, outlinePrefs, peekPrefs, permissionModeFor, revivePrefs, rowPrefs, sessions, termScrollback, titlePrefs, vitalsPrefs,
   setTermFontSize, TERM_FONT_DEFAULT,
   SORT_META, SORT_MODES, sortMode, soundPrefs, termEngine, termFontSize, termSplit, driftAuto, prLinksInApp, copyChord, closeAskIdle, paneLow, quitKills, paneKill, closePreview, wtGroup, shelvedInTree,
   type SortMode, type WtGroup,
@@ -40,6 +40,7 @@ import {
 } from "./revive";
 import { LIT_COLOR } from "./sidebarview";
 import { DEFAULT_FOOT, FOOT_SEGS, footShown, type FootSeg } from "./footprefs";
+import { DEFAULT_ROWS, ROW_TAGS, isRowTag, rowShown, toggleRowTag, type RowPrefs } from "./rowprefs";
 import { DEFAULT_MOTION, fxOn, VISUAL_FX, type VisualFx } from "./motion";
 import {
   driftVerdict, fmtPerHour, fmtSpanShort, leakSuspects, SCROLLBACK_DEFAULT, SCROLLBACK_OPTS, VITALS,
@@ -127,6 +128,7 @@ export interface SettingsHost {
   setMaintOn: (on: boolean) => void;
   openMaintSetup: () => void;
   setFootSeg: (id: FootSeg) => void;
+  setRowPrefs: (p: RowPrefs) => void;
   setFx: (id: VisualFx) => void;
   setRevivePrefs: (p: RevivePrefs) => void;
   setVitalsPrefs: (p: VitalsPrefs) => void;
@@ -209,7 +211,7 @@ let host: SettingsHost = {
   bumpFont: () => {}, applyFontSize: () => {},
   setWtGroup: () => {}, setPermMode: () => {}, setDefaultAgent: () => {}, setPeekPrefs: () => {}, setSoundPrefs: () => {},
   setTitlePrefs: () => {},
-  setKeyPrefs: () => {}, setAttnPrefs: () => {}, setAutoFetchPrefs: () => {}, setAgentTools: () => {}, setSpawnPrefs: () => {}, setMaintOn: () => {}, openMaintSetup: () => {}, setFootSeg: () => {}, setFx: () => {}, setRevivePrefs: () => {},
+  setKeyPrefs: () => {}, setAttnPrefs: () => {}, setAutoFetchPrefs: () => {}, setAgentTools: () => {}, setSpawnPrefs: () => {}, setMaintOn: () => {}, openMaintSetup: () => {}, setFootSeg: () => {}, setRowPrefs: () => {}, setFx: () => {}, setRevivePrefs: () => {},
   setVitalsPrefs: () => {}, setOutlinePrefs: () => {}, setMdPrefs: () => {}, setScrollback: () => {}, openDevtools: () => {}, reloadUi: () => {}, resetCompositor: () => {},
   fullDiskAccess: () => Promise.resolve(false), openPrivacyPane: () => Promise.resolve(),
   resetAppDataPrompts: () => Promise.resolve(), privacyAsks: () => Promise.resolve([]),
@@ -427,6 +429,14 @@ const SET_TABS: SetTab[] = [
         more: "Only when Worktree grouping is set to Subheader. A shelved session whose checkout is gone stays below the project.",
         aliases: ["shelved", "dormant", "branch", "worktree", "nested", "tree"], since: "0.38.0", dim: () => wtGroup !== "subheader",
         on: () => shelvedInTree, isDefault: () => !shelvedInTree, reset: () => host.setShelvedTree(false) },
+      // One question, so one row: each switch keeps the sentence that says what the tag is.
+      { kind: "switches", set: "rowtag", key: "cc-row-tags", label: "What a session row shows beside its name",
+        hint: "Every tag shown takes room from the name. A hidden one is still in the row's tooltip and the inspector.",
+        aliases: ["tags", "chips", "row", "name", "cpu", "load", "processes", "context", "branch", "checkout", "truncated", "narrow"], since: "0.43.0",
+        summary: () => { const n = ROW_TAGS.filter((t) => rowShown(rowPrefs, t.id)).length; return n === ROW_TAGS.length ? "all" : !n ? "only the name" : `${n} of ${ROW_TAGS.length}`; },
+        lines: () => ROW_TAGS.map((t) => ({ label: t.label, value: rowShown(rowPrefs, t.id) ? "shown" : "hidden" })),
+        items: () => ROW_TAGS.map((t) => ({ value: t.id, label: t.label, sub: t.sub, on: rowShown(rowPrefs, t.id) })),
+        isDefault: () => !rowPrefs.hidden.length, reset: () => host.setRowPrefs({ ...DEFAULT_ROWS }) },
       { kind: "peek", id: "peek", key: "cc-peek", label: "Reveal idle checkouts on hover", hint: "Idle checkouts stay hidden until you rest on the project.",
         more: "Off lists them all the time. The preview runs the real timings, so what you set is what you will feel.",
         aliases: ["hover", "idle", "peek", "slide", "collapse", "delay"],
@@ -2098,6 +2108,7 @@ function applySetting(set: string, val: string) {
   // `foot:`, `fx:` and `perf:` prefixes: the ids belong to ./footprefs, ./motion and ./perf,
   // so adding one there means no edit here.
   else if (set.startsWith("foot:")) host.setFootSeg(set.slice(5) as FootSeg);
+  else if (set === "rowtag") { if (isRowTag(val)) host.setRowPrefs(toggleRowTag(rowPrefs, val)); }
   else if (set.startsWith("fx:")) host.setFx(set.slice(3) as VisualFx);
   else if (set === "outline:on") host.setOutlinePrefs({ ...outlinePrefs, enabled: val === "1" });
   else if (set === "outline:lines") host.setOutlinePrefs({ ...outlinePrefs, lines: +val });
