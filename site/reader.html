@@ -1,0 +1,713 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<script>try{var t=localStorage.getItem('episko-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+<title>Markdown reader and image viewer · episko</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="description" content="Episko opens markdown files and pictures inside the app. A plan or README reads as a document with its headings beside it. The image viewer zooms, walks the folder along a row of thumbnails, and steps through a GIF, APNG or WebP frame by frame." />
+<meta name="robots" content="index, follow" />
+<link rel="canonical" href="https://episko.dev/reader" />
+<meta name="theme-color" content="#e5e9e2" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#0e1113" media="(prefers-color-scheme: dark)" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="Markdown reader and image viewer · episko" />
+<meta property="og:description" content="Plans and READMEs read as documents inside Episko, and pictures open in a viewer that zooms, walks the folder and steps through an animation frame by frame." />
+<meta property="og:url" content="https://episko.dev/reader" />
+<meta property="og:image" content="https://episko.dev/og.png" />
+<link rel="stylesheet" href="/site.css" />
+<style>
+/* page: sections are ruled, the hero is not */
+main>section+section{border-top:1px solid var(--rule)}
+.sim{margin:12px 0 0;font:13px var(--f-mono);color:var(--muted)}
+.row{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:56px;align-items:center}
+.row.flip{grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr)}
+.row.flip>.copy{order:2}
+@media (max-width:900px){.row,.row.flip{grid-template-columns:minmax(0,1fr);gap:32px}.row.flip>.copy{order:0}}
+.copy p{color:var(--muted);font-size:18px;margin:16px 0 0;max-width:28em}
+.pane{margin:0;background:var(--paper);border:1px solid var(--rule);border-radius:14px;padding:18px;min-width:0}
+.pane figcaption{margin:14px 2px 0;font-size:14px;color:var(--muted)}
+
+/* the app is always dark, like the real one */
+.app{--a-bg:#16131d;--a-pn:#1e1a27;--a-ln:rgba(255,255,255,.08);--a-tx:#ebe7f2;--a-mu:#8c869b;
+  --dn:#37c98b;--er:#f26d6d;--bgc:#a78bfa;--lnk:#c9b8ff;
+  background:var(--a-bg);color:var(--a-tx);border-radius:10px;font:13px/1.5 var(--f-mono);min-width:0;overflow:hidden;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.05),0 24px 50px -26px rgba(0,0,0,.55)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .app{--a-bg:#0c0a10;--a-pn:#17141e}}
+:root[data-theme="dark"] .app{--a-bg:#0c0a10;--a-pn:#17141e}
+.app p{margin:0}
+.app .mu{color:var(--a-mu)}
+.ico{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block}
+.tb{display:grid;place-items:center;min-width:30px;height:28px;padding:0 6px;border:1px solid var(--a-ln);border-radius:6px;background:transparent;color:var(--a-tx);font:12px var(--f-mono);cursor:pointer;flex:none}
+.tb:hover{background:rgba(255,255,255,.06)}
+.tb:disabled{opacity:.35;cursor:default;background:transparent}
+.tb.on{border-color:var(--bgc);color:var(--lnk)}
+.app :focus-visible{outline:2px solid var(--bgc);outline-offset:1px}
+.hd{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--a-ln);min-width:0}
+.hd b{font:600 13.5px var(--f-body);white-space:nowrap}
+.hd .sub{flex:1;min-width:0;color:var(--a-mu);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tools{display:flex;align-items:center;gap:4px;flex:none}
+.tools .gap{width:8px}
+
+/* the viewer: stage, frame bar, strip, footer */
+.vw{display:flex;flex-direction:column}
+.vw:focus{outline:none}
+.vw:focus-visible{box-shadow:inset 0 0 0 2px var(--bgc)}
+.pct{min-width:48px;text-align:center;color:var(--a-mu);font-size:12px}
+.stage{position:relative;height:430px;overflow:hidden;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.stage.drag{cursor:grabbing}
+.stage[data-bg="checker"]{background:repeating-conic-gradient(#221d2b 0 25%,#2b2536 0 50%) 0 0/20px 20px}
+.stage[data-bg="dark"]{background:#0c0a10}
+.stage[data-bg="light"]{background:#f2f0f5}
+.pic{position:absolute;left:50%;top:50%;pointer-events:none}
+.pic svg,.th svg,.rd-img svg{display:block;width:100%;height:100%}
+.nav{position:absolute;top:50%;translate:0 -50%;width:34px;height:52px;border:0;border-radius:8px;background:rgba(12,10,16,.55);color:var(--a-tx);cursor:pointer;display:grid;place-items:center}
+.nav:hover{background:rgba(12,10,16,.8)}
+.nav.prev{left:10px}.nav.next{right:10px}
+.anim{display:flex;align-items:center;gap:6px;padding:8px 10px;border-top:1px solid var(--a-ln)}
+.anim[hidden]{display:none}
+.scrub{flex:1;min-width:60px;accent-color:var(--bgc);margin:0 6px}
+.ftime{color:var(--a-mu);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.strip{position:relative;display:flex;gap:6px;height:0;padding:0 10px;overflow:hidden;overflow-x:auto;scrollbar-width:none;border-top:1px solid transparent}
+@media (prefers-reduced-motion:no-preference){.strip{transition:height .2s,padding .2s}}
+.vw.st .strip{height:82px;padding:8px 10px;border-top-color:var(--a-ln)}
+.th{flex:none;width:96px;height:64px;padding:3px;border:1px solid var(--a-ln);border-radius:6px;cursor:pointer;
+  background:repeating-conic-gradient(#221d2b 0 25%,#2b2536 0 50%) 0 0/12px 12px}
+.th.on{border-color:var(--bgc);box-shadow:0 0 0 1px var(--bgc)}
+.foot{display:flex;align-items:center;gap:10px;padding:7px 10px;border-top:1px solid var(--a-ln);color:var(--a-mu);font-size:12px;min-width:0}
+.info{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.info .px{color:var(--lnk);margin-left:12px}
+@media (max-width:760px){.stage{height:300px}.hd .sub{display:none}.tools .wide{display:none}}
+@media (max-width:420px){.tools [data-t="actual"]{display:none}}
+
+/* keys, beside the viewer's copy */
+.keys{padding:6px 14px 10px;font-family:var(--f-body);font-size:14px}
+.keys p{display:flex;align-items:baseline;gap:12px;padding:8px 0;border-bottom:1px solid var(--a-ln)}
+.keys p:last-child{border-bottom:0}
+.keys .k{flex:none;width:9.5em;display:flex;flex-wrap:wrap;gap:4px}
+.app kbd{font:12px var(--f-mono);border:1px solid rgba(255,255,255,.16);border-bottom-width:2px;border-radius:4px;padding:0 6px;color:var(--a-tx);background:rgba(255,255,255,.04)}
+.keys .w{color:#d6d1df}
+
+/* formats */
+.fmts{padding:6px 14px 12px;font-family:var(--f-body);font-size:14px}
+.fm{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:4px 12px;padding:10px 0;border-bottom:1px solid var(--a-ln)}
+.fm:last-child{border-bottom:0}
+.fm b{font-weight:600}
+.fm .ch{display:flex;flex-wrap:wrap;gap:5px}
+.fm .ch span{font:12px var(--f-mono);border:1px solid var(--a-ln);border-radius:5px;padding:0 7px}
+.fm .ch.an span{border-color:rgba(167,139,250,.5);color:var(--lnk)}
+.fm small{grid-column:2;color:var(--a-mu);font-size:12.5px}
+@media (max-width:480px){.fm{grid-template-columns:minmax(0,1fr)}.fm small{grid-column:1}}
+
+/* the reader: rail of headings, the document */
+.rd{display:flex;flex-direction:column}
+.rd-body{display:grid;grid-template-columns:190px minmax(0,1fr);height:440px}
+.rail{border-right:1px solid var(--a-ln);padding:10px 8px;display:flex;flex-direction:column;gap:1px;overflow:auto}
+.toc{text-align:left;border:0;background:none;color:var(--a-mu);font:12.5px/1.35 var(--f-body);padding:5px 8px;border-radius:6px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+.toc:hover{color:var(--a-tx);background:rgba(255,255,255,.05)}
+.toc.d0{color:var(--a-tx);font-weight:600}.toc.d1{padding-left:18px}
+.toc.on{color:var(--lnk);background:rgba(167,139,250,.14)}
+.rd-scroll{overflow:auto;padding:20px 28px 60px;font:14.5px/1.6 var(--f-body)}
+.rd-doc h1{font-size:24px;line-height:1.2;margin:0 0 10px}
+.rd-doc h2{font-size:17px;margin:26px 0 8px;padding-bottom:5px;border-bottom:1px solid var(--a-ln)}
+.rd-doc p{margin:0 0 10px;color:#d6d1df}
+.rd-doc code{background:rgba(255,255,255,.07);border:0;color:var(--a-tx);font-size:12.5px}
+.rd-doc ul{list-style:none;margin:0 0 10px;padding:0;color:#d6d1df}
+.rd-doc li{display:flex;gap:9px;align-items:baseline;padding:2px 0}
+.cb{flex:none;width:13px;height:13px;border:1.5px solid var(--a-mu);border-radius:3px;translate:0 2px;display:grid;place-items:center;font-size:9px;line-height:1}
+.cb.on{background:var(--bgc);border-color:var(--bgc);color:#0f0c16}
+.rd-doc table{border-collapse:collapse;margin:0 0 10px;font-size:13.5px}
+.rd-doc th,.rd-doc td{border:1px solid var(--a-ln);padding:4px 10px;text-align:left}
+.rd-doc th{background:rgba(255,255,255,.04);font-weight:600}
+.lnk{color:var(--lnk);text-decoration:underline;text-underline-offset:2px;cursor:pointer;background:none;border:0;padding:0;font:inherit}
+.rd-img{display:block;width:min(100%,360px);aspect-ratio:8/5;padding:0;border:0;border-radius:6px;overflow:hidden;cursor:zoom-in;margin:4px 0 6px}
+.rd-cap{font-size:12.5px;color:var(--a-mu)!important}
+.rd-src{white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.65 var(--f-mono);margin:0;color:#d6d1df}
+@media (max-width:760px){.rd-body{grid-template-columns:minmax(0,1fr);height:420px}.rail{display:none}.rd-scroll{padding:16px 16px 48px}}
+
+/* what a README may and may not carry */
+.ws{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.ws>div{padding:12px 14px 14px;min-width:0}
+.ws>div+div{border-left:1px solid var(--a-ln)}
+.ws h3{margin:0 0 8px;font:12px var(--f-mono);color:var(--a-mu);font-weight:400}
+.ws pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.65 var(--f-mono);color:#d6d1df}
+.ws .read{font:14px/1.6 var(--f-body);color:#d6d1df;display:flex;flex-direction:column;gap:8px}
+.ws .imgref{color:var(--a-mu);font-size:13px;display:inline-flex;align-items:center;gap:6px}
+.ws .imgref i{width:12px;height:10px;border:1.5px solid currentColor;border-radius:2px;display:inline-block}
+@media (max-width:640px){.ws{grid-template-columns:minmax(0,1fr)}.ws>div+div{border-left:0;border-top:1px solid var(--a-ln)}}
+
+/* what it leaves to you */
+.limits{list-style:none;margin:28px 0 0;padding:0;font-size:16px;color:var(--muted);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 48px}
+.limits li{padding:16px 0;border-top:1px solid var(--rule)}
+.limits b{display:block;color:var(--ink);font-weight:600;font-size:17px;margin-bottom:2px}
+@media (max-width:760px){.limits{grid-template-columns:minmax(0,1fr)}}
+/* the end */
+.end{text-align:center}
+.end h2{margin-inline:auto}
+.end p{color:var(--muted);font-size:18px;margin:14px auto 0;max-width:30em}
+.end .ctas{justify-content:center;margin-top:28px}
+
+/* header scene: the shepherd watches a picture on an easel step from day to night to a portrait */
+.sc-rd .p2,.sc-rd .p3,.sc-rd .d2,.sc-rd .d3{opacity:0}
+@media (prefers-reduced-motion:no-preference){
+  .sc-rd .p1,.sc-rd .d1{animation:rd-1 9s steps(1) infinite}
+  .sc-rd .p2,.sc-rd .d2{animation:rd-2 9s steps(1) infinite}
+  .sc-rd .p3,.sc-rd .d3{animation:rd-3 9s steps(1) infinite}
+}
+@keyframes rd-1{0%{opacity:1}33.3%,100%{opacity:0}}
+@keyframes rd-2{0%{opacity:0}33.3%{opacity:1}66.6%,100%{opacity:0}}
+@keyframes rd-3{0%{opacity:0}66.6%,100%{opacity:1}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="mark" href="/" aria-label="Episko home"><svg id="logo" viewBox="0 0 11 12" aria-hidden="true"></svg>Episko</a>
+    <nav aria-label="Sections">
+      <a href="/#features">Features</a>
+      <a href="/#local">Privacy</a>
+      <a href="/#faq">FAQ</a>
+      <a href="https://github.com/respeak-io/episko">GitHub</a>
+    </nav>
+    <button type="button" class="theme" id="themeBtn" aria-label="Switch to dark mode">
+      <svg class="sun" viewBox="0 0 9 9" aria-hidden="true" fill="currentColor"><path d="M3 2h3v1h1v3H6v1H3V6H2V3h1zM4 0h1v1H4zM4 8h1v1H4zM0 4h1v1H0zM8 4h1v1H8zM1 1h1v1H1zM7 1h1v1H7zM1 7h1v1H1zM7 7h1v1H7z"/></svg>
+      <svg class="moon" viewBox="0 0 9 9" aria-hidden="true" fill="currentColor"><path d="M3 1h3v1H4v1H3v3h1v1h3v1H3V7H2V6H1V3h1V2h1z"/></svg>
+    </button>
+    <a class="btn btn-solid" href="/#gather">Download</a>
+  </div>
+</header>
+<main>
+  <section class="phead">
+    <div class="ph-sky" aria-hidden="true"><i class="ph-star" style="left:8%;top:22%"></i><i class="ph-star" style="left:21%;top:10%"></i><i class="ph-star" style="left:37%;top:30%"></i><i class="ph-star" style="left:52%;top:14%"></i><i class="ph-star" style="left:66%;top:34%"></i><i class="ph-star" style="left:79%;top:8%"></i><i class="ph-star" style="left:91%;top:26%"></i><i class="ph-orb"></i></div>
+    <div class="ph-hills" data-seed="5"></div>
+    <div class="ph-ground"></div>
+    <div class="wrap ph-in">
+      <div class="ph-words">
+        <ol class="crumbs"><li><a href="/">Episko</a></li><li><a href="/#features">Features</a></li><li aria-current="page">Reader</li></ol>
+        <p class="kicker"><span class="gk" lang="grc">ἀνάγνωσις</span><span>anagnosis · the reading</span></p>
+        <h1>Read the plans and look at the screenshots your agents leave behind</h1>
+        <p class="lede">A markdown file opens in Episko as a document, its headings in a rail beside it. A picture opens in a viewer that zooms, walks its folder and steps through an animation one frame at a time. Neither changes the file.</p>
+      </div>
+      <div class="scene sc-rd" aria-hidden="true">
+        <span class="sp" data-sp="flower" style="--x:4"></span><span class="sp" data-sp="flower" style="--x:110"></span>
+        <span class="sp" data-sp="shep" style="--x:30"></span>
+        <i class="px" style="--x:62;--pw:2;--ph:12;--c:#6b4a2e"></i><i class="px" style="--x:96;--pw:2;--ph:12;--c:#6b4a2e"></i>
+        <i class="px" style="--x:56;--y:10;--pw:46;--ph:40;--c:#a8875a"></i>
+        <i class="px p1" style="--x:58;--y:12;--pw:42;--ph:36;--c:#bcd6e8"></i>
+        <i class="px p1" style="--x:58;--y:22;--pw:16;--ph:4;--c:#9fb98c"></i>
+        <i class="px p1" style="--x:82;--y:22;--pw:18;--ph:3;--c:#9fb98c"></i>
+        <i class="px p1" style="--x:58;--y:12;--pw:42;--ph:10;--c:#87a074"></i>
+        <i class="px p1" style="--x:90;--y:38;--pw:5;--ph:5;--c:#f0c457"></i>
+        <span class="sp p1" data-sp="agent" style="--x:73;--y:22"></span>
+        <i class="px p2" style="--x:58;--y:12;--pw:42;--ph:36;--c:#1b2133"></i>
+        <i class="px p2" style="--x:58;--y:12;--pw:42;--ph:9;--c:#24331f"></i>
+        <i class="px p2" style="--x:89;--y:38;--pw:5;--ph:5;--c:#e7eae4"></i>
+        <i class="px p2" style="--x:63;--y:40;--pw:1;--ph:1;--c:#e7eae4"></i><i class="px p2" style="--x:70;--y:44;--pw:1;--ph:1;--c:#e7eae4"></i><i class="px p2" style="--x:80;--y:42;--pw:1;--ph:1;--c:#e7eae4"></i><i class="px p2" style="--x:66;--y:33;--pw:1;--ph:1;--c:#e7eae4"></i><i class="px p2" style="--x:96;--y:31;--pw:1;--ph:1;--c:#e7eae4"></i>
+        <span class="sp p2" data-sp="fire" style="--x:75;--y:21"></span>
+        <i class="px p3" style="--x:58;--y:12;--pw:42;--ph:36;--c:#efe9f8"></i>
+        <span class="sp p3" data-sp="agent" data-s="2" style="--x:68;--y:18"></span>
+        <i class="px" style="--x:72;--y:4;--pw:3;--ph:2;--c:#c9c4d4"></i><i class="px" style="--x:78;--y:4;--pw:3;--ph:2;--c:#c9c4d4"></i><i class="px" style="--x:84;--y:4;--pw:3;--ph:2;--c:#c9c4d4"></i>
+        <i class="px d1" style="--x:72;--y:4;--pw:3;--ph:2;--c:#a78bfa"></i><i class="px d2" style="--x:78;--y:4;--pw:3;--ph:2;--c:#a78bfa"></i><i class="px d3" style="--x:84;--y:4;--pw:3;--ph:2;--c:#a78bfa"></i>
+      </div>
+    </div>
+  </section>
+
+  <section class="show" id="demo">
+    <div class="wrap">
+      <div class="app vw st" id="vw" tabindex="0" role="group" aria-label="A working copy of the image viewer: arrows, tools and thumbnails respond to clicks and keys">
+        <div class="hd">
+          <b id="vwTitle"></b><span class="sub" id="vwSub"></span>
+          <span class="tools">
+            <button type="button" class="tb" data-t="zoomout" title="Zoom out (−)"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M8 11h6"/></svg></button>
+            <span class="pct" id="vwPct">100%</span>
+            <button type="button" class="tb" data-t="zoomin" title="Zoom in (+)"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M11 8v6"/><path d="M8 11h6"/></svg></button>
+            <button type="button" class="tb" data-t="fit" title="Fit (0)"><svg class="ico" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
+            <button type="button" class="tb" data-t="actual" title="Actual size (1)">1:1</button>
+            <span class="gap wide"></span>
+            <button type="button" class="tb wide" data-t="rotl" title="Turn left (Shift+R)"><svg class="ico" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button>
+            <button type="button" class="tb wide" data-t="rotr" title="Turn right (R)"><svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg></button>
+            <button type="button" class="tb wide" data-t="fliph" title="Mirror (H)"><svg class="ico" viewBox="0 0 24 24"><path d="m3 7 5 5-5 5V7"/><path d="m21 7-5 5 5 5V7"/><path d="M12 20v2"/><path d="M12 14v2"/><path d="M12 8v2"/><path d="M12 2v2"/></svg></button>
+            <button type="button" class="tb wide" data-t="flipv" title="Flip (V)"><svg class="ico" viewBox="0 0 24 24"><path d="m17 3-5 5-5-5h10"/><path d="m17 21-5-5-5 5h10"/><path d="M4 12H2"/><path d="M10 12H8"/><path d="M16 12h-2"/><path d="M22 12h-2"/></svg></button>
+            <button type="button" class="tb" data-t="bg" id="vwBg" title="Background: checks (B)"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button>
+          </span>
+        </div>
+        <div class="stage" id="vwStage" data-bg="checker">
+          <div class="pic" id="vwPic"></div>
+          <button type="button" class="nav prev" data-t="prev" title="Previous (←)"><svg class="ico" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+          <button type="button" class="nav next" data-t="next" title="Next (→)"><svg class="ico" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+        </div>
+        <div class="anim" id="vwAnim" hidden>
+          <button type="button" class="tb" data-t="play" id="vwPlay" title="Pause (Space)"></button>
+          <button type="button" class="tb" data-t="fprev" title="Previous frame (,)"><svg class="ico" viewBox="0 0 24 24"><path d="M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z"/><path d="M3 20V4"/></svg></button>
+          <button type="button" class="tb" data-t="fnext" title="Next frame (.)"><svg class="ico" viewBox="0 0 24 24"><path d="M21 4v16"/><path d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z"/></svg></button>
+          <input class="scrub" id="vwScrub" type="range" min="0" max="11" step="1" value="0" aria-label="Frame">
+          <span class="ftime" id="vwFrame"></span>
+          <button type="button" class="tb" data-t="speed" id="vwSpeed" title="Speed ([ and ])">1×</button>
+        </div>
+        <div class="strip" id="vwStrip"></div>
+        <div class="foot">
+          <button type="button" class="tb on" data-t="strip" id="vwStripBtn" title="Thumbnails (T)"><svg class="ico" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/></svg></button>
+          <span class="info" id="vwInfo"></span>
+        </div>
+      </div>
+      <p class="sim">Try it: the thumbnails, the arrows and the tools all work, and walk.gif plays. Click into the viewer and the keys from the app work too. Simplified for this page.</p>
+    </div>
+  </section>
+
+  <section id="viewer">
+    <div class="wrap row">
+      <div class="copy">
+        <p class="kicker"><span>the viewer</span></p>
+        <h2>Pictures open where you found them</h2>
+        <p>A screenshot an agent saved opens in Episko's image viewer, as does any picture whose path you click in a pane, the Context card or ⌘P. The wheel or a pinch zooms at the pointer, a drag moves the picture, and a double-click switches between actual size and fit. You can turn it, mirror it and put it on checks, dark or light.</p>
+        <p>← and → walk the other pictures in its folder, or the pictures of the document you came from. A row of thumbnails along the bottom shows where you are. T folds it away, and Episko remembers that. The footer gives the pixel size, the file size and the pixel under the pointer.</p>
+      </div>
+      <figure class="pane">
+        <div class="app keys" aria-label="The viewer's keys">
+          <p><span class="k"><kbd>←</kbd><kbd>→</kbd></span><span class="w">the previous or next picture</span></p>
+          <p><span class="k"><kbd>+</kbd><kbd>−</kbd></span><span class="w">zoom in or out, a stop at a time</span></p>
+          <p><span class="k"><kbd>0</kbd><kbd>1</kbd></span><span class="w">fit the window, or actual size</span></p>
+          <p><span class="k"><kbd>R</kbd><kbd>⇧R</kbd></span><span class="w">turn right or left</span></p>
+          <p><span class="k"><kbd>H</kbd><kbd>V</kbd></span><span class="w">mirror, or flip upside down</span></p>
+          <p><span class="k"><kbd>B</kbd></span><span class="w">checks, dark or light behind a transparent picture</span></p>
+          <p><span class="k"><kbd>T</kbd></span><span class="w">show or fold the thumbnails</span></p>
+          <p><span class="k"><kbd>Space</kbd><kbd>,</kbd><kbd>.</kbd></span><span class="w">play or pause an animation, step a frame</span></p>
+          <p><span class="k"><kbd>[</kbd><kbd>]</kbd></span><span class="w">slower or faster</span></p>
+        </div>
+        <figcaption>Esc closes the viewer. Its keys stay inside it, so ← never reaches the terminal behind.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="frames">
+    <div class="wrap row flip">
+      <div class="copy">
+        <p class="kicker"><span>frames and formats</span></p>
+        <h2>Step through an animation a frame at a time</h2>
+        <p>A GIF, APNG or animated WebP plays as soon as it opens. Once Episko has read its frames, a bar appears under the picture: pause it, step one frame forward or back, drag through it, or play it at anything from a quarter speed to four times. The counter shows which frame you are on and when it falls in the loop.</p>
+        <p>Episko also reads TIFF, TGA, QOI and the PPM family, which neither system's webview can draw. On a Mac it shows HEIC and JPEG XL as well. Where a picture can't be shown, the viewer says why and offers to open it in its default app.</p>
+      </div>
+      <figure class="pane">
+        <div class="app fmts" aria-label="The formats the viewer opens">
+          <div class="fm"><b>Everywhere</b><span class="ch"><span>PNG</span><span>JPEG</span><span>GIF</span><span>WebP</span><span>AVIF</span><span>SVG</span><span>BMP</span><span>ICO</span></span></div>
+          <div class="fm"><b>Read by Episko</b><span class="ch"><span>TIFF</span><span>TGA</span><span>QOI</span><span>PPM</span><span>PGM</span><span>PBM</span></span><small>Decoded on your machine and shown as a PNG.</small></div>
+          <div class="fm"><b>On a Mac</b><span class="ch"><span>HEIC</span><span>JPEG XL</span></span><small>On Windows these open in their default app.</small></div>
+          <div class="fm"><b>Frame by frame</b><span class="ch an"><span>GIF</span><span>APNG</span><span>WebP</span></span><small>Pause, step, scrub, 0.25× to 4×.</small></div>
+        </div>
+        <figcaption>A very long animation, past a few hundred megabytes of frames, plays as it would in a browser, without the stepping.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="reader">
+    <div class="wrap row">
+      <div class="copy">
+        <p class="kicker"><span>the reader</span></p>
+        <h2>A plan reads like a document</h2>
+        <p>When an agent writes a plan, or you open a project's README, Episko shows it rendered in a window of its own, with tables, task lists and pictures. The headings sit in a rail beside the text and follow your scroll. A link to another markdown file opens in place, and the back arrow takes you back.</p>
+        <p>It opens from the same places a picture does: a path you ⌘-click in a pane (Ctrl-click on Windows), a row of the Context card, a file picked in ⌘P. Source shows the file as written. Settings › Reader sets the width and the text size.</p>
+      </div>
+      <figure class="pane">
+        <div class="app rd" id="rd">
+          <div class="hd">
+            <button type="button" class="tb" id="rdBack" title="Back to the document you came from" disabled><svg class="ico" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button>
+            <b id="rdTitle">PLAN.md</b><span class="sub" id="rdSub">~/code/acme-web/PLAN.md</span>
+            <span class="tools"><button type="button" class="tb" id="rdSrc" title="Show the file as written">Source</button></span>
+          </div>
+          <div class="rd-body">
+            <nav class="rail" id="rdRail" aria-label="Headings"></nav>
+            <div class="rd-scroll" id="rdScroll" tabindex="0">
+              <article class="rd-doc" data-doc="plan">
+                <h1 data-h="Offline drafts">Offline drafts</h1>
+                <p>A draft survives a dropped connection and syncs when the connection comes back.</p>
+                <h2 data-h="Goal">Goal</h2>
+                <p>Nobody loses a comment to a train tunnel. Writes made offline wait in a queue and replay in order once the browser reports <code>online</code>.</p>
+                <h2 data-h="Steps">Steps</h2>
+                <ul>
+                  <li><span class="cb on">✓</span>Queue writes in IndexedDB</li>
+                  <li><span class="cb on">✓</span>Replay the queue on reconnect</li>
+                  <li><span class="cb"></span>Show a badge while drafts wait</li>
+                  <li><span class="cb"></span>Ask before replaying over a newer server copy</li>
+                </ul>
+                <h2 data-h="Files">Files</h2>
+                <table><tr><th>File</th><th>Change</th></tr><tr><td><code>src/drafts/queue.ts</code></td><td>new</td></tr><tr><td><code>src/sync.ts</code></td><td>replay on <code>online</code></td></tr><tr><td><code>test/queue.test.ts</code></td><td>new</td></tr></table>
+                <h2 data-h="Screens">Screens</h2>
+                <button type="button" class="rd-img" data-open="pasture.png" title="Open it in the viewer"></button>
+                <p class="rd-cap">img/pasture.png, the test page with two drafts waiting</p>
+                <p>The replay order is in <button type="button" class="lnk" data-go="sync">the sync notes</button>.</p>
+                <h2 data-h="Risks">Risks</h2>
+                <p>Two tabs could replay one queue twice. <code>navigator.locks</code> holds the replay to one tab at a time.</p>
+              </article>
+              <article class="rd-doc" data-doc="sync" hidden>
+                <h1 data-h="Sync notes">Sync notes</h1>
+                <p>How a queued write reaches the server.</p>
+                <h2 data-h="Replay order">Replay order</h2>
+                <p>Writes replay oldest first, one at a time. A write the server rejects stops the replay, so a later write never lands on top of a failed one.</p>
+                <h2 data-h="Retries">Retries</h2>
+                <p>A network error waits 2, 4, then 8 seconds before it tries again, and gives up after five tries with the draft still in the queue.</p>
+              </article>
+              <pre class="rd-src" data-src="plan" hidden># Offline drafts
+
+A draft survives a dropped connection and syncs when the connection comes back.
+
+## Goal
+
+Nobody loses a comment to a train tunnel. Writes made offline wait in a queue
+and replay in order once the browser reports `online`.
+
+## Steps
+
+- [x] Queue writes in IndexedDB
+- [x] Replay the queue on reconnect
+- [ ] Show a badge while drafts wait
+- [ ] Ask before replaying over a newer server copy
+
+## Files
+
+| File | Change |
+| --- | --- |
+| `src/drafts/queue.ts` | new |
+| `src/sync.ts` | replay on `online` |
+| `test/queue.test.ts` | new |
+
+## Screens
+
+![img/pasture.png, the test page with two drafts waiting](img/pasture.png)
+
+The replay order is in [the sync notes](docs/sync.md).
+
+## Risks
+
+Two tabs could replay one queue twice. `navigator.locks` holds the replay to
+one tab at a time.</pre>
+              <pre class="rd-src" data-src="sync" hidden># Sync notes
+
+How a queued write reaches the server.
+
+## Replay order
+
+Writes replay oldest first, one at a time. A write the server rejects stops the
+replay, so a later write never lands on top of a failed one.
+
+## Retries
+
+A network error waits 2, 4, then 8 seconds before it tries again, and gives up
+after five tries with the draft still in the queue.</pre>
+            </div>
+          </div>
+        </div>
+        <figcaption>Click a heading in the rail, the link to the sync notes, or Source. The picture opens in the viewer at the top of this page.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="safe">
+    <div class="wrap row flip">
+      <div class="copy">
+        <p class="kicker"><span>the document</span></p>
+        <h2>A README can't run anything</h2>
+        <p>Markdown from a repository you just cloned is somebody else's text, so the reader keeps its formatting and nothing more. Raw HTML loses every attribute. A few harmless tags such as &lt;kbd&gt; and &lt;details&gt; survive, and any other tag is dropped with its text left as plain words. A link does nothing until you click it. A web address then opens in your browser, another document or a picture in Episko, and any other file in its default app.</p>
+        <p>Pictures stored beside the document show up in it. Pictures on the web stay unloaded until you switch them on in Settings › Reader, because fetching one tells its server that you opened the file.</p>
+      </div>
+      <figure class="pane">
+        <div class="app ws" aria-label="A README as written and as the reader shows it">
+          <div>
+            <h3>as written</h3>
+<pre>![build](https://ci.example/badge.svg)
+
+&lt;script&gt;sendHome()&lt;/script&gt;
+
+&lt;a href="javascript:steal()"&gt;Docs&lt;/a&gt;
+
+Press &lt;kbd&gt;⌘&lt;/kbd&gt;&lt;kbd&gt;K&lt;/kbd&gt;.</pre>
+          </div>
+          <div class="read">
+            <h3>as read</h3>
+            <span class="imgref"><i></i>build</span>
+            <span>sendHome()</span>
+            <span>Docs</span>
+            <span>Press <kbd>⌘</kbd><kbd>K</kbd>.</span>
+          </div>
+        </div>
+        <figcaption>The badge stays a link to the picture until web images are on. The script and the javascript: link come out as inert text.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="yours">
+    <div class="wrap">
+      <p class="kicker"><span>what stays yours</span></p>
+      <h2>What it leaves to you</h2>
+      <ul class="limits">
+        <li><b>It only reads.</b> Neither the reader nor the viewer writes to a file. Turning a picture turns the view, and the file stays as it was.</li>
+        <li><b>Your files stay on your machine.</b> Episko reads documents and pictures from your disk and sends them nowhere. Web images load only if you switch them on.</li>
+        <li><b>Big files have a ceiling.</b> A document past 4 MiB shows its first 4 MiB and says so. A picture past 48 MiB isn't drawn, and the viewer offers its default app instead.</li>
+        <li><b>You can switch either one off.</b> Settings › Reader turns off the reader or the viewer, and those files open in their default apps again.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="end">
+    <div class="wrap">
+      <h2>Open the next plan in Episko</h2>
+      <p>Episko is free and open source, with no account to make.</p>
+      <div class="ctas">
+        <a class="btn btn-solid" href="/#gather">Download Episko</a>
+        <a class="btn btn-line" href="https://github.com/respeak-io/episko">View on GitHub</a>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="wrap">
+    <p>Episko is an open-source project by Respeak GmbH. Not affiliated with Anthropic or OpenAI. Claude and Claude Code are trademarks of Anthropic, PBC.</p>
+    <nav class="fnav" aria-label="More pages">
+      <div class="links">
+        <b>Features</b>
+        <a href="/maintenance">Maintenance</a>
+        <a href="/review">Pull request review</a>
+        <a href="/servers">Dev servers</a>
+        <a href="/sync">Sync and handoff</a>
+        <a href="/reader">Markdown and images</a>
+      </div>
+      <div class="links">
+        <b>Project</b>
+        <a href="https://github.com/respeak-io/episko">GitHub</a>
+        <a href="https://github.com/respeak-io/episko/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/respeak-io/episko/blob/main/LICENSE">License</a>
+        <a href="/impressum">Imprint</a>
+        <a href="/impressum#privacy">Privacy</a>
+      </div>
+    </nav>
+  </div>
+</footer>
+<script src="/site.js"></script>
+<script>
+// The viewer and the reader, working copies of the app's: the zoom stops, fit and pan follow src/imgview.ts.
+(function(){
+  var AG=window.episko.AGENT;
+  function R(x,y,w,h,c){return '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+c+'"/>'}
+  function S(rows,pal,ox,oy){var r='';rows.forEach(function(row,y){for(var x=0;x<row.length;x++){var c=pal[row[x]];if(c)r+=R(ox+x,oy+y,1,1,c)}});return r}
+  function svg(w,h,body){return '<svg viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true">'+body+'</svg>'}
+  function ag(c){return {b:c,d:'#171320',s:'#f0ecf8'}}
+  var SHEP=["..........kk.",".........k..k",".........k...","...hhhhh.k...","..hhhhhhhk...","...sssss.k...","...sssss.k...","..rrrrrrrk...","..rrrrrrr.k..",".rrrrrrrrr.k.",".rrrrrrrrr...","rrrrrrrrrrr..","rrrrrrrrrrr..",".rrrrrrrrr...",".rrrrrrrrr...","..rr...rr...."];
+  var FIRE=["....f....","....f..f.","...fyf.f.","..ffyff..",".ffyyyff.",".fyywyyf.","ffywwwyff","fyywwwyyf",".fyywyyf.","..fffff.."];
+  var LOGS=["kk.........kk",".kkkk...kkkk.","...kkkkkkk...",".kkkk...kkkk."];
+  var FLOWER=[".p.","pcp",".p.",".g.",".g."], FL={p:'#e98fb0',c:'#e0a44a',g:'#5d7a4a'};
+  var MBOX=["..........krr","..........krr","..........k..","..bbbbbbb.k..",".bbbbbbbbbk..",".bdddddddbk..",".bbbbbbbbbk..",".bbbbbbbbb...",".bbbbbbbbb...","....kkk......","....kkk......","....kkk......","...kkkkk....."];
+  var STARS=[[5,4],[14,9],[22,3],[31,7],[38,2],[44,11],[57,8],[9,14],[27,13],[60,15]];
+  var WALK=[80,80,80,80,80,80,80,80,80,80,80,400];
+  // Each picture: its size in pixels, the grid it is drawn on, and what the footer says about it.
+  var P=[
+    {n:'agent.png',w:220,h:240,gw:11,gh:12,b:'3 KB',art:function(){return S(AG,ag('#a78bfa'),0,0)}},
+    {n:'logo.svg',w:110,h:120,gw:11,gh:12,b:'1 KB',vec:1,art:function(){return S(AG,ag('#8d9cff'),0,0)}},
+    {n:'mailbox.webp',w:480,h:360,gw:48,gh:36,b:'14 KB',art:function(){
+      return R(0,0,48,36,'#f4efe3')+R(0,30,48,6,'#87a074')+R(0,30,48,1,'#6f8b5d')+S(MBOX,{b:'#8e9bc4',d:'#262a3a',k:'#8a6a44',r:'#e5484d'},8,17)
+        +R(30,9,7,5,'#ffffff')+R(30,9,7,1,'#c9c4d4')+R(31,11,3,1,'#c9c4d4')+S(FLOWER,FL,26,25)+S(FLOWER,FL,33,26)+S(FLOWER,FL,40,25)}},
+    {n:'night.jpg',w:640,h:400,gw:64,gh:40,b:'96 KB',art:function(){
+      var r=R(0,0,64,40,'#141a2b');STARS.forEach(function(s){r+=R(s[0],s[1],1,1,'#e7eae4')});
+      return r+R(48,4,5,5,'#e7eae4')+R(50,4,3,3,'#141a2b')+R(0,21,22,3,'#1f2c1c')+R(40,22,24,2,'#1f2c1c')+R(0,24,64,16,'#1b2818')
+        +R(20,28,24,2,'#3b3322')+S(FIRE,{f:'#e8742c',y:'#f6c34a',w:'#fff4c2'},28,15)+S(LOGS,{k:'#7a5232'},26,25)+S(AG,ag('#a78bfa'),8,17)}},
+    {n:'pasture.png',w:640,h:400,gw:64,gh:40,b:'182 KB',art:function(){
+      return R(0,0,64,40,'#bcd6e8')+R(10,6,8,2,'#eef3f6')+R(12,5,4,1,'#eef3f6')+R(31,9,10,2,'#eef3f6')+R(53,4,3,5,'#f0c457')+R(52,5,5,3,'#f0c457')
+        +R(0,22,20,6,'#9fb98c')+R(18,20,16,8,'#9fb98c')+R(34,23,30,5,'#9fb98c')+R(0,28,64,12,'#87a074')+R(4,31,1,1,'#6f8b5d')+R(20,34,1,1,'#6f8b5d')+R(44,32,1,1,'#6f8b5d')+R(58,36,1,1,'#6f8b5d')
+        +S(SHEP,{h:'#4b5563',s:'#e6d3b3',r:'#2c43c4',k:'#b08d57'},6,12)+S(AG,ag('#a78bfa'),24,16)+S(AG,ag('#37c98b'),37,16)+S(AG,ag('#e0a44a'),50,16)}},
+    {n:'scan.tiff',w:400,h:520,gw:40,gh:52,b:'1.2 MB',art:function(){
+      var r=R(0,0,40,52,'#f4f1ea')+R(5,5,22,2,'#3d4250');
+      [10,13,16,19,22].forEach(function(y,i){r+=R(5,y,i===4?18:30,1,'#9aa0aa')});
+      r+=R(5,27,30,13,'#e6e1d6')+R(5,27,30,2,'#c9c4b8')+R(17,27,1,13,'#c9c4b8')+R(5,33,30,1,'#d4cfc3');
+      return r+R(5,44,8,1,'#2c43c4')+R(13,43,2,1,'#2c43c4')+R(15,44,4,1,'#2c43c4')+R(26,46,10,1,'#9aa0aa')}},
+    {n:'walk.gif',w:480,h:240,gw:48,gh:24,b:'21 KB',delays:WALK,art:function(i){
+      i=i||0;
+      return R(0,0,48,20,'#e3ebe0')+R(30,4,9,2,'#f6f8f4')+R(0,20,48,4,'#87a074')+R(0,20,48,1,'#6f8b5d')+S(FLOWER,FL,44,15)+S(AG,ag('#37c98b'),1+i*3,8-(i%2))}}
+  ];
+  var ZOOMS=[0.05,0.1,0.25,1/3,0.5,2/3,1,1.5,2,3,4,6,8,12,16,24,32,48,64], SPEEDS=[0.25,0.5,1,2,4], FIT_PAD=24;
+  var IC={play:'<svg class="ico" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg>',
+    pause:'<svg class="ico" viewBox="0 0 24 24"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></svg>'};
+  var BGS=['checker','dark','light'], BGN={checker:'checks',dark:'dark',light:'light'};
+  var vw=document.getElementById('vw'), stage=document.getElementById('vwStage'), pic=document.getElementById('vwPic');
+  var $=function(id){return document.getElementById(id)};
+  var calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var at=4, v, bg=0, pointer=null, drag=null, an=null, raf=0, last=0;
+
+  function ext(n){return n.slice(n.lastIndexOf('.')+1)}
+  function kind(n){var e=ext(n);return e==='jpg'?'JPEG':e==='tiff'?'TIFF':e.toUpperCase()}
+  function room(){return {w:stage.clientWidth,h:stage.clientHeight}}
+  function turned(p,rot){return rot%180?{w:p.h,h:p.w}:{w:p.w,h:p.h}}
+  function clampZ(z){return Math.min(64,Math.max(0.02,z))}
+  function fit(p,rot){var t=turned(p,rot),s=room();return clampZ(Math.min(p.vec?Infinity:1,(s.w-FIT_PAD*2)/t.w,(s.h-FIT_PAD*2)/t.h))}
+  function clampPan(){
+    var t=turned(P[at],v.rot),s=room();
+    function lim(shown,rm,a){var sl=(shown-rm)/2;return sl<=0?0:Math.max(-sl,Math.min(sl,a))}
+    v.x=lim(t.w*v.z,s.w,v.x); v.y=lim(t.h*v.z,s.h,v.y);
+  }
+  function zoomAt(z,px,py){var s=clampZ(z),k=s/v.z;v.x=px-(px-v.x)*k;v.y=py-(py-v.y)*k;v.z=s;clampPan();paint()}
+  function step(dir){
+    var e=1e-6,hit=null,i;
+    if(dir>0){for(i=0;i<ZOOMS.length;i++)if(ZOOMS[i]>v.z+e){hit=ZOOMS[i];break}}
+    else{for(i=ZOOMS.length-1;i>=0;i--)if(ZOOMS[i]<v.z-e){hit=ZOOMS[i];break}}
+    zoomAt(hit==null?(dir>0?64:0.02):hit,0,0);
+  }
+  function pixelAt(px,py){
+    var p=P[at],u=px-v.x,w=py-v.y,a=-v.rot*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+    var lx=(u*c-w*s)/(v.z*(v.fx?-1:1)), ly=(u*s+w*c)/(v.z*(v.fy?-1:1));
+    var x=Math.floor(lx+p.w/2), y=Math.floor(ly+p.h/2);
+    return x<0||y<0||x>=p.w||y>=p.h?null:{x:x,y:y};
+  }
+  function start(i){return P[at].delays.slice(0,i).reduce(function(a,b){return a+b},0)}
+  function frameLabel(){var d=P[at].delays,tot=start(d.length);return (an.i+1)+' / '+d.length+' · '+(start(an.i)/1000).toFixed(2)+' s / '+(tot/1000).toFixed(2)+' s'}
+
+  function paint(){
+    var p=P[at]; fitWas=fit(p,v.rot);
+    pic.style.width=p.w+'px'; pic.style.height=p.h+'px';
+    pic.style.transform='translate(-50%,-50%) translate('+v.x+'px,'+v.y+'px) rotate('+v.rot+'deg) scale('+v.z*(v.fx?-1:1)+','+v.z*(v.fy?-1:1)+')';
+    $('vwPct').textContent=Math.round(v.z*100)+'%';
+    var bits=[(at+1)+' of '+P.length,p.w+' × '+p.h,p.b,kind(p.n)];
+    if(p.delays) bits.push(p.delays.length+' frames · '+(start(p.delays.length)/1000).toFixed(2)+' s');
+    if(v.rot) bits.push('turned '+v.rot+'°');
+    var px=pointer&&pixelAt(pointer.x,pointer.y);
+    $('vwInfo').innerHTML=bits.join(' · ')+(px?'<span class="px">'+px.x+', '+px.y+'</span>':'');
+  }
+  function draw(){var p=P[at];pic.innerHTML=svg(p.gw,p.gh,p.art(an?an.i:0))}
+  function paintAnim(){
+    $('vwScrub').value=an.i; $('vwFrame').textContent=frameLabel();
+    $('vwPlay').innerHTML=an.on?IC.pause:IC.play; $('vwPlay').title=(an.on?'Pause':'Play')+' (Space)';
+    $('vwSpeed').textContent=an.sp+'×';
+  }
+  function tick(now){
+    raf=0; if(!an||!an.on) return;
+    var d=P[at].delays, dt=(now-last)*an.sp; last=now; an.t+=dt;
+    var moved=false;
+    while(an.t>=d[an.i]){an.t-=d[an.i];an.i=(an.i+1)%d.length;moved=true}
+    if(moved){draw();paintAnim()}
+    raf=requestAnimationFrame(tick);
+  }
+  function play(on){
+    if(!an) return; an.on=on; paintAnim();
+    if(on&&!raf){last=performance.now();raf=requestAnimationFrame(tick)}
+  }
+  function frame(i){if(!an)return;var n=P[at].delays.length;an.i=(i+n)%n;an.t=0;play(false);draw();paintAnim()}
+
+  function show(i){
+    at=(i+P.length)%P.length;
+    var p=P[at];
+    if(raf){cancelAnimationFrame(raf);raf=0}
+    an=p.delays?{i:0,t:0,on:false,sp:an?an.sp:1}:null;
+    v={z:1,x:0,y:0,rot:0,fx:false,fy:false}; v.z=fit(p,0);
+    $('vwTitle').textContent=p.n; $('vwSub').textContent='~/code/acme-web/docs/img/'+p.n;
+    $('vwAnim').hidden=!an;
+    $('vwScrub').max=p.delays?p.delays.length-1:1;
+    [].forEach.call($('vwStrip').children,function(t,k){t.classList.toggle('on',k===at);t.setAttribute('aria-current',k===at?'true':'false')});
+    var th=$('vwStrip').children[at]; if(th){var s=$('vwStrip');s.scrollLeft=th.offsetLeft-(s.clientWidth-th.offsetWidth)/2}
+    draw(); paint();
+    if(an){paintAnim();play(!calm)}
+  }
+  function tool(t){
+    var p=P[at];
+    switch(t){
+      case 'prev': show(at-1); break;
+      case 'next': show(at+1); break;
+      case 'zoomin': step(1); break;
+      case 'zoomout': step(-1); break;
+      case 'fit': v.x=v.y=0; v.z=fit(p,v.rot); paint(); break;
+      case 'actual': v.x=v.y=0; v.z=1; clampPan(); paint(); break;
+      case 'rotr': case 'rotl':
+        var was=Math.abs(v.z-fit(p,v.rot))<1e-6;
+        v.rot=(v.rot+(t==='rotr'?90:270))%360; if(was) v.z=fit(p,v.rot); v.x=v.y=0; paint(); break;
+      case 'fliph': v.fx=!v.fx; paint(); break;
+      case 'flipv': v.fy=!v.fy; paint(); break;
+      case 'bg': bg=(bg+1)%3; stage.dataset.bg=BGS[bg]; $('vwBg').title='Background: '+BGN[BGS[bg]]+' (B)'; break;
+      case 'strip': var on=!vw.classList.contains('st'); vw.classList.toggle('st',on); $('vwStripBtn').classList.toggle('on',on); break;
+      case 'play': play(!(an&&an.on)); break;
+      case 'fprev': if(an) frame(an.i-1); break;
+      case 'fnext': if(an) frame(an.i+1); break;
+      case 'speed': if(an){an.sp=SPEEDS[(SPEEDS.indexOf(an.sp)+1)%SPEEDS.length];paintAnim()} break;
+      case 'slower': case 'faster': if(an){var k=SPEEDS.indexOf(an.sp)+(t==='faster'?1:-1);an.sp=SPEEDS[Math.max(0,Math.min(SPEEDS.length-1,k))];paintAnim()} break;
+    }
+  }
+
+  $('vwStrip').innerHTML=P.map(function(p,k){return '<button type="button" class="th" data-at="'+k+'" title="'+p.n+'" aria-label="'+p.n+'">'+svg(p.gw,p.gh,p.art(0)).replace('preserveAspectRatio="none"','')+'</button>'}).join('');
+  vw.addEventListener('click',function(e){
+    var b=e.target.closest('[data-t],[data-at]'); if(!b) return;
+    if(b.dataset.at!=null) show(+b.dataset.at); else tool(b.dataset.t);
+  });
+  $('vwScrub').addEventListener('input',function(){frame(+this.value)});
+  var KEYS={ArrowLeft:'prev',ArrowRight:'next','+':'zoomin','=':'zoomin','-':'zoomout','0':'fit','1':'actual',f:'fit',r:'rotr',R:'rotl',h:'fliph',v:'flipv',b:'bg',t:'strip',' ':'play',',':'fprev','.':'fnext','[':'slower',']':'faster'};
+  vw.addEventListener('keydown',function(e){
+    if(e.metaKey||e.ctrlKey||e.altKey) return;
+    if(e.target.id==='vwScrub'&&/^Arrow/.test(e.key)) return;
+    var t=KEYS[e.key]; if(!t) return;
+    if(e.key===' '&&e.target.tagName==='BUTTON'&&e.target!==$('vwPlay')&&!e.target.closest('.stage')) return;
+    e.preventDefault(); tool(t);
+  });
+  function fromCentre(e){var r=stage.getBoundingClientRect();return {x:e.clientX-r.left-r.width/2,y:e.clientY-r.top-r.height/2}}
+  stage.addEventListener('pointerdown',function(e){
+    if(e.target.closest('.nav')||e.button!==0) return;
+    drag={id:e.pointerId,sx:e.clientX,sy:e.clientY,vx:v.x,vy:v.y}; stage.setPointerCapture(e.pointerId); stage.classList.add('drag');
+  });
+  stage.addEventListener('pointermove',function(e){
+    pointer=fromCentre(e);
+    if(drag&&e.pointerId===drag.id){v.x=drag.vx+e.clientX-drag.sx;v.y=drag.vy+e.clientY-drag.sy;clampPan()}
+    paint();
+  });
+  function endDrag(e){if(drag&&e.pointerId===drag.id){drag=null;stage.classList.remove('drag')}}
+  stage.addEventListener('pointerup',endDrag); stage.addEventListener('pointercancel',endDrag);
+  stage.addEventListener('pointerleave',function(){pointer=null;paint()});
+  stage.addEventListener('dblclick',function(e){
+    if(e.target.closest('.nav')) return;
+    var f=fit(P[at],v.rot), c=fromCentre(e);
+    if(Math.abs(v.z-f)<1e-6&&f!==1) zoomAt(1,c.x,c.y); else {v.x=v.y=0;v.z=f;paint()}
+  });
+  // The page scrolls with the wheel; a pinch (or ctrl+wheel) zooms, as the app's wheel does.
+  stage.addEventListener('wheel',function(e){
+    if(!e.ctrlKey) return; e.preventDefault();
+    var c=fromCentre(e); zoomAt(v.z*Math.exp(-Math.max(-300,Math.min(300,e.deltaY))*0.01),c.x,c.y);
+  },{passive:false});
+  // A picture shown fitted stays fitted as the window changes; a zoomed one keeps its zoom.
+  var fitWas=null;
+  addEventListener('resize',function(){if(!v)return;if(fitWas!=null&&Math.abs(v.z-fitWas)<1e-6)v.z=fit(P[at],v.rot);fitWas=fit(P[at],v.rot);clampPan();paint()});
+  show(at);
+
+  // The reader: the rail follows the scroll, a link opens in place, Source shows the file.
+  var sc=$('rdScroll'), rail=$('rdRail'), stack=['plan'], src=false;
+  var DOCS={plan:['PLAN.md','~/code/acme-web/PLAN.md'],sync:['sync.md','~/code/acme-web/docs/sync.md']};
+  [].forEach.call(document.querySelectorAll('.rd-img'),function(b){var p=P.filter(function(q){return q.n===b.dataset.open})[0];b.innerHTML=svg(p.gw,p.gh,p.art(0))});
+  function docEl(){return document.querySelector('.rd-doc[data-doc="'+stack[stack.length-1]+'"]')}
+  function paintDoc(){
+    var d=stack[stack.length-1];
+    [].forEach.call(document.querySelectorAll('.rd-doc'),function(a){a.hidden=src||a.dataset.doc!==d});
+    [].forEach.call(document.querySelectorAll('.rd-src'),function(a){a.hidden=!src||a.dataset.src!==d});
+    $('rdTitle').textContent=DOCS[d][0]; $('rdSub').textContent=DOCS[d][1];
+    $('rdBack').disabled=stack.length<2; $('rdSrc').classList.toggle('on',src);
+    rail.innerHTML=src?'':[].map.call(docEl().querySelectorAll('[data-h]'),function(h,k){
+      return '<button type="button" class="toc d'+(h.tagName==='H1'?0:1)+'" data-k="'+k+'">'+h.textContent+'</button>'}).join('');
+    sc.scrollTop=0; spy();
+  }
+  function spy(){
+    if(src) return;
+    var hs=docEl().querySelectorAll('[data-h]'), top=sc.getBoundingClientRect().top+24, cur=0;
+    [].forEach.call(hs,function(h,k){if(h.getBoundingClientRect().top<=top)cur=k});
+    if(sc.scrollTop+sc.clientHeight>=sc.scrollHeight-2) cur=hs.length-1;
+    [].forEach.call(rail.children,function(b,k){b.classList.toggle('on',k===cur)});
+  }
+  sc.addEventListener('scroll',spy,{passive:true});
+  rail.addEventListener('click',function(e){
+    var b=e.target.closest('.toc'); if(!b) return;
+    var h=docEl().querySelectorAll('[data-h]')[+b.dataset.k];
+    sc.scrollTop+=h.getBoundingClientRect().top-sc.getBoundingClientRect().top-12;
+  });
+  $('rd').addEventListener('click',function(e){
+    var g=e.target.closest('[data-go]'), o=e.target.closest('[data-open]');
+    if(g){stack.push(g.dataset.go);paintDoc()}
+    else if(o){var k=P.map(function(p){return p.n}).indexOf(o.dataset.open);show(k);$('demo').scrollIntoView({behavior:calm?'auto':'smooth'});vw.focus({preventScroll:true})}
+    else if(e.target.closest('#rdBack')&&stack.length>1){stack.pop();paintDoc()}
+    else if(e.target.closest('#rdSrc')){src=!src;paintDoc()}
+  });
+  paintDoc();
+})();
+</script>
+</body>
+</html>
