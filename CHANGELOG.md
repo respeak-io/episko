@@ -14,9 +14,12 @@ Markers: `+` new · `~` changed · `!` fixed
 ## Unreleased
 
 + *Settings › Sidebar › What a session row shows beside its name* switches each tag on a session row
-  on or off: context used, processes and CPU, the checkout mark, another checkout, background agents,
-  run groups and agent-started sessions. Each tag shown takes room from the name, and a hidden one is
-  still in the row's tooltip and the inspector.
+  on or off: context used, the checkout mark, another checkout, background agents, run groups,
+  agent-started sessions, and processes and CPU, each on its own and apart for agent sessions and for
+  tasks and shells. Each tag shown takes room from the name, and a hidden one is still in the row's
+  hover card and the inspector.
+~ An agent session's row no longer shows its processes and CPU by default, so its name has the room;
+  a task's or shell's still does. Both are back with one switch each.
 + Hovering a session row shows a card instead of one line: the full title, its status and for how
   long, then project and branch, folder, agent, model and effort, context, cost, what it is doing
   right now, todos, background agents, uncommitted changes, processes and who started it. An approval

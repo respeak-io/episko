@@ -40,7 +40,7 @@ import {
 } from "./revive";
 import { LIT_COLOR } from "./sidebarview";
 import { DEFAULT_FOOT, FOOT_SEGS, footShown, type FootSeg } from "./footprefs";
-import { DEFAULT_ROWS, ROW_TAGS, isRowTag, rowShown, toggleRowTag, type RowPrefs } from "./rowprefs";
+import { DEFAULT_ROWS, ROW_TAGS, isDefaultRows, isRowTag, rowShown, toggleRowTag, type RowPrefs } from "./rowprefs";
 import { DEFAULT_MOTION, fxOn, VISUAL_FX, type VisualFx } from "./motion";
 import {
   driftVerdict, fmtPerHour, fmtSpanShort, leakSuspects, SCROLLBACK_DEFAULT, SCROLLBACK_OPTS, VITALS,
@@ -436,7 +436,7 @@ const SET_TABS: SetTab[] = [
         summary: () => { const n = ROW_TAGS.filter((t) => rowShown(rowPrefs, t.id)).length; return n === ROW_TAGS.length ? "all" : !n ? "only the name" : `${n} of ${ROW_TAGS.length}`; },
         lines: () => ROW_TAGS.map((t) => ({ label: t.label, value: rowShown(rowPrefs, t.id) ? "shown" : "hidden" })),
         items: () => ROW_TAGS.map((t) => ({ value: t.id, label: t.label, sub: t.sub, on: rowShown(rowPrefs, t.id) })),
-        isDefault: () => !rowPrefs.hidden.length, reset: () => host.setRowPrefs({ ...DEFAULT_ROWS }) },
+        isDefault: () => isDefaultRows(rowPrefs), reset: () => host.setRowPrefs({ hidden: [...DEFAULT_ROWS.hidden] }) },
       { kind: "peek", id: "peek", key: "cc-peek", label: "Reveal idle checkouts on hover", hint: "Idle checkouts stay hidden until you rest on the project.",
         more: "Off lists them all the time. The preview runs the real timings, so what you set is what you will feel.",
         aliases: ["hover", "idle", "peek", "slide", "collapse", "delay"],

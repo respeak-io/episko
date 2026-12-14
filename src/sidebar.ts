@@ -19,7 +19,7 @@ import {
 import { expandTo, groupOf, groupToken, MAX_DEPTH } from "./projgroups";
 import { dormantRows, foldEmpty, foldHead, groupBody, LIT_COLOR, peekBody, rowLabel, sessCardHtml, sessLoad } from "./sidebarview";
 import { sessFacts } from "./sesstip";
-import { loadText } from "./servers";
+import { loadPartText, loadText } from "./servers";
 import { incomingByProject, rowText, type HandoffRec } from "./handoff";
 import { incomingRowHtml, incomingStripHtml } from "./handoffview";
 import { deviceLabel, pathsOfId } from "./synclink";
@@ -95,7 +95,8 @@ export function applyLoads() {
     const s = sessions.get(el.dataset.sload!);
     const l = s && sessLoad(s);
     const b = el.querySelector("b");
-    if (b) b.textContent = l ? loadText(l) : "";
+    const parts = el.dataset.sparts ?? "pc";
+    if (b) b.textContent = l ? loadPartText(l, parts.includes("p"), parts.includes("c")) : "";
   }
 }
 

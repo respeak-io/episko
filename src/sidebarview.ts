@@ -12,7 +12,7 @@ import {
   accentFor, activeId, collapsedRuns, extMirrorId, folderDirty, handoffs, pastMirrorId, removingWt,
   peekPrefs, reviewMirror, rowPrefs, sessions, shelvedInTree, stageGroup, wtGroup,
 } from "./state";
-import { rowShown, type RowTag } from "./rowprefs";
+import { loadShown, rowShown, type RowTag } from "./rowprefs";
 import type { TipFacts } from "./sesstip";
 import {
   checkoutOf, clusterByWorktree, clusterIsLive, dormantBusy, foldRunGroups, placeDormants, placeReviews, reviewCheckout,
@@ -121,8 +121,11 @@ function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
   const load = sessLoad(s);
   // Empty on purpose: the figures move every poll and are patched in (./sidebar `applyLoads`),
   // or the row's markup would change every 4s and defeat #projects' innerHTML guard.
-  const loadHtml = load
-    ? `<span class="sload" data-sload="${s.id}" title="${escAttr(`Running ${nameList(branchLabels(load.work), 3)}. The inspector lists each process.`)}">${icon("cpu")}<b></b></span>`
+  // `data-sparts` says which halves ./sidebar `applyLoads` writes: p(rocesses), c(pu).
+  const half = loadShown(rowPrefs, s.kind === "agent");
+  const parts = (half.procs ? "p" : "") + (half.cpu ? "c" : "");
+  const loadHtml = load && parts
+    ? `<span class="sload" data-sload="${s.id}" data-sparts="${parts}" title="${escAttr(`Running ${nameList(branchLabels(load.work), 3)}. The inspector lists each process.`)}">${icon(half.cpu ? "cpu" : "box")}<b></b></span>`
     : "";
   // Inside the row's data-sel: the dispatcher's closest() lands on the tag first, and tiles the group again.
   const tiles = s.group ? stageMembers(s.group.id).length : 0;
@@ -131,7 +134,7 @@ function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
   // One cell for every tag: `.srow`'s columns are fixed by CSS (`.o3` adds the fourth).
   const on = (t: RowTag, html: string) => (rowShown(rowPrefs, t) ? html : "");
   const tags = on("drift", drift) + on("fanout", fanHtml) + on("group", grpHtml) + on("spawn", spawnTag(s))
-    + on("load", loadHtml) + on("checkout", chipHtml);
+    + loadHtml + on("checkout", chipHtml);
   const ctx = s.kind === "task" ? esc(taskStateText(s)) : s.ctxPct != null && rowShown(rowPrefs, "ctx") ? Math.round(s.ctxPct) + "%" : "";
   return `<div class="srow${tags ? " o3" : ""}${s.drift ? " drifted" : ""} ${s.id === activeId ? "active" : ""}" data-sel="${s.id}" data-tipcard="s:${s.id}">
     <span class="sglyph ${gcls}">${glyphIcon(glyph)}</span>
