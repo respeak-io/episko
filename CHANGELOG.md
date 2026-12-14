@@ -17,6 +17,10 @@ Markers: `+` new · `~` changed · `!` fixed
   on or off: context used, processes and CPU, the checkout mark, another checkout, background agents,
   run groups and agent-started sessions. Each tag shown takes room from the name, and a hidden one is
   still in the row's tooltip and the inspector.
++ Hovering a session row shows a card instead of one line: the full title, its status and for how
+  long, then project and branch, folder, agent, model and effort, context, cost, what it is doing
+  right now, todos, background agents, uncommitted changes, processes and who started it. An approval
+  or a failed turn sits on top. A task's card has its command, where it came from and how long it ran.
 
 ## 0.42.0 — 2026-12-13
 Maintenance shows what is going stale while nobody looks: CI, advisories, dependencies, releases,

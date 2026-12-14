@@ -17,13 +17,14 @@ import {
   type PeekState,
 } from "./peek";
 import { expandTo, groupOf, groupToken, MAX_DEPTH } from "./projgroups";
-import { dormantRows, foldEmpty, foldHead, groupBody, LIT_COLOR, peekBody, sessLoad } from "./sidebarview";
+import { dormantRows, foldEmpty, foldHead, groupBody, LIT_COLOR, peekBody, rowLabel, sessCardHtml, sessLoad } from "./sidebarview";
+import { sessFacts } from "./sesstip";
 import { loadText } from "./servers";
 import { incomingByProject, rowText, type HandoffRec } from "./handoff";
 import { incomingRowHtml, incomingStripHtml } from "./handoffview";
 import { deviceLabel, pathsOfId } from "./synclink";
 import {
-  activeId, attnPrefs, dashMirror, extMirrorId, FAVORITES, folderDirty, handoffs, keyPrefs, openReviews, peekPrefs,
+  activeId, agentDef, attnPrefs, dashMirror, extMirrorId, FAVORITES, folderDirty, handoffs, keyPrefs, openReviews, peekPrefs,
   projGroups, railHold,
   saveProjGroups, saveProjOrder, sessions, setProjGroups, setProjOrder, setRailHold, sortMode,
   type SortMode,
@@ -73,6 +74,19 @@ export function renderSidebar() {
   // Outside the guard: a highlight is a clock and must advance on passes that changed no markup.
   applyFlash();
   applyLoads();
+}
+
+/** ./dom's `data-tipcard` provider for a session row ("s:<id>"), read live at hover. */
+export function sessCard(key: string): string | null {
+  const s = key.startsWith("s:") ? sessions.get(key.slice(2)) : undefined;
+  if (!s) return null;
+  const by = s.spawnedBy ? sessions.get(s.spawnedBy) : undefined;
+  const load = sessLoad(s);
+  return sessCardHtml(sessFacts(s, {
+    label: rowLabel(s), agent: s.provider ? agentDef(s.provider)?.label : undefined,
+    startedBy: by && rowLabel(by), load: load ? loadText(load) : undefined,
+    started: [...sessions.values()].filter((x) => x.spawnedBy === s.id).map((x) => rowLabel(x)),
+  }));
 }
 
 /** The process chips' figures, written into markup the guard keeps; main.ts's 1s tick too. */

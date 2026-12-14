@@ -81,6 +81,7 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `keys.ts` | bindable actions, chord parse/format/match, `shippedCombo`, rebind conflicts, the master switch |
 | `footprefs.ts` | which status-bar segments show |
 | `rowprefs.ts` | which tags a sidebar session row draws beside its name |
+| `sesstip.ts` | what a session row's hover card says, built at hover |
 | `motion.ts` | which effects may cost a GPU frame; the `fx-*` classes |
 | `tour.ts` | tour chapters and rules (docs/tour.md) |
 | `revive.ts` | carrying on after the API kills a turn: retryable failures, backoff, never type into an ask |

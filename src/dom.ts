@@ -104,6 +104,11 @@ let tipEl: HTMLElement | null = null;
 let tipTimer: ReturnType<typeof setTimeout> | undefined;
 let tipFor: Element | null = null; // the control under the pointer, its tip shown or waiting
 let tipText = "";
+let tipIsCard = false; // tipText is a card's markup, not words
+// `data-tipcard="<key>"` asks this for trusted markup at hover time, so a row's figures stay live
+// without being in its markup (./sidebar registers the session card).
+let tipCard: (key: string) => string | null = () => null;
+export function setTipCard(fn: (key: string) => string | null) { tipCard = fn; }
 let warmUntil = 0;
 let px = 0, py = 0;
 let quietAt: [number, number] | null = null; // a click, key or wheel put it away: not back until the pointer moves on
@@ -133,7 +138,8 @@ function hideTip(warm: boolean) {
 function placeTip() {
   const b = tipFor!.getBoundingClientRect();
   if (!b.width && !b.height) { hideTip(false); return; }
-  tipEl!.textContent = tipText;
+  if (tipIsCard) tipEl!.innerHTML = tipText; else tipEl!.textContent = tipText;
+  tipEl!.classList.toggle("tipcard", tipIsCard);
   tipEl!.hidden = false;
   const t = tipEl!.getBoundingClientRect();
   // Above by default, below when there is no room, clamped to the window. A row or a card is too
@@ -159,7 +165,8 @@ function showTip() {
 function trackTip(target: EventTarget | null) {
   const el = target instanceof Element ? target : null;
   claimTitles(el);
-  const host = el?.closest("[data-tip]") ?? null, text = host?.getAttribute("data-tip") ?? "";
+  const host = el?.closest("[data-tip], [data-tipcard]") ?? null, card = host?.getAttribute("data-tipcard") ?? null;
+  const text = card != null ? tipCard(card) ?? "" : host?.getAttribute("data-tip") ?? "";
   if (host === tipFor && text === tipText) return;
   const still = !!quietAt && Math.abs(px - quietAt[0]) + Math.abs(py - quietAt[1]) < 6;
   if (!still) quietAt = null;
@@ -167,6 +174,7 @@ function trackTip(target: EventTarget | null) {
   if (host && tipFor && (host === tipFor || text === tipText)) {
     tipFor = host;
     tipText = text;
+    tipIsCard = card != null;
     if (tipShown()) { if (text) placeTip(); else hideTip(false); }
     else if (text && !tipTimer && !still) tipTimer = setTimeout(showTip, TIP_MS);
     return;
@@ -174,6 +182,7 @@ function trackTip(target: EventTarget | null) {
   const warm = tipShown() || performance.now() < warmUntil;
   tipFor = host;
   tipText = text;
+  tipIsCard = card != null;
   if (still || !host || !text) { hideTip(true); return; }
   if (tipShown()) { placeTip(); return; } // straight from one tip to the next, with no fade between
   clearTimeout(tipTimer);

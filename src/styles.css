@@ -2127,6 +2127,14 @@ select.in-ctl { cursor: pointer; }
    spaces to wrap at. Over every overlay a control with a tip can sit in; only ./confirm's is higher. */
 .tip { white-space: pre-line; overflow-wrap: break-word; position: fixed; z-index: 90; pointer-events: none; max-width: 320px; background: var(--panel); border: 1px solid var(--hair-strong); border-radius: 8px; padding: 6px 9px; font: 11px var(--font-ui); line-height: 1.45; color: var(--text); box-shadow: 0 12px 30px -12px rgba(0,0,0,.6); }
 .tip[hidden] { display: none; }
+/* A session row's card (./sesstip): a heading, its status, then label/value pairs in two columns. */
+.tip.tipcard { white-space: normal; max-width: 340px; min-width: 200px; padding: 8px 10px; }
+.tipcard .tc-h { font-weight: 600; font-size: 11.5px; line-height: 1.35; }
+.tipcard .tc-st { color: var(--muted); margin-top: 1px; }
+.tipcard .tc-warn { margin-top: 5px; color: var(--st-attention); }
+.tipcard .tc-l { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 2px 10px; margin: 7px 0 0; padding-top: 6px; border-top: 1px solid var(--hair); }
+.tipcard dt { color: var(--muted-2); white-space: nowrap; }
+.tipcard dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: no-preference) { .tip { animation: tip-in .12s ease-out; } }
 @keyframes tip-in { from { opacity: 0; transform: translateY(2px); } }
 .u-tip { position: fixed; z-index: 60; pointer-events: none; transform: translate(-50%, -100%); background: var(--panel); border: 1px solid var(--hair-strong); border-radius: 8px; padding: 7px 9px; font-size: 11px; line-height: 1.5; white-space: nowrap; box-shadow: 0 12px 30px -12px rgba(0,0,0,.6); font-variant-numeric: tabular-nums; }
