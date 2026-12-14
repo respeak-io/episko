@@ -18,7 +18,7 @@ import { dormantBusy } from "./grouping";
 import { nfcPath } from "./format";
 import { canShelve, filedAt, isClaude, isClaudeRow, midWork, phaseText, type Restorable } from "./types";
 
-// What the sheet does that this module does not own; one host object (CLAUDE.md seam rule).
+// What the sheet does that this module does not own; one host object (src/CLAUDE.md seam rule).
 let host: {
   stopForTranscript: (id: string) => Promise<void>;
   shelve: (id: string) => boolean;

@@ -86,7 +86,7 @@ export const VITALS_DEFAULTS = { enabled: false, everyMs: 300_000 } as const;
 
 export interface VitalsPrefs { enabled: boolean; everyMs: number }
 
-// Ships off (CLAUDE.md): a timer writing to a log file forever, on every install, is not a default.
+// Ships off (.claude/rules/perf.md): a timer writing to a log file forever, on every install, is not a default.
 export function clampVitalsPrefs(p: Partial<VitalsPrefs> | null | undefined): VitalsPrefs {
   const every = Number(p?.everyMs);
   return {

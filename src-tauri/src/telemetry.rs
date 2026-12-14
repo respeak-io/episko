@@ -1,6 +1,6 @@
 // Both ends of the instrumentation contract: `write_instrument_settings` generates the
 // `--settings` file whose hooks and statusLine POST here, and `run_telemetry_server`
-// forwards each POST as one `telemetry` event. The routing and blocking rules: CLAUDE.md.
+// forwards each POST as one `telemetry` event. The routing and blocking rules: .claude/rules/telemetry.md.
 
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
@@ -62,7 +62,7 @@ fn rebind_telemetry(port: u16) -> (tiny_http::Server, u16) {
 
 /// Keep a listener up for the life of the app: tiny_http drops its socket on any `accept()`
 /// error and nothing retries, and a dead port is silent everywhere (async hooks, `curl -s`).
-/// Re-bind the SAME port, or every pane already launched stays deaf; CLAUDE.md has the story.
+/// Re-bind the SAME port, or every pane already launched stays deaf; .claude/rules/telemetry.md has it.
 pub(crate) fn serve_telemetry<R: Runtime>(server: tiny_http::Server, app: AppHandle<R>) {
     let mut server = server;
     loop {
@@ -163,7 +163,7 @@ pub(crate) fn run_telemetry_server<R: Runtime>(server: tiny_http::Server, app: A
 /// The per-launch `--settings` file whose hooks and statusLine POST to our server. curl by
 /// absolute path (Claude strips PATH), reading Claude's payload from inherited stdin, never
 /// via a PowerShell string (it prepends a BOM serde_json rejects). Hooks use the exec form
-/// (no shell); the statusLine must parse in Git Bash AND PowerShell. Details: CLAUDE.md.
+/// (no shell); the statusLine must parse in Git Bash AND PowerShell. Details: .claude/rules/telemetry.md.
 pub(crate) fn write_instrument_settings(port: u16, session_id: &str) -> std::io::Result<String> {
     let mut dir = std::env::temp_dir();
     dir.push("cc-launcher");

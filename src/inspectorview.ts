@@ -610,7 +610,7 @@ function failLine(a: Act): string {
 }
 
 // The Tools timeline: the last eight calls, one line each, opening ./callsheet. A row
-// never expands in place; a 296px rail cannot hold a payload (CLAUDE.md, Context card).
+// never expands in place; a 296px rail cannot hold a payload (.claude/rules/inspector.md).
 export function timelineHtml(s: Sess): string {
   const acts = s.activity.slice(0, 8);
   if (!acts.length) return `<div class="insp-empty" style="padding:14px 0">No tool calls yet.</div>`;

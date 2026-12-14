@@ -1040,7 +1040,7 @@ describe("a finished turn with a background shell still up", () => {
 
 describe("applyStatusline — the meters, and the proof a session is alive", () => {
   it("un-ends a session that keeps sending statusLines", () => {
-    // The id-rotation backstop (CLAUDE.md): a statusLine only comes from a live REPL.
+    // The id-rotation backstop (.claude/rules/phase.md): a statusLine only comes from a live REPL.
     const s = sess({ phase: "ended", phaseSince: 1 });
     applyStatusline(s, {});
     expect(s).toMatchObject({ phase: "idle", phaseSince: NOW_MS });

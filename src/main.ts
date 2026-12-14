@@ -209,7 +209,7 @@ if (!ALL_ENGINES.some((e) => e.id === termEngine)) setTermEngine("embedded");
 // ---------- config ----------
 homeDir().then((h) => { setHome(h.replace(/[/\\]+$/, "")); }).catch(() => {});
 // Seam wiring: leaf modules reach this layer through setters that default to a no-op,
-// so each stands alone in a test (the settable-hook rule in CLAUDE.md).
+// so each stands alone in a test (the settable-hook rule in src/CLAUDE.md).
 setRlLogger(dlog);
 setOnTurnEnd((s) => { void maybeRunOnStop(s); });
 // The outline's anchor has to be taken now: the marker records where the pane's buffer was

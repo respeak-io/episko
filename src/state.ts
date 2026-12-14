@@ -187,7 +187,7 @@ export const sessions = new Map<string, Sess>();
 export let activeId: string | null = null;
 export function setActiveId(id: string | null) { activeId = id; }
 // The stage shows exactly one thing: `activeId` and `mirror` are mutually exclusive
-// (CLAUDE.md). "ext" carries the pid because Claude's session_id rotates on
+// (.claude/rules/stage.md). "ext" carries the pid because Claude's session_id rotates on
 // /clear, /compact and /resume; `refreshExternals` re-binds through the pid.
 export let mirror:
   | { kind: "ext"; id: string; pid: number }

@@ -181,7 +181,7 @@ function trackTip(target: EventTarget | null) {
 }
 
 // Wired from main.ts, never at module scope: vitest runs in the node environment and any module
-// a test can reach must not touch `document` on import (CLAUDE.md's rule; dom.ts is reached by
+// a test can reach must not touch `document` on import (src/CLAUDE.md's rule; dom.ts is reached by
 // nearly everything).
 export function wireTips() {
   const at = (e: MouseEvent) => { px = e.clientX; py = e.clientY; };

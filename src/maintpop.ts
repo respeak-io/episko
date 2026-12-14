@@ -22,7 +22,7 @@ import { progressHtml, tabName, type MaintSub } from "./maintview";
 import { activeId, dashMirror, dormants, externals, extMirrorId, pastMirrorId, projPrefs, reviewMirror, sessions } from "./state";
 import { icon } from "./svgicons";
 
-/** What a click here opens, which this module does not own (CLAUDE.md's host-object seam). */
+/** What a click here opens, which this module does not own (src/CLAUDE.md's host-object seam). */
 export interface MaintPopHost {
   openProject: (name: string, root: string, sub?: MaintSub, board?: BoardId | null) => void; // its dashboard's Maintenance tab
   openBoard: () => void; // the fleet's Maintenance overview; choosing it is the fleet's ask

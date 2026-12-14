@@ -78,7 +78,7 @@ Episko finds the tasks a repo already defines: `.vscode/tasks.json` and `launch.
 
 [Tauri v2](https://tauri.app/) with a Rust backend and a vanilla TypeScript frontend, no framework. PTYs come from [portable-pty](https://crates.io/crates/portable-pty) (forkpty on macOS, ConPTY on Windows), the telemetry listener is [tiny_http](https://crates.io/crates/tiny_http), and terminals render with [xterm.js](https://xtermjs.org/). CI runs over 2,000 frontend tests and over 400 Rust tests on macOS and Windows. There is no Episko cloud: the only server is the optional sync server you host.
 
-[`CLAUDE.md`](./CLAUDE.md) is the architecture document, with the module maps and the invariants that keep the app working. The per-area design notes in [`docs/`](./docs/) include the bugs that shaped each rule. [`SPIKE.md`](./SPIKE.md) is the original single-session prototype, kept as history.
+[`CLAUDE.md`](./CLAUDE.md) is the architecture document, with the invariants that keep the app working; the module maps are in [`src/CLAUDE.md`](./src/CLAUDE.md) and [`src-tauri/CLAUDE.md`](./src-tauri/CLAUDE.md), and each area's rules in [`.claude/rules/`](./.claude/rules/). The per-area design notes in [`docs/`](./docs/) include the bugs that shaped each rule. [`SPIKE.md`](./SPIKE.md) is the original single-session prototype, kept as history.
 
 ## Install
 

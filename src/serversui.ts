@@ -1,6 +1,6 @@
 // The header's running-server pill, its popover and the poll behind it. The rules (what
 // counts as a server, what a log says) are ./servers'; this half is DOM and IPC, untested.
-// Which sources are listed, and how each is stopped, is in CLAUDE.md's app-wide rules.
+// Which sources are listed, and how each is stopped, is in .claude/rules/servers.md.
 
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
@@ -125,7 +125,7 @@ function allRows(): Row[] {
 }
 
 // What the poll re-reads: live agent-backgrounded shells only. A task's output is on the
-// PTY stream, and a dead log has nothing left to say (CLAUDE.md: liveServers vs shownServers).
+// PTY stream, and a dead log has nothing left to say (.claude/rules/servers.md: liveServers vs shownServers).
 function livePolled(): BgServer[] {
   const out: BgServer[] = [];
   for (const s of sessions.values()) out.push(...liveServers(s.servers));
@@ -421,7 +421,7 @@ export function openServersPop() {
 export function closeServersPop() { $("svrPop").classList.remove("show"); openRow = ""; }
 
 // Settable hooks rather than imports: ./footer and ./panes sit above this module
-// (CLAUDE.md's seam rule 2). main.ts wires them.
+// (src/CLAUDE.md's seam rule 2). main.ts wires them.
 let closeOtherMenus: () => void = () => {};
 export function setServersCloseMenus(f: () => void) { closeOtherMenus = f; }
 

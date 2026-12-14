@@ -278,7 +278,7 @@ export function isJob(b: BgServer): boolean {
 }
 
 // What a session said against what it is listening on; returns the ports nothing accounts for.
-// The ladder in CLAUDE.md: a port a record names is that record's; ONE silent record and ONE loose
+// The ladder in .claude/rules/servers.md: a port a record names is that record's; ONE silent record and ONE loose
 // port are each other (fail closed on any ambiguity; a job is never a candidate); the rest get rows.
 export function reconcilePorts(
   records: BgServer[], taskUrl: string | undefined, ports: readonly number[],
