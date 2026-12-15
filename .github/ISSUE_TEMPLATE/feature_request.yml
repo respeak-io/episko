@@ -1,0 +1,28 @@
+name: Feature request
+description: Something Episko should do, or do differently.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you are trying to do
+      description: The situation and what gets in the way today. A real example helps more than a proposed solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: How you imagine it working, if you have an idea. Leave it empty if you don't.
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Which agents does this concern
+      multiple: true
+      options:
+        - Claude Code
+        - Codex
+        - Antigravity CLI
+        - Another agent CLI
+        - All of them
+        - None (projects, git, tasks, the app itself)

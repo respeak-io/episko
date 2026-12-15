@@ -88,6 +88,12 @@ Grab the latest build from the [Releases page](https://github.com/respeak-io/epi
 
 Open the `.dmg`, drag **Episko** into Applications, and launch it. The app is signed by Respeak GmbH and notarized by Apple, so there is nothing to clear by hand.
 
+Or install it with Homebrew:
+
+```sh
+brew install --cask respeak-io/tap/episko
+```
+
 ### Windows (10 / 11)
 
 Download the `.msi` (or the `.exe` installer) and run it. Both are signed by Respeak GmbH. If SmartScreen warns on first run, choose *More info ▸ Run anyway*.
@@ -161,6 +167,10 @@ Start a session on any branch or worktree, or create one on the spot, with a pre
 Where the money and tokens went: a year of daily spend, tokens by model, and how much of it was cache reads.
 
 ![Usage and spend window with a daily spend heatmap for the last twelve months, daily tokens by model, the model mix and the token composition](docs/shot-usage.png)
+
+## Contributing
+
+Bug reports and pull requests are welcome; [`CONTRIBUTING.md`](./CONTRIBUTING.md) has the setup and the checks a PR must pass. Questions and ideas go in [Discussions](https://github.com/respeak-io/episko/discussions).
 
 ## License
 

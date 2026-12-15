@@ -188,3 +188,23 @@ jobs:
           spctl -a -t open --context context:primary-signature -vv "$DMG"
           # tauri-action already uploaded the un-stapled .dmg under this name.
           gh release upload "${{ github.ref_name }}" "$DMG" --clobber
+
+  # Opens the winget-pkgs PR for the new version (Respeak.Episko). OPT-IN like signing:
+  # without the WINGET_TOKEN secret (a classic PAT with public_repo, owning a fork of
+  # microsoft/winget-pkgs) it does nothing. A job rather than an `on: release` workflow,
+  # because a release created with GITHUB_TOKEN triggers no other workflow.
+  winget:
+    needs: release
+    runs-on: ubuntu-latest
+    env:
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+    steps:
+      - name: Submit to winget
+        if: env.WINGET_TOKEN != ''
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: Respeak.Episko
+          installers-regex: '_x64-setup\.exe$'
+          release-tag: ${{ github.ref_name }}
+          token: ${{ secrets.WINGET_TOKEN }}
+          fork-user: ${{ vars.WINGET_FORK_USER || github.repository_owner }}
