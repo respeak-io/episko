@@ -8,8 +8,8 @@ import { $, dropScrim, IS_MAC, toast } from "./dom";
 import { basename, esc, escAttr, tilde } from "./format";
 import { icon } from "./svgicons";
 import {
-  advance, bytesLabel, clampPan, fitScale, flip, frameLabel, IMG_BGS, isVectorPath, kindLabel, mayAnimate, newView, PIXELATE_AT,
-  pixelAt, placeIn, rotate, samePath, SPEEDS, speedLabel, stepIndex, stepSpeed, stepZoom, thumbWay, totalMs, transformOf, uriBytes,
+  advance, bytesLabel, clampPan, findPath, fitScale, flip, frameLabel, IMG_BGS, isVectorPath, kindLabel, mayAnimate, newView, PIXELATE_AT,
+  pixelAt, placeIn, rotate, SPEEDS, speedLabel, stepIndex, stepSpeed, stepZoom, thumbWay, totalMs, transformOf, uriBytes,
   wheelFactor, zoomAt, zoomLabel, type ImgBg, type ImgEntry, type Size, type View,
 } from "./imgview";
 import { mdPrefs } from "./state";
@@ -50,7 +50,7 @@ export async function openImage(path: string, set?: string[]) {
   if (!open) backTo = document.activeElement as HTMLElement | null;
   open = true;
   if (set?.length) {
-    const i = set.findIndex((p) => samePath(p, path));
+    const i = findPath(set, path);
     const walk = set.map((p) => ({ path: p, bytes: -1, drawn: true }));
     list = i < 0 ? [{ path, bytes: -1 }, ...walk] : walk;
     at = Math.max(0, i);

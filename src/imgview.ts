@@ -106,15 +106,21 @@ export function sortImages<T extends { path: string }>(list: T[]): T[] {
 }
 
 /// One path, two spellings (a pane's `/`, the backend's `\`): equal when they name one file.
+const slashed = (p: string): string => p.replace(/\\/g, "/").replace(/\/+$/, "");
 export function samePath(a: string, b: string): boolean {
-  const n = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
-  return n(a) === n(b) || n(a).toLowerCase() === n(b).toLowerCase();
+  return slashed(a) === slashed(b) || slashed(a).toLowerCase() === slashed(b).toLowerCase();
+}
+
+/// `path`'s index in `paths`, its exact spelling first: on a case-sensitive disk `Shot.png` is not `shot.png`.
+export function findPath(paths: string[], path: string): number {
+  const exact = paths.findIndex((p) => slashed(p) === slashed(path));
+  return exact >= 0 ? exact : paths.findIndex((p) => samePath(p, path));
 }
 
 /// The opened picture's place in its folder; one the listing missed (cap, a race) is put back.
 export function placeIn(list: ImgEntry[], path: string): { list: ImgEntry[]; at: number } {
   const sorted = sortImages(list);
-  const at = sorted.findIndex((e) => samePath(e.path, path));
+  const at = findPath(sorted.map((e) => e.path), path);
   if (at >= 0) return { list: sorted, at };
   const all = sortImages([...sorted, { path, bytes: -1 }]);
   return { list: all, at: all.findIndex((e) => e.path === path) };

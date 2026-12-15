@@ -130,6 +130,10 @@ describe("a folder of pictures", () => {
     expect(r.at).toBe(1);
     expect(r.list.map((e) => e.bytes)).toEqual([1, 2]);
   });
+  it("prefers the exact spelling where two files differ only in case", () => {
+    const r = placeIn([{ path: "/d/Shot.png", bytes: 1 }, { path: "/d/shot.png", bytes: 2 }], "/d/shot.png");
+    expect(r.list[r.at].bytes).toBe(2);
+  });
   it("puts back a picture the listing missed", () => {
     const r = placeIn([{ path: "/d/a.png", bytes: 1 }, { path: "/d/c.png", bytes: 1 }], "/d/b.png");
     expect(r.list.map((e) => e.path)).toEqual(["/d/a.png", "/d/b.png", "/d/c.png"]);
