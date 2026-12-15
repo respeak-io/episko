@@ -167,7 +167,7 @@ describe("the status line", () => {
 });
 
 // imaging.rs decides what a picture is and how it travels; these lists are its mirror.
-const RS = readFileSync(new URL("../src-tauri/src/imaging.rs", import.meta.url), "utf8");
+const RS = readFileSync(new URL("../src-tauri/src/imaging.rs", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const rsExts = (fn: string): string[] => {
   const body = RS.slice(RS.indexOf(`fn ${fn}(`), RS.indexOf("\n}\n", RS.indexOf(`fn ${fn}(`)));
   return [...body.matchAll(/"([a-z0-9]+)"(?=\s*(?:\||=>|\)))/g)].map((m) => m[1]);
