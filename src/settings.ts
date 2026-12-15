@@ -8,7 +8,7 @@ import {
   basename, cleanTitle, esc, escAttr, tccLabel, tilde, TITLE_DEFAULTS, titleExtra, TITLE_EXTRA_MAX,
   type TitlePrefs,
 } from "./format";
-import { agentCapabilitySummary, CLAUDE_CLI, type Engine } from "./types";
+import { agentCapabilitySummary, CLAUDE_CLI, type Engine, type SessKind } from "./types";
 import {
   highlight, isSearching, matchRow, parseQuery, SEARCH_FILTERS, type SearchHit, type SearchRow,
 } from "./setsearch";
@@ -40,7 +40,7 @@ import {
 } from "./revive";
 import { LIT_COLOR } from "./sidebarview";
 import { DEFAULT_FOOT, FOOT_SEGS, footShown, type FootSeg } from "./footprefs";
-import { DEFAULT_ROWS, ROW_TAGS, isDefaultRows, isRowTag, rowShown, toggleRowTag, type RowPrefs } from "./rowprefs";
+import { DEFAULT_ROWS, ROW_CELLS, ROW_KINDS, ROW_TAGS, isDefaultRows, isRowCell, rowShown, toggleRowCell, type RowPrefs } from "./rowprefs";
 import { DEFAULT_MOTION, fxOn, VISUAL_FX, type VisualFx } from "./motion";
 import {
   driftVerdict, fmtPerHour, fmtSpanShort, leakSuspects, SCROLLBACK_DEFAULT, SCROLLBACK_OPTS, VITALS,
@@ -269,7 +269,9 @@ type SetShape =
   | { kind: "switches"; set: string; items: () => SetSwitch[] }
   // A verb rather than a stored choice, on the same data-set/data-val join; `danger` is the confirm dialog's red.
   | { kind: "action"; set: string; btn: string; danger?: boolean; preview?: () => string };
-interface SetSwitch { value: string; label: string; sub: string; on: boolean; logo?: string; idle?: string } // `logo`: trusted markup; `idle`: why it decides nothing now
+interface SetSwitch { value: string; label: string; sub: string; on: boolean; logo?: string; idle?: string; chips?: SetSwChip[] } // `logo`: trusted markup; `idle`: why it decides nothing now
+// In place of the switch: one toggle per thing the item applies to (a tag per kind of row); `value` is what `data-val` carries.
+interface SetSwChip { value: string; label: string; on: boolean; ic?: IconName }
 type SetControl = SetMeta & SetShape;
 type SetGroupId = "look" | "work" | "app";
 // `when`: a section about an OS the app is not running on is worse than none; `os` tags its rows for `@mac`.
@@ -287,6 +289,8 @@ const MD_WIDTH_LABEL: Record<MdWidth, { label: string; glyph: string; sub: strin
 const SET_IC: Record<string, IconName> = { "▤": "squareTerminal", "⧉": "appWindow", "◎": "circleUser", "🔧": "wrench" };
 const setIcon = (g?: string) => (!g ? "" : SET_IC[g] ? icon(SET_IC[g], "solo") : glyphIcon(g));
 const MD_SIZE_LABEL: Record<MdSize, string> = { s: "Small", m: "Medium", l: "Large" };
+const kindLabel = (k: SessKind) => ROW_KINDS.find((r) => r.id === k)?.label ?? k;
+const KIND_IC: Record<SessKind, IconName> = { agent: "bot", task: "playSolid", shell: "squareTerminal" };
 const SORT_SHORT: Record<SortMode, string> = { manual: "Manual", active: "Active", attention: "Attention" };
 const WT_GROUP_SEGS: SetSeg[] = [
   { value: "off",       label: "Off",       glyph: "≡", sub: "Flat rows; branch shown only as a fallback label" },
@@ -391,6 +395,10 @@ function footPreview(id: FootSeg): string {
 }
 
 const onOff = (b: boolean) => (b ? "on" : "off");
+const swChips = (set: string, it: SetSwitch) => `<div class="chips set-swchips">${it.chips!.map((ch) =>
+  `<button class="chip-opt ${ch.on ? "on" : ""}" data-set="${set}" data-val="${escAttr(ch.value)}" aria-pressed="${ch.on}"`
+  + ` title="${escAttr(`${it.label} on ${ch.label.toLowerCase()}: ${ch.on ? "shown, click to hide" : "hidden, click to show"}`)}">`
+  + `${ch.ic ? icon(ch.ic, "solo") : ""}${esc(ch.label)}</button>`).join("")}</div>`;
 const fxDefault = (id: VisualFx) => fxOn(motionPrefs, id) === fxOn(DEFAULT_MOTION, id);
 const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
@@ -429,13 +437,14 @@ const SET_TABS: SetTab[] = [
         more: "Only when Worktree grouping is set to Subheader. A shelved session whose checkout is gone stays below the project.",
         aliases: ["shelved", "dormant", "branch", "worktree", "nested", "tree"], since: "0.38.0", dim: () => wtGroup !== "subheader",
         on: () => shelvedInTree, isDefault: () => !shelvedInTree, reset: () => host.setShelvedTree(false) },
-      // One question, so one row: each switch keeps the sentence that says what the tag is.
+      // One question, so one row: each tag keeps its sentence, and its chips name the rows it can show on.
       { kind: "switches", set: "rowtag", key: "cc-row-tags", label: "What a session row shows beside its name",
-        hint: "Every tag shown takes room from the name. A hidden one is still in the row's tooltip and the inspector.",
-        aliases: ["tags", "chips", "row", "name", "cpu", "load", "processes", "context", "branch", "checkout", "truncated", "narrow"], since: "0.43.0",
-        summary: () => { const n = ROW_TAGS.filter((t) => rowShown(rowPrefs, t.id)).length; return n === ROW_TAGS.length ? "all" : !n ? "only the name" : `${n} of ${ROW_TAGS.length}`; },
-        lines: () => ROW_TAGS.map((t) => ({ label: t.label, value: rowShown(rowPrefs, t.id) ? "shown" : "hidden" })),
-        items: () => ROW_TAGS.map((t) => ({ value: t.id, label: t.label, sub: t.sub, on: rowShown(rowPrefs, t.id) })),
+        hint: "Every tag shown takes room from the name. Each chip is a kind of row the tag shows on; a hidden one is still in the row's hover card.",
+        aliases: ["tags", "chips", "row", "name", "cpu", "load", "processes", "context", "branch", "checkout", "truncated", "narrow", "agent", "task", "shell"], since: "0.43.0",
+        summary: () => { const n = rowPrefs.hidden.length; return !n ? "everything" : n === ROW_CELLS.length ? "only the name" : `${n} hidden`; },
+        lines: () => ROW_TAGS.map((t) => ({ label: t.label, value: t.kinds.filter((k) => rowShown(rowPrefs, t.id, k)).map(kindLabel).join(", ") || "hidden" })),
+        items: () => ROW_TAGS.map((t) => ({ value: t.id, label: t.label, sub: t.sub, on: t.kinds.some((k) => rowShown(rowPrefs, t.id, k)),
+          chips: t.kinds.map((k) => ({ value: `${t.id}:${k}`, label: kindLabel(k), on: rowShown(rowPrefs, t.id, k), ic: KIND_IC[k] })) })),
         isDefault: () => isDefaultRows(rowPrefs), reset: () => host.setRowPrefs({ hidden: [...DEFAULT_ROWS.hidden] }) },
       { kind: "peek", id: "peek", key: "cc-peek", label: "Reveal idle checkouts on hover", hint: "Idle checkouts stay hidden until you rest on the project.",
         more: "Off lists them all the time. The preview runs the real timings, so what you set is what you will feel.",
@@ -1773,7 +1782,8 @@ function renderSetControl(c: SetControl, hit: SearchHit | null, words: string[])
         + `${it.logo ? `<span class="sndev-g set-swlogo">${it.logo}</span>` : ""}`
         + `<div class="sndev-t"><div class="sndev-l">${highlight(it.label, words)}</div><div class="sndev-s">${esc(it.sub)}</div>`
         + `${it.idle ? `<div class="sndev-s set-swidle">${esc(it.idle)}</div>` : ""}</div>`
-        + `${sw(it.on, `data-set="${c.set}" data-val="${escAttr(it.value)}" aria-label="${escAttr(it.label)}"`)}</div></div>`).join("")}</div>`;
+        + (it.chips ? swChips(c.set, it) : sw(it.on, `data-set="${c.set}" data-val="${escAttr(it.value)}" aria-label="${escAttr(it.label)}"`))
+        + `</div></div>`).join("")}</div>`;
       break;
     case "seg": {
       const active = c.active();
@@ -2108,7 +2118,7 @@ function applySetting(set: string, val: string) {
   // `foot:`, `fx:` and `perf:` prefixes: the ids belong to ./footprefs, ./motion and ./perf,
   // so adding one there means no edit here.
   else if (set.startsWith("foot:")) host.setFootSeg(set.slice(5) as FootSeg);
-  else if (set === "rowtag") { if (isRowTag(val)) host.setRowPrefs(toggleRowTag(rowPrefs, val)); }
+  else if (set === "rowtag") { if (isRowCell(val)) host.setRowPrefs(toggleRowCell(rowPrefs, val)); }
   else if (set.startsWith("fx:")) host.setFx(set.slice(3) as VisualFx);
   else if (set === "outline:on") host.setOutlinePrefs({ ...outlinePrefs, enabled: val === "1" });
   else if (set === "outline:lines") host.setOutlinePrefs({ ...outlinePrefs, lines: +val });

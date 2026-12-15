@@ -2360,6 +2360,9 @@ select.in-ctl { cursor: pointer; }
 /* Settings' named switches (Maintenance's public services) take the sound row's shape; `.off` is one that decides nothing now. */
 .set-sws { margin-top: 11px; }
 .set-sws .sndev-s { max-width: 64ch; }
+.set-swchips { flex: none; flex-wrap: nowrap; }
+.set-swchips .chip-opt { padding: 3px 8px; }
+.set-swchips .chip-opt .ic { --ic: 11px; }
 .set-swidle { font-style: italic; }
 .set-swlogo { width: 17px; align-self: flex-start; margin-top: 1px; color: var(--muted); }
 .sndev-g.set-swlogo .ic { --ic: 15px; }

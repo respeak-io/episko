@@ -122,7 +122,7 @@ function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
   // Empty on purpose: the figures move every poll and are patched in (./sidebar `applyLoads`),
   // or the row's markup would change every 4s and defeat #projects' innerHTML guard.
   // `data-sparts` says which halves ./sidebar `applyLoads` writes: p(rocesses), c(pu).
-  const half = loadShown(rowPrefs, s.kind === "agent");
+  const half = loadShown(rowPrefs, s.kind);
   const parts = (half.procs ? "p" : "") + (half.cpu ? "c" : "");
   const loadHtml = load && parts
     ? `<span class="sload" data-sload="${s.id}" data-sparts="${parts}" title="${escAttr(`Running ${nameList(branchLabels(load.work), 3)}. The inspector lists each process.`)}">${icon(half.cpu ? "cpu" : "box")}<b></b></span>`
@@ -132,10 +132,10 @@ function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
   const grpHtml = s.group && tiles >= 2
     ? `<span class="sgrp" data-rungroup="${esc(s.group.id)}" title="${esc(`${s.group.label} · ${tiles} panes: show them side by side`)}">${icon("layoutGrid", "solo")}${tiles}</span>` : "";
   // One cell for every tag: `.srow`'s columns are fixed by CSS (`.o3` adds the fourth).
-  const on = (t: RowTag, html: string) => (rowShown(rowPrefs, t) ? html : "");
+  const on = (t: RowTag, html: string) => (rowShown(rowPrefs, t, s.kind) ? html : "");
   const tags = on("drift", drift) + on("fanout", fanHtml) + on("group", grpHtml) + on("spawn", spawnTag(s))
     + loadHtml + on("checkout", chipHtml);
-  const ctx = s.kind === "task" ? esc(taskStateText(s)) : s.ctxPct != null && rowShown(rowPrefs, "ctx") ? Math.round(s.ctxPct) + "%" : "";
+  const ctx = s.kind === "task" ? esc(taskStateText(s)) : s.ctxPct != null && rowShown(rowPrefs, "ctx", s.kind) ? Math.round(s.ctxPct) + "%" : "";
   return `<div class="srow${tags ? " o3" : ""}${s.drift ? " drifted" : ""} ${s.id === activeId ? "active" : ""}" data-sel="${s.id}" data-tipcard="s:${s.id}">
     <span class="sglyph ${gcls}">${glyphIcon(glyph)}</span>
     <span class="sbranch">${labelHtml(rowParts(s, nested))}</span>${tags ? `<span class="stags">${tags}</span>` : ""}

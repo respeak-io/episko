@@ -3,7 +3,7 @@
 
 import { fmtSpan, relTime, tilde, uTok, uUsd2 } from "./format";
 import { modelName } from "./usage";
-import { apiErrText, fanoutTally, liveJobs, PILL_TEXT, type Sess } from "./types";
+import { apiErrText, fanoutTally, liveJobs, phaseText, type Sess } from "./types";
 
 /** What the card needs from beyond the session itself; the caller reads it from state. */
 export interface TipContext {
@@ -33,7 +33,7 @@ export function sessFacts(s: Sess, c: TipContext): TipFacts {
   const kind = s.kind === "shell" ? "shell" : s.kind === "task" ? "task" : "";
   const phase = s.kind === "task" && s.run?.exitCode != null
     ? (s.run.exitCode === 0 ? "finished" : `failed, exit ${s.run.exitCode}`)
-    : PILL_TEXT[s.phase];
+    : phaseText(s);
   const since = s.phaseSince > 0 && now > s.phaseSince ? ` for ${span(now - s.phaseSince)}` : "";
   const status = [kind, phase + since].filter(Boolean).join(" · ");
 
