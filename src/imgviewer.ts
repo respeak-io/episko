@@ -73,6 +73,8 @@ export function closeImgViewer() {
   drawn = false;
   stopAnim();
   dropStrip();
+  cache.clear(); // up to CACHE_BUDGET of strings, not worth holding for the app's lifetime
+  cacheBytes = 0;
   pic().removeAttribute("src");
   $("imgDlg").classList.remove("show");
   dropScrim();
@@ -269,8 +271,17 @@ let anim: Anim | null = null;
 let animNote = ""; // why a moving picture plays as the webview plays it, unstepped
 let speed = 1;
 
+// imaging.rs holds one animation: a load waits out the last one's close, or the two take each other's frames.
+let animChain: Promise<void> = Promise.resolve();
+
 /// The `<img>` plays it meanwhile; once every frame is here the canvas takes over from frame 1.
-async function loadAnim(path: string, my: number) {
+function loadAnim(path: string, my: number): Promise<void> {
+  const run = animChain.then(() => (my === gen ? loadAnimNow(path, my) : undefined));
+  animChain = run.catch(() => {});
+  return run;
+}
+
+async function loadAnimNow(path: string, my: number) {
   let info: AnimInfo | null;
   try { info = await invoke<AnimInfo | null>("anim_open", { path }); }
   catch (err) {
@@ -286,7 +297,7 @@ async function loadAnim(path: string, my: number) {
       frames.push(await createImageBitmap(new ImageData(new Uint8ClampedArray(buf), info.width, info.height)));
     }
   } catch { drop(); return; }
-  finally { void invoke("anim_close", { path }); }
+  finally { await invoke("anim_close", { path }).catch(() => {}); }
   if (my !== gen || info.width !== nat.w || info.height !== nat.h) { drop(); return; }
   Object.assign(cv(), { width: info.width, height: info.height });
   anim = { frames, delays: info.delays, i: 0, into: 0, playing: true, last: performance.now(), raf: 0 };

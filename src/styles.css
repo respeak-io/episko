@@ -1060,6 +1060,8 @@ html.win .wctl { display: flex; }
 .mdr .mdr-img { max-width: 100%; border-radius: 6px; vertical-align: middle; }
 .mdr .mdr-img:not([src]) { min-width: 40px; min-height: 24px; background: var(--bg-2); }
 .mdr .mdr-miss, .mdr .mdr-imgref { font-size: .88em; color: var(--muted-2); }
+.mdr .mdr-miss[data-mdfile] { cursor: pointer; }
+.mdr .mdr-miss[data-mdfile]:hover { color: var(--text); }
 .mdr kbd { padding: .1em .45em; border-radius: 5px; font: .82em var(--font-mono); background: var(--bg-2); border: 1px solid var(--hair-strong); border-bottom-width: 2px; }
 .mdr summary { cursor: pointer; }
 .mdr mark { background: color-mix(in srgb, var(--accent) 30%, transparent); color: inherit; }

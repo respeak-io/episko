@@ -78,6 +78,9 @@ fn encode(img: &DynamicImage, as_jpeg: bool) -> Result<Vec<u8>, String> {
     let done = if as_jpeg {
         let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82);
         img.to_rgb8().write_with_encoder(enc)
+    } else if matches!(img.color(), image::ColorType::Rgb32F | image::ColorType::Rgba32F) {
+        // PNG has no float samples: a float TIFF goes down to 16 bits.
+        DynamicImage::ImageRgba16(img.to_rgba16()).write_to(&mut out, ImageFormat::Png)
     } else {
         img.write_to(&mut out, ImageFormat::Png)
     };
@@ -320,6 +323,10 @@ mod tests {
         let back = image::load_from_memory(&png).unwrap().to_rgba8();
         assert_eq!(back.dimensions(), (5, 3));
         assert_eq!(back.get_pixel(4, 2), &Rgba([9, 99, 199, 255]));
+        let hdr = root.join("float.tif");
+        image::Rgb32FImage::from_pixel(4, 2, image::Rgb([0.5, 0.25, 1.0])).save(&hdr).unwrap();
+        let uri = read_image(s(&hdr)).expect("a float TIFF still reaches the viewer");
+        assert!(uri.starts_with("data:image/png;base64,"));
     }
 
     #[test]

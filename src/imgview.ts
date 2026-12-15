@@ -153,7 +153,8 @@ export const uriBytes = (uri: string): number => Math.floor(Math.max(0, uri.leng
 
 // ---------- formats ----------
 
-const extOf = (p: string): string => /\.([a-z0-9]+)$/i.exec(p.replace(/[#?].*$/, ""))?.[1].toLowerCase() ?? "";
+// A `#` or `?` is cut only after the file name: a folder such as `C#` is part of the path.
+const extOf = (p: string): string => /\.([a-z0-9]+)(?:[#?][^/\\]*)?$/i.exec(p)?.[1].toLowerCase() ?? "";
 
 /// Every file the viewer opens; mirrors `way_of` in imaging.rs. HEIC and JPEG XL draw on macOS only.
 export const IMG_EXTS = [

@@ -181,6 +181,8 @@ describe("which files are pictures", () => {
   it("reads the name past a query or an anchor, in any case", () => {
     expect(isImageFile("/a/scan.TIFF")).toBe(true);
     expect(isImageFile("/a/b.png#top")).toBe(true);
+    expect(isImageFile("C:\\C#\\shots\\a.png")).toBe(true);
+    expect(isImageFile("/F#/x?/a.svg")).toBe(true);
     expect(isImageFile("/a/b.pngx")).toBe(false);
   });
   it("gets each thumbnail where it is cheapest", () => {

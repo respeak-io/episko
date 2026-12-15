@@ -182,7 +182,10 @@ async function fillImages(my: number) {
       try { uri = await invoke<string>("read_md_image", { path }); }
       catch (e) {
         if (my !== gen) return;
-        img.replaceWith(Object.assign(document.createElement("span"), { className: "mdr-miss", textContent: `▤ ${img.alt || basename(path)} · ${e}` }));
+        // Still one click from the file: a HEIC this webview can't draw opens in the viewer or the OS.
+        const miss = Object.assign(document.createElement("span"), { className: "mdr-miss", textContent: `▤ ${img.alt || basename(path)} · ${e}` });
+        miss.dataset.mdfile = path;
+        img.replaceWith(miss);
         continue;
       }
       if (images.size >= IMAGE_CACHE) images.delete(images.keys().next().value!);
