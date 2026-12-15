@@ -1069,7 +1069,7 @@ html.win .wctl { display: flex; }
 .mdr .mdr-note { margin-bottom: 1em; padding: 7px 11px; border-radius: 7px; font-size: 12px; color: var(--muted); background: var(--surface); border: 1px solid var(--hair); }
 .mdr .mdr-err, .mdr .mdr-empty { padding: 40px 0; text-align: center; color: var(--muted); }
 .mdr .mdr-err span { font: 11.5px var(--font-mono); color: var(--muted-2); }
-.mddlg.img-zoom .mdr-img[data-mdimg][src] { cursor: zoom-in; }
+.mddlg.img-zoomable .mdr-img[data-mdimg][src] { cursor: zoom-in; }
 
 /* --- the image viewer (modal, imgviewer.ts): one picture on a stage, transformed, never reflowed ---
    z 43: it opens over the markdown reader. The picture is laid out at its own size, centred, and

@@ -4,7 +4,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { $, dropScrim, toast } from "./dom";
+import { $, dropScrim, IS_MAC, toast } from "./dom";
 import { basename, esc, escAttr, tilde } from "./format";
 import { icon } from "./svgicons";
 import {
@@ -51,7 +51,8 @@ export async function openImage(path: string, set?: string[]) {
   open = true;
   if (set?.length) {
     const i = set.findIndex((p) => samePath(p, path));
-    list = (i < 0 ? [path, ...set] : set).map((p) => ({ path: p, bytes: -1 }));
+    const walk = set.map((p) => ({ path: p, bytes: -1, drawn: true }));
+    list = i < 0 ? [{ path, bytes: -1 }, ...walk] : walk;
     at = Math.max(0, i);
   } else {
     list = [{ path, bytes: -1 }];
@@ -378,6 +379,8 @@ function setSpeed(dir: 1 | -1, round: boolean) {
 const THUMB_PX = 192;   // the long side asked for: a 96 px box on a 2× screen
 const THUMBS_MAX = 600; // object URLs kept between openings, oldest let go first
 const thumbs = new Map<string, string>();
+// Size and time are in the key: an agent rewriting `screenshot.png` must not keep its old thumbnail.
+const thumbKey = (e: ImgEntry): string => `${e.path}\n${e.bytes}\n${e.mtime ?? ""}`;
 const thumbEls = new Map<string, HTMLElement>();
 let stripFor: ImgEntry[] | null = null;
 let wanted: ImgEntry[] = [];
@@ -418,9 +421,8 @@ function buildStrip() {
     pump();
   }, { root: strip(), rootMargin: "0px 300px" });
   [...strip().children].forEach((el, i) => {
-    const path = list[i].path;
-    thumbEls.set(path, el as HTMLElement);
-    const url = thumbs.get(path);
+    thumbEls.set(list[i].path, el as HTMLElement);
+    const url = thumbs.get(thumbKey(list[i]));
     if (url) setThumb(el as HTMLElement, url); else io?.observe(el);
   });
 }
@@ -439,13 +441,13 @@ function pump() {
       const el = stripFor === forList ? thumbEls.get(e.path) : undefined;
       if (el) setThumb(el, url);
     };
-    makeThumb(e).then((url) => { if (url) keepThumb(e.path, url); land(url); }, () => land(null))
+    makeThumb(e).then((url) => { if (url) keepThumb(thumbKey(e), url); land(url); }, () => land(null))
       .finally(() => { busy--; pump(); });
   }
 }
 
 async function makeThumb(e: ImgEntry): Promise<string | null> {
-  const way = thumbWay(e.path, e.bytes);
+  const way = thumbWay(e.path, e.bytes, e.drawn);
   if (way === "none") return null;
   if (way === "host") return URL.createObjectURL(new Blob([await invoke<ArrayBuffer>("image_thumb", { path: e.path, size: THUMB_PX })]));
   // A vector, AVIF or HEIC: the webview decodes the whole file and draws it small.
@@ -460,11 +462,11 @@ async function makeThumb(e: ImgEntry): Promise<string | null> {
   return blob ? URL.createObjectURL(blob) : null;
 }
 
-function keepThumb(path: string, url: string) {
-  const old = thumbs.get(path);
+function keepThumb(key: string, url: string) {
+  const old = thumbs.get(key);
   if (old && old !== url) URL.revokeObjectURL(old);
-  thumbs.delete(path);
-  thumbs.set(path, url);
+  thumbs.delete(key);
+  thumbs.set(key, url);
   for (const [k, v] of thumbs) {
     if (thumbs.size <= THUMBS_MAX) break;
     thumbs.delete(k);
@@ -586,7 +588,9 @@ const KEYS: Record<string, () => void> = {
   " ": togglePlay, ",": () => stepFrame(-1), ".": () => stepFrame(1), "[": () => setSpeed(-1, false), "]": () => setSpeed(1, false),
 };
 $("imgDlg").addEventListener("keydown", (ev) => {
-  if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  // Option (macOS) or AltGr is how many layouts type `[` and `]`: that is the key, not a chord.
+  const typed = ev.key.length === 1 && (ev.getModifierState("AltGraph") || (IS_MAC && ev.altKey && !ev.ctrlKey));
+  if (ev.metaKey || (!typed && (ev.ctrlKey || ev.altKey))) return;
   if ((ev.target as HTMLElement).id === "imgScrub" && ev.key.startsWith("Arrow")) return; // the scrubber's own steps
   const run = KEYS[ev.key];
   if (!run) return;

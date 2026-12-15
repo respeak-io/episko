@@ -191,6 +191,7 @@ describe("which files are pictures", () => {
     expect(thumbWay("/a/logo.svg", 2000)).toBe("webview");
     expect(thumbWay("/a/p.heic", 40e6)).toBe("none");
     expect(thumbWay("/a/p.avif", -1)).toBe("none");
+    expect(thumbWay("/a/p.avif", -1, true)).toBe("webview");
   });
   it("asks about frames only of the kinds that have them", () => {
     expect(["a.gif", "a.png", "a.apng", "a.WEBP"].every(mayAnimate)).toBe(true);

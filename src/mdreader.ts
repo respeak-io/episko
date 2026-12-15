@@ -109,7 +109,7 @@ function paintHead() {
   d.dataset.width = mdPrefs.width;
   d.dataset.size = mdPrefs.size;
   d.classList.toggle("no-toc", !mdPrefs.outline || source);
-  d.classList.toggle("img-zoom", mdPrefs.imgOpen);
+  d.classList.toggle("img-zoomable", mdPrefs.imgOpen);
   ($("mdBack") as HTMLButtonElement).disabled = stack.length < 2;
   const tool = (id: string, label: string, tip: string, on = false) =>
     `<button class="mdr-tool${on ? " on" : ""}" type="button" data-mdtool="${id}" title="${escAttr(tip)}">${label}</button>`;

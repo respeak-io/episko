@@ -94,7 +94,8 @@ export function flip(v: View, axis: "h" | "v"): View {
 
 // ---------- the folder ----------
 
-export interface ImgEntry { path: string; bytes: number }
+/// `drawn`: the reader already showed it whole, under its own cap, so a size isn't needed for a thumbnail.
+export interface ImgEntry { path: string; bytes: number; mtime?: number; drawn?: boolean }
 
 const base = (p: string): string => p.slice(Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\")) + 1);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -169,10 +170,10 @@ export const isImageFile = (p: string): boolean => IMG_EXTS.includes(extOf(p));
 /// from the whole file (a vector, AVIF, HEIC), which only a modest file is worth.
 export type ThumbWay = "host" | "webview" | "none";
 const WEBVIEW_THUMB_MAX = 8 * 1024 * 1024;
-export function thumbWay(path: string, bytes: number): ThumbWay {
+export function thumbWay(path: string, bytes: number, drawn = false): ThumbWay {
   const ext = extOf(path);
   if (HOST_EXTS.includes(ext)) return "host";
-  return IMG_EXTS.includes(ext) && bytes >= 0 && bytes <= WEBVIEW_THUMB_MAX ? "webview" : "none";
+  return IMG_EXTS.includes(ext) && (drawn || (bytes >= 0 && bytes <= WEBVIEW_THUMB_MAX)) ? "webview" : "none";
 }
 
 /// The kinds that can hold more than one frame; imaging.rs says whether this one does.

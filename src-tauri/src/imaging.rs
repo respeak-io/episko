@@ -122,6 +122,8 @@ pub(crate) fn read_image(path: String) -> Result<String, String> {
 pub(crate) struct ImageEntry {
     path: String,
     bytes: u64,
+    /// Milliseconds since the epoch, 0 when unknown: a retaken screenshot needs a new thumbnail.
+    mtime: u64,
 }
 
 /// The images beside `path`, for the viewer's previous/next. Unsorted: src/imgview.ts orders them.
@@ -139,7 +141,10 @@ pub(crate) fn list_images(path: String) -> Result<Vec<ImageEntry>, String> {
         }
         // `fs::metadata`, not the entry's: a symlinked screenshot is still a picture.
         match std::fs::metadata(&p) {
-            Ok(m) if m.is_file() => out.push(ImageEntry { path: norm_path(&p.to_string_lossy()), bytes: m.len() }),
+            Ok(m) if m.is_file() => {
+                let mtime = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
+                out.push(ImageEntry { path: norm_path(&p.to_string_lossy()), bytes: m.len(), mtime });
+            }
             _ => {}
         }
     }
@@ -199,6 +204,10 @@ fn decode_frames(p: &Path, budget: usize) -> Result<Option<Frames>, String> {
         _ => return Ok(None),
     };
     let per = (w as usize) * (h as usize) * 4;
+    // Before the first frame: these decoders run without limits and allocate the declared canvas.
+    if per > budget {
+        return Err(format!("{}: too long to step through frame by frame", p.display()));
+    }
     let mut out = Frames { w, h, delays: Vec::new(), rgba: Vec::new() };
     for f in frames {
         let f = f.map_err(|e| err(&e))?;
