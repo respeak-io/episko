@@ -27,6 +27,8 @@ Markers: `+` new · `~` changed · `!` fixed
   change the speed.
 + The image viewer opens TIFF, TGA, QOI and PPM/PGM/PBM files too, and on macOS HEIC and JPEG XL.
   Where a picture can't be shown, it offers to open it in its default app.
++ The markdown reader has a *Copy markdown* button that puts the whole document on the clipboard as
+  written, ready to paste into a prompt or an issue.
 
 ## 0.42.0 — 2026-12-13
 Maintenance shows what is going stale while nobody looks: CI, advisories, dependencies, releases,

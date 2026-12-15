@@ -308,14 +308,14 @@ main>section+section{border-top:1px solid var(--rule)}
         <p class="kicker"><span>the reader</span></p>
         <h2>A plan reads like a document</h2>
         <p>When an agent writes a plan, or you open a project's README, Episko shows it rendered in a window of its own, with tables, task lists and pictures. The headings sit in a rail beside the text and follow your scroll. A link to another markdown file opens in place, and the back arrow takes you back.</p>
-        <p>It opens from the same places a picture does: a path you ⌘-click in a pane (Ctrl-click on Windows), a row of the Context card, a file picked in ⌘P. Source shows the file as written. Settings › Reader sets the width and the text size.</p>
+        <p>It opens from the same places a picture does: a path you ⌘-click in a pane (Ctrl-click on Windows), a row of the Context card, a file picked in ⌘P. Source shows the file as written, and Copy markdown puts the whole file on the clipboard, ready to paste into a prompt or an issue. Settings › Reader sets the width and the text size.</p>
       </div>
       <figure class="pane">
         <div class="app rd" id="rd">
           <div class="hd">
             <button type="button" class="tb" id="rdBack" title="Back to the document you came from" disabled><svg class="ico" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button>
             <b id="rdTitle">PLAN.md</b><span class="sub" id="rdSub">~/code/acme-web/PLAN.md</span>
-            <span class="tools"><button type="button" class="tb" id="rdSrc" title="Show the file as written">Source</button></span>
+            <span class="tools"><button type="button" class="tb" id="rdSrc" title="Show the file as written">Source</button><button type="button" class="tb" id="rdCopy" title="Copy the whole document as markdown">Copy markdown</button></span>
           </div>
           <div class="rd-body">
             <nav class="rail" id="rdRail" aria-label="Headings"></nav>
@@ -399,7 +399,7 @@ after five tries with the draft still in the queue.</pre>
             </div>
           </div>
         </div>
-        <figcaption>Click a heading in the rail, the link to the sync notes, or Source. The picture opens in the viewer at the top of this page.</figcaption>
+        <figcaption>Click a heading in the rail, the link to the sync notes, Source or Copy markdown. The picture opens in the viewer at the top of this page.</figcaption>
       </figure>
     </div>
   </section>
@@ -705,7 +705,16 @@ Press &lt;kbd&gt;⌘&lt;/kbd&gt;&lt;kbd&gt;K&lt;/kbd&gt;.</pre>
     else if(o){var k=P.map(function(p){return p.n}).indexOf(o.dataset.open);show(k);$('demo').scrollIntoView({behavior:calm?'auto':'smooth'});vw.focus({preventScroll:true})}
     else if(e.target.closest('#rdBack')&&stack.length>1){stack.pop();paintDoc()}
     else if(e.target.closest('#rdSrc')){src=!src;paintDoc()}
+    else if(e.target.closest('#rdCopy')) copyMd();
   });
+  // Copy markdown: the file as written, the same text Source shows.
+  var copyT=0;
+  function copyMd(){
+    var b=$('rdCopy'), t=document.querySelector('.rd-src[data-src="'+stack[stack.length-1]+'"]').textContent;
+    function say(m){b.textContent=m;clearTimeout(copyT);copyT=setTimeout(function(){b.textContent='Copy markdown'},1600)}
+    if(!navigator.clipboard) return say('Couldn\u2019t copy');
+    navigator.clipboard.writeText(t).then(function(){say('Copied')},function(){say('Couldn\u2019t copy')});
+  }
   paintDoc();
 })();
 </script>

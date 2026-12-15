@@ -113,7 +113,8 @@ function paintHead() {
   ($("mdBack") as HTMLButtonElement).disabled = stack.length < 2;
   const tool = (id: string, label: string, tip: string, on = false) =>
     `<button class="mdr-tool${on ? " on" : ""}" type="button" data-mdtool="${id}" title="${escAttr(tip)}">${label}</button>`;
-  $("mdTools").innerHTML = (doc ? tool("source", "Source", "Show the file as written", source) : "")
+  $("mdTools").innerHTML = (doc ? tool("source", "Source", "Show the file as written", source)
+      + tool("copymd", "Copy markdown", "Copy the whole document as markdown") : "")
     + tool("reload", icon("rotateCw", "solo"), "Read the file again")
     + tool("copy", icon("copy", "solo"), "Copy the path")
     + tool("reveal", icon("folderOpen", "solo"), "Show it in its folder")
@@ -207,6 +208,10 @@ async function tool(id: string) {
   if (!path) return;
   if (id === "source") { source = !source; renderMdReader(); }
   else if (id === "reload") await load();
+  else if (id === "copymd" && doc) {
+    const msg = doc.truncated ? "Copied the first 4 MiB" : "Markdown copied";
+    writeText(doc.text).then(() => toast(msg)).catch(() => toast("copy failed"));
+  }
   else if (id === "copy") writeText(path).then(() => toast("Path copied")).catch(() => toast("copy failed"));
   else if (id === "reveal") invoke("reveal_file", { path }).catch((e) => toast(String(e)));
   else if (id === "open") invoke("open_file", { path }).catch((e) => toast(String(e)));
