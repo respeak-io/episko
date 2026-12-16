@@ -403,14 +403,16 @@ macOS and Linux halves are three separate implementations of the same question.
 The CPU figure is CPU time over wall time from `sysinfo` (`cpu_mark`), and the tree under each
 pane is the ancestry walk: the unit tests prove the formula and that a busy loop reads as busy,
 not that the right process lands under the right pane. Run this on **both** OSes, and compare
-with the OS's own tool: Activity Monitor and `top` count percent of one core, Task Manager
-percent of the machine, which is what Episko prints.
+with the OS's own tool: Activity Monitor and `top` count percent of one core, as Episko does by
+default; Task Manager counts percent of the machine, as *Count CPU per core* off does.
 
 - [ ] **A spinning process shows, under its project.** In a `❯ Terminal` pane run `yes > /dev/null`
       (macOS) or `node -e "for(;;){}"` (Windows). Within ~8s the home screen's *Processes* lists it
-      under that project, red; the sidebar chip and the inspector's *Processes* card show it too.
-- [ ] **The figure agrees with the OS.** One pegged core is ~100% in Activity Monitor and
-      100 / logical cores in Episko and Task Manager (~6% on 16).
+      under that project, red; the inspector's *Processes* card shows it too, and the sidebar
+      chip only once Settings › Sidebar › *CPU per session* is on.
+- [ ] **The figure agrees with the OS.** One pegged core is ~100% in Episko and Activity Monitor.
+      With *Count CPU per core* off it is 100 / logical cores, as in Task Manager (~6% on 16),
+      and still red; the switch takes effect within a second, not at the next 4s poll.
 - [ ] **A tree a pane left behind stays visible.** Run the loop under `nohup … &` (macOS) or
       `Start-Process node '-e','for(;;){}'` (Windows) and close the pane: the project's row stays,
       the tree tagged *left behind*, and ✕ kills it after asking.

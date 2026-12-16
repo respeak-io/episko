@@ -97,12 +97,15 @@ The same poll lists what every live pane is running now, as a table per pane wit
 The poll also puts each pane's tree on its session (`Sess.procs`, with the machine's core count),
 so the session's own row and inspector say what it runs without opening the popover.
 
-- **The sidebar chip** (`sload`) appears only while the pane runs work (`paneLoad`: the same
-  `splitLaunch` as above, so an agent's MCP servers never light it) and reads `2 · 14%`:
-  processes doing work, and their CPU as a share of the whole machine, as Task Manager shows it.
-  Each process's figure is a percent of one core (Activity Monitor's column), so the chip sums
-  them and divides by the logical CPUs, sysinfo's count read once (`logical_cpus`), since
-  `available_parallelism` follows affinity and cgroups. Its tooltip names the branches oldest
+- **The sidebar chip** (`sload`) is off unless Settings › Sidebar › *CPU per session* turns it on
+  (`cc-side-load`), since a figure moving on every row is noise to most. On, it appears only while
+  the pane runs work (`paneLoad`: the same `splitLaunch` as above, so an agent's MCP servers never
+  light it) and reads `2 · 14%`: processes doing work, and their CPU.
+- **Every CPU figure is percent of one core by default** (Activity Monitor's and `top`'s column,
+  `cc-cpu-core`), so one busy core reads 100% and agrees with the red it turns. Off, the figures
+  divide by the logical CPUs as Task Manager does, sysinfo's count read once (`logical_cpus`, since
+  `available_parallelism` follows affinity and cgroups). The poll applies the choice as it lands:
+  `cores` on `s.procs` and in `procSnapshot` is the divisor, 1 per core. Its tooltip names the branches oldest
   first, each after its topmost worker (`branchLabels`). It sits in guarded markup, so an order
   by memory would rewrite the row on every poll.
 - **The Processes card** in the inspector (agent, shell and task panes) lists the session's own
@@ -143,7 +146,7 @@ is on that session.
   else on screen still points at.
 - **Order is by name, never by a figure**, for the same guard as the sidebar chip. A hog is found by
   colour instead: the tick marks a slot warm from 30% of one core and hot from 80% (`loadHeat`),
-  summed per row, so one pegged core reads hot on any machine size.
+  summed per row, so one pegged core reads hot whichever way the figure counts.
 - **It is drawn only while the poll reads CPU** (Settings › *Watch what sessions run*, below).
 - **Figures are `data-lcpu` slots** keyed `all`, `p:<project>`, `s:<pane>`, `l:<tree>` or a pid.
   `tickFleetLoad` fills them after each paint and on main.ts's one-second tick from `procSnapshot()`.

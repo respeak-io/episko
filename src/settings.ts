@@ -19,7 +19,7 @@ import {
   keyPrefs, missingAgents,
   mdPrefs, outlinePrefs, peekPrefs, permissionModeFor, revivePrefs, sessions, termScrollback, titlePrefs, vitalsPrefs,
   setTermFontSize, TERM_FONT_DEFAULT,
-  SORT_META, SORT_MODES, sortMode, soundPrefs, termEngine, termFontSize, termSplit, driftAuto, prLinksInApp, copyChord, closeAskIdle, paneLow, quitKills, paneKill, procWatch, closePreview, wtGroup, shelvedInTree,
+  SORT_META, SORT_MODES, sortMode, soundPrefs, termEngine, termFontSize, termSplit, driftAuto, prLinksInApp, copyChord, closeAskIdle, paneLow, quitKills, paneKill, procWatch, sideLoad, cpuPerCore, closePreview, wtGroup, shelvedInTree,
   type SortMode, type WtGroup,
   FAVORITES, projOrder, shareModeOf, agentByProject, projPrefs, agentTools, spawnPrefs,
   claudeAccts, acctChecks, foundTokens, maintTokens, maintTokenChecks,
@@ -107,6 +107,8 @@ export interface SettingsHost {
   setQuitKills: (on: boolean) => void;
   setPaneKill: (m: PaneKill) => void;
   setProcWatch: (m: ProcWatch) => void;
+  setSideLoad: (on: boolean) => void;
+  setCpuPerCore: (on: boolean) => void;
   setClosePreview: (on: boolean) => void;
   bumpFont: (d: number) => void;
   applyFontSize: () => void;
@@ -207,7 +209,7 @@ function permissionControl(): SetControl {
 
 let host: SettingsHost = {
   startTour: () => {},
-  setSort: () => {}, setEngine: () => {}, setTermSplit: () => {}, setDriftAuto: () => {}, setPrLinks: () => {}, setShelvedTree: () => {}, setCopyChord: () => {}, setCloseAskIdle: () => {}, setPaneLow: () => {}, setQuitKills: () => {}, setPaneKill: () => {}, setProcWatch: () => {}, setClosePreview: () => {},
+  setSort: () => {}, setEngine: () => {}, setTermSplit: () => {}, setDriftAuto: () => {}, setPrLinks: () => {}, setShelvedTree: () => {}, setCopyChord: () => {}, setCloseAskIdle: () => {}, setPaneLow: () => {}, setQuitKills: () => {}, setPaneKill: () => {}, setProcWatch: () => {}, setSideLoad: () => {}, setCpuPerCore: () => {}, setClosePreview: () => {},
   bumpFont: () => {}, applyFontSize: () => {},
   setWtGroup: () => {}, setPermMode: () => {}, setDefaultAgent: () => {}, setPeekPrefs: () => {}, setSoundPrefs: () => {},
   setTitlePrefs: () => {},
@@ -429,6 +431,11 @@ const SET_TABS: SetTab[] = [
         more: "Only when Worktree grouping is set to Subheader. A shelved session whose checkout is gone stays below the project.",
         aliases: ["shelved", "dormant", "branch", "worktree", "nested", "tree"], since: "0.38.0", dim: () => wtGroup !== "subheader",
         on: () => shelvedInTree, isDefault: () => !shelvedInTree, reset: () => host.setShelvedTree(false) },
+      { kind: "toggle", set: "sideload", key: "cc-side-load", label: "CPU per session",
+        hint: "A session that runs a build, a test or a server shows how much CPU it takes beside its name.",
+        more: "The chip appears only while the session runs something beyond itself, and the inspector lists each process either way. Needs Watch what sessions run, in Launching, set to Everything.",
+        aliases: ["cpu", "load", "chip", "processes", "busy", "usage"], since: "0.43.0", dim: () => procWatch !== "full",
+        on: () => sideLoad, isDefault: () => !sideLoad, reset: () => host.setSideLoad(false) },
       { kind: "peek", id: "peek", key: "cc-peek", label: "Reveal idle checkouts on hover", hint: "Idle checkouts stay hidden until you rest on the project.",
         more: "Off lists them all the time. The preview runs the real timings, so what you set is what you will feel.",
         aliases: ["hover", "idle", "peek", "slide", "collapse", "delay"],
@@ -590,6 +597,11 @@ const SET_TABS: SetTab[] = [
           { value: "nofigures", label: "Without CPU", sub: "Servers and what a closed session left behind, with no CPU reading" },
           { value: "off", label: "Off", sub: "No process is read; only announced servers are listed" },
         ] },
+      { kind: "toggle", set: "cpucore", key: "cc-cpu-core", label: "Count CPU per core",
+        hint: "A process keeping one core busy reads 100%, as Activity Monitor and top count it.",
+        more: "Off, it reads its share of the whole machine instead, as Windows Task Manager counts: one busy core on a 16-core machine is about 6%. Either way a busy core turns red, so the colour says the same thing. Applies to the sidebar, the inspector and the home screen.",
+        aliases: ["cpu", "core", "percent", "task manager", "top", "activity monitor", "machine", "share"], since: "0.43.0", dim: () => procWatch !== "full",
+        on: () => cpuPerCore, isDefault: () => cpuPerCore, reset: () => host.setCpuPerCore(true) },
       { kind: "seg", set: "panekill", key: "cc-pane-kill", label: "When a session closes",
         hint: "How much of what a session started ends when you close or shelve it.",
         more: "Its own work ends either way: the servers, watchers and builds it ran, including one whose parent already exited, which is how a watcher outlives its script. Spare windows leaves anything with a window of its own, such as an editor started from its shell or a browser a login opened, the build daemons other sessions share (Gradle, turbo, nx, sccache), and everything those started. Everything ends the whole tree, editor and browser included. On Windows, while sessions run below your other apps, an app kept this way stays at that lower priority until you restart it.",
@@ -2090,6 +2102,8 @@ function applySetting(set: string, val: string) {
   else if (set === "quitkills") host.setQuitKills(val === "1");
   else if (set === "panekill") host.setPaneKill(paneKillMode(val));
   else if (set === "procwatch") host.setProcWatch(procWatchMode(val));
+  else if (set === "sideload") host.setSideLoad(val === "1");
+  else if (set === "cpucore") host.setCpuPerCore(val === "1");
   else if (set === "closepreview") host.setClosePreview(val === "1");
   else if (set === "sort") host.setSort(val as SortMode);
   else if (set === "channel") host.setUpdateChannel(val as Channel);

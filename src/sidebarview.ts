@@ -10,7 +10,7 @@ import {
 } from "./types";
 import {
   accentFor, activeId, collapsedRuns, extMirrorId, folderDirty, handoffs, pastMirrorId, removingWt,
-  peekPrefs, reviewMirror, sessions, shelvedInTree, stageGroup, wtGroup,
+  peekPrefs, reviewMirror, sessions, shelvedInTree, sideLoad, stageGroup, wtGroup,
 } from "./state";
 import {
   checkoutOf, clusterByWorktree, clusterIsLive, dormantBusy, foldRunGroups, placeDormants, placeReviews, reviewCheckout,
@@ -126,7 +126,7 @@ function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
     ? `<span class="sdrift" title="${esc(`Writing to ${s.drift.dir}`)}">${icon("route")}${esc(s.drift.branch)}</span>`
     : s.home ? `<span class="sdrift tracked" title="${esc(`Started in ${s.home.workdir}`)}">from ${esc(s.home.branch || basename(s.home.workdir))}</span>` : "";
   const fanHtml = fan ? `<span class="sfan" title="${esc(`${fan.done} of ${fan.total} background agents done`)}">${fan.done}/${fan.total}</span>` : "";
-  const load = sessLoad(s);
+  const load = sideLoad ? sessLoad(s) : null; // Settings › Sidebar › CPU per session
   // Empty on purpose: the figures move every poll and are patched in (./sidebar `applyLoads`),
   // or the row's markup would change every 4s and defeat #projects' innerHTML guard.
   const loadHtml = load

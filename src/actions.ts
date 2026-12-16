@@ -51,7 +51,7 @@ import {
   closeAskIdle, setCloseAskIdle as setCloseAskIdleState,
   paneLow, setPaneLow as setPaneLowState, quitKills, setQuitKills as setQuitKillsState,
   paneKill, setPaneKill as setPaneKillState, setClosePreview as setClosePreviewState,
-  setProcWatch as setProcWatchState,
+  setProcWatch as setProcWatchState, setSideLoad as setSideLoadState, setCpuPerCore as setCpuPerCoreState,
   outlinePrefs, setOutlinePrefs as setOutlinePrefsState,
   mdPrefs, setMdPrefs as setMdPrefsState,
   termScrollback, setTermScrollback as setTermScrollbackState,
@@ -429,6 +429,20 @@ export function setProcWatch(m: ProcWatch) {
   setProcWatchState(m);
   localStorage.setItem("cc-proc-watch", m);
   renderAll();
+  renderSettings();
+}
+
+export function setSideLoad(on: boolean) {
+  setSideLoadState(on);
+  localStorage.setItem("cc-side-load", on ? "1" : "0");
+  renderAll();
+  renderSettings();
+}
+
+/** Like `setProcWatch`, the caller polls at once: the divisor is applied as the poll lands. */
+export function setCpuPerCore(on: boolean) {
+  setCpuPerCoreState(on);
+  localStorage.setItem("cc-cpu-core", on ? "1" : "0");
   renderSettings();
 }
 

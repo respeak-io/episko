@@ -21,6 +21,10 @@ Markers: `+` new · `~` changed · `!` fixed
   stops reading the CPU and drops the figures from the sidebar, the inspector and the home
   screen; *Off* stops reading processes at all, which also turns off finding servers nobody
   announced and warning about what a closed session left running.
+~ The CPU chip beside a session in the sidebar is now off unless Settings › Sidebar › *CPU per
+  session* turns it on.
+~ CPU figures count per core, as Activity Monitor and `top` do, so one busy core reads 100%.
+  Settings › Launching › *Count CPU per core* switches back to a share of the machine.
 
 ## 0.42.0 — 2026-12-13
 Maintenance shows what is going stale while nobody looks: CI, advisories, dependencies, releases,

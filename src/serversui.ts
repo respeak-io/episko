@@ -8,7 +8,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ask } from "./confirm";
 import { $, actToast, FILE_MANAGER, toast } from "./dom";
 import { basename, esc, escAttr, fmtMb } from "./format";
-import { FAVORITES, sessions, activeId, worktreesByRepo, procWatch } from "./state";
+import { FAVORITES, sessions, activeId, worktreesByRepo, procWatch, cpuPerCore } from "./state";
 import {
   applyBgLog, applyBgMiss, bgKind, bgLogPath, bgOutcome, bgPeekEmpty, bgRetire, cmdLabel,
   branchLabels, failedServers, forgetServer, hasWork, isPlumbing, leftKey, leftLead, leftMem, leftShown, liveServers,
@@ -639,12 +639,14 @@ async function refreshProcs(): Promise<boolean> {
   const psig = (l: PaneProcs[]) => l.map((t) => `${t.sessionId}:${t.root ? pkey(t.root) : ""}:${t.procs.map(pkey).join(",")}`).join("|");
   if (psig(got.panes) !== psig(paneTrees)) changed = true;
   paneTrees = got.panes;
-  polledCores = got.cores || 1;
+  // What every figure divides by: 1 reads percent of one core (Settings › CPU per core).
+  const per = cpuPerCore ? 1 : got.cores || 1;
+  polledCores = per;
   // The sidebar and inspector read it off the session; their figures are patched, not painted.
   const byPane = new Map(got.panes.map((t) => [t.sessionId, t]));
   for (const s2 of sessions.values()) {
     const t = byPane.get(s2.id);
-    if (t && !ptyGone(s2) && procWatch === "full") s2.procs = { pane: t, cores: got.cores || 1 };
+    if (t && !ptyGone(s2) && procWatch === "full") s2.procs = { pane: t, cores: per };
     else delete s2.procs;
   }
   for (const g of newlyLeft(leftTrees, leftTold)) announceLeft(g);

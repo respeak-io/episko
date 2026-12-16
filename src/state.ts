@@ -341,6 +341,12 @@ export function setPaneKill(m: PaneKill) { paneKill = m; }
 // What the process poll watches; ./serversui reads it before every poll.
 export let procWatch: ProcWatch = procWatchMode(localStorage.getItem("cc-proc-watch"));
 export function setProcWatch(m: ProcWatch) { procWatch = m; }
+// The sidebar's per-session CPU chip; off unless asked for, since it moves on every row.
+export let sideLoad: boolean = localStorage.getItem("cc-side-load") === "1";
+export function setSideLoad(on: boolean) { sideLoad = on; }
+// CPU as percent of one core (top, Activity Monitor) or of the machine (Task Manager).
+export let cpuPerCore: boolean = localStorage.getItem("cc-cpu-core") !== "0";
+export function setCpuPerCore(on: boolean) { cpuPerCore = on; }
 // Before a close that ends more than the pane itself, list what goes and what is kept.
 export let closePreview: boolean = localStorage.getItem("cc-close-preview") !== "0";
 export function setClosePreview(on: boolean) { closePreview = on; }
