@@ -34,6 +34,8 @@ export const SYNC_KEYS: Readonly<Record<string, SyncClass>> = {
   "cc-pane-priority": "local", "cc-quit-kills": "local",
   // What a close ends decides what runs on, so it stays with the machine.
   "cc-pane-kill": "local",
+  // Whether to watch processes at all is a question of this machine's load.
+  "cc-proc-watch": "local",
   "cc-tour": "local", "cc-seen-versions": "local", "cc-seen-version": "local", "cc-claims": "local",
   "cc-legacy-import-done": "local", "cc-icons-v": "local", "cc-usage-tokens-at": "local",
   "cc-forecast-log": "local", "cc-rl-accounts": "local",

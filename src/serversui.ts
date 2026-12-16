@@ -8,7 +8,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ask } from "./confirm";
 import { $, actToast, FILE_MANAGER, toast } from "./dom";
 import { basename, esc, escAttr, fmtMb } from "./format";
-import { FAVORITES, sessions, activeId, worktreesByRepo } from "./state";
+import { FAVORITES, sessions, activeId, worktreesByRepo, procWatch } from "./state";
 import {
   applyBgLog, applyBgMiss, bgKind, bgLogPath, bgOutcome, bgPeekEmpty, bgRetire, cmdLabel,
   branchLabels, failedServers, forgetServer, hasWork, isPlumbing, leftKey, leftLead, leftMem, leftShown, liveServers,
@@ -58,6 +58,15 @@ const leftTold = new Set<string>(); // trees a toast has already announced
 // with itself (MCP servers) is folded unless `showQuiet`; wrappers are hidden unless `showAll`.
 let paneTrees: PaneProcs[] = [];
 let showQuiet = false, showAll = false;
+let polledCores = 1;
+
+/** The last poll as the popover shows it, for the home stage's Processes section. */
+export const procSnapshot = () => ({ panes: paneTrees, left: leftTrees, cores: polledCores });
+
+/** Whose a left-behind tree was: its pane's project, else the checkout it runs in. */
+export const leftProject = (g: LeftBehind): string =>
+  (g.sessionId && (sessions.get(g.sessionId)?.project ?? paneProject.get(g.sessionId)))
+  || (g.root ? basename(g.root) : "unknown project");
 
 const sidOf = (r: Row) => r.kind === "port" || r.kind === "pane" ? r.sid : r.kind === "left" ? r.sid ?? "" : r.s.id;
 const projectOf = (r: Row) => r.kind === "port" || r.kind === "left" || r.kind === "pane" ? r.project : r.s.project;
@@ -115,9 +124,7 @@ function allRows(): Row[] {
     for (const p of list) out.push({ kind: "port", sid, project, ...p });
   }
   for (const g of leftTrees) {
-    const project = (g.sessionId && (sessions.get(g.sessionId)?.project ?? paneProject.get(g.sessionId)))
-      || (g.root ? basename(g.root) : "unknown project");
-    out.push({ kind: "left", sid: g.sessionId, project, at: leftSeen.get(leftKey(g)) ?? Date.now(), g });
+    out.push({ kind: "left", sid: g.sessionId, project: leftProject(g), at: leftSeen.get(leftKey(g)) ?? Date.now(), g });
   }
   out.push(...paneRows());
   out.push(...taskRows());
@@ -615,9 +622,10 @@ function applyPorts(seen: SessionPort[]): boolean {
 // One snapshot, off the main thread, answers all three: ports, what panes run, what they left.
 // The folders are every checkout we know, so a stray from before this run is found by where it runs.
 async function refreshProcs(): Promise<boolean> {
+  if (procWatch === "off") return dropProcs();
   let got: ProcPoll;
   try {
-    got = await invoke<ProcPoll>("process_poll", { roots: checkouts().map((c) => c.path) });
+    got = await invoke<ProcPoll>("process_poll", { roots: checkouts().map((c) => c.path), figures: procWatch === "full" });
   } catch {
     return false; // keep the last answer rather than blanking the list on one bad poll
   }
@@ -631,16 +639,27 @@ async function refreshProcs(): Promise<boolean> {
   const psig = (l: PaneProcs[]) => l.map((t) => `${t.sessionId}:${t.root ? pkey(t.root) : ""}:${t.procs.map(pkey).join(",")}`).join("|");
   if (psig(got.panes) !== psig(paneTrees)) changed = true;
   paneTrees = got.panes;
+  polledCores = got.cores || 1;
   // The sidebar and inspector read it off the session; their figures are patched, not painted.
   const byPane = new Map(got.panes.map((t) => [t.sessionId, t]));
   for (const s2 of sessions.values()) {
     const t = byPane.get(s2.id);
-    if (t && !ptyGone(s2)) s2.procs = { pane: t, cores: got.cores || 1 };
+    if (t && !ptyGone(s2) && procWatch === "full") s2.procs = { pane: t, cores: got.cores || 1 };
     else delete s2.procs;
   }
   for (const g of newlyLeft(leftTrees, leftTold)) announceLeft(g);
   // Memory moves every poll; an open popover repaints, behind its own innerHTML guard.
   return changed || $("svrPop").classList.contains("show");
+}
+
+// Watching off: nothing the poll alone found may stand, since nothing will ever update it.
+function dropProcs(): boolean {
+  let changed = applyPorts([]);
+  if (leftTrees.length || paneTrees.length) changed = true;
+  leftTrees = [];
+  paneTrees = [];
+  for (const s of sessions.values()) delete s.procs;
+  return changed;
 }
 
 // Re-read every live log: the only thing that fills in a URL, a peek or an ended state, and

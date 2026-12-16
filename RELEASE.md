@@ -398,6 +398,27 @@ macOS and Linux halves are three separate implementations of the same question.
       (the roster is checked first). With panes open and no servers, the pill stays
       hidden and the paint counter stays flat.
 
+### Processes and CPU
+
+The CPU figure is CPU time over wall time from `sysinfo` (`cpu_mark`), and the tree under each
+pane is the ancestry walk: the unit tests prove the formula and that a busy loop reads as busy,
+not that the right process lands under the right pane. Run this on **both** OSes, and compare
+with the OS's own tool: Activity Monitor and `top` count percent of one core, Task Manager
+percent of the machine, which is what Episko prints.
+
+- [ ] **A spinning process shows, under its project.** In a `❯ Terminal` pane run `yes > /dev/null`
+      (macOS) or `node -e "for(;;){}"` (Windows). Within ~8s the home screen's *Processes* lists it
+      under that project, red; the sidebar chip and the inspector's *Processes* card show it too.
+- [ ] **The figure agrees with the OS.** One pegged core is ~100% in Activity Monitor and
+      100 / logical cores in Episko and Task Manager (~6% on 16).
+- [ ] **A tree a pane left behind stays visible.** Run the loop under `nohup … &` (macOS) or
+      `Start-Process node '-e','for(;;){}'` (Windows) and close the pane: the project's row stays,
+      the tree tagged *left behind*, and ✕ kills it after asking.
+- [ ] **Watch what sessions run** (Settings › Launching). *Without CPU*: the chip, the inspector
+      card and the home section go at once, and a server started by hand still gets its `◎` row.
+      *Off*: the `◎` row goes too and nothing announces a left-behind tree. Back to *Everything*:
+      the first poll reads 0% and the next one the real figure, never a burst.
+
 
 ### Dev stacks
 

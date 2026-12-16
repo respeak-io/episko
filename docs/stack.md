@@ -129,6 +129,25 @@ so the session's own row and inspector say what it runs without opening the popo
   the next poll is up to four seconds away and every one of them carries a ✕. `isExited` cannot
   do this: SessionEnd marks a Claude pane `ended` on `/clear` and `/compact` while its REPL runs on.
 
+## On the home stage: Processes, by project
+
+The fleet screen's right column opens with the same poll, for every project at once (`./fleetload`
+the rules, `fleetview`'s `loadSec` the markup). It exists because a busy pane in a project you are not
+looking at shows on no surface you can see: the sidebar chip is on that project's row, the inspector
+is on that session.
+
+- **A project is one row until opened**, and its figure counts everything its panes hold: the agent,
+  its MCP servers and its work, since a spinning MCP server is as much the machine's problem as a test
+  run. Opened, it lists each pane (click opens it) and the pane's work as `procRows` with ✕
+  (`killProc`, confirm included). A left-behind tree is never folded away; it is the one row nothing
+  else on screen still points at.
+- **Order is by name, never by a figure**, for the same guard as the sidebar chip. A hog is found by
+  colour instead: the tick marks a slot warm from 30% of one core and hot from 80% (`loadHeat`),
+  summed per row, so one pegged core reads hot on any machine size.
+- **It is drawn only while the poll reads CPU** (Settings › *Watch what sessions run*, below).
+- **Figures are `data-lcpu` slots** keyed `all`, `p:<project>`, `s:<pane>`, `l:<tree>` or a pid.
+  `tickFleetLoad` fills them after each paint and on main.ts's one-second tick from `procSnapshot()`.
+
 ## Toasts
 
 - **Closing or shelving a pane** says what went with it, from the last poll's view of its tree (`paneClosing`, before `kill_session`). Only work started since the pane opened is named; the agent's MCP servers are expected to go.
@@ -137,6 +156,20 @@ so the session's own row and inspector say what it runs without opening the popo
 ## One poll, off the main thread
 
 `process_poll` takes one process snapshot for the ports, the pane trees and the left-behind trees. On Windows the snapshot costs ~45ms, the socket table ~30ms and the command/memory read ~30ms, measured. It is `#[tauri::command(async)]`: a plain `#[tauri::command]` runs on the main thread, which on Windows is the one that drags and paints the window, and `session_ports` used to run there every 4s.
+
+## Turning it down (`cc-proc-watch`)
+
+Settings › Launching › *Watch what sessions run* has three steps, one row because the lower two only
+make sense against the first (`procWatchMode`, ./servers):
+
+- **Everything** (the default) reads all of the above.
+- **Without CPU** passes `figures: false`: `poll_kind` drops `with_cpu`, the CPU book is cleared so a
+  switch back reads 0 before a real figure rather than a burst, and `s.procs` is never set, so the
+  sidebar chip, the inspector card and the home section go. Ports, left-behind trees and the close
+  toasts keep working; memory is still read, since those name what a tree holds.
+- **Off** never calls `process_poll` (`dropProcs` clears what the last one found). What is lost is
+  real: a server nobody announced, every left-behind warning, and `kill_plan`'s `seen_procs`, so a
+  close can miss a process whose parent had already exited. The Settings row's *why* says so.
 
 ## Not yet
 

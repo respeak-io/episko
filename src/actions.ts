@@ -10,6 +10,7 @@ import { $, actToast, dashOnMaint, foldDashNext, holdNav, IS_MAC, toast } from "
 import { ask, askOpt } from "./confirm";
 import { closePlan, closePreviewOff, oneAtATime, planLines, PREVIEW_OPT_OUT, PREVIEW_OPT_OUT_MERGED } from "./closepreview";
 import type { PaneKill } from "./closeplan";
+import type { ProcWatch } from "./servers";
 import { basename, nfcPath } from "./format";
 import { glyphIcon } from "./svgicons";
 import { probeIcon } from "./icons";
@@ -50,6 +51,7 @@ import {
   closeAskIdle, setCloseAskIdle as setCloseAskIdleState,
   paneLow, setPaneLow as setPaneLowState, quitKills, setQuitKills as setQuitKillsState,
   paneKill, setPaneKill as setPaneKillState, setClosePreview as setClosePreviewState,
+  setProcWatch as setProcWatchState,
   outlinePrefs, setOutlinePrefs as setOutlinePrefsState,
   mdPrefs, setMdPrefs as setMdPrefsState,
   termScrollback, setTermScrollback as setTermScrollbackState,
@@ -420,6 +422,14 @@ export function setPaneKill(m: PaneKill) {
 /** The backend boots safe; boot and every change tell it what the setting says. */
 export function syncPaneKill() {
   invoke("set_pane_kill", { mode: paneKill }).catch((e) => dlog("warn", `pane kill: ${e}`));
+}
+
+/** The caller polls at once (./main's host): the next 4s tick would leave old figures standing. */
+export function setProcWatch(m: ProcWatch) {
+  setProcWatchState(m);
+  localStorage.setItem("cc-proc-watch", m);
+  renderAll();
+  renderSettings();
 }
 
 export function setClosePreview(on: boolean) {

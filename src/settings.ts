@@ -19,7 +19,7 @@ import {
   keyPrefs, missingAgents,
   mdPrefs, outlinePrefs, peekPrefs, permissionModeFor, revivePrefs, sessions, termScrollback, titlePrefs, vitalsPrefs,
   setTermFontSize, TERM_FONT_DEFAULT,
-  SORT_META, SORT_MODES, sortMode, soundPrefs, termEngine, termFontSize, termSplit, driftAuto, prLinksInApp, copyChord, closeAskIdle, paneLow, quitKills, paneKill, closePreview, wtGroup, shelvedInTree,
+  SORT_META, SORT_MODES, sortMode, soundPrefs, termEngine, termFontSize, termSplit, driftAuto, prLinksInApp, copyChord, closeAskIdle, paneLow, quitKills, paneKill, procWatch, closePreview, wtGroup, shelvedInTree,
   type SortMode, type WtGroup,
   FAVORITES, projOrder, shareModeOf, agentByProject, projPrefs, agentTools, spawnPrefs,
   claudeAccts, acctChecks, foundTokens, maintTokens, maintTokenChecks,
@@ -89,6 +89,7 @@ import { CHANNEL, updateChannel } from "./channelhook";
 import { isGroupToken } from "./projgroups";
 import type { Channel } from "./channel";
 import { paneKillMode, type PaneKill } from "./closeplan";
+import { procWatchMode, type ProcWatch } from "./servers";
 
 // What this dialog changes but does not own; main.ts fills it at startup, no-ops until then.
 export interface SettingsHost {
@@ -105,6 +106,7 @@ export interface SettingsHost {
   setPaneLow: (on: boolean) => void;
   setQuitKills: (on: boolean) => void;
   setPaneKill: (m: PaneKill) => void;
+  setProcWatch: (m: ProcWatch) => void;
   setClosePreview: (on: boolean) => void;
   bumpFont: (d: number) => void;
   applyFontSize: () => void;
@@ -205,7 +207,7 @@ function permissionControl(): SetControl {
 
 let host: SettingsHost = {
   startTour: () => {},
-  setSort: () => {}, setEngine: () => {}, setTermSplit: () => {}, setDriftAuto: () => {}, setPrLinks: () => {}, setShelvedTree: () => {}, setCopyChord: () => {}, setCloseAskIdle: () => {}, setPaneLow: () => {}, setQuitKills: () => {}, setPaneKill: () => {}, setClosePreview: () => {},
+  setSort: () => {}, setEngine: () => {}, setTermSplit: () => {}, setDriftAuto: () => {}, setPrLinks: () => {}, setShelvedTree: () => {}, setCopyChord: () => {}, setCloseAskIdle: () => {}, setPaneLow: () => {}, setQuitKills: () => {}, setPaneKill: () => {}, setProcWatch: () => {}, setClosePreview: () => {},
   bumpFont: () => {}, applyFontSize: () => {},
   setWtGroup: () => {}, setPermMode: () => {}, setDefaultAgent: () => {}, setPeekPrefs: () => {}, setSoundPrefs: () => {},
   setTitlePrefs: () => {},
@@ -578,6 +580,16 @@ const SET_TABS: SetTab[] = [
         more: "They still get every core nothing else wants, so on an idle machine nothing runs slower; only while you work alongside them do builds and tests wait their turn. On Windows a change reaches sessions already running; on macOS it applies to the next one started, since only an administrator can raise a process back. A Docker container or a system service a command talks to keeps its own priority.",
         aliases: ["cpu", "priority", "nice", "below normal", "slow", "freeze", "frozen", "unresponsive", "load", "100%", "background", "throttle", "limit", "tests"], since: "0.41.0",
         on: () => paneLow, isDefault: () => paneLow, reset: () => host.setPaneLow(true) },
+      { kind: "seg", set: "procwatch", key: "cc-proc-watch", label: "Watch what sessions run",
+        hint: "Every 4 seconds Episko looks at the processes its sessions started: what they cost the CPU, which servers they opened, and what a closed one left running.",
+        more: "Everything shows the CPU and memory in the sidebar, the inspector and the home screen's Processes. Without CPU keeps finding servers nobody announced and what a closed session left behind, and stops reading the CPU. Off reads no processes at all: the servers list then shows only what an agent or task announced, nothing warns about a process a closed session left behind, and closing a session can miss one whose parent had already exited. A Docker container is listed either way.",
+        aliases: ["cpu", "process", "processes", "monitor", "monitoring", "poll", "load", "memory", "ram", "left behind", "ports", "servers", "overhead", "performance"], since: "0.43.0",
+        active: () => procWatch, isDefault: () => procWatch === "full", reset: () => host.setProcWatch("full"),
+        segs: () => [
+          { value: "full", label: "Everything", sub: "CPU and memory in the sidebar, the inspector and on the home screen" },
+          { value: "nofigures", label: "Without CPU", sub: "Servers and what a closed session left behind, with no CPU reading" },
+          { value: "off", label: "Off", sub: "No process is read; only announced servers are listed" },
+        ] },
       { kind: "seg", set: "panekill", key: "cc-pane-kill", label: "When a session closes",
         hint: "How much of what a session started ends when you close or shelve it.",
         more: "Its own work ends either way: the servers, watchers and builds it ran, including one whose parent already exited, which is how a watcher outlives its script. Spare windows leaves anything with a window of its own, such as an editor started from its shell or a browser a login opened, the build daemons other sessions share (Gradle, turbo, nx, sccache), and everything those started. Everything ends the whole tree, editor and browser included. On Windows, while sessions run below your other apps, an app kept this way stays at that lower priority until you restart it.",
@@ -2077,6 +2089,7 @@ function applySetting(set: string, val: string) {
   else if (set === "panelow") host.setPaneLow(val === "1");
   else if (set === "quitkills") host.setQuitKills(val === "1");
   else if (set === "panekill") host.setPaneKill(paneKillMode(val));
+  else if (set === "procwatch") host.setProcWatch(procWatchMode(val));
   else if (set === "closepreview") host.setClosePreview(val === "1");
   else if (set === "sort") host.setSort(val as SortMode);
   else if (set === "channel") host.setUpdateChannel(val as Channel);
