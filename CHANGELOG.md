@@ -13,6 +13,9 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
+! The outline jumps to a short question again. Claude's fullscreen view marks a sent question with
+  `❯`, and a question under twelve characters was never found behind it, so the jump paged to the end.
+
 ## 0.42.0 — 2026-12-13
 Maintenance shows what is going stale while nobody looks: CI, advisories, dependencies, releases,
 deployments and production across every project, and it reads nothing until you switch it on.
