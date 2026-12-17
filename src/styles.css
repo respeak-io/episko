@@ -3272,6 +3272,29 @@ select.in-ctl { cursor: pointer; }
 .fl-mrow .nm { flex: 1; min-width: 0; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fl-mrow .tk { font-size: 11px; color: var(--muted); }
 .fl-mrow .usd { flex: none; width: 52px; text-align: right; font-size: 11px; }
+/* Processes: a project per row until opened; figures are patched slots, so hot and warm are
+   classes the tick toggles rather than markup a paint would rewrite. */
+.fl-load .fl-rows { gap: 2px; }
+.fl-lp, .fl-ls, .fl-lw { display: flex; align-items: center; gap: 7px; min-width: 0; height: 25px; padding: 0 8px; border-radius: 8px; }
+.fl-lp { cursor: pointer; background: var(--panel); }
+.fl-lp:hover, .fl-ls:hover { background: var(--surface); }
+.fl-lp .chev { flex: none; display: flex; --ic: 11px; color: var(--muted-2); transition: transform .12s; }
+.fl-lp.open .chev { transform: rotate(90deg); }
+.fl-lp .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.fl-lp .nm { flex: none; max-width: 45%; font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fl-lp .sm { flex: 1; min-width: 0; font-size: 10px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fl-ls { cursor: pointer; padding-left: 22px; }
+.fl-ls .sglyph { flex: none; width: 12px; }
+.fl-ls .ti, .fl-lw .ti { flex: 1; min-width: 0; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fl-lw { padding-left: calc(40px + var(--d, 0) * 10px); }
+.fl-lw .ti { font-size: 10.5px; color: var(--muted); }
+.fl-lw.left { padding-left: 22px; background: color-mix(in srgb, var(--st-working) 9%, transparent); }
+.fl-lf { flex: none; font-size: 10px; color: var(--muted-2); white-space: nowrap; }
+.fl-lf.warm { color: var(--st-working); }
+.fl-lf.hot { color: var(--st-error); font-weight: 700; }
+.fl-lx { flex: none; display: flex; padding: 2px; border: 0; background: none; color: var(--muted-2); --ic: 10px; cursor: pointer; opacity: 0; border-radius: 4px; }
+.fl-lw:hover .fl-lx, .fl-lw.left .fl-lx { opacity: 1; }
+.fl-lx:hover { color: var(--st-error); background: var(--surface-2); }
 .fl-crow { display: flex; align-items: center; gap: 9px; min-width: 0; height: 21px; }
 .fl-crow .nm { flex: none; width: 74px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fl-crow .track { flex: 1; height: 7px; border-radius: 4px; background: var(--surface); overflow: hidden; }

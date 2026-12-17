@@ -759,11 +759,11 @@ pub(crate) struct ProcPoll {
 }
 
 #[tauri::command(async)]
-pub(crate) fn process_poll(state: State<AppState>, roots: Vec<String>) -> ProcPoll {
+pub(crate) fn process_poll(state: State<AppState>, roots: Vec<String>, figures: bool) -> ProcPoll {
     let roster = pane_roots(&state);
     let table = ProcTable::snapshot();
     let ports = session_ports(&state, &roster, &table);
-    let (panes, left) = pane_procs(&state, &roster, &table, &roots);
+    let (panes, left) = pane_procs(&state, &roster, &table, &roots, figures);
     ProcPoll { ports, panes, left, cores: logical_cpus() }
 }
 
@@ -860,10 +860,12 @@ fn cpu_figures(
     out
 }
 
-/// What the poll reads of each process; `with_cpu` is what fills `accumulated_cpu_time`.
-fn poll_kind() -> sysinfo::ProcessRefreshKind {
+/// What the poll reads of each process; `with_cpu` is what fills `accumulated_cpu_time`, and
+/// with figures off (Settings › Watch what sessions run) it is never read.
+fn poll_kind(figures: bool) -> sysinfo::ProcessRefreshKind {
     use sysinfo::{ProcessRefreshKind, UpdateKind};
-    let kind = ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always).with_memory().with_cpu();
+    let kind = ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always).with_memory();
+    let kind = if figures { kind.with_cpu() } else { kind };
     #[cfg(not(target_os = "macos"))]
     let kind = kind.with_cmd(UpdateKind::Always);
     kind
@@ -877,6 +879,7 @@ fn pane_procs(
     roster: &[(String, u32)],
     table: &ProcTable,
     roots: &[String],
+    figures: bool,
 ) -> (Vec<PaneProcs>, Vec<LeftBehind>) {
     use sysinfo::{Pid, ProcessesToUpdate, System};
     let us = std::process::id();
@@ -920,8 +923,15 @@ fn pane_procs(
     // A fresh `System` holds only `wanted`, so no exited process keeps a handle open; the CPU
     // history that has to outlive it is `proc_cpu`, rebuilt each poll from what is still wanted.
     let mut sys = System::new();
-    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&wanted), true, poll_kind());
-    let cpu = cpu_figures(&sys, &mut state.proc_cpu.lock().unwrap(), std::time::Instant::now());
+    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&wanted), true, poll_kind(figures));
+    let mut book = state.proc_cpu.lock().unwrap();
+    let cpu = if figures {
+        cpu_figures(&sys, &mut book, std::time::Instant::now())
+    } else {
+        book.clear(); // a stale clock would read as a burst the poll it is switched back on
+        HashMap::new()
+    };
+    drop(book);
     let detail = |pid: u32| -> Option<ProcInfo> {
         let p = sys.process(Pid::from_u32(pid))?;
         #[cfg(target_os = "macos")]
@@ -1447,6 +1457,14 @@ mod tests {
         assert_eq!(cpu_mark(Some(busy), 10, t0 + Duration::from_secs(9)).pct, 0.0, "never negative");
     }
 
+    /// Watching without CPU reads none: the switch must reach sysinfo, not only the screen.
+    #[test]
+    fn figures_off_never_reads_the_cpu_clock() {
+        assert!(poll_kind(true).cpu());
+        assert!(!poll_kind(false).cpu());
+        assert!(poll_kind(false).memory(), "the servers list still says what a tree holds");
+    }
+
     /// A real busy loop read the way the poll reads it: a fresh `System` per poll, the book
     /// carried between. Several tries and a low bar, since a contended runner may starve it.
     #[test]
@@ -1463,7 +1481,7 @@ mod tests {
         let mut book = HashMap::new();
         let mut read = || {
             let mut sys = System::new();
-            sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[Pid::from_u32(pid)]), true, poll_kind());
+            sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[Pid::from_u32(pid)]), true, poll_kind(true));
             cpu_figures(&sys, &mut book, std::time::Instant::now()).get(&pid).copied()
         };
         let first = read();

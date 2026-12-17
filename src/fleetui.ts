@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { $, clearStageBadges, holdMaintPlace, setHeadPath, takeStage } from "./dom";
 import { dlog } from "./debug";
 import { openExternal, refreshDirtyStates, rosterReady } from "./mirror";
-import { basename, fmtDay, fmtDayLong, relTime } from "./format";
+import { basename, fmtDay, fmtDayLong, fmtMb, relTime } from "./format";
 import { projectCost } from "./dash";
 import {
   FLEET_RANGES, fleetCards, fleetSections, fleetSorted, fleetTally, needsSplit,
@@ -43,15 +43,18 @@ import { forecast5h, forecast7d, hasH5Window } from "./rl";
 import { extWorking, GCLASS, GLYPH } from "./sidebarview";
 import {
   accentFor, activeId, dirtyByFolder, dormants, externals, fleetMirror, ghAccountFor, ghLogins, projGroups, proposals, sessions,
-  setActiveId, setMirror, termEngine, whereAnswering, whereQueued, worktreesByRepo,
+  procWatch, setActiveId, setMirror, termEngine, whereAnswering, whereQueued, worktreesByRepo,
 } from "./state";
 import type { TrailCommit } from "./trail";
-import { phaseText, statusKey, type ExtSession, type Sess, type WtHead } from "./types";
+import { isAgent, phaseText, ptyGone, statusKey, type ExtSession, type Sess, type WtHead } from "./types";
 import {
   dayDetail, dayTotal, modelSeries, peerUsage, tokenDays, uDkey, uModels, usage, usageWindow, uSum, type UDay,
 } from "./usage";
 import { idsNamed, teamNow } from "./synclink";
 import { tokenScanning } from "./usageview"; // the transcript scan's own flag, ./usagedlg drives it
+import { killProc, leftProject, procSnapshot } from "./serversui";
+import { cpuText, type LeftBehind } from "./servers";
+import { loadCount, loadHeat, loadProjects, loadSlots, slotFigures, type LoadProject } from "./fleetload";
 
 // What this pane does but does not own; one host object rather than six setters, so nothing
 // here imports main.ts or ./panes (the DashHost precedent).
@@ -341,6 +344,7 @@ function fleetUsage(cards: FleetCard[], win: UDay[], days: number): FleetUsage {
 }
 
 function buildView(now: number): FleetView {
+  const load = buildLoad();
   // `allProjects`, not `projectList`: the fleet is one card per project, and the toplevel
   // grouping splits a repo per worktree while `git_log_days` dedupes it back to one root.
   const projects = allProjects();
@@ -410,7 +414,49 @@ function buildView(now: number): FleetView {
     usage: fleetUsage(cards, win, days),
     limits: { h5: hasH5Window() ? forecast5h() : null, d7: forecast7d() },
     team: teamNow(),
+    // Settings › Watch what sessions run: with no CPU read, the section has nothing to say.
+    load: procWatch === "full" ? { projects: load, count: loadCount(load), open: [...loadOpen] } : null,
   };
+}
+
+// ---------- Processes: the servers poll, by project ----------
+// Which projects are unfolded; this screen's own, not persisted. `loadAt` is what the tick reads.
+const loadOpen = new Set<string>();
+let loadAt = new Map<string, number[]>();
+function buildLoad(): LoadProject[] {
+  const { panes, left } = procSnapshot();
+  const paneOf = (sid: string) => {
+    const s = sessions.get(sid);
+    if (!s || ptyGone(s)) return null; // the poll that drops it is up to 4s away
+    return {
+      project: s.project, accent: accentFor(s.colorKey), label: s.title || s.branch || s.kind, agent: isAgent(s),
+      glyph: GLYPH[statusKey(s)] ?? "○", cls: GCLASS[statusKey(s)] ?? "g-idle",
+    };
+  };
+  const leftOf = (g: LeftBehind) => {
+    const s = g.sessionId ? sessions.get(g.sessionId) : undefined;
+    return { name: leftProject(g), accent: s ? accentFor(s.colorKey) : (g.root ? accentFor(g.root) : "var(--muted-2)") };
+  };
+  const out = loadProjects(panes, left, paneOf, leftOf);
+  loadAt = loadSlots(out);
+  return out;
+}
+
+/** The Processes section's figures, written into markup the paint guard keeps; main.ts's 1s tick. */
+export function tickFleetLoad(): void {
+  if (!fleetMirror() || onMaint()) return;
+  const box = document.querySelector<HTMLElement>("#fleetBody .fl-load");
+  if (!box) return;
+  const { panes, left, cores } = procSnapshot();
+  const by = new Map([...panes.flatMap((t) => t.root ? [t.root, ...t.procs] : t.procs), ...left.flatMap((g) => g.procs)]
+    .map((p) => [p.pid, p]));
+  for (const el of box.querySelectorAll<HTMLElement>("[data-lcpu]")) {
+    const f = slotFigures(loadAt.get(el.dataset.lcpu!) ?? [], by, cores);
+    el.textContent = f.gone ? "exited" : `${cpuText(f.cpu)} · ${fmtMb(f.mem / 1048576)}`;
+    const heat = f.gone ? "" : loadHeat(f.core);
+    el.classList.toggle("warm", heat === "warm");
+    el.classList.toggle("hot", heat === "hot");
+  }
 }
 
 // ---------- the Maintenance view: the cache only, never a read ----------
@@ -612,6 +658,7 @@ export function renderFleet(): void {
   // One `forecast7d()` for the head tile and the limits meter, so the two cannot disagree.
   paint("fleetHead", fleetHeadHtml(view));
   paint("fleetBody", fleetBodyHtml(view));
+  tickFleetLoad(); // a repaint leaves the figure slots empty until the tick
   const busy = loading || view.tokenWait || view.resumeWait;
   $("fleetPane").setAttribute("aria-busy", busy ? "true" : "false");
 }
@@ -724,6 +771,15 @@ export function wireFleet(): void {
     // swallows it; the project card is its own whole background, so it is probed last.
     const close = t.closest<HTMLElement>("[data-flclose]");
     if (close) { host.closeSession(close.dataset.flclose!); return; }
+    const kill = t.closest<HTMLElement>("[data-flkill]");
+    if (kill) { void killProc(kill.dataset.flkill!); return; }
+    const fold = t.closest<HTMLElement>("[data-flload]");
+    if (fold) {
+      const name = fold.dataset.flload!;
+      if (!loadOpen.delete(name)) loadOpen.add(name);
+      renderFleet();
+      return;
+    }
     const sel = t.closest<HTMLElement>("[data-flsel]");
     if (sel) { host.setActive(sel.dataset.flsel!); return; }
     const ext = t.closest<HTMLElement>("[data-flext]");

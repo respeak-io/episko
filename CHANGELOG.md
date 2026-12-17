@@ -13,6 +13,19 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
++ The home screen lists every process Episko's panes run, across all projects, in a *Processes*
+  section at the top of the right column. Each project is one row with its CPU and memory; open it
+  to see each session and the processes it started, each with a ✕. A tree a closed pane left
+  running stays visible under its project. A whole core spinning shows in red.
++ Settings › Launching › *Watch what sessions run* turns process watching down: *Without CPU*
+  stops reading the CPU and drops the figures from the sidebar, the inspector and the home
+  screen; *Off* stops reading processes at all, which also turns off finding servers nobody
+  announced and warning about what a closed session left running.
+~ The CPU chip beside a session in the sidebar is now off unless Settings › Sidebar › *CPU per
+  session* turns it on.
+~ CPU figures count per core, as Activity Monitor and `top` do, so one busy core reads 100%.
+  Settings › Launching › *Count CPU per core* switches back to a share of the machine.
+
 ## 0.42.0 — 2026-12-13
 Maintenance shows what is going stale while nobody looks: CI, advisories, dependencies, releases,
 deployments and production across every project, and it reads nothing until you switch it on.

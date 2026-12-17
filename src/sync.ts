@@ -18,6 +18,7 @@ export const SYNC_KEYS: Readonly<Record<string, SyncClass>> = {
   "cc-fleet-sort": "pref", "cc-fleet-layout": "pref", "cc-fleet-group": "pref", "cc-fleet-range": "pref",
   "cc-fleet-view": "pref", "cc-maint-chip": "pref",
   "cc-peek": "pref", "cc-outline": "pref", "cc-markdown": "pref", "cc-pr-links": "pref", "cc-shelved-tree": "pref", "cc-worktree-group": "pref", "cc-dash-summaries": "pref",
+  "cc-side-load": "pref", "cc-cpu-core": "pref",
 
   "cc-usage": "account", "cc-usage-detail": "account",
 
@@ -34,6 +35,8 @@ export const SYNC_KEYS: Readonly<Record<string, SyncClass>> = {
   "cc-pane-priority": "local", "cc-quit-kills": "local",
   // What a close ends decides what runs on, so it stays with the machine.
   "cc-pane-kill": "local",
+  // Whether to watch processes at all is a question of this machine's load.
+  "cc-proc-watch": "local",
   "cc-tour": "local", "cc-seen-versions": "local", "cc-seen-version": "local", "cc-claims": "local",
   "cc-legacy-import-done": "local", "cc-icons-v": "local", "cc-usage-tokens-at": "local",
   "cc-forecast-log": "local", "cc-rl-accounts": "local",
@@ -414,7 +417,7 @@ export const PREF_LABEL: Readonly<Record<string, string>> = {
   "cc-scrollback": "Scrollback", "cc-sort": "Sidebar sort", "cc-fleet-sort": "Fleet sort", "cc-fleet-layout": "Fleet layout",
   "cc-fleet-group": "Fleet grouping", "cc-fleet-range": "Fleet range", "cc-fleet-view": "Fleet view",
   "cc-maint-chip": "Maintenance filter", "cc-peek": "Hover to reveal",
-  "cc-outline": "Conversation outline", "cc-markdown": "Markdown reader", "cc-pr-links": "Pull request links", "cc-shelved-tree": "Shelved sessions under their checkout", "cc-worktree-group": "Worktree grouping", "cc-dash-summaries": "Generated summaries",
+  "cc-outline": "Conversation outline", "cc-markdown": "Markdown reader", "cc-pr-links": "Pull request links", "cc-shelved-tree": "Shelved sessions under their checkout", "cc-side-load": "CPU in the sidebar", "cc-cpu-core": "CPU per core", "cc-worktree-group": "Worktree grouping", "cc-dash-summaries": "Generated summaries",
 };
 export const prefLabel = (key: string) => PREF_LABEL[key] ?? key.replace(/^cc-/, "");
 
