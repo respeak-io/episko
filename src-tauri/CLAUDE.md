@@ -53,6 +53,7 @@ Loaded once you touch a file under `src-tauri/`. Area rules live in `.claude/rul
 | `maint_git.rs` | local sources `git-local`, `git-tags`, `changelog`, `deploy-tags`; `measure` (`behind: None` is a gap, never 0, never a lazy fetch), `env_tier` |
 | `notes.rs` | shared notes (`.episko/notes.toml`) |
 | `summarize.rs` | `summarize_day` (Haiku via `claude -p`) + `.episko/digest.md`, `handoff_brief`, `ask_fork` (docs/handoff.md, docs/mcp.md § Fleet) |
+| `imaging.rs` | pictures: `way_of` (what is one and how it reaches the webview), `read_image`/`read_md_image`, `list_images`, `image_thumb`, animation frames held for the viewer (`anim_open`/`anim_frame`) (docs/markdown.md § Images) |
 | `icons.rs` | project favicon/logo probing; the tray's status glyphs (`glyph_rgba`, `shape_sdf`) |
 | `files.rs` | the explorer's index (`git ls-files`, else a bounded walk); `index_of` is what `health.rs` measures |
 | `health.rs` | code-shape facts (lines, spans, nesting, complexity, duplicates); thresholds are `health.ts`'s. `is_code_file` is held to `isSourcePath` by `test/health.test.ts` |

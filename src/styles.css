@@ -1060,6 +1060,8 @@ html.win .wctl { display: flex; }
 .mdr .mdr-img { max-width: 100%; border-radius: 6px; vertical-align: middle; }
 .mdr .mdr-img:not([src]) { min-width: 40px; min-height: 24px; background: var(--bg-2); }
 .mdr .mdr-miss, .mdr .mdr-imgref { font-size: .88em; color: var(--muted-2); }
+.mdr .mdr-miss[data-mdfile] { cursor: pointer; }
+.mdr .mdr-miss[data-mdfile]:hover { color: var(--text); }
 .mdr kbd { padding: .1em .45em; border-radius: 5px; font: .82em var(--font-mono); background: var(--bg-2); border: 1px solid var(--hair-strong); border-bottom-width: 2px; }
 .mdr summary { cursor: pointer; }
 .mdr mark { background: color-mix(in srgb, var(--accent) 30%, transparent); color: inherit; }
@@ -1067,6 +1069,61 @@ html.win .wctl { display: flex; }
 .mdr .mdr-note { margin-bottom: 1em; padding: 7px 11px; border-radius: 7px; font-size: 12px; color: var(--muted); background: var(--surface); border: 1px solid var(--hair); }
 .mdr .mdr-err, .mdr .mdr-empty { padding: 40px 0; text-align: center; color: var(--muted); }
 .mdr .mdr-err span { font: 11.5px var(--font-mono); color: var(--muted-2); }
+.mddlg.img-zoomable .mdr-img[data-mdimg][src] { cursor: zoom-in; }
+
+/* --- the image viewer (modal, imgviewer.ts): one picture on a stage, transformed, never reflowed ---
+   z 43: it opens over the markdown reader. The picture is laid out at its own size, centred, and
+   ./imgview's transform does the rest. */
+.imgdlg { position: fixed; inset: 3vh 2vw; z-index: 43; display: flex; flex-direction: column; border-radius: var(--radius-lg); overflow: hidden; outline: none; opacity: 0; pointer-events: none; transform: scale(.985); transition: opacity .16s, transform .16s; background: color-mix(in srgb, var(--panel) 96%, transparent); backdrop-filter: blur(24px) saturate(1.4); border: 1px solid var(--hair-strong); box-shadow: 0 40px 100px -30px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.06); }
+.imgdlg.show { opacity: 1; pointer-events: auto; transform: none; }
+.img-tools { align-items: center; }
+.img-gap { width: 8px; flex: none; }
+.img-zoom { min-width: 46px; text-align: center; font: 11px var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.img-stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; cursor: grab; touch-action: none; user-select: none; }
+.img-stage.grabbing { cursor: grabbing; }
+.img-stage[data-bg="dark"] { background: #0e0e10; }
+.img-stage[data-bg="light"] { background: #f4f4f5; }
+.img-stage[data-bg="checker"] { background: repeating-conic-gradient(color-mix(in srgb, var(--text) 9%, transparent) 0 25%, transparent 0 50%) 0 0 / 16px 16px, var(--bg-2); }
+.img-pic { position: absolute; left: 50%; top: 50%; max-width: none; transform-origin: center; display: none; }
+.img-stage.drawn .img-pic[src] { display: block; }
+.img-pic.px { image-rendering: pixelated; }
+.img-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; text-align: center; color: var(--muted); font-size: 13px; pointer-events: none; }
+.img-msg:empty { display: none; }
+.img-msg span { margin-top: 6px; font: 11.5px var(--font-mono); color: var(--muted-2); max-width: 70%; overflow-wrap: anywhere; }
+.img-nav { position: absolute; top: 50%; width: 38px; height: 54px; margin-top: -27px; border-radius: 10px; border: 1px solid var(--hair); background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--muted); cursor: pointer; opacity: .55; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.img-nav[hidden] { display: none; }
+.img-nav > .ic { --ic: 18px; }
+.img-nav:hover { opacity: 1; color: var(--text); }
+.img-nav.prev { left: 12px; }
+.img-nav.next { right: 12px; }
+.img-foot { flex: none; display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 14px; border-top: 1px solid var(--hair); font: 11px var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+.img-dot { color: var(--muted-2); }
+.img-px { margin-left: auto; color: var(--muted-2); }
+.img-info { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.img-stripbtn { margin-left: -6px; }
+.img-stripbtn[hidden] { display: none; }
+.img-cv { display: none; }
+.img-stage.drawn.anim .img-cv { display: block; }
+.img-stage.drawn.anim #imgPic { display: none; }
+.img-cv.px { image-rendering: pixelated; }
+.img-msg.err { pointer-events: auto; cursor: default; }
+.img-open { margin-top: 14px; display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--hair-strong); background: var(--panel); color: var(--text); font-size: 12px; cursor: pointer; }
+.img-open:hover { border-color: var(--accent-line); background: var(--accent-wash); }
+/* The frame player: under the stage, only while an animation is held whole. */
+.img-anim { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 10px; border-top: 1px solid var(--hair); }
+.img-anim[hidden] { display: none; }
+.img-scrub { flex: 1 1 auto; min-width: 80px; margin: 0 8px; accent-color: var(--accent); cursor: pointer; }
+.img-ftime { min-width: 150px; text-align: right; font: 11px var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.img-speed { min-width: 40px; font: 11px var(--font-mono); }
+/* The thumbnail strip folds to nothing; the stage grows into the room and refits. */
+.img-strip { flex: none; height: 0; display: flex; align-items: center; gap: 6px; padding: 0 12px; overflow-x: auto; overflow-y: hidden; border-top: 1px solid transparent; transition: height .18s ease, border-color .18s; scrollbar-width: none; }
+.imgdlg.strip .img-strip { height: 86px; border-top-color: var(--hair); }
+.img-th { position: relative; flex: none; width: 96px; height: 64px; padding: 0; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 6px; border: 1px solid var(--hair); cursor: pointer; opacity: .62; background: repeating-conic-gradient(color-mix(in srgb, var(--text) 7%, transparent) 0 25%, transparent 0 50%) 0 0 / 8px 8px, var(--bg-2); transition: opacity .12s, border-color .12s; }
+.img-th:hover { opacity: 1; }
+.img-th.on { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.img-th img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+.img-th img:not([src]) { display: none; }
+.img-th.none::after { content: attr(data-kind); font: 10px var(--font-mono); color: var(--muted-2); }
 
 /* --- the call sheet (modal): one tool call, in full ---
    Sized like Settings > Usage: every payload is an 80-120 column artifact the 296px rail cannot hold.
@@ -4730,7 +4787,7 @@ span.mt-chip.res:hover { color: var(--muted); border-color: var(--hair-strong); 
 /* ---- a closed dialog is not a backdrop ----------------------------------
    Unconditional: eighteen dialogs stay mounted at opacity: 0 so they can fade, and a backdrop-filter
    on a transparent layer still keeps a blur surface alive. Gated on :not(.show), not visibility: hidden. */
-.expdlg:not(.show), .diffdlg:not(.show), .calldlg:not(.show), .mddlg:not(.show), .graphdlg:not(.show),
+.expdlg:not(.show), .diffdlg:not(.show), .calldlg:not(.show), .mddlg:not(.show), .imgdlg:not(.show), .graphdlg:not(.show),
 .scrim:not(.show), .palette:not(.show), .runpop:not(.show), .indlg:not(.show),
 .mgrdlg:not(.show), .wtdlg:not(.show), .setdlg:not(.show), .usagedlg:not(.show), .projdlg:not(.show), .cfm-scrim:not(.show),
 .cfm:not(.show), .ovl:not(.show), .dsh-scrim:not(.show), .dsh:not(.show),
@@ -4745,7 +4802,7 @@ span.mt-chip.res:hover { color: var(--muted); border-color: var(--hair-strong); 
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
-:root.fx-flat .expdlg, :root.fx-flat .diffdlg, :root.fx-flat .calldlg, :root.fx-flat .mddlg,
+:root.fx-flat .expdlg, :root.fx-flat .diffdlg, :root.fx-flat .calldlg, :root.fx-flat .mddlg, :root.fx-flat .imgdlg,
 :root.fx-flat .graphdlg, :root.fx-flat .palette, :root.fx-flat .runpop,
 :root.fx-flat .indlg, :root.fx-flat .mgrdlg, :root.fx-flat .wtdlg,
 :root.fx-flat .setdlg, :root.fx-flat .usagedlg, :root.fx-flat .projdlg, :root.fx-flat .cfm, :root.fx-flat .ovl,

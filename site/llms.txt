@@ -43,6 +43,7 @@ Built with Tauri v2: a Rust backend with a vanilla-TypeScript frontend.
 - [Pull request review and code checks](https://episko.dev/review): reviewing a GitHub pull request inside episko, and the checks that mark lines in a checkout's changes worth a second look.
 - [Dev servers and stacks](https://episko.dev/servers): the list of dev servers, serving tasks and listening ports in episko's header, and dev stacks with their Docker Compose containers.
 - [Sync and session handoff](https://episko.dev/sync): a self-hosted sync server for settings, spend and projects across machines, and handing a stopped Claude Code session to another machine or a teammate.
+- [Markdown reader and image viewer](https://episko.dev/reader): markdown files and pictures opened inside episko. A plan or README reads as a document with its headings beside it; the image viewer zooms, walks the folder along a row of thumbnails, and steps through GIF, APNG and WebP animations frame by frame.
 
 ## Links
 

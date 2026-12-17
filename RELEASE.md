@@ -596,6 +596,22 @@ pinned by the `--ignored` test above, but every surface below is DOM.
       nearest ref above it, so a stale side branch further up must not claim it, and a
       release tag must not name a stretch of history at all. This wording is a claim
       about ancestry; if it reads wrong, it is wrong.
+- [ ] **An image opens in the viewer and behaves like one.** ⌘-click a `.png` path in a pane
+      (or pick one in ⌘P): the viewer opens over everything, fitted, with its size and pixel
+      dimensions in the footer. The wheel and a pinch zoom *at the pointer*, drag pans without
+      ever leaving empty room past an edge, double-click toggles 1:1 and fit, R/Shift+R turn it
+      and H/V mirror it on the screen's axis even after a turn. ←/→ walk the folder in file-manager
+      order (`shot-2` before `shot-10`) with no flash between pictures; B cycles the background on a
+      transparent PNG and the choice survives a restart. In a README with screenshots, clicking one
+      opens it and ←/→ walk the document's pictures; Esc closes the viewer and leaves the reader
+      open. An SVG with no `width`/`height` still shows, and a 60 MB image says why it doesn't.
+- [ ] **The viewer's strip and frame player.** Open a picture in a folder of 30+ screenshots: the
+      thumbnail row fills as you scroll it (the wheel scrolls it sideways), a click jumps, the
+      current one stays centred as ←/→ walk, and T folds the row away for good until T again. Open
+      an animated GIF and an animated WebP: they play at once, then the player bar appears; Space
+      pauses on the frame you see, `,`/`.` step, the scrubber drags, `[`/`]` change the speed, and
+      zoom/turn/mirror still apply. A static PNG shows no player. A `.tiff` shows; a `.heic` shows
+      on macOS and offers *Open it in its default app* on Windows.
 
 ### Maintenance
 
