@@ -2,7 +2,6 @@
 // opened from the outline's head. Owns #qDlg on the ./callsheet pattern; ./questionsview draws.
 // It exists because the REPL compacts its scrollback away and the outline's rail fits one line.
 
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { $, dropScrim, IS_MAC, toast } from "./dom";
 import { jumpToPrompt } from "./inspector";
@@ -11,6 +10,7 @@ import { hitPattern, promptHits, searchTerms } from "./outline";
 import { answerMd, copiedWhat, qClipText, qEntries, qIndexHtml, qSearchText, qSubText, qThreadHtml, type QEntry } from "./questionsview";
 import { sessions } from "./state";
 import type { Sess } from "./types";
+import { openWebLink } from "./weblink";
 
 let sid: string | null = null;
 let sel: string | null = null;
@@ -193,7 +193,7 @@ $("qDlg").addEventListener("click", (ev) => {
   else if (d.qcopy) copy(d.qcopy);
   else if (d.qcopyall) copy(null);
   else if (d.qjump) { const id = sid; closeQuestions(); if (id) void jumpToPrompt(id, d.qjump); }
-  else if (d.mdurl) openUrl(d.mdurl).catch((e) => toast("Couldn't open the link: " + e));
+  else if (d.mdurl) { const s = sid ? sessions.get(sid) : undefined; void openWebLink(d.mdurl, s && { project: s.project, root: s.colorKey }); }
   else if (d.mdfile) { closeQuestions(); void openFileOrRead(d.mdfile); }
 });
 $("qClose").addEventListener("click", closeQuestions);

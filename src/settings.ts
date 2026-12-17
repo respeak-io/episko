@@ -499,7 +499,7 @@ const SET_TABS: SetTab[] = [
           aliases: ["badges", "shields", "network", "privacy", "tracking", "remote"], dim: off,
           on: () => mdPrefs.remote, isDefault: () => mdPrefs.remote === MD_DEFAULTS.remote, reset: put({ remote: MD_DEFAULTS.remote }) },
         { kind: "toggle", set: "prlinks", key: "cc-pr-links", label: "Open pull request links in Episko",
-          hint: "A github.com pull request link in a pane opens on the review stage instead of your browser.",
+          hint: "A github.com pull request link in a pane, a conversation's questions or the reader opens on the review stage instead of your browser.",
           more: "Only when one of your projects is that repository; any other link still goes to the browser. The review's GitHub button still opens it in the browser.",
           aliases: ["github", "pr", "pull request", "review", "browser", "link", "url"], since: "0.35.0",
           on: () => prLinksInApp, isDefault: () => prLinksInApp, reset: () => host.setPrLinks(true) },

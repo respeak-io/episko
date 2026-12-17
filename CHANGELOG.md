@@ -13,6 +13,9 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
+! A pull request link in the Questions sheet, a shelved session or the markdown reader now opens on
+  the review stage, as one in a pane already did. They all went straight to the browser.
+
 ## 0.42.0 — 2026-12-13
 Maintenance shows what is going stale while nobody looks: CI, advisories, dependencies, releases,
 deployments and production across every project, and it reads nothing until you switch it on.
