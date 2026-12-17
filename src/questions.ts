@@ -193,7 +193,10 @@ $("qDlg").addEventListener("click", (ev) => {
   else if (d.qcopy) copy(d.qcopy);
   else if (d.qcopyall) copy(null);
   else if (d.qjump) { const id = sid; closeQuestions(); if (id) void jumpToPrompt(id, d.qjump); }
-  else if (d.mdurl) { const s = sid ? sessions.get(sid) : undefined; void openWebLink(d.mdurl, s && { project: s.project, root: s.colorKey }); }
+  else if (d.mdurl) {
+    const s = sid ? sessions.get(sid) : undefined;
+    void openWebLink(d.mdurl, s && { project: s.project, root: s.colorKey }).then((staged) => { if (staged) closeQuestions(); });
+  }
   else if (d.mdfile) { closeQuestions(); void openFileOrRead(d.mdfile); }
 });
 $("qClose").addEventListener("click", closeQuestions);

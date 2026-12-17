@@ -217,7 +217,7 @@ $("mdDlg").addEventListener("click", (ev) => {
   const d = el.dataset;
   if (d.mdtool) void tool(d.mdtool);
   else if (d.mdanchor) jump(d.mdanchor);
-  else if (d.mdurl) void openWebLink(d.mdurl);
+  else if (d.mdurl) void openWebLink(d.mdurl).then((staged) => { if (staged) closeMdReader(); });
   else if (d.mdfile) {
     if (isMarkdownPath(d.mdfile)) void openMarkdown(d.mdfile, d.mdslug || "");
     else invoke("open_file", { path: d.mdfile }).catch((e) => toast(String(e)));
