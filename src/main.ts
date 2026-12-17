@@ -35,7 +35,8 @@ import {
 } from "./callsheet";
 import { closeQuestions, openQuestions, questionsOpen, renderQuestions } from "./questions";
 import { closeMdReader, mdReaderOpen, openFileOrRead } from "./mdreader";
-import { applyFontSize, bumpFont, isCopyChord, markPrompt, refit, setPrLinkOpener, trimScrollback } from "./terminal";
+import { applyFontSize, bumpFont, isCopyChord, markPrompt, refit, trimScrollback } from "./terminal";
+import { setPrLinkOpener } from "./weblink";
 import {
   addProject, addProjectPath, cycleSort, openProjectFolder,
   followSessionDrift, openTouchedFile, removeFavorite, resolvePermission, revealActiveFolder,
@@ -404,7 +405,7 @@ setMaintSetupHost({
   after: () => { showFleetMaint("overview"); if (!fleetMirror()) openFleet(); },
 });
 // The review stage's host: the same one-object seam, so ./reviewui imports neither main.ts nor ./panes.
-setPrLinkOpener((url, s) => openPrLink(url, s ? { project: s.project, root: s.colorKey } : undefined));
+setPrLinkOpener(openPrLink);
 setReviewHost({
   launch: (project, workdir, opts) => launch(project, workdir, opts),
   setActive, openDashboard, renderAll, refreshGit: () => refreshGitViews(),

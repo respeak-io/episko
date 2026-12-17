@@ -5,15 +5,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { Terminal } from "@xterm/xterm";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { IS_MAC, IS_WIN, MOD, toast } from "./dom";
 import { dlog } from "./debug";
 import { openFileOrRead } from "./mdreader";
 import type { Prompt, Sess } from "./types";
 import { huntFromTop, lineHasPrompt, normLine, promptKeys, screenShift, type PromptKey } from "./outline";
 import { findLinks, linkBases, type PathCand } from "./termlinks";
-import { activeId, copyChord, keyPrefs, prLinksInApp, sessions, setTermFontSize, stageGroup, termFontSize } from "./state";
+import { activeId, copyChord, keyPrefs, sessions, setTermFontSize, stageGroup, termFontSize } from "./state";
 import { matchAction } from "./keys";
+import { openWebLink } from "./weblink";
 import { noteInterruptKey } from "./phase";
 import { inStageGroup } from "./grouping";
 
@@ -555,16 +555,10 @@ function modClick(e: MouseEvent | undefined): boolean {
   return false;
 }
 
-// ./reviewui's `openPrLink`, set from main.ts: true means it took the link onto the review stage.
-let prOpener: (url: string, s: Sess | undefined) => Promise<boolean> = async () => false;
-export function setPrLinkOpener(f: typeof prOpener) { prOpener = f; }
-
 async function openHref(url: string, s?: Sess) {
   // OSC 8 payloads are program-chosen; http(s)-only here as well as via `allowNonHttpProtocols`.
   if (!/^https?:\/\//i.test(url)) { dlog("warn", `link ignored · not http(s) · ${url.slice(0, 80)}`); return; }
-  if (prLinksInApp && await prOpener(url, s).catch(() => false)) return;
-  try { await openUrl(url); }
-  catch (e) { toast("Couldn't open the link: " + e); }
+  await openWebLink(url, s ? { project: s.project, root: s.colorKey } : undefined);
 }
 
 // ./mdreader decides between the in-app reader and the OS; the error is surfaced there.
