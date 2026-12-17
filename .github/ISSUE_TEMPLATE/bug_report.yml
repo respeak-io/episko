@@ -1,0 +1,63 @@
+name: Bug report
+description: Something in Episko doesn't work the way it should.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: If it happens every time, the shortest path there. If it only happened once, say so.
+      placeholder: |
+        1. Open a Claude Code session in a repo with two worktrees
+        2. ...
+  - type: input
+    id: version
+    attributes:
+      label: Episko version
+      description: Shown in the status bar at the bottom of the window.
+      placeholder: "0.42.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS (Apple silicon)
+        - Windows 11
+        - Windows 10
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent in the affected session
+      options:
+        - Claude Code
+        - Codex
+        - Antigravity CLI
+        - Another agent CLI (terminal only)
+        - A shell or task pane
+        - Not session related
+    validations:
+      required: true
+  - type: input
+    id: agent-version
+    attributes:
+      label: Agent CLI version
+      description: For example the output of `claude --version`.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log excerpt
+      description: |
+        Episko keeps a rolling `episko.log`: `~/Library/Logs/io.respeak.episko/` on macOS, `%LOCALAPPDATA%\io.respeak.episko\logs\` on Windows. The lines around the problem help most. Check them for paths or prompts you don't want to post.
+      render: text
