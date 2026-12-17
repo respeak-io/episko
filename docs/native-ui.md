@@ -72,6 +72,10 @@ late, and sits wherever the cursor happened to be. Every tooltip is the app's `.
 - **A repaint's twin keeps the tip**: a node with the same words replaces the hovered one
   without a blink or a second wait. A click, a key or the wheel puts it away until the pointer
   moves on, and within 500ms of one tip the next opens at once.
+- **A card, not words: `data-tipcard="<key>"`.** The tip asks the provider registered with
+  `setTipCard` for trusted markup when the pointer arrives, so live figures stay out of the host's
+  markup (an `innerHTML` guard would repaint on every one). A session row's is ./sesstip's facts,
+  drawn by `sessCardHtml`; a child with a `title` of its own still shows that instead.
 - **A surface with a tooltip of its own uses its own attribute.** The usage heatmap's follows
   the cursor and reads `data-utip`; while it read `data-tip`, both were drawn.
 - **It sits at z-index 90**, over every overlay but `confirm.ts`'s, which holds no tips and must

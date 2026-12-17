@@ -575,6 +575,9 @@ export function paneLoad(pane: PaneProcs, agent: boolean, cores: number): PaneLo
 
 /** The sidebar chip: how many processes and what they burn. */
 export const loadText = (l: PaneLoad) => `${l.n} · ${cpuText(l.cpu)}`;
+/** The process chip's figures with either half left out (Settings › Sidebar). */
+export const loadPartText = (l: PaneLoad, procs: boolean, cpu: boolean) =>
+  procs && cpu ? loadText(l) : procs ? String(l.n) : cpu ? cpuText(l.cpu) : "";
 
 /** One process's live figures: how long it has run (unless the OS gave no start), its CPU share, its memory. */
 export function procStat(p: ProcInfo, cores: number, now: number): string {

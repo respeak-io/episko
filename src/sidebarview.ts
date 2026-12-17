@@ -5,13 +5,15 @@ import { basename, esc, escAttr, relTime, tilde } from "./format";
 import { handoffBusy, rowText } from "./handoff";
 import { handoffRowHtml } from "./handoffview";
 import {
-  apiErrText, fanoutTally, hasSessionState, isAgent, liveCount, liveJobs, orphanAgents, ptyGone, statusKey,
+  fanoutTally, hasSessionState, isAgent, ptyGone, statusKey,
   taskStateText, type ExtSession, type Restorable, type Sess,
 } from "./types";
 import {
   accentFor, activeId, collapsedRuns, extMirrorId, folderDirty, handoffs, pastMirrorId, removingWt,
-  peekPrefs, reviewMirror, sessions, shelvedInTree, stageGroup, wtGroup,
+  peekPrefs, reviewMirror, rowPrefs, sessions, shelvedInTree, stageGroup, wtGroup,
 } from "./state";
+import { loadShown, rowShown, type RowTag } from "./rowprefs";
+import type { TipFacts } from "./sesstip";
 import {
   checkoutOf, clusterByWorktree, clusterIsLive, dormantBusy, foldRunGroups, placeDormants, placeReviews, reviewCheckout,
   shellElsewhere, stageMembers, type GroupSummary, type ProjGroup, type RunItem, type WtCluster,
@@ -108,19 +110,9 @@ function spawnTag(s: Sess): string {
 }
 
 function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
-  const k = statusKey(s);
-  const label = rowLabel(s, nested);
   const { glyph, cls: gcls } = rowGlyph(s);
   const chipHtml = chip ? clusterChip(chip) : "";
   const fan = fanoutTally(s);
-  const carried = fan ? orphanAgents(s).length : 0;
-  const jobs = k === "donebg" ? liveJobs(s) : 0;
-  const tip = s.phase === "error" && s.apiErr
-    ? `${label} · ${apiErrText(s.apiErr)}`
-    : fan ? `${label} · ${s.fanout?.name || "background agents"}: ${fan.done} of ${fan.total} done, ${liveCount(s)} running${carried ? ` (${carried} from an earlier run)` : ""}`
-      : jobs ? `${label} · your turn — ${jobs} background shell${jobs === 1 ? "" : "s"} still running`
-        : s.drift ? `${label} · writing to ${s.drift.branch} instead of ${s.branch || "this checkout"}`
-          : s.home ? `${label} · started in ${s.home.branch || s.home.workdir}, showing ${s.branch || s.workdir}` : label;
   // The row stays under the checkout it was launched in: its identity, and where --resume goes.
   const drift = s.drift
     ? `<span class="sdrift" title="${esc(`Writing to ${s.drift.dir}`)}">${icon("route")}${esc(s.drift.branch)}</span>`
@@ -129,19 +121,25 @@ function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
   const load = sessLoad(s);
   // Empty on purpose: the figures move every poll and are patched in (./sidebar `applyLoads`),
   // or the row's markup would change every 4s and defeat #projects' innerHTML guard.
-  const loadHtml = load
-    ? `<span class="sload" data-sload="${s.id}" title="${escAttr(`Running ${nameList(branchLabels(load.work), 3)}. The inspector lists each process.`)}">${icon("cpu")}<b></b></span>`
+  // `data-sparts` says which halves ./sidebar `applyLoads` writes: p(rocesses), c(pu).
+  const half = loadShown(rowPrefs, s.kind);
+  const parts = (half.procs ? "p" : "") + (half.cpu ? "c" : "");
+  const loadHtml = load && parts
+    ? `<span class="sload" data-sload="${s.id}" data-sparts="${parts}" title="${escAttr(`Running ${nameList(branchLabels(load.work), 3)}. The inspector lists each process.`)}">${icon(half.cpu ? "cpu" : "box")}<b></b></span>`
     : "";
   // Inside the row's data-sel: the dispatcher's closest() lands on the tag first, and tiles the group again.
   const tiles = s.group ? stageMembers(s.group.id).length : 0;
   const grpHtml = s.group && tiles >= 2
     ? `<span class="sgrp" data-rungroup="${esc(s.group.id)}" title="${esc(`${s.group.label} · ${tiles} panes: show them side by side`)}">${icon("layoutGrid", "solo")}${tiles}</span>` : "";
   // One cell for every tag: `.srow`'s columns are fixed by CSS (`.o3` adds the fourth).
-  const tags = drift + fanHtml + grpHtml + spawnTag(s) + loadHtml + chipHtml;
-  return `<div class="srow${tags ? " o3" : ""}${s.drift ? " drifted" : ""} ${s.id === activeId ? "active" : ""}" data-sel="${s.id}">
+  const on = (t: RowTag, html: string) => (rowShown(rowPrefs, t, s.kind) ? html : "");
+  const tags = on("drift", drift) + on("fanout", fanHtml) + on("group", grpHtml) + on("spawn", spawnTag(s))
+    + loadHtml + on("checkout", chipHtml);
+  const ctx = s.kind === "task" ? esc(taskStateText(s)) : s.ctxPct != null && rowShown(rowPrefs, "ctx", s.kind) ? Math.round(s.ctxPct) + "%" : "";
+  return `<div class="srow${tags ? " o3" : ""}${s.drift ? " drifted" : ""} ${s.id === activeId ? "active" : ""}" data-sel="${s.id}" data-tipcard="s:${s.id}">
     <span class="sglyph ${gcls}">${glyphIcon(glyph)}</span>
-    <span class="sbranch" title="${esc(tip)}">${labelHtml(rowParts(s, nested))}</span>${tags ? `<span class="stags">${tags}</span>` : ""}
-    <span class="sctx">${s.kind === "task" ? esc(taskStateText(s)) : s.ctxPct != null ? Math.round(s.ctxPct) + "%" : ""}</span>
+    <span class="sbranch">${labelHtml(rowParts(s, nested))}</span>${tags ? `<span class="stags">${tags}</span>` : ""}
+    <span class="sctx">${ctx}</span>
     <span class="sclose" data-close="${s.id}" title="Close session">${icon("x", "solo")}</span></div>`;
 }
 /** What a pane runs beyond itself, as of the last servers poll; null while nothing works. */
@@ -325,4 +323,11 @@ function extRow(e: ExtSession, chip?: WtCluster): string {
     <span class="sbranch">${esc(e.name || basename(e.cwd))}</span>${chipHtml}
     <span class="ext-tag" title="Running outside Episko · Claude v${esc(e.version)} · pid ${e.pid}">ext</span>
     <span class="sjump" data-jump="${e.pid}" title="Jump to its terminal">${icon("externalLink", "solo")}</span></div>`;
+}
+
+/** A session row's hover card (./sesstip says what goes in it); trusted markup for ./dom's tip. */
+export function sessCardHtml(f: TipFacts): string {
+  return `<div class="tc-h">${esc(f.title)}</div><div class="tc-st">${esc(f.status)}</div>`
+    + (f.warn ? `<div class="tc-warn">${esc(f.warn)}</div>` : "")
+    + (f.lines.length ? `<dl class="tc-l">${f.lines.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : "");
 }
