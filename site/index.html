@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8" />
 <script>try{var t=localStorage.getItem('episko-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
-<title>episko: run Claude Code, Codex and 20 more coding agents at once</title>
+<title>episko: a desktop workspace for developing with coding agents</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="description" content="Run Claude Code, Codex and 20 more coding agents at once. Claude Code and Codex get live status and in-app permission prompts. Free and open source." />
+<meta name="description" content="A desktop workspace for Claude Code, Codex and 20 more coding agents: sessions in real terminals with live status and permission prompts, next to worktrees, diff review, pull requests, dev servers and project maintenance. Free and open source." />
 <link rel="canonical" href="https://episko.dev/" />
 <meta name="author" content="Respeak GmbH" />
 <meta name="theme-color" content="#e5e9e2" media="(prefers-color-scheme: light)" />
@@ -16,15 +16,15 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="episko" />
 <meta property="og:url" content="https://episko.dev/" />
-<meta property="og:title" content="episko: run Claude Code, Codex and 20 more coding agents at once" />
-<meta property="og:description" content="Run Claude Code, Codex and 20 more coding agents at once, each in its own terminal. Claude Code and Codex get live status, context use, cost and in-app permission prompts. Others report through community integrations or run as plain terminals." />
+<meta property="og:title" content="episko: a desktop workspace for developing with coding agents" />
+<meta property="og:description" content="A desktop workspace for Claude Code, Codex and 20 more coding agents: sessions in real terminals with live status and permission prompts, next to worktrees, diff review, pull requests, dev servers and project maintenance. Free and open source." />
 <meta property="og:image" content="https://episko.dev/og.png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta property="og:image:alt" content="episko: a pixel-art shepherd minding a flock of little coding agents, under the line &quot;Keep the flock in view.&quot;" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="episko: run Claude Code, Codex and 20 more coding agents at once" />
-<meta name="twitter:description" content="Run Claude Code, Codex and 20 more coding agents at once, each in its own terminal. Claude Code and Codex get live status, context use, cost and in-app permission prompts. Others report through community integrations or run as plain terminals." />
+<meta name="twitter:title" content="episko: a desktop workspace for developing with coding agents" />
+<meta name="twitter:description" content="A desktop workspace for Claude Code, Codex and 20 more coding agents: sessions in real terminals with live status and permission prompts, next to worktrees, diff review, pull requests, dev servers and project maintenance. Free and open source." />
 <meta name="twitter:image" content="https://episko.dev/og.png" />
 
 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -48,7 +48,7 @@
       "softwareHelp": "https://github.com/respeak-io/episko",
       "license": "https://opensource.org/licenses/MIT",
       "isAccessibleForFree": true,
-      "description": "episko is a desktop app for running Claude Code, Codex and 20 other coding agent CLIs at once, each in its own PTY terminal. Claude Code and Codex stream live state back: phase, model, context use, cost, the tool running, and permission requests you can answer without leaving the app. A few others report status through community integrations; the rest run as plain terminals. On macOS, a Claude Code session can also run in Ghostty, Terminal.app or iTerm2. episko also tracks usage limits and forecasts when you will hit them.",
+      "description": "episko is a desktop workspace for developing with coding agents. It runs Claude Code, Codex and 20 other coding agent CLIs at once, each in its own PTY terminal, next to the project's git worktrees, diff review, pull requests, dev servers and a maintenance view. Claude Code and Codex stream live state back: phase, model, context use, cost, the tool running, and permission requests you can answer without leaving the app. A few others report status through community integrations; the rest run as plain terminals. On macOS, a Claude Code session can also run in Ghostty, Terminal.app or iTerm2. episko also tracks usage limits and forecasts when you will hit them.",
       "featureList": [
         "Run Claude Code, Codex and 20 other coding agent CLIs in parallel, each in its own terminal",
         "Run the project's own tasks in the same panes — VS Code tasks, justfile, package.json scripts, Taskfile, mise, Makefile and Cargo",
@@ -182,6 +182,8 @@
 .entry{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:baseline;margin:14px 0 0;font-family:var(--f-mono);font-size:14px;color:var(--muted)}
 .entry i{font-style:italic;color:var(--ink)}
 .entry b{font-weight:500;color:var(--ink)}
+.hero-lede{color:var(--muted);font-size:19px;line-height:1.45;margin:14px 0 0;max-width:34em}
+@media (max-width:540px){.hero-lede{font-size:17px}}
 .hero-row{display:flex;flex-wrap:wrap;align-items:center;gap:14px 24px;margin-top:26px}
 .hero-row .fine{flex-basis:100%}
 
@@ -994,6 +996,7 @@
       <p class="word" id="word" aria-label="ἐπίσκοπος, episko"></p>
       <p class="entry"><b lang="grc">ἐπίσκοπος</b><b>e·pí·sko·pos</b><i>n.</i><span>the one who watches over</span></p>
       <h1>Keep an eye on a whole flock of coding agents and see which one is waiting for you.</h1>
+      <p class="hero-lede">A desktop workspace for coding agents: sessions, worktrees, diffs, pull requests and dev servers in one window.</p>
       <div class="hero-row">
         <div class="ctas">
           <a class="btn btn-solid" id="dlPrimary" href="https://github.com/respeak-io/episko/releases/download/v0.41.0/Episko_0.41.0_aarch64.dmg"><svg class="os" id="icMac" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg><svg class="os" id="icWin" hidden viewBox="0 0 24 24" aria-hidden="true"><path d="M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801"/></svg><span id="dlLabel">Download for macOS</span></a>
