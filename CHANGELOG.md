@@ -13,6 +13,9 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
+! On Windows, a file path at the end of a sentence opens again. The full stop no longer becomes part
+  of the link, which had sent `GESAMT.md.` to the system opener instead of the reader.
+
 ## 0.42.0 — 2026-12-13
 Maintenance shows what is going stale while nobody looks: CI, advisories, dependencies, releases,
 deployments and production across every project, and it reads nothing until you switch it on.

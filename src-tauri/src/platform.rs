@@ -682,6 +682,13 @@ pub(crate) fn reveal_path(dir: String, rel: String) -> Result<(), String> {
 /// proposed last, is the one that usually wins.
 const LINK_PROBE_BUDGET: usize = 1024;
 
+/// Win32 drops a trailing `.` or space from the last component, so `GESAMT.md.` "exists" and the
+/// sentence's full stop rides into the link. `.` and `..` are spelled that way on purpose.
+fn win32_trims_tail(c: &str) -> bool {
+    let last = c.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or("");
+    (last.ends_with('.') || last.ends_with(' ')) && last != "." && last != ".."
+}
+
 /// Which of the paths a terminal printed exists: the backend half of src/termlinks.ts.
 /// `cands` arrives longest-first and the first that resolves wins; `bases` is tried in
 /// order for a relative one. No globbing or fuzzy match: this is what keeps links off
@@ -694,7 +701,7 @@ pub(crate) fn resolve_link_path(bases: Vec<String>, cands: Vec<String>) -> Optio
         let c = raw.trim();
         // `.`/`..` resolve against every base; one character is leftover punctuation.
         // Counted in chars, not bytes: `ä` is two bytes and still one character.
-        if c.chars().nth(1).is_none() || c == ".." {
+        if c.chars().nth(1).is_none() || c == ".." || (cfg!(windows) && win32_trims_tail(c)) {
             continue;
         }
         let cand = match c.strip_prefix("~/") {
@@ -1796,6 +1803,23 @@ C:\Users\a\.local\bin\claude.exe";
         .expect("the folder resolves");
         assert_eq!(i, 1);
         assert!(hit.ends_with("Reinickendorf"), "resolved to {hit}");
+    }
+
+    /// A path that ends a sentence: the full stop is never part of the link, on either OS.
+    #[test]
+    fn resolve_link_path_leaves_a_sentence_full_stop_out() {
+        let root = crate::testutil::scratch_dir();
+        std::fs::write(root.join("GESAMT.md"), b"x").unwrap();
+        let abs = root.join("GESAMT.md").to_string_lossy().to_string();
+        let (i, hit) = resolve_link_path(vec![], vec![format!("{abs}."), abs]).expect("the file resolves");
+        assert_eq!(i, 1, "the underline stops before the dot");
+        assert!(hit.ends_with("GESAMT.md"), "resolved to {hit}");
+
+        assert!(win32_trims_tail(r"C:\x\GESAMT.md."));
+        assert!(win32_trims_tail("a/b /"));
+        for keep in ["GESAMT.md", "..", "../..", r"C:\x\.", ".hidden"] {
+            assert!(!win32_trims_tail(keep), "{keep} must stay a candidate");
+        }
     }
 
     /// Nothing is a link until disk says so; an absolute candidate skips the bases.
