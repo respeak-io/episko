@@ -4,7 +4,7 @@
 import { basename } from "./format";
 import { checkoutDir, sameCheckout, sameDir } from "./gitwatch";
 import {
-  bgWaiting, hasSessionState, isAgent, isExited, paneDir, providerSessionKey, statusKey,
+  bgWaiting, hasSessionState, isAgent, isExited, paneDir, providerSessionKey, ptyGone, statusKey,
   type ExtSession, type LiveSess, type Phase, type Restorable, type Sess, type WtHead,
 } from "./types";
 import { attnCleared, attnOrder } from "./attn";
@@ -538,7 +538,11 @@ export function needsYouSessions(): Sess[] {
 
 // ---------- the fleet session's dot on the header's search field ----------
 
-export const fleetSession = (): Sess | undefined => [...sessions.values()].find((x) => x.kind === "agent" && inFleet(x.workdir, fleetDir));
+// A pane whose PTY is gone (or never spawned) is no fleet session to focus or type into.
+export const fleetSession = (): Sess | undefined => [...sessions.values()].find((x) => x.kind === "agent" && !ptyGone(x) && inFleet(x.workdir, fleetDir));
+/** The fleet's newest shelved conversation (a quit shelves it), which the door picks back up before starting anew. */
+export const fleetDormant = (): Restorable | undefined =>
+  dormants.filter((d) => inFleet(d.workdir, fleetDir) && !dormantBusy(d)).sort((a, b) => b.lastActivity - a.lastActivity)[0];
 export type FleetDot = "" | "done" | "working" | "waiting";
 /** Most urgent first: a cleanup or the fleet session waiting on you, the fleet session at work, then
  *  a turn anywhere that ended after `since` (the palette's last open) and that you have not been to. */

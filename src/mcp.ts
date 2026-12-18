@@ -13,7 +13,7 @@ import { forgetDormant } from "./mirror";
 import { removeWorktreeAt } from "./worktree";
 import { cleanupOpen, openCleanup, type SheetRow } from "./cleanupui";
 import {
-  askArgs, askKey, cleanupArgs, closesText, fleetText, inFleet, outcomeText, pathKey, repoMatches, type CleanupItem, type FleetCheckout, type FleetRepo, type FleetSess,
+  askArgs, askKey, cleanupArgs, closesText, fleetText, STOPS_TURN, inFleet, outcomeText, pathKey, repoMatches, type CleanupItem, type FleetCheckout, type FleetRepo, type FleetSess,
 } from "./fleetagent";
 import { canShelve, CLAUDE_CLI, isClaude, midWork, phaseText, type DiffStat, type Restorable } from "./types";
 import type { BranchInfo } from "./branches";
@@ -466,7 +466,7 @@ async function sheetRow(it: CleanupItem, me: string): Promise<SheetRow> {
     if (x.id === me) return no(label, "that is the fleet session itself");
     if (it.action === "shelve" && !canShelve(x)) return no(label, "this session cannot be resumed, so it cannot be shelved");
     return {
-      ...it, label, refused: null,
+      ...it, label, refused: null, warn: midWork(x) ? STOPS_TURN : undefined,
       apply: async () => {
         if (it.action === "shelve") shelveSession(x.id); else closeSession(x.id);
         return { ok: !sessions.has(x.id), note: "" };
@@ -505,8 +505,8 @@ async function proposeCleanup(call: McpCall) {
   building = true;
   let sheet: ReturnType<typeof openCleanup>;
   try {
-    const rows = await Promise.all(items.map((it) => sheetRow(it, me.id)));
-    sheet = openCleanup(rowLabel(me), rows);
+    const read = () => Promise.all(items.map((it) => sheetRow(it, me.id)));
+    sheet = openCleanup(rowLabel(me), await read(), { owner: me.id, again: read });
   } finally {
     building = false;
   }
@@ -514,7 +514,7 @@ async function proposeCleanup(call: McpCall) {
   const got = await Promise.race([sheet, new Promise<null>((r) => setTimeout(() => r(null), wait))]);
   if (got) return answer(call.id, outcomeText(got.outcomes, got.kept));
   answer(call.id, "The sheet is in front of the user. fleet_status reports what they did once they have decided.");
-  void sheet.then((r) => lateCleanup.set(me.id, outcomeText(r.outcomes, r.kept)));
+  void sheet.then((r) => { if (sessions.has(me.id)) lateCleanup.set(me.id, outcomeText(r.outcomes, r.kept)); });
 }
 
 export async function onMcpCall(call: McpCall) {

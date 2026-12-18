@@ -23,7 +23,9 @@ Markers: `+` new · `~` changed · `!` fixed
   agent is working, something finished since you last looked, or something waits for you, and
   the palette opened empty shows the fleet on top: a waiting cleanup, the agent's last answer,
   and questions it types into its prompt for you to send. The Fleet agent has no sidebar row
-  any more. *Later* on a proposed cleanup puts it aside undecided; *Keep all* declines it.
+  any more; opening it after a restart picks its last conversation back up. *Later* on a
+  proposed cleanup puts it aside undecided and checks it again when you come back; *Keep all*
+  declines it.
 ! An Antigravity CLI pane waiting for your approval says so, with the badge and the sound; it used to
   look busy.
 ! *Move session here* on an Antigravity CLI pane ended it and opened Claude instead. It now offers

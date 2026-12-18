@@ -27,10 +27,10 @@ let host: {
   renderAll: () => void;
   /** A received session's roster row, written before it resumes. */
   insertDormant: (r: Restorable) => void;
-  resumeDormant: (id: string) => Promise<void>;
+  resumeDormant: (id: string) => Promise<unknown>;
 } = {
   stopForTranscript: async () => {}, shelve: () => false, forgetDormant: () => {}, saveHandoffs: () => {}, renderAll: () => {},
-  insertDormant: () => {}, resumeDormant: async () => {},
+  insertDormant: () => {}, resumeDormant: async () => null,
 };
 export function setHandoffHost(h: typeof host) { host = h; }
 

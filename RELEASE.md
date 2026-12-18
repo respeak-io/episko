@@ -939,13 +939,19 @@ Nothing here has automated cover: the frame is drawn by the OS on one side and b
 - [ ] **The empty palette opens on the fleet**: the head counts projects and sessions (with
       the Fleet agent running: its agent, context and cost), its last answer shows once it
       has said something, *Open the Fleet agent* focuses or starts it, and *What is still
-      open?* types the question into its prompt without sending it (with none running, a
-      new one starts with that question). Typing anything swaps all of it for results.
+      open?* types the question into its prompt without sending it, with none running too.
+      Typing anything swaps all of it for results.
+- [ ] **The door picks the Fleet agent back up**: quit with it open, start Episko, click
+      *Open the Fleet agent*: its last conversation resumes rather than a new one. On Windows
+      with Claude installed through npm, *What is still open?* with none running starts it
+      and types the question; no "script shim" error.
 - [ ] **No Fleet row in the sidebar**: start the Fleet agent; the sidebar, ⌘1-9 and the tray
-      leave it out, ⌘K's Sessions group and the dashboard's *Fleet agent* still reach it.
+      leave it out, ⌘K's Sessions group, the dashboard's *Fleet agent* and its *Live now*
+      list still reach it.
 - [ ] **A cleanup put aside comes back**: have the Fleet agent propose one, press *Later*;
       the dot turns pink and the palette's *Cleanup is waiting for you* reopens the same
-      sheet. *Keep all* answers it and the dot clears.
+      sheet. Close one of the sessions it names before you reopen it: that row now says why
+      it can't. *Keep all* answers it and the dot clears; so does closing the Fleet agent.
 - [ ] **Windows:** minimize / maximize / close all work from the header, the middle
       glyph flips to the restore pair when maximized **and back** (also after Win+↑
       and a snap, which don't go through our button), and ✕ still raises the quit

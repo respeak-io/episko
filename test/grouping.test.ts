@@ -17,7 +17,7 @@ import {
   allProjects, attnPending, checkoutOf, clusterByWorktree, clusterIsLive, dashHeads, dormantBusy,
   checkoutBusy, foldRunGroups, groupFocus, groupKey, holdOrder, inStageGroup, memberTakesStage, paneCapName, railRanks, splitAnchorFor, splitShells,
   stageKeyOf, stageMembers,
-  fleetDot, fleetSession, groupedProjects, groupPhase, groupSummary, needsYou, needsYouSessions,
+  fleetDormant, fleetDot, fleetSession, groupedProjects, groupPhase, groupSummary, needsYou, needsYouSessions,
   nextAfterClose, nextInGroup, orderedSessions, orphanAdoptions, placeDormants, placeReviews, projectList,
   groupReviews, reactorLabel, reactorState, reviewCheckout, shellElsewhere, splitByWorktree, syncAttn, urgencyRank,
   type ProjGroup, type SidebarSlot,
@@ -1997,5 +1997,23 @@ describe("fleetDot — the fleet session's dot on the header's search field", ()
     syncAttn(NOW_MS);
     a.seenAt = NOW_MS + 1;
     expect(fleetDot(false, 0)).toBe("");
+  });  it("does not take a fleet pane whose PTY is gone, or never spawned, for the running one", () => {
+    open(fleetSess({ phase: "idle", ptyExited: true }));
+    expect(fleetSession()).toBeUndefined();
+    expect(fleetDot(false, 0)).toBe("");
+    open(fleetSess({ id: "g", phase: "ended" })); // /clear "ends" a REPL that still runs
+    expect(fleetSession()?.id).toBe("g");
+  });
+  it("picks the fleet's newest shelved conversation back up, never a project's or a running one", () => {
+    setDormants([
+      dorm({ id: "p", workdir: "/w/epi", lastActivity: 9 }),
+      dorm({ id: "old", resumeId: "old", workdir: "/app/fleet", colorKey: "/app/fleet", lastActivity: 1 }),
+      dorm({ id: "new", resumeId: "new", workdir: "/app/fleet", colorKey: "/app/fleet", lastActivity: 5 }),
+    ]);
+    expect(fleetDormant()?.id).toBe("new");
+    open(sess({ id: "x", resumeId: "new", workdir: "/app/fleet", ptyExited: true }));
+    expect(fleetDormant()?.id).toBe("old");
+    setDormants([dorm({ id: "p", workdir: "/w/epi" })]);
+    expect(fleetDormant()).toBeUndefined();
   });
 });

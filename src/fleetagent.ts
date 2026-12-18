@@ -124,6 +124,8 @@ export function cleanupArgs(a: Record<string, unknown>): CleanupItem[] | string 
 /** An item as the sheet shows it: refused ones are listed, unticked, with why. */
 export interface CleanupRow extends CleanupItem { label: string; refused: string | null; warn?: string }
 
+/** A close or shelve row whose session is mid-turn; the sheet's yes asks nothing more. */
+export const STOPS_TURN = "Still working: this stops its turn";
 /** What removing a checkout closes with it, since the sheet is the only question asked. */
 export function closesText(open: number, working: number): string | undefined {
   if (!open) return undefined;

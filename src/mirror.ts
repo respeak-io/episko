@@ -42,7 +42,7 @@ let setActive: (id: string) => void = () => {};
 export function setMirrorSetActive(fn: typeof setActive) { setActive = fn; }
 let launch: (project: string, workdir: string, opts: {
   colorKey?: string; worktree?: string | null; branch?: string; resume?: string; resumeProvider?: string;
-}) => void = () => {};
+}) => Promise<string | null> = async () => null;
 export function setMirrorLaunch(fn: typeof launch) { launch = fn; }
 let renderAll: () => void = () => {};
 export function setMirrorRenderAll(fn: typeof renderAll) { renderAll = fn; }
@@ -361,15 +361,16 @@ export function renderPastInspector(d: Restorable) {
 }
 let pastPainted = "";
 let pastGen = -1;
-export async function resumeDormant(id: string) {
+/** The resumed pane's id, or null when nothing was launched. */
+export async function resumeDormant(id: string): Promise<string | null> {
   const d = dormants.find((x) => x.id === id);
-  if (!d) return;
+  if (!d) return null;
   const sent = handoffBusy(handoffs, d.resumeId);
-  if (sent) { toast(`Can't resume: ${sent}`); return; }
-  if (dormantBusy(d)) { toast("That session is already running"); return; }
-  if (!await confirmReturned(d.resumeId) || !dormants.some((x) => x.id === id)) return;
+  if (sent) { toast(`Can't resume: ${sent}`); return null; }
+  if (dormantBusy(d)) { toast("That session is already running"); return null; }
+  if (!await confirmReturned(d.resumeId) || !dormants.some((x) => x.id === id)) return null;
   leaveMirror();   // the launch takes the stage a beat later; this is what it takes it from
-  launch(d.project, d.workdir, { colorKey: d.colorKey, worktree: d.worktree, branch: d.branch, resume: d.resumeId, resumeProvider: d.provider || "claude" });
+  return launch(d.project, d.workdir, { colorKey: d.colorKey, worktree: d.worktree, branch: d.branch, resume: d.resumeId, resumeProvider: d.provider || "claude" });
 }
 export function forgetDormant(id: string) {
   setDormants(dormants.filter((x) => x.id !== id));

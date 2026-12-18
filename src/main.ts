@@ -23,7 +23,7 @@ import {
   setFooterSetActive,
 } from "./footer";
 import { closePalette, openPalette, renderKbar, setPaletteHost } from "./palui";
-import { setCleanupHook } from "./cleanupui";
+import { dropCleanupOf, setCleanupHook } from "./cleanupui";
 import {
   closeColorPop, closeCtxMenu, ctxMenuOpen, openAgentPicker, openColorPopover, openGhPicker, openNewGroup, setProjMenuHost,
 } from "./projmenu";
@@ -279,7 +279,7 @@ setTaskRunCloseSession(closeSession);
 setTaskRunLaunchTask(launchTask);
 setPanesRenderAll(renderAll);
 setCleanupHook(renderAll); // the header's dot turns pink while a cleanup waits
-setPanesOnClose(paneClosing);
+setPanesOnClose((id) => { paneClosing(id); dropCleanupOf(id); }); // a cleanup outlives no proposer
 setActionsRenderAll(renderAll);
 setMirrorSetActive(setActive);
 setMirrorLaunch(launch);

@@ -126,7 +126,7 @@ function palDigitShortcut(n: number): string[] | undefined {
   keys[keys.length - 1] = String(n);
   return keys;
 }
-// Typed into the fleet session's prompt and left for you to send; a new one starts with it.
+// Typed into the fleet session's prompt and left for you to send, a resumed or new one included.
 const FLEET_ASKS = ["What is still open?", "Start reviews for finished branches"];
 // The empty palette's top, from what the frontend already holds: no fleet_status, no agent call.
 function fleetGroups(): PalGroup[] {
@@ -136,14 +136,14 @@ function fleetGroups(): PalGroup[] {
   const top: PalItem[] = [];
   if (cleanupWaiting()) {
     const n = cleanupCount();
-    top.push({ kind: "action", key: "", label: "Cleanup is waiting for you", labelHtml: esc("Cleanup is waiting for you"), sub: `${n} item${n === 1 ? "" : "s"} the Fleet agent proposed to close`, glyph: "⌫", go: "Review", run: showCleanup });
+    top.push({ kind: "action", key: "", label: "Cleanup is waiting for you", labelHtml: esc("Cleanup is waiting for you"), sub: `${n} item${n === 1 ? "" : "s"} the Fleet agent proposed to close`, glyph: "⌫", go: "Review", run: () => { void showCleanup(); } });
   }
   const said = f ? lastAnswer(f.prompts, Date.now()) : null;
   const note = said ? `<div class="pal-said"><span class="when">${esc(said.when)} · </span>${esc(said.text)}</div>` : undefined;
   const mk = (label: string, sub: string, glyph: string, run: () => void): PalItem => ({ kind: "action", key: "", label, labelHtml: esc(label), sub, glyph, run });
   const rows = [
     mk("Open the Fleet agent", f ? `${phaseText(f)} · in Episko's own folder` : "Starts in Episko's own folder and sees every project", "◈", () => host.openFleetAgent()),
-    ...FLEET_ASKS.map((q) => mk(q, f ? "typed into its prompt, you send it" : "starts it with this question", "❯", () => host.openFleetAgent(q))),
+    ...FLEET_ASKS.map((q) => mk(q, "typed into its prompt, you send it", "❯", () => host.openFleetAgent(q))),
   ];
   return [{ name: fleetHead(allProjects().length, others), meta, note, items: top }, { name: "", items: rows }];
 }

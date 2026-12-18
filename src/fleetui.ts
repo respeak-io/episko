@@ -34,7 +34,7 @@ import {
   MAINT_SUBS, maintBodyHtml, maintTilesHtml, maintWhenHtml, type MaintCard, type MaintSession, type MaintSub, type MaintSweepView, type MaintView, type ProdAsks,
 } from "./maintview";
 import {
-  allProjects, attnPending, checkoutBusy, needsYouSessions, orderedSessions, reactorState, urgencyRank, type ProjGroup,
+  allProjects, attnPending, checkoutBusy, fleetSession, needsYouSessions, orderedSessions, reactorState, urgencyRank, type ProjGroup,
 } from "./grouping";
 import { iconFor } from "./icons";
 import { ghReadsAs } from "./ghwork";
@@ -402,7 +402,8 @@ function buildView(now: number): FleetView {
     needsNote: needsSplit(waiting.map((s) => reactorState(s) as NeedKind)),
     needs: waiting.map((s) => rowOf(s, s.attention || phaseText(s), s.attnAt)),
     live: [
-      ...orderedSessions().map((s) => rowOf(s, liveNote(s), s.phaseSince)),
+      // The fleet session has no sidebar row, so orderedSessions leaves it out; its link heads this list.
+      ...[...orderedSessions(), ...[fleetSession()].filter((f) => !!f)].map((s) => rowOf(s, liveNote(s), s.phaseSince)),
       // Ours first: a pane you can drive outranks a terminal you can only look into.
       ...externals.map((e) => extRowOf(e, projectOf.get(e.repo_root || e.cwd) ?? basename(e.cwd))),
     ],

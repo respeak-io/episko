@@ -35,9 +35,9 @@ import { renderInspector } from "./inspector";
 import { renderMini, renderSidebar, revealProjGroup } from "./sidebar";
 import { renderAttn, renderFoot } from "./footer";
 import { updateTray } from "./tray";
-import { closeExternalView, flushRoster, queueRosterSave, refreshDirtyStates, rosterEntry } from "./mirror";
+import { closeExternalView, flushRoster, queueRosterSave, refreshDirtyStates, resumeDormant, rosterEntry } from "./mirror";
 import { openWt, refreshWtDialog } from "./worktree";
-import { adoptIdentity, fleetSession, groupFocus, groupKey, inStageGroup, memberTakesStage, nextAfterClose, nextInGroup, orphanAdoptions, paneCapName, splitAnchorFor, splitShells, stageMembers } from "./grouping";
+import { adoptIdentity, fleetDormant, fleetSession, groupFocus, groupKey, inStageGroup, memberTakesStage, nextAfterClose, nextInGroup, orphanAdoptions, paneCapName, splitAnchorFor, splitShells, stageMembers } from "./grouping";
 import { probeIcon } from "./icons";
 import { addIo, ioCreditBps, ioExcludedMb } from "./usage";
 import { execCmd, exitWaiters, replacedRuns, runnableIn, taskPrefs, type TaskLaunchOpts } from "./tasks";
@@ -264,6 +264,7 @@ export async function launch(project: string, workdir: string, opts: LaunchOpts 
     }
   } catch (e) {
     spawned = false;
+    s.ptyExited = true; // no PTY behind this pane: nothing to type into (`ptyGone`)
     dlog("error", `launch failed (${project} · ${id.slice(0, 8)}): ${e}`);
     toast("launch failed: " + e);
     if (term) term.writeln(`\r\n\x1b[31m[launch error] ${e}\x1b[0m`);
@@ -286,8 +287,8 @@ export async function launch(project: string, workdir: string, opts: LaunchOpts 
 // hooks it is about to receive. The questions alone and from the whole file, since a tail read
 // of a day's work holds none of them (docs/sessions.md); ./outline refuses a second seeding.
 const SEED_READ = 200; // what the outline would keep anyway (PROMPT_CAP)
-/** The fleet session (docs/mcp.md § Fleet): the one already open, else a new one in Episko's folder.
- *  `prompt` is typed into an open one and never sent; a new one gets it at spawn, as start_session does. */
+/** The fleet session (docs/mcp.md § Fleet): the one already open, else its last conversation picked
+ *  back up, else a new one in Episko's folder. `prompt` is typed into its prompt and never sent. */
 export async function openFleetAgent(prompt?: string): Promise<void> {
   if (!fleetDir) { toast("The fleet folder could not be made; see the debug console"); return; }
   const open = fleetSession();
@@ -299,7 +300,10 @@ export async function openFleetAgent(prompt?: string): Promise<void> {
     void typeInto(open.id, prompt).catch((e) => dlog("warn", `fleet prefill failed: ${e}`));
     return;
   }
-  await launch("Fleet", fleetDir, { colorKey: fleetDir, agent: CLAUDE_CLI.id, title: "Fleet", ...(prompt ? { prompt } : {}) });
+  // Never a prompt at spawn: a resume takes none, and an npm shim refuses any (prompt_arg_safe).
+  const last = fleetDormant();
+  const id = last ? await resumeDormant(last.id) : await launch("Fleet", fleetDir, { colorKey: fleetDir, agent: CLAUDE_CLI.id, title: "Fleet" });
+  if (id && prompt) prefillFresh(id, prompt);
 }
 
 async function seedOutline(s: Sess, resumeId: string) {
