@@ -98,7 +98,7 @@ import {
   dbgLog, dbgSnapshot, dlog, flushDebug, renderDbgBadge, renderDbgPanel, telem,
   toggleDbg, currentDrift, tickVitals,
 } from "./debug";
-import { basename, setHome } from "./format";
+import { basename, nfcPath, setHome } from "./format";
 import { keyCap } from "./svgicons";
 import { account, rl, setRlLogger } from "./rl";
 import { closeCafPop, initCaf, reconcileCaf, setCafHost } from "./caffeinate";
@@ -146,7 +146,7 @@ import {
 import {
   activeId, ALL_ENGINES, availEngines, dashMirror, dirtyStale, dormants, externals, extMirrorId,
   claudeAccts, copyChord, FAVORITES, fleetMirror, reviewMirror, keyPrefs, markWorkdirStale, mirror, pastMirrorId, sessions, setAvailAgents, setAvailEngines,
-  setBgLogHealth, setDormants, setFleetDir, setTelemetryUp, setTermEngine, setTermFontSize, sortMode, stageGroup, TERM_FONT_DEFAULT, termEngine, driftAuto,
+  setBgLogHealth, setDormants, setFleetDir, setLooseDir, setTelemetryUp, setTermEngine, setTermFontSize, sortMode, stageGroup, TERM_FONT_DEFAULT, termEngine, driftAuto,
   vitalsPrefs, removingWt, openReviews, type BgLogHealthEvent,
 } from "./state";
 import { driftRepair } from "./gitwatch";
@@ -171,6 +171,8 @@ hookStorage();
 
 // The fleet session's folder; an empty answer still releases the launches waiting on it.
 void invoke<string>("fleet_dir").then(setFleetDir, (e) => { dlog("warn", `fleet folder: ${e}`); setFleetDir(""); });
+// The home folder, where sessions without a project run (docs/sessions.md); the same release on failure.
+void invoke<string>("loose_dir").then((d) => setLooseDir(nfcPath(d)), (e) => { dlog("warn", `home folder: ${e}`); setLooseDir(""); });
 
 // One-time import of the pre-rename (io.respeak.cclauncher) localStorage: macOS keys a
 // WKWebView store to its bundle id, so the renamed app booted empty. Fill-absent only,

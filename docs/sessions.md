@@ -23,7 +23,10 @@ Both backend mappings are whitelists, never passthroughs:
 
 - Claude's `permission_mode_arg` in `pty.rs` maps its six adapter choices to
   `claude --permission-mode`; standard emits no flag. Every embedded/external Claude
-  spawner uses it, including the generated shell-script path.
+  spawner uses it, including the generated shell-script path. A seventh id, `ask`, is not
+  offered in Settings: it emits `--permission-mode default` out loud, because silence defers
+  to `defaultMode` in the user's own `settings.json`. Sessions without a project use it
+  (below), and `launch_mode` forces it for the home folder whatever arrives.
 - Codex's mapping lives at the provider boundary in `agent.rs`: `On request` emits
   `--ask-for-approval on-request`; `Read only` combines `never` with the `read-only`
   sandbox; `Auto` combines `never` with `workspace-write`; `Full access` emits
@@ -327,6 +330,49 @@ Every coding conversation is now `Sess.kind === "agent"`. `provider` is a stable
 - **`»` is two tables.** `sidebarview.ts` draws the glyph and `tray.ts`'s `SHAPE` names the shape `icons.rs`'s `shape_sdf` rasterises (`dchevron`); change them together or the tray disagrees with the rail beside it. It is deliberately not a diamond variant — `◆` is the one glyph in that menu meaning *drop what you are doing*.
 
 **What this is not.** Episko does not classify state by matching the terminal's bottom buffer. It reads provider-owned structured interfaces (Claude hooks, Codex App Server). A later OpenCode adapter should implement the same normalized event seam, not add screen regexes that silently break when a TUI is restyled.
+
+## Sessions without a project (`loose.ts`)
+
+Something that belongs to no repository (clearing a disk, reading a log) runs in the home
+folder. ⌘K offers *New session without project* for any typed text, carrying the text, and as
+a command of that name with none; the sidebar files these sessions under *No project*.
+
+- **The folder is the identity**, as for the fleet (docs/mcp.md § Fleet): `inLoose(dir,
+  looseDir)` is an exact `pathKey` match against `loose_dir` (`norm_path` of `HOME` /
+  `USERPROFILE`, nfc'd at boot). Never a prefix: the fleet folder and most projects live under
+  home. A restore, a resume, an update's carryover, a reload's adoption and a History row are
+  therefore one too, with no flag stored; `launch` names them *No project* and keys them to the
+  home folder whatever the caller passed.
+- **It always asks.** `launch` and `launchAgent` send the provider's `askMode` past the global
+  and any project mode (`startMode`): Claude's `ask`, Codex's `on-request`. `spawn_claude` and
+  the Ghostty and Terminal spawners check the folder again (`launch_mode`), so a bypass never
+  reaches argv for one. `looseAgent` never picks a provider with no `askMode`; a History resume
+  keeps its provider, and one that cannot be told to ask starts on its own settings.
+- **Provider**: Episko's model when it is a CLI (Claude today), else the default agent if it
+  can ask, else Claude. Always embedded and focused on stage, and with no MCP tools:
+  `start_session` would cut a worktree of home.
+- **The typed text** goes into argv when `claude_takes_prompt` says `spawn_claude` would take it
+  (`first_prompt_ok` with `prompt_arg_safe`). Otherwise, for an npm `.cmd` shim, a single word or
+  another provider, it is typed into the prompt once the REPL is up and never sent
+  (`launchWithText` → `prefillFresh`), as the Fleet door does. No new Enter.
+- **The palette rows trail everything**: after the matches and the ask row, and `defaultSel`
+  never starts on them, so Enter opens the best match or *No matches* and a typo never starts a
+  session. *New session in <project>* starts one in the project on screen (its root, its own
+  agent and mode) by the same text rule; the fleet's folder and home are never that project.
+- **Sidebar**: one *No project* group after the projects under every sort (`looseLast`), shown
+  only while it holds a live, shelved or external session. It is in `allProjects`, so the tray
+  and ⌘1–9 follow it and number its sessions after every project's. It is matched by folder
+  before name, so a project called *No project* or home's basename never joins it, and the fleet
+  session stays out. No dashboard, project menu, drag or user group; ＋ starts another, and the
+  rows keep their close, shelve and resume. `realProjects()` is the list without it, for the
+  fleet dashboard, Maintenance and the palette's *Launch* rows.
+- **Nothing walks home.** Task discovery, the dirty sweep, the branch and worktree polls,
+  auto-fetch, `git_branch` after a launch, icon probing, the dashboard, the explorer and
+  `fleet_status`'s repositories all skip the folder; were home a dotfiles repo, the sweep alone
+  would be a `git status` over every file under it. Home is never a project: *Add a project
+  folder* refuses it and a favourite there is dropped from the list.
+- **History** files a home row under *No project*, and ◧ scoped to it lists home's own rows,
+  never those of the projects under it.
 
 ## External (non-Episko) sessions
 

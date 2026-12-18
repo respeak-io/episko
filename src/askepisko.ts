@@ -36,6 +36,7 @@ export const CMD_WORDS: Record<string, string> = {
   "cmd:tasks": "Add, edit or hide the tasks a project runs.",
   "cmd:insp": "Show or hide the panel on the right with context, files and tools.",
   "cmd:rail": "Show or hide the project list on the left.",
+  "cmd:loose": "A session in your home folder for something that belongs to no project, like cleaning up the disk. It asks before every command.",
 };
 
 /** Where the no-answer page sends you: Settings' Model tab, on the choice itself. */

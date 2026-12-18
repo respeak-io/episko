@@ -45,7 +45,7 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `health.ts` | which of `health.rs`'s measurements earn a chip, and what it says |
 | `toolio.ts` | a tool call's input/response rendered, capped at capture, and what Copy hands over |
 | `termlinks.ts` | what in pane output is worth a click: URL ends, path readings (proposals only; disk decides) |
-| `palette.ts` | ⌘K ranking: fuzzy match, scoring, prefixes (`?` asks), frecency, where the ask row goes (`askLeads`) |
+| `palette.ts` | ⌘K ranking: fuzzy match, scoring, prefixes (`?` asks), frecency, the ask row (`askLeads`), new-session rows, `defaultSel` |
 | `askindex.ts` | Ask Episko's corpus: bundled docs cut at headings (notes lazy), settings rows, commands; BM25 `search` (docs/ask.md) |
 | `askepisko.ts` | Ask Episko's prompt, schema and allowlists (`POINTS`, `RUN_OK`, `VIEWS`, the `set` rows); `readAnswer` drops an offer off them |
 | `setreg.ts` | what an agent may propose to change: `registryOf` over Settings' table, the denylist, `checkSet`, `allowedText` (docs/settings.md § Agents) |
@@ -54,6 +54,7 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `tasks.ts` | Runnables' frontend half: stop rules, `launchWithDeps` (memoised), cycles, runners, inputs, `replacedRuns` |
 | `spawn.ts` | sessions an agent starts (`start_session`): settings, depth, args, branch, `settled` (docs/mcp.md § Sessions) |
 | `fleetagent.ts` | the fleet session: `fleet_status`, `ask_session` args, cleanup proposals, the empty palette's Fleet lines (docs/mcp.md § Fleet) |
+| `loose.ts` | sessions without a project: `inLoose` (home, exact), `looseAgent`, `startMode` (always asks) (docs/sessions.md) |
 | `mcptools.ts` | what MCP tools tell an agent: `refuseRun`, input values, output folded like a terminal |
 | `history.ts` | History: `histProject`, `histBusy`, scope/search, day buckets |
 | `servers.ts` | dev servers behind the header pill: bg shells, task URLs, kernel ports, process trees, left-behind trees, pane load |

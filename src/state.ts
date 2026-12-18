@@ -127,6 +127,15 @@ export function setFleetDir(d: string) {
   finishFleetDir?.();
   finishFleetDir = null;
 }
+// The home folder (loose_dir), where sessions without a project run (./loose); launches wait for it like fleetDir.
+export let looseDir = "";
+let finishLooseDir: (() => void) | null = null;
+export const looseDirReady = new Promise<void>((resolve) => { finishLooseDir = resolve; });
+export function setLooseDir(d: string) {
+  looseDir = d;
+  finishLooseDir?.();
+  finishLooseDir = null;
+}
 export function setSpawnPrefs(p: SpawnPrefs) { spawnPrefs = clampSpawnPrefs(p); }
 // Settings › Accounts: setup-token accounts in priority order; empty launches on the login (./accounts).
 export let claudeAccts: ClaudeAcct[] = clampAccts(safeParse(localStorage.getItem("cc-claude-accounts")));

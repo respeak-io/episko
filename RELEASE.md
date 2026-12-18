@@ -648,6 +648,35 @@ real answers and the spotlight are not.
       again, through the same switch. Ask *let agents run tasks* or *bypass permissions*: an *Open*
       offer at most, never a card.
 
+### Sessions without a project
+
+`inLoose`, the grouping, the palette rows' order and default selection, and the forced ask mode
+(both the frontend's choice and `launch_mode` in `pty.rs`) are unit-tested; the launch, the
+prefill and the sidebar are not.
+
+- [ ] **Start one from ⌘K with text.** On a project's session, ⌘K, type *how do I free up space on
+      C:*. The selection sits on the best match or *No matches*, never on the new-session rows; ↓
+      to *New session without project* and Enter. A Claude pane opens focused in the stage, in the
+      home folder, and the text is its first prompt (native `claude`/`claude.exe`). History shows
+      the conversation under *No project*.
+- [ ] **With an npm-shim Claude on Windows the text is prefilled.** With only the npm-installed
+      `claude.cmd` on PATH, do the same: the pane opens without a prompt and the text appears in
+      its input once the REPL is up, unsent. A single word (*hallo*) does the same on any install.
+- [ ] **It asks before edits and commands.** Set Settings › Launching to Bypass (and a project
+      override to Auto). Ask the session to create a file in the home folder: Claude asks first, and
+      Episko's permission card appears. Episko's debug console logs the launch as *asks (no project)*.
+- [ ] **It sits under No project.** The sidebar shows *No project ~* after every project, under
+      a rule, with the session under it; ⌘ numbers reach it after every project's sessions. Its
+      header opens no dashboard, has no right-click menu and cannot be dragged; ＋ starts another
+      one with no text. *New session in <project>* from ⌘K starts one in that project instead,
+      under it.
+- [ ] **Nothing scans home.** With a session in the home folder on stage: ▶ Run lists no tasks,
+      ⌘P says there are no project files, the inspector shows no git card, and the 🐞 console
+      logs no `git_diffstat`/`worktree_heads`/`discover` for the home folder over a minute.
+- [ ] **Resume after restart, and the group goes when empty.** Quit with the session open and
+      restart: its shelved row is under *No project*, and resuming it starts in the home folder,
+      still asking. Close it: the *No project* group disappears.
+
 ### Reading the repo
 
 - [ ] **The commit graph draws a real history.** Right-click a project → `Commit

@@ -540,6 +540,8 @@ pub fn run() {
             telemetry::resolve_permission,
             mcp::resolve_mcp,
             mcp::fleet_dir,
+            platform::loose_dir,
+            pty::claude_takes_prompt,
             summarize::ask_fork,
             agent::resolve_agent_request,
             agent::refresh_agent_state,

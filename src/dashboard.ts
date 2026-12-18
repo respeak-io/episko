@@ -83,9 +83,10 @@ import {
 } from "./synclink";
 import {
   accentFor, cmpBase, dashMirror, dirtyByFolder, effectiveAgent, episkoBackend, externals, ghAccountFor, ghLogins, ghOutdated,
-  permissionModeFor, proposals, removingWt, sessions, setActiveId, setMirror, shareModeOf, whereAnswering, whereQueued,
+  looseDir, permissionModeFor, proposals, removingWt, sessions, setActiveId, setMirror, shareModeOf, whereAnswering, whereQueued,
 } from "./state";
 import { providerPermissionMode } from "./providers";
+import { inLoose } from "./loose";
 import { NO_MODEL } from "./eskmodel";
 import { copyText, refreshGhAccounts } from "./actions";
 import { prefillFresh } from "./panes";
@@ -1158,6 +1159,8 @@ export function renderDashHeader(): void {
 
 // ---------- open / close ----------
 export function openDashboard(project: string, path: string, tab?: DashTab, door?: Door): void {
+  // Its loads read manifests and tasks; the "No project" group draws no door to it, and this holds the rest.
+  if (inLoose(path, looseDir)) return;
   const changed = root() !== path;
   invalidatePaintCache();   // unconditionally: a session visited in between overwrote #inspector
   setMirror({ kind: "dash", root: path, name: project });

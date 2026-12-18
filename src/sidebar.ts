@@ -96,7 +96,18 @@ function slotHtml(slot: SidebarSlot, dash: Set<string>): string {
     + `<div class="pfbody"><div class="pfbody-in">${body}</div></div></div>`;
 }
 
+// "No project" (./loose): no dashboard, menu or drag, so no `data-dash`/`data-key`; ＋ starts one more.
+function looseHtml(p: ProjGroup): string {
+  const rows = groupBody(p, []) + dormantRows(p);
+  const live = p.sessions.length + p.externals.length;
+  const count = live ? `<span class="pcount">${live}</span>` : `<span class="pcount ext">${p.dormants.length} shelved</span>`;
+  const head = `<div class="phead ploose-h" title="Sessions in your home folder, ${esc(tilde(p.path))}">${icon("house", "solo")}<span class="pname">${esc(p.name)}<span class="pwt">~</span></span>${count}`
+    + `<span class="padd" data-launch="${esc(p.path)}" data-proj="${esc(p.name)}" title="New session without project">${icon("plus", "solo")}</span></div>`;
+  return `<div class="pgroup ploose" data-path="${esc(p.path)}">${head}${rows ? `<div class="psessions">${rows}</div>` : ""}</div>`;
+}
+
 function projectHtml(p: ProjGroup, dash: Set<string>): string {
+  if (p.loose) return looseHtml(p);
   const inbox = incoming.get(p.path);
   const revs = groupReviews(p, onScreen);
   const rows = groupBody(p, revs) + incomingRows(inbox) + dormantRows(p);
@@ -344,7 +355,7 @@ export function initProjectDnD() {
     if (t.closest(".padd, .wtadd, .plaunch, .premove, .pdot, .pdirty")) return;
     // A group header drags the whole group; anything else drags its project (`closest` picks the nearer).
     const g = t.closest<HTMLElement>(".pgroup, .pfold");
-    if (!g) return;
+    if (!g || g.classList.contains("ploose")) return; // "No project" stays last, out of any group
     candidate = g;
     startX = e.clientX; startY = e.clientY; pointerId = e.pointerId;
   });
@@ -374,6 +385,7 @@ export function initProjectDnD() {
       return;
     }
     if (target === dragEl || dragEl.contains(target)) return; // over itself
+    if (target.classList.contains("ploose")) { atEnd(false); return; }
     const parent = target.parentElement?.closest(".pfold") ?? null;
     const head = target.classList.contains("pfold") ? over.closest<HTMLElement>(".pfhead") : null;
     if (head && head.parentElement === target) {
@@ -438,7 +450,7 @@ function saveSidebarArrangement(container: HTMLElement, keepOpen: string[]) {
       continue;
     }
     const path = el.dataset.path;
-    if (!path) continue;
+    if (!path || el.classList.contains("ploose")) continue;
     order.push(path);
     const gid = el.closest<HTMLElement>(".pfold")?.dataset.fold;
     if (gid) of[path] = gid; else delete of[path];

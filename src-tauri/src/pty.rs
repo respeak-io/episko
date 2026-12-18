@@ -68,12 +68,37 @@ fn permission_mode_arg(mode: Option<&str>) -> Option<&'static str> {
         "auto" => Some("auto"),
         "dontAsk" => Some("dontAsk"),
         "bypassPermissions" => Some("bypassPermissions"),
+        // Asking, said out loud: "default" alone defers to the user's settings.json defaultMode.
+        "ask" => Some("default"),
         "" | "default" | "manual" => None,
         other => {
             log::warn!("ignoring unknown permission mode {other:?} — launching standard");
             None
         }
     }
+}
+
+/// Whether `workdir` is the home folder exactly, where sessions without a project run
+/// (docs/sessions.md). Never a prefix test: every project under it would match.
+pub(crate) fn is_loose(workdir: &str) -> bool {
+    let home = crate::platform::home_dir();
+    !home.is_empty() && crate::mcp::same_folder(workdir, &home)
+}
+
+/// The `--permission-mode` a launch gets. Without a project it always asks, whatever was sent:
+/// the frontend sends "ask" too, and this holds should it ever send a project's bypass.
+fn launch_mode(workdir: &str, mode: Option<&str>) -> Option<&'static str> {
+    if is_loose(workdir) {
+        return permission_mode_arg(Some("ask"));
+    }
+    permission_mode_arg(mode)
+}
+
+/// Whether `spawn_claude` would take this first prompt in argv, so the frontend can type it
+/// into the prompt instead (an npm shim, a single word) without a launch failing first.
+#[tauri::command(async)]
+pub(crate) fn claude_takes_prompt(prompt: String) -> bool {
+    first_prompt_ok(&prompt, prompt_arg_safe(&resolve_claude())).is_ok()
 }
 
 // The parameter list is the frontend's wire format; a struct would change it on both sides.
@@ -149,7 +174,7 @@ pub(crate) fn spawn_claude(
         cmd.arg("--mcp-config");
         cmd.arg(p);
     }
-    let perm = permission_mode_arg(mode.as_deref());
+    let perm = launch_mode(&workdir, mode.as_deref());
     if let Some(m) = perm {
         cmd.arg("--permission-mode");
         cmd.arg(m);
@@ -1139,7 +1164,7 @@ pub(crate) fn spawn_ghostty(
     }
     cmd.arg("--settings");
     cmd.arg(&settings_path);
-    if let Some(m) = permission_mode_arg(mode.as_deref()) {
+    if let Some(m) = launch_mode(&workdir, mode.as_deref()) {
         cmd.arg("--permission-mode");
         cmd.arg(m);
     }
@@ -1226,7 +1251,7 @@ pub(crate) fn spawn_external_terminal(
         None => format!("--session-id {}", sh_quote(&session_id)),
     };
     // Interpolated into a shell script: safe only because `permission_mode_arg` is a whitelist.
-    let mode_args = permission_mode_arg(mode.as_deref())
+    let mode_args = launch_mode(&workdir, mode.as_deref())
         .map(|m| format!(" --permission-mode {m}"))
         .unwrap_or_default();
     let body = format!(
@@ -3011,6 +3036,8 @@ mod tests {
                 "{m} should reach the command line"
             );
         }
+        // Asking always is spelled out, since silence defers to the user's own defaultMode.
+        assert_eq!(permission_mode_arg(Some("ask")), Some("default"));
         // The standard mode is spelled by silence, whichever name it arrives under.
         assert_eq!(permission_mode_arg(None), None);
         assert_eq!(permission_mode_arg(Some("default")), None);
@@ -3033,6 +3060,23 @@ mod tests {
                 "{hostile:?} must not reach a command line"
             );
         }
+    }
+
+    /// A session without a project runs in the home folder and asks, whatever mode arrives;
+    /// a project under home keeps its own. Exact match only, so `~/x` is never loose.
+    #[test]
+    fn a_session_in_the_home_folder_always_asks() {
+        let home = crate::platform::home_dir();
+        assert!(!home.is_empty(), "the test needs HOME / USERPROFILE");
+        for m in [Some("bypassPermissions"), Some("auto"), Some("dontAsk"), Some("default"), None] {
+            assert_eq!(launch_mode(&home, m), Some("default"), "{m:?} in the home folder");
+            assert_eq!(launch_mode(&format!("{home}/"), m), Some("default"), "{m:?} with a slash");
+        }
+        let project = format!("{home}/code/app");
+        assert!(!is_loose(&project));
+        assert_eq!(launch_mode(&project, Some("bypassPermissions")), Some("bypassPermissions"));
+        assert_eq!(launch_mode(&project, None), None);
+        assert!(!is_loose(""));
     }
 
     /// The mode names are an external contract validated by Claude Code itself. `--version`
@@ -3058,6 +3102,7 @@ mod tests {
         };
 
         for m in [
+            "default",
             "plan",
             "acceptEdits",
             "auto",

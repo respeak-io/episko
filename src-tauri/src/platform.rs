@@ -17,6 +17,12 @@ pub(crate) fn home_dir() -> String {
     }
 }
 
+/// The folder sessions without a project run in: the home folder, spelled as `norm_path` does.
+#[tauri::command]
+pub(crate) fn loose_dir() -> String {
+    norm_path(&home_dir())
+}
+
 /// Canonical spelling for a path the frontend compares by exact string equality: on
 /// Windows git, the folder dialog and VS Code each spell one folder differently, and on
 /// macOS the folder dialog hands back a decomposed umlaut (`o` + U+0308) where Claude and

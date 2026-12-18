@@ -17,10 +17,13 @@ The model never acts: it names targets from lists Episko keeps, and Episko runs 
   more, or when nothing matched well (`askLeads`, `goodMatch`: about three points of fuzzy score
   per character). Otherwise it trails the matches, so a setting's name still offers *Setting · …*
   first.
-- Enter always opens the best match, even with the ask row on top (`refreshPal` selects the first
-  row that is not the ask row). With no match at all, *No matches · Add a project folder…* stays
-  under the ask row and holds the selection, so a typo and Enter never start a paid call. Only
-  Tab, a click on the ask row, or Enter after `?` (where it is the only row) asks.
+- Enter always opens the best match, even with the ask row on top (`defaultSel` skips the ask
+  row, a change waiting for Apply and the new-session rows). With no match at all, *No matches ·
+  Add a project folder…* stays under the ask row and holds the selection, so a typo and Enter
+  never start a paid call. Only Tab, a click on the ask row, or Enter after `?` (where it is the
+  only row) asks.
+- After the ask row come *New session without project* and *New session in <project>*, which
+  start a session on the typed text (docs/sessions.md § Sessions without a project).
 
 ## The corpus (`askindex.ts`)
 

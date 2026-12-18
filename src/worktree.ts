@@ -20,8 +20,9 @@ import {
 } from "./branches";
 import {
   agentDef, allAgents, cmpBase, effectiveAgent, engineDef, externals, permissionModeFor, removingWt, sessions,
-  termEngine, worktreesByRepo,
+  looseDir, termEngine, worktreesByRepo,
 } from "./state";
+import { inLoose } from "./loose";
 import { openMenu } from "./menu";
 import { providerPermissionMode } from "./providers";
 import { agentLogo } from "./providers/logos";
@@ -222,6 +223,7 @@ function openWtAgentPicker() {
 // `armSwitch` opens onto the root's switch card rather than switching: every guard, the
 // picker and the dirty-tree handoff live in that card.
 export async function openWt(project: string, repoDir: string, knownBranch?: string | null, opts: { manage?: boolean; focusDir?: string; armSwitch?: boolean } = {}) {
+  if (inLoose(repoDir, looseDir)) { toast("A session without a project has no branches or worktrees"); return; }
   wtCtx = { project, repoDir };
   wtSel = 0; wtArmed = ""; wtBusy = false; wtBase = ""; wtSwitchTo = ""; wtFetchedAt = 0; wtAgentPick = null;
   wtRepoBranch = knownBranch || "";   // seeded by requestLaunch, which already asked

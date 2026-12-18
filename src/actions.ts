@@ -63,9 +63,10 @@ import {
   claudeAccts, setClaudeAccts, acctChecks, foundTokens, setFoundTokens,
   maintTokens, setMaintTokens, maintTokenChecks, type MaintToken,
   episkoModel, setEpiskoModel as setEpiskoModelState, episkoApis, setEpiskoApis, apiKeys, setApiKeys, apiTests, setClaudeFound,
-  proposals, whereAnswering, whereQueued,
+  proposals, whereAnswering, whereQueued, looseDir,
   type SortMode, type WtGroup,
 } from "./state";
+import { inLoose } from "./loose";
 import { addStep, startProposing, stepOf, type ProposeKind } from "./proposing";
 import { API_PREFIX, entryProblem, MAX_APIS, sameServer, specOf, TEST_PROMPT, type ApiEntry, type ModelChoice } from "./eskmodel";
 import { addAcct, hitUntil, quotaHit, tokenFromLines, validLabel, type ClaudeAcct } from "./accounts";
@@ -178,6 +179,7 @@ export async function addProject() {
 }
 export function addProjectPath(picked: string) {
   const dir = nfcPath(picked); // the folder dialog's spelling is not Claude's (./format)
+  if (inLoose(dir, looseDir)) { toast("Your home folder is where sessions without a project run, so it can't be a project"); return; }
   if (FAVORITES.some((f) => f.path === dir)) { toast("Already a project"); return; }
   FAVORITES.push({ name: basename(dir), path: dir });
   saveFavorites();

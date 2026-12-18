@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { CLAUDE_CLI, providerSessionKey, type ExtSession, type Restorable, type Sess } from "../src/types";
 import { store } from "./localstorage"; // must precede the subject imports
-import { sessions, setBackendLive, setDormants, setExternals, setFavorites, setHandoffs } from "../src/state";
+import { sessions, setBackendLive, setDormants, setExternals, setFavorites, setHandoffs, setLooseDir } from "../src/state";
 import {
   histBucket, histBusy, histIndexOf, histInProject, histLabel, histMatches, histMerge, histProject,
   type HistEntry,
@@ -37,7 +37,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW_MS);
   sessions.clear();
-  setExternals([]); setDormants([]); setFavorites([]); setBackendLive(new Set()); setHandoffs([]);
+  setExternals([]); setDormants([]); setFavorites([]); setBackendLive(new Set()); setHandoffs([]); setLooseDir("");
   store.clear();
 });
 afterEach(() => { vi.useRealTimers(); });
@@ -235,5 +235,21 @@ describe("histBucket — coarse day buckets", () => {
   it("keeps a future last-active in Today rather than inventing a bucket", () => {
     // Clock skew, or a transcript still being written to.
     expect(at(NOW_MS + 60000)).toBe("Today");
+  });
+});
+
+describe("a session in the home folder: the No project group (./loose)", () => {
+  beforeEach(() => setLooseDir("/home/me"));
+  it("is labelled No project, never home's name or a worktree of a dotfiles repo", () => {
+    expect(histProject(row({ cwd: "/home/me", repo_root: null, project: "me" }))).toEqual({ project: "No project", colorKey: "/home/me", worktree: null });
+    expect(histProject(row({ cwd: "/home/me", repo_root: "/home/me", branch: "dots" })).worktree).toBe(null);
+  });
+  it("leaves a project under home its own", () => {
+    expect(histProject(row({ cwd: "/home/me/app", repo_root: "/home/me/app", project: "app" })).project).toBe("app");
+  });
+  it("scoped to home, lists home's own rows and none of the projects under it", () => {
+    expect(histInProject(row({ cwd: "/home/me", repo_root: null }), "/home/me")).toBe(true);
+    expect(histInProject(row({ cwd: "/home/me/app", repo_root: "/home/me/app" }), "/home/me")).toBe(false);
+    expect(histInProject(row({ cwd: "/home/me/notes", repo_root: null }), "/home/me")).toBe(false);
   });
 });

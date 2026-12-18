@@ -6,7 +6,7 @@ import {
 import { store } from "./localstorage"; // must precede the subject imports
 import {
   accentFor, colorOverrides, dirtyByFolder, sessions, setActiveId, setAttnPrefs,
-  setBackendLive, setDormants, setFleetDir, setHandoffs,
+  setBackendLive, setDormants, setFleetDir, setHandoffs, setLooseDir,
   setExternals, setFavorites, setOpenReviews, setProjGroups, setProjOrder, setRailHold, setSortMode, setWtGroup,
   worktreesByRepo,
 } from "../src/state";
@@ -18,7 +18,7 @@ import {
   checkoutBusy, foldRunGroups, groupFocus, groupKey, holdOrder, inStageGroup, memberTakesStage, paneCapName, railRanks, splitAnchorFor, splitShells,
   stageKeyOf, stageMembers,
   fleetDormant, fleetDot, fleetSession, groupedProjects, groupPhase, groupSummary, needsYou, needsYouSessions,
-  nextAfterClose, nextInGroup, orderedSessions, orphanAdoptions, placeDormants, placeReviews, projectList,
+  nextAfterClose, nextInGroup, orderedSessions, orphanAdoptions, placeDormants, placeReviews, projectList, realProjects,
   groupReviews, reactorLabel, reactorState, reviewCheckout, shellElsewhere, splitByWorktree, syncAttn, urgencyRank,
   type ProjGroup, type SidebarSlot,
 } from "../src/grouping";
@@ -80,6 +80,7 @@ beforeEach(() => {
   setAttnPrefs(ATTN_DEFAULTS); // ditto for the reactor's queue (./attn)
   setActiveId(null);
   setFleetDir("");
+  setLooseDir("");
   store.clear();
 });
 afterEach(() => { vi.useRealTimers(); });
@@ -636,6 +637,68 @@ describe("allProjects — the one set the sidebar and the launch palette share",
     const first = allProjects();
     first[0].sessions.length = 0;
     expect(allProjects()[0].sessions).toHaveLength(1);
+  });
+});
+
+describe("the No project group: sessions in the home folder (./loose)", () => {
+  const HOME = "/home/me";
+  const home = (o: Partial<Sess> = {}) => sess({ project: "No project", workdir: HOME, colorKey: HOME, ...o });
+  beforeEach(() => { setLooseDir(HOME); setFleetDir("/home/me/.local/share/episko/fleet"); });
+
+  it("is there only while it holds a live, shelved or external session", () => {
+    open(sess({ id: "a" }));
+    expect(allProjects().some((p) => p.loose)).toBe(false);
+    setDormants([dorm({ id: "d1", project: "No project", workdir: HOME, colorKey: HOME })]);
+    expect(allProjects().find((p) => p.loose)?.dormants.map((d) => d.id)).toEqual(["d1"]);
+    setDormants([]);
+    setExternals([ext({ cwd: "/home/me/" })]);
+    expect(allProjects().find((p) => p.loose)?.externals).toHaveLength(1);
+    setExternals([]);
+    open(home({ id: "h" }));
+    const l = allProjects();
+    expect(l.map((p) => [p.name, p.path, !!p.loose])).toEqual([["epi", "/w/epi", false], ["No project", HOME, true]]);
+    expect(ids(l[1].sessions)).toEqual(["h"]);
+  });
+  it("takes home by folder, whatever name a roster-less reload gave the session", () => {
+    open(home({ id: "h", project: "me" }), sess({ id: "x", project: "No project" }));
+    const l = allProjects();
+    expect(l.find((p) => p.loose)?.sessions.map((s) => s.id)).toEqual(["h"]);
+    expect(l.find((p) => p.path === "/w/epi")?.sessions.map((s) => s.id)).toEqual(["x"]); // a project of that name stays one
+  });
+  it("never holds the fleet session, though its folder is under home", () => {
+    open(sess({ id: "f", project: "Fleet", workdir: "/home/me/.local/share/episko/fleet", colorKey: "/home/me/.local/share/episko/fleet" }));
+    expect(allProjects()).toEqual([]);
+  });
+  it("leaves a project under home its own group", () => {
+    open(sess({ id: "p", project: "app", workdir: "/home/me/code/app", colorKey: "/home/me/code/app" }), home({ id: "h" }));
+    const l = allProjects();
+    expect(names(l)).toEqual(["/home/me/code/app", HOME]);
+    expect(ids(l[0].sessions)).toEqual(["p"]);
+  });
+  it("makes no project of home even when it was added as one", () => {
+    setFavorites([{ name: "me", path: HOME }]);
+    expect(allProjects()).toEqual([]);
+  });
+  it("sits after the projects under every sort, so ⌘1–9 number its sessions last", () => {
+    open(home({ id: "h", lastActivity: 9, phase: "done" }), sess({ id: "a", lastActivity: 1 }));
+    for (const mode of ["manual", "active", "attention"] as const) {
+      setSortMode(mode);
+      expect(names(projectList()), mode).toEqual(["/w/epi", HOME]);
+      expect(ids(orderedSessions()), mode).toEqual(["a", "h"]);
+    }
+    setProjOrder([HOME, "/w/epi"]);
+    setSortMode("manual");
+    expect(names(projectList())).toEqual(["/w/epi", HOME]);
+  });
+  it("stays out of the user's groups and after them", () => {
+    setProjGroups({ groups: [{ id: "g", name: "Work", parent: null, collapsed: false }], of: { "/w/epi": "g", [HOME]: "g" } });
+    open(home({ id: "h" }), sess({ id: "a" }));
+    const top = groupedProjects();
+    expect(top.map((s) => (s.kind === "group" ? `group:${s.group.id}` : s.project.path))).toEqual(["group:g", HOME]);
+  });
+  it("is no project for the fleet dashboard, Maintenance or the palette's Launch rows", () => {
+    open(home({ id: "h" }), sess({ id: "a" }));
+    expect(names(realProjects())).toEqual(["/w/epi"]);
   });
 });
 

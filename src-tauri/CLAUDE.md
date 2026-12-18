@@ -25,14 +25,14 @@ Loaded once you touch a file under `src-tauri/`. Area rules live in `.claude/rul
 | `git.rs` | worktrees, branches (local and remote-only), the working-set diff, the paged commit graph, fetch/pull/push, commit/stash/discard, branch sweeps, Maintenance's readers (`hygiene`, `release_facts`, `deploy_lag`, tags) |
 | `tasks.rs` | runnable discovery (docs/tasks.md) |
 | `usage.rs` | everything read from `~/.claude`: transcripts, History's scan, the token ledger, `transcript_facts`, the memory handoff and stream (`memory_scan`/`memory_write`: replace only the copy last agreed, `if_sha`; only ever append to `MEMORY.md`), `current_account`, `claude_usage_limits` |
-| `pty.rs` | the four launch engines, Claude's permission-mode whitelist, app-wide disk I/O, background-shell logs (`bg_log_roots`, `read_bg_log`), `stream_pty_session`, the PTY lifecycle, `write_pty` |
+| `pty.rs` | the four launch engines, Claude's permission-mode whitelist (`launch_mode`: home always asks), app-wide disk I/O, background-shell logs (`bg_log_roots`, `read_bg_log`), `stream_pty_session`, the PTY lifecycle, `write_pty` |
 | `agent.rs` | provider control planes beside a PTY: Codex App Server observer, Antigravity statusLine + `/agy` route + hooks plugin, launch-policy/approval routing, history calls |
 | `priority.rs` | panes run below the desktop: one Windows job object, `setpriority` on macOS, each pane's nested job, `cc-pane-kill`'s mode (docs/sessions.md § Priority, § Closing a pane) |
 | `telemetry.rs` | `write_instrument_settings`, `run_telemetry_server` (`/hook`, `/statusline`, `/permission`, `/agent`, `/agy`, `/mcp`), the `serve_telemetry` supervisor, `resolve_permission` |
 | `accounts.rs` | setup-token accounts sealed via `platform::seal_secret`; `token_for` is only `spawn_claude`'s; no command returns a token (docs/accounts.md) |
 | `mcp.rs` | the Episko MCP server a Claude pane launches with: `--mcp-config`, a bearer token per launch and its `McpGrant`, `fleet_dir`, JSON-RPC on `/mcp`, `resolve_mcp`; the fleet-only `set_setting` reads its own args (docs/mcp.md) |
 | `protocol.rs` | the agent protocol: a bundled extension per launch with a token in env, token minting shared with `agent.rs`, the `/agent` route; launch shape from vendored `src/providers/integrations.json`, never a vendor branch (docs/agent-protocol.md) |
-| `platform.rs` | OS leaves (top half: `norm_path`, `physical_cwd`, `path_holders`, `remove_tree`) + OS integrations (bottom: `seal_secret`/`open_secret`, `resolve_link_path`) |
+| `platform.rs` | OS leaves (top half: `norm_path`, `loose_dir`, `physical_cwd`, `path_holders`, `remove_tree`) + OS integrations (bottom: `seal_secret`/`open_secret`, `resolve_link_path`) |
 | `external.rs` | the `~/.claude/sessions` registry, `ProcTable`, terminal focus, `session_ports`, `process_poll`, `kill_proc_tree`, `kill_plan`/`carry_out` (docs/stack.md, docs/sessions.md § Closing a pane) |
 | `github.rs` | `gh`: issues/PRs, one thread in full, claim writes, closing, the keep list, merged-PR evidence; `gh()`/`classify()` are shared with `deps.rs` |
 | `review.rs` | one PR under review: one GraphQL read, its diff against the merge base (missing commits fetched by oid, no ref written), a file at an oid, review writes, a merge pinned to the head you saw (docs/review.md) |

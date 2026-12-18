@@ -8,7 +8,8 @@ import { toast } from "./dom";
 import { ask } from "./confirm";
 import { closeSession, launch, shelveSession } from "./panes";
 import { rowLabel } from "./sidebarview";
-import { cmpBase, dormants, FAVORITES, fleetDir, sessions, spawnPrefs, worktreesByRepo } from "./state";
+import { cmpBase, dormants, FAVORITES, fleetDir, looseDir, sessions, spawnPrefs, worktreesByRepo } from "./state";
+import { inLoose } from "./loose";
 import { forgetDormant } from "./mirror";
 import { removeWorktreeAt } from "./worktree";
 import { cleanupOpen, openCleanup, type SheetRow } from "./cleanupui";
@@ -258,7 +259,8 @@ function knownRepos(): string[] {
   const keys = new Set<string>([...worktreesByRepo.keys(), ...FAVORITES.map((f) => f.path)]);
   for (const x of sessions.values()) if (x.kind === "agent" && x.colorKey) keys.add(x.colorKey);
   for (const d of dormants) if (d.colorKey) keys.add(d.colorKey);
-  return [...keys].filter((k) => !isFleet({ workdir: k }));
+  // Home is no repository: fleet_status would run git over all of it.
+  return [...keys].filter((k) => !isFleet({ workdir: k }) && !inLoose(k, looseDir));
 }
 const projectName = (key: string): string =>
   [...sessions.values()].find((x) => x.colorKey === key)?.project ?? dormants.find((d) => d.colorKey === key)?.project

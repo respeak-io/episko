@@ -7,9 +7,10 @@ import { glyphIcon, icon, keyCap, type IconName } from "./svgicons";
 import { esc, escAttr, tilde } from "./format";
 import { iconFor } from "./icons";
 import { setEngine } from "./footer";
-import { runGit } from "./panes";
+import { activeProjectCtx, launchLoose, launchWithText, runGit } from "./panes";
 import { verbFor } from "./inspectorview";
-import { askLeads, bumpFrec, frecScore, parsePal, scoreItem, type PalItem } from "./palette";
+import { askLeads, bumpFrec, defaultSel, frecScore, parsePal, scoreItem, startRows, type PalItem } from "./palette";
+import { inLoose } from "./loose";
 import { askIndex, commandChunks, search, settingChunks, type Chunk, type Hit } from "./askindex";
 import {
   allowedTargets, ASK_SCHEMA, ASK_WORDS, askPrompt, CMD_WORDS, fleetPrefill, isView, MODEL_SETTING, POINTS, readAnswer, RUN_OK,
@@ -23,9 +24,9 @@ import { dlog } from "./debug";
 import type { Spot } from "./tourui";
 import { canShelve, hasSessionState, isAgent, isClaude, phaseText, taskStateText, type Runnable, type Sess } from "./types";
 import { openSend } from "./handoffui";
-import { allProjects, attnPending, fleetDot, fleetSession, orderedSessions, urgencyRank, type FleetDot } from "./grouping";
+import { attnPending, fleetDot, fleetSession, orderedSessions, realProjects, urgencyRank, type FleetDot } from "./grouping";
 import { cleanupCount, cleanupOpen, cleanupWaiting, showCleanup } from "./cleanupui";
-import { fleetHead, fleetMeta, lastAnswer } from "./fleetagent";
+import { fleetHead, fleetMeta, inFleet, lastAnswer } from "./fleetagent";
 import { openWt, removeWorktreeSession } from "./worktree";
 import { openHistory } from "./historyui";
 import {
@@ -33,7 +34,7 @@ import {
 } from "./taskui";
 import { discoverTasks, execCmd } from "./tasks";
 import {
-  accentFor, agentDef, availEngines, engineDef, episkoApis, episkoBackend, keyPrefs, sessions, termEngine,
+  accentFor, agentDef, availEngines, engineDef, episkoApis, episkoBackend, fleetDir, keyPrefs, looseDir, sessions, termEngine,
 } from "./state";
 import { activeBind, comboKeys, type KeyAction } from "./keys";
 
@@ -101,7 +102,9 @@ function sessionActions(s: Sess): PalItem[] {
       a.push(mk(ah ? `Push ${ah} commit${ah === 1 ? "" : "s"}` : "Push", "↑", () => runGit(s.id, "push")));
     }
     a.push(mk("Open a terminal here", "❯", () => { host.setActive(s.id); host.openPlainTerminal(); }));
-    a.push(mk("New session here…", "⑃", () => openWt(s.project, s.colorKey)));
+    // Home is no repository, so no worktree dialog for it.
+    if (inLoose(s.workdir, looseDir)) a.push(mk("New session without project", "＋", () => { void launchLoose(); }));
+    else a.push(mk("New session here…", "⑃", () => openWt(s.project, s.colorKey)));
     if (s.worktree) a.push(mk("Remove this worktree…", "⌫", () => removeWorktreeSession(s)));
   }
   // Outside the isAgent block: every pane kind has a real directory behind it, and unlike
@@ -133,6 +136,7 @@ const PAL_CMDS: { key: string; label: string; glyph: string; run: () => void; ac
   { key: "cmd:usage", label: "Usage & spend · where the money and tokens went", glyph: "▥", run: () => host.openUsage() },
   { key: "cmd:fleet", label: "All projects · the fleet dashboard", glyph: "▦", run: () => host.openFleet() },
   { key: "cmd:fleetagent", label: "Fleet agent · an agent that sees every project", glyph: "◈", run: () => host.openFleetAgent() },
+  { key: "cmd:loose", label: "New session without project", glyph: "＋", run: () => { void launchLoose(); } },
 ];
 // The chord as it stands now, or nothing if cleared: a hint naming a dead shortcut is worse than none.
 function palShortcut(act?: KeyAction): string[] | undefined {
@@ -165,7 +169,7 @@ function fleetGroups(): PalGroup[] {
     mk("Open the Fleet agent", f ? `${phaseText(f)} · in Episko's own folder` : "Starts in Episko's own folder and sees every project", "◈", () => host.openFleetAgent()),
     ...FLEET_ASKS.map((q) => mk(q, "typed into its prompt, you send it", "❯", () => host.openFleetAgent(q))),
   ];
-  return [{ name: fleetHead(allProjects().length, others), meta, note, items: top }, { name: "", items: rows }];
+  return [{ name: fleetHead(realProjects().length, others), meta, note, items: top }, { name: "", items: rows }];
 }
 function buildPalGroups(raw: string): PalGroup[] {
   if (palPage === "actions" && palActionSess) {
@@ -208,7 +212,7 @@ function buildPalGroups(raw: string): PalGroup[] {
     },
   }));
   // Same source as the sidebar (allProjects): an externally detected project is just as launchable.
-  const launchCands: PalItem[] = allProjects().map((p) => ({ kind: "launch", key: "launch:" + p.path, label: `Launch ${p.name}`, labelHtml: esc(`Launch ${p.name}`), sub: tilde(p.path), sw: accentFor(p.path), icon: iconFor(p.path) || undefined, run: () => host.requestLaunch(p.name, p.path) }));
+  const launchCands: PalItem[] = realProjects().map((p) => ({ kind: "launch", key: "launch:" + p.path, label: `Launch ${p.name}`, labelHtml: esc(`Launch ${p.name}`), sub: tilde(p.path), sw: accentFor(p.path), icon: iconFor(p.path) || undefined, run: () => host.requestLaunch(p.name, p.path) }));
   const cmdCands: PalItem[] = PAL_CMDS.map((c) => ({ kind: "command", key: c.key, label: c.label, labelHtml: esc(c.label), sub: "command", glyph: c.glyph, shortcut: palShortcut(c.act), run: c.run }));
   for (const id of availEngines) { const d = engineDef(id); cmdCands.push({ kind: "command", key: "engine:" + id, label: `New sessions in ${d.label}`, labelHtml: esc(`New sessions in ${d.label}`), sub: d.sub, on: id === termEngine, glyph: id === "embedded" ? "▤" : "⧉", run: () => setEngine(id) }); }
 
@@ -246,7 +250,18 @@ function buildPalGroups(raw: string): PalGroup[] {
     if (askLeads(term, best, ASK_WORDS)) groups.unshift({ name: "", items: [askItem(term)] });
     else groups.push({ name: "Ask", items: [askItem(term)] });
   }
+  const here = hereProject();
+  const starts = startRows(term, mode, here?.project ?? null, (where) => {
+    if (where === "loose") void launchLoose(term);
+    else if (here) void launchWithText(here.project, here.path, { colorKey: here.path }, term);
+  });
+  if (starts.length) groups.push({ name: "New session", items: starts });
   return groups;
+}
+// The project on screen for "New session in …": neither the fleet's folder nor home is one.
+function hereProject(): { project: string; path: string } | null {
+  const c = activeProjectCtx();
+  return c && !inFleet(c.path, fleetDir) && !inLoose(c.path, looseDir) ? c : null;
 }
 function runPalItem(it: PalItem | undefined) {
   if (!it) return;
@@ -293,8 +308,8 @@ function refreshPal() {
   palGroups = buildPalGroups(($("palInput") as HTMLInputElement).value);
   palFlat = palGroups.flatMap((g) => g.items);
   // Enter opens the best match even when the ask row leads; with nothing else, it asks. It never
-  // starts on a setting change, which waits for a choice of its own.
-  palSel = Math.max(0, palFlat.findIndex((i) => i.kind !== "ask" && !i.accent));
+  // starts on a setting change or a new session, which wait for a choice of their own.
+  palSel = defaultSel(palFlat);
   renderPal();
 }
 let palTasks: Runnable[] = [];
