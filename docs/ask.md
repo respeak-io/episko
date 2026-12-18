@@ -18,8 +18,9 @@ The model never acts: it names targets from lists Episko keeps, and Episko runs 
   per character). Otherwise it trails the matches, so a setting's name still offers *Setting · …*
   first.
 - Enter always opens the best match, even with the ask row on top (`refreshPal` selects the first
-  row that is not the ask row). Only Tab, a click on the ask row, or Enter when it is the only
-  row asks.
+  row that is not the ask row). With no match at all, *No matches · Add a project folder…* stays
+  under the ask row and holds the selection, so a typo and Enter never start a paid call. Only
+  Tab, a click on the ask row, or Enter after `?` (where it is the only row) asks.
 
 ## The corpus (`askindex.ts`)
 
@@ -54,9 +55,12 @@ The model never acts: it names targets from lists Episko keeps, and Episko runs 
 - With no model (`resolveBackend` null), or when the ask fails, the page says why, offers
   *Open Settings › Model*, and lists the top hits as rows that open their section, setting or
   command. It is never a dead end.
-- Esc while it asks cancels: the reply is dropped by request id, and the search comes back with
-  the question in it. Closing the palette drops it the same way. Typing in the input leaves the
-  answer for the search.
+- Esc while it asks cancels: the reply is dropped by request id, `stop_ask` ends the run (it
+  kills the `claude` process tree, or aborts the HTTP request), and the search comes back with
+  the question in it. Closing the palette or typing in the input stops it the same way. A token
+  the API already generated is still billed.
+- ⌘1 to ⌘3 (Ctrl on Windows) run the answer's offers from the search field or the follow-up,
+  and are swallowed there so they never switch sessions under the palette.
 
 ## Offers and their allowlists (`askepisko.ts`)
 
@@ -71,15 +75,19 @@ The model never acts: it names targets from lists Episko keeps, and Episko runs 
 - *Continue with the Fleet agent* is always offered under an answer: `openFleetAgent` with the
   question and answer typed into its prompt as one line (`fleetPrefill`), never sent. Ask mode
   writes nothing else to a PTY, so the two places Episko presses Enter stay two.
-- `spotlight(sel, title, body, needs, back)` uses the tour's veil, hole and card with no chapter
-  behind it. Its close is `data-tour="spotend"`, so it never calls `seed` and never writes
-  `cc-tour`. It opens a collapsed panel first (`needs`), says so when the control is not on
-  screen, ends on any pointer press outside its card (showing is not clicking), repositions on
-  resize, and does nothing while a chapter runs. *Back to the answer* reopens the same page
-  without asking again.
+- `spotlight(point, back)` uses the tour's veil, hole and card with no chapter behind it. Its
+  close is `data-tour="spotend"`, so it never calls `seed` and never writes `cc-tour`. It opens a
+  collapsed panel first (`needs`), says so when the control is not on screen, ends on any pointer
+  press outside its card (showing is not clicking), and repositions on resize. *Back to the
+  answer* reopens the same page without asking again. *Open* clicks the control for you, only on
+  a `POINTS` entry marked `open` (the search field, History, Settings, today's spend, usage),
+  whose click opens something and changes nothing.
+- While a tour chapter runs, `spotlight` returns false and does nothing; the answer page comes
+  back with a toast saying the tour is running, so a point offer is never a dead end.
 - `test/askepisko.test.ts` holds the joins: every `POINTS` selector is in `index.html`, every
   `RUN_OK` and `CMD_WORDS` key is a `PAL_CMDS` key in `palui.ts`, every view has a runner there,
-  and `RUN_OK` leaves out the commands that add, open a terminal or change the sort.
+  `MODEL_SETTING` (the no-answer page's row) is a tab and row in `settings.ts`, and `RUN_OK`
+  leaves out the commands that add, open a terminal or change the sort.
 
 ## Not yet
 

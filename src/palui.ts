@@ -2,7 +2,7 @@
 // demand, never from renderAll(). Takes one host object rather than a dozen setters.
 
 import { invoke } from "@tauri-apps/api/core";
-import { $, FILE_MANAGER, IS_MAC, MOD } from "./dom";
+import { $, FILE_MANAGER, IS_MAC, MOD, toast } from "./dom";
 import { glyphIcon, icon, keyCap, type IconName } from "./svgicons";
 import { esc, escAttr, tilde } from "./format";
 import { iconFor } from "./icons";
@@ -12,14 +12,14 @@ import { verbFor } from "./inspectorview";
 import { askLeads, bumpFrec, frecScore, parsePal, scoreItem, type PalItem } from "./palette";
 import { askIndex, commandChunks, search, settingChunks, type Chunk, type Hit } from "./askindex";
 import {
-  allowedTargets, ASK_SCHEMA, ASK_WORDS, askPrompt, CMD_WORDS, fleetPrefill, isView, POINTS, readAnswer, RUN_OK,
+  allowedTargets, ASK_SCHEMA, ASK_WORDS, askPrompt, CMD_WORDS, fleetPrefill, isView, MODEL_SETTING, POINTS, readAnswer, RUN_OK,
   type Answer, type Offer, type Target, type Turn, type ViewId,
 } from "./askepisko";
 import { backendLabel, NO_MODEL } from "./eskmodel";
 import { inlineMd } from "./changelog";
 import { openMarkdown } from "./mdreader";
 import { dlog } from "./debug";
-import type { TourNeed } from "./tour";
+import type { Spot } from "./tourui";
 import { canShelve, hasSessionState, isAgent, isClaude, phaseText, taskStateText, type Runnable, type Sess } from "./types";
 import { openSend } from "./handoffui";
 import { allProjects, attnPending, fleetDot, fleetSession, orderedSessions, urgencyRank, type FleetDot } from "./grouping";
@@ -57,7 +57,8 @@ let host: {
   /** `key` is `<tab>/<row>`; `hint` is the row's hint, more and aliases, for Ask Episko's index. */
   settingsItems: () => { key: string; label: string; sub: string; tabLabel: string; hint: string; run: () => void }[];
   openSettings: (tab?: string, row?: string) => void;
-  spotlight: (sel: string, title: string, body: string, needs: readonly TourNeed[], back?: () => void) => void;
+  /** False while a tour chapter runs, which a spotlight never interrupts. */
+  spotlight: (p: Spot, back?: () => void) => boolean;
 } = {
   setActive: () => {}, resolvePermission: () => {},
   openPlainTerminal: () => {}, closeSession: () => {}, shelveSession: () => {}, addProject: () => {},
@@ -65,7 +66,7 @@ let host: {
   requestLaunch: () => {},
   revealActiveFolder: () => {}, openProjectFolder: () => {}, openProjectFiles: () => {},
   openUsage: () => {}, openFleet: () => {}, openFleetAgent: () => {}, settingsItems: () => [],
-  openSettings: () => {}, spotlight: () => {},
+  openSettings: () => {}, spotlight: () => false,
 };
 export function setPaletteHost(h: typeof host) { host = h; }
 
@@ -234,12 +235,13 @@ function buildPalGroups(raw: string): PalGroup[] {
   if (mode === "all" || mode === "cmd") { const c = cmds.filter((i) => !recentKeys.has(i.key)).sort(emptyTerm ? byFrec : byScore); if (c.length) groups.push({ name: "Commands", items: c }); }
   // Settings only once there is a term: forty rows would swamp an empty palette.
   if (sets.length) groups.push({ name: "Settings", items: sets });
+  // Before the ask row goes in: with no match, Enter lands here rather than on a paid question.
+  if (!groups.length) groups.push({ name: "No matches", items: [{ kind: "fallback", key: "", label: "Add a project folder…", labelHtml: esc("Add a project folder…"), glyph: "＋", run: () => host.addProject() }] });
   if (mode === "all" && !emptyTerm) {
     const best = [...sess, ...launch, ...cmds, ...tsk, ...sets].reduce<number | null>((m, i) => Math.max(m ?? -Infinity, i.score ?? 0), null);
     if (askLeads(term, best, ASK_WORDS)) groups.unshift({ name: "", items: [askItem(term)] });
     else groups.push({ name: "Ask", items: [askItem(term)] });
   }
-  if (!groups.length) groups.push({ name: "No matches", items: [{ kind: "fallback", key: "", label: "Add a project folder…", labelHtml: esc("Add a project folder…"), glyph: "＋", run: () => host.addProject() }] });
   return groups;
 }
 function runPalItem(it: PalItem | undefined) {
@@ -315,7 +317,7 @@ export function openPalette() {
 }
 export function closePalette() {
   $("scrim").classList.remove("show"); $("palette").classList.remove("show"); palPage = "root"; palActionSess = null;
-  askReq++; // an answer still on its way is dropped; one already in stays for Back to the answer
+  stopAsk(); // one already answered stays for Back to the answer
   askChrome(false);
 }
 
@@ -333,6 +335,14 @@ interface AskView {
 }
 let askView: AskView | null = null;
 let askReq = 0;
+let askLive: string | null = null;   // the ask_id of the model call still out, if any
+
+/** Drop the reply on its way and end the run behind it, which is still spending. */
+function stopAsk() {
+  askReq++;
+  if (askLive) void invoke<boolean>("stop_ask", { askId: askLive }).catch(() => false);
+  askLive = null;
+}
 
 const askItem = (term: string): PalItem => ({
   kind: "ask", key: "", label: `Ask Episko: “${term}”`, labelHtml: esc(`Ask Episko: “${term}”`),
@@ -366,7 +376,7 @@ const RUNNABLE = new Set<string>(RUN_OK);
 function runOffer(o: Offer, v: AskView) {
   if (o.kind === "point") {
     const p = POINTS.find((x) => x.id === o.target);
-    if (p) host.spotlight(p.sel, p.title, p.body, p.needs ?? [], () => reopenAnswer(v));
+    if (p && !host.spotlight(p, () => reopenAnswer(v))) { reopenAnswer(v); toast("The tour is running; it shows one thing at a time"); }
   } else if (o.kind === "run") {
     if (RUNNABLE.has(o.target)) PAL_CMDS.find((c) => c.key === o.target)?.run();
   } else if (o.target.startsWith("setting:")) {
@@ -378,10 +388,20 @@ function runOffer(o: Offer, v: AskView) {
 }
 
 const OFFER_GLYPH: Record<Offer["kind"], string> = { point: "◉", open: "→", run: "▶" };
-function offerItem(o: Offer, v: AskView): PalItem {
+function offerItem(o: Offer, v: AskView, n: number): PalItem {
   const t = v.targets?.find((x) => x.kind === o.kind && x.target === o.target);
   const sub = o.kind === "point" ? `shows ${t?.label ?? "it"} on screen` : t?.label ?? "";
-  return { kind: "action", key: "", label: o.label, labelHtml: esc(o.label), sub, glyph: OFFER_GLYPH[o.kind], run: () => runOffer(o, v) };
+  return { kind: "action", key: "", label: o.label, labelHtml: esc(o.label), sub, glyph: OFFER_GLYPH[o.kind], shortcut: [MOD, String(n)], run: () => runOffer(o, v) };
+}
+/** ⌘1–⌘3 on an answer page run its offers, from the search field or the follow-up. */
+function offerKey(e: KeyboardEvent): boolean {
+  const n = /^[1-9]$/.test(e.key) && (e.metaKey || e.ctrlKey) && palPage === "answer" ? +e.key : 0;
+  if (!n) return false;
+  // Swallowed even past the last offer, or the window's handler switches sessions under the palette.
+  e.preventDefault(); e.stopPropagation();
+  const v = askView, o = v?.answer?.offers[n - 1];
+  if (v && o) { closePalette(); runOffer(o, v); }
+  return true;
 }
 const CHUNK_GLYPH: Record<Chunk["kind"], string> = { guide: "¶", doc: "¶", setting: "⚙", command: "▶" };
 const hitItem = (c: Chunk): PalItem =>
@@ -400,7 +420,7 @@ function answerGroups(v: AskView): PalGroup[] {
     // A command chip runs it, so only the harmless ones get one.
     const chips = a.sources.map((c, i) => c.kind === "command" && !RUNNABLE.has(c.id) ? "" : `<button class="ask-chip" type="button" data-askchip="${i}" title="${escAttr(c.title)}">${esc(c.where)}</button>`).join("");
     const n = a.sources.length;
-    const rows = a.offers.map((o) => offerItem(o, v));
+    const rows = a.offers.map((o, i) => offerItem(o, v, i + 1));
     rows.push({
       kind: "action", key: "", label: "Continue with the Fleet agent", labelHtml: esc("Continue with the Fleet agent"),
       sub: "opens it with this question and answer in its prompt, for you to send", glyph: "◈",
@@ -411,7 +431,7 @@ function answerGroups(v: AskView): PalGroup[] {
       { name: "Next", items: rows },
     ];
   }
-  const model: PalItem = { kind: "action", key: "", label: "Open Settings › Model", labelHtml: esc("Open Settings › Model"), sub: "choose what answers Episko's questions", glyph: "⚙", run: () => host.openSettings("model", "eskmodel") };
+  const model: PalItem = { kind: "action", key: "", label: "Open Settings › Model", labelHtml: esc("Open Settings › Model"), sub: "choose what answers Episko's questions", glyph: "⚙", run: () => host.openSettings(MODEL_SETTING.tab, MODEL_SETTING.row) };
   return [
     { name: "No answer", items: [], note: `<div class="ask-note">${esc(v.note ?? "")}</div>` },
     { name: "", items: [model] },
@@ -428,7 +448,7 @@ function showAsk() {
   askChrome(true);
   refreshPal();
 }
-function leaveAsk() { askReq++; palPage = "root"; askView = null; askChrome(false); }
+function leaveAsk() { stopAsk(); palPage = "root"; askView = null; askChrome(false); }
 
 async function startAsk(q: string, earlier?: Turn) {
   const question = q.trim();
@@ -447,8 +467,10 @@ async function startAsk(q: string, earlier?: Turn) {
   const live = [...sessions.values()].filter((s) => s.kind === "agent").map((s) => ({ id: s.id, label: `${s.project} · ${s.title || s.branch || "session"}` }));
   const targets = allowedTargets(v.hits, PAL_CMDS, live);
   const prompt = askPrompt(question, v.hits, targets, earlier);
+  const askId = `ask-${my}`;
+  askLive = askId;
   try {
-    const r = await invoke<{ text: string; json?: unknown }>("episko_ask", { backend, tier: "quick", prompt, schema: ASK_SCHEMA });
+    const r = await invoke<{ text: string; json?: unknown }>("episko_ask", { backend, tier: "quick", prompt, schema: ASK_SCHEMA, askId });
     if (my !== askReq) return;
     const a = readAnswer(r.json, targets, v.hits);
     if (!a) throw new Error("the reply did not fill in the answer form");
@@ -457,7 +479,7 @@ async function startAsk(q: string, earlier?: Turn) {
     if (my !== askReq) return;
     v.phase = "fallback";
     v.note = `${v.by} could not answer: ${String(e).slice(0, 240)}. Settings › Model picks what answers; the closest matches are below.`;
-  }
+  } finally { if (askLive === askId) askLive = null; }
   showAsk();
 }
 
@@ -489,6 +511,7 @@ $("palList").addEventListener("click", (e) => {
   openChunk(c);
 });
 $("palFollowIn").addEventListener("keydown", (e) => {
+  if (offerKey(e)) return;
   if (e.key === "Enter") { e.preventDefault(); askFollowUp(); }
   else if (e.key === "Escape") { e.preventDefault(); leaveAsk(); refreshPal(); $("palInput").focus(); }
 });
@@ -497,6 +520,7 @@ $("palInput").addEventListener("input", () => { if (palPage === "answer") leaveA
 $("palInput").addEventListener("keydown", (e) => {
   const meta = e.metaKey || e.ctrlKey;
   const val = ($("palInput") as HTMLInputElement).value;
+  if (offerKey(e)) return;
   if (e.key === "ArrowDown") { e.preventDefault(); palSel = Math.min(palSel + 1, palFlat.length - 1); renderPal(); }
   else if (e.key === "ArrowUp") { e.preventDefault(); palSel = Math.max(palSel - 1, 0); renderPal(); }
   else if (e.key === "Enter") { e.preventDefault(); runPalItem(palFlat[palSel]); }

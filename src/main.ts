@@ -255,7 +255,7 @@ setPaletteHost({
   revealActiveFolder, openProjectFolder, openProjectFiles, openUsage, openFleet, openFleetAgent: (prompt) => { void openFleetAgent(prompt); },
   settingsItems: () => settingsIndex().map((s) => ({ key: `${s.tab}/${s.row}`, label: s.label, sub: s.sub, tabLabel: s.tabLabel, hint: s.hint, run: () => openSettingsOn(s.tab, s.row) })),
   openSettings: (tab, row) => { if (tab) openSettingsOn(tab, row); else openSettings(); },
-  spotlight: (sel, title, body, needs, back) => { spotlight(sel, title, body, needs, back); },
+  spotlight,
 });
 setProjMenuHost({
   renderAll, requestLaunch, launchWorktree, launchShell, setProjectAgent, openProjectFolder,

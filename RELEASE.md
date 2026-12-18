@@ -614,20 +614,29 @@ real answers and the spotlight are not.
       reveal or open buttons there). History shows no new row for the question.
 - [ ] **A short search still finds the setting first.** ⌘K, type a setting's name: *Setting · …*
       is first and Enter lands on the row; the ask row trails the matches. `?` at the front leaves
-      only the ask row, and Enter asks.
+      only the ask row, and Enter asks. Type gibberish (*qqxzv*): the ask row leads, *No matches ·
+      Add a project folder…* sits under it with the selection, and Enter opens the folder picker,
+      never a model call.
 - [ ] **Ask with an API entry.** Pick an API under *Episko's model* and ask again: the head names
       it and the offers work. Break its key: the page says it could not answer and why, offers
       *Open Settings › Model*, and lists the closest docs, settings and commands, each opening.
 - [ ] **Ask with no model.** No Claude Code, no API (or a Claude choice on a machine without it):
       the page says there is no model, offers *Open Settings › Model*, and lists the matches.
 - [ ] **Cancel and come back.** Esc while it asks: the search returns with the question in it,
-      and no answer lands later. Typing on an answer page goes back to the search. Tab from an
-      answer reaches the follow-up field; Enter there asks with the earlier answer in mind.
+      no answer lands later, and the `claude` process under Episko is gone within a second
+      (Activity Monitor / Task Manager); with an API entry, the request is dropped (a local Ollama
+      log shows the connection closed). Closing the palette while it asks does the same. Typing on
+      an answer page goes back to the search. Tab from an answer reaches the follow-up field;
+      Enter there asks with the earlier answer in mind. ⌘2 runs the second offer, and on an
+      answer with fewer offers ⌘3 does nothing (no session switch).
 - [ ] **Spotlight.** Ask *where is the fleet agent* and take a *show me* offer: the palette closes
       and the search field is lit with Episko's card. *Back to the answer* reopens the same answer
       without asking again; *Got it*, ✕ or a click anywhere else ends it, and Settings › Guide's
       first-run picker is still offered on a fresh profile afterwards (nothing written to
-      `cc-tour`). A *Projects* spotlight with the sidebar collapsed opens it first.
+      `cc-tour`). A *Projects* spotlight with the sidebar collapsed opens it first. A Settings or
+      History spotlight has *Open*, which opens it; a *Run* or *New session* spotlight has none.
+      Start a tour chapter, then take a *show me* offer from ⌘K: the answer page comes back with a
+      toast that the tour is running.
 - [ ] **Offers only open, show or run harmless commands.** *Continue with the Fleet agent* types
       the question and answer into its prompt on one line and sends nothing.
 

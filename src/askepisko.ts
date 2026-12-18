@@ -37,6 +37,9 @@ export const CMD_WORDS: Record<string, string> = {
   "cmd:rail": "Show or hide the project list on the left.",
 };
 
+/** Where the no-answer page sends you: Settings' Model tab, on the choice itself. */
+export const MODEL_SETTING = { tab: "model", row: "eskmodel" } as const;
+
 /** Views an `open` offer may name. */
 export const VIEWS = {
   "view:fleet": "All projects, the fleet dashboard",
@@ -48,18 +51,19 @@ export type ViewId = keyof typeof VIEWS;
 export const isView = (t: string): t is ViewId => t in VIEWS;
 
 /** What a `point` offer may light: always-mounted controls. The copy is ours, never the model's. */
-export interface PointTarget { id: string; sel: string; title: string; body: string; needs?: TourNeed[] }
+/** `open`: a click on it only opens something, so the spotlight may offer to click it. */
+export interface PointTarget { id: string; sel: string; title: string; body: string; needs?: TourNeed[]; open?: true }
 export const POINTS: PointTarget[] = [
-  { id: "search", sel: "#kbar", title: "Ask Episko or search", body: "The Fleet agent's door. Opened empty, the palette shows the fleet on top; a dot on the icon says the Fleet agent is working, something finished, or something waits for you. Start with ? to ask a question." },
+  { id: "search", sel: "#kbar", open: true, title: "Ask Episko or search", body: "The Fleet agent's door. Opened empty, the palette shows the fleet on top; a dot on the icon says the Fleet agent is working, something finished, or something waits for you. Start with ? to ask a question." },
   { id: "new-session", sel: "#btnNew", title: "New session", body: "Starts an agent in the project on the stage, in the repo itself, a new worktree or a branch." },
   { id: "run", sel: "#btnRun", title: "Run", body: "Runs a task or script from this project in its own pane." },
   { id: "projects", sel: "#projects", needs: ["rail"], title: "Projects", body: "Every project and its sessions. The glyph and colour of a row say whether it works, finished, or waits for you." },
   { id: "needs-you", sel: "#attnBadge", title: "Needs you", body: "Counts the sessions waiting for you. Click it to pick one." },
   { id: "caffeinate", sel: "#caf", title: "Keep the machine awake", body: "Stops the machine from sleeping while sessions run." },
-  { id: "history", sel: "#histBtn", title: "Session history", body: "Every past conversation, in every project. Pick one to resume it." },
-  { id: "settings", sel: "#setBtn", title: "Settings", body: "Every setting on one page, with a search at the top." },
-  { id: "cost", sel: "#fCostSeg", title: "Today's spend", body: "What today cost so far; click it for the split by project and session." },
-  { id: "usage", sel: "#fUsageSeg", title: "Usage limits", body: "How much of the plan's limits is used; click it for the detail." },
+  { id: "history", sel: "#histBtn", open: true, title: "Session history", body: "Every past conversation, in every project. Pick one to resume it." },
+  { id: "settings", sel: "#setBtn", open: true, title: "Settings", body: "Every setting on one page, with a search at the top." },
+  { id: "cost", sel: "#fCostSeg", open: true, title: "Today's spend", body: "What today cost so far; click it for the split by project and session." },
+  { id: "usage", sel: "#fUsageSeg", open: true, title: "Usage limits", body: "How much of the plan's limits is used; click it for the detail." },
 ];
 
 /** Everything this question's answer may offer, each with the label the model sees. */

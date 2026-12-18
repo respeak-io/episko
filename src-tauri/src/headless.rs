@@ -5,6 +5,8 @@
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::platform::{augmented_path, physical_cwd, resolve_claude, sys_command};
@@ -94,7 +96,7 @@ fn claude_cmd(cwd: &Path, args: &[String], token: Option<&str>) -> Command {
 /// The exit status with whatever stdout said, on any exit: print mode reports a failed turn on
 /// stdout. `token` runs it on a setup-token account (docs/accounts.md) rather than the login.
 pub(crate) fn run_bounded(cwd: &Path, args: &[String], timeout: Duration, token: Option<&str>) -> Result<(ExitStatus, String), String> {
-    bounded(claude_cmd(cwd, args, token), None, timeout)
+    bounded(claude_cmd(cwd, args, token), None, timeout, None)
 }
 
 /// Trimmed stdout of a clean exit.
@@ -107,7 +109,8 @@ pub(crate) fn run_headless(cwd: &Path, args: &[String], timeout: Duration) -> Re
 
 /// Stdout is drained on a thread, since a `wait()` that only reads afterwards deadlocks; `input`
 /// is written on another and stdin closed after it, which is the EOF `claude -p` reads up to.
-fn bounded(mut cmd: Command, input: Option<String>, timeout: Duration) -> Result<(ExitStatus, String), String> {
+/// `stop`, once set, ends the run as `STOPPED` (`stop_ask`).
+fn bounded(mut cmd: Command, input: Option<String>, timeout: Duration, stop: Option<&AtomicBool>) -> Result<(ExitStatus, String), String> {
     let mut child = cmd
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
@@ -128,6 +131,11 @@ fn bounded(mut cmd: Command, input: Option<String>, timeout: Duration) -> Result
 
     let deadline = Instant::now() + timeout;
     loop {
+        if stop.is_some_and(|s| s.load(Ordering::SeqCst)) {
+            crate::deps::kill_hard(child.id()); // an npm shim's node outlives a plain kill on Windows
+            let _ = child.wait();
+            return Err(STOPPED.into());
+        }
         match child.try_wait() {
             Ok(Some(status)) => return Ok((status, reader.join().unwrap_or_default())),
             Ok(None) => {
@@ -218,16 +226,16 @@ pub(crate) struct Answer {
 }
 
 /// One question to whichever backend the invoke named: an API over HTTP, a CLI on a blocking thread.
-pub(crate) async fn ask(backend: BackendSpec, tier: Tier, prompt: String, schema: Option<String>) -> Result<Answer, String> {
+pub(crate) async fn ask(backend: BackendSpec, tier: Tier, prompt: String, schema: Option<String>, stop: Option<Arc<AtomicBool>>) -> Result<Answer, String> {
     if backend.kind == Kind::Api {
         return crate::headless_api::ask(&backend, tier, &prompt, schema.as_deref()).await;
     }
-    tauri::async_runtime::spawn_blocking(move || ask_cli(&backend, tier, &prompt, schema.as_deref()))
+    tauri::async_runtime::spawn_blocking(move || ask_cli(&backend, tier, &prompt, schema.as_deref(), stop.as_deref()))
         .await
         .map_err(|e| e.to_string())?
 }
 
-fn ask_cli(backend: &BackendSpec, tier: Tier, prompt: &str, schema: Option<&str>) -> Result<Answer, String> {
+fn ask_cli(backend: &BackendSpec, tier: Tier, prompt: &str, schema: Option<&str>, stop: Option<&AtomicBool>) -> Result<Answer, String> {
     match backend.kind {
         Kind::Claude => {
             // The prompt rides stdin, but a schema rides argv, which an npm shim hands to cmd.exe (pty.rs).
@@ -237,7 +245,7 @@ fn ask_cli(backend: &BackendSpec, tier: Tier, prompt: &str, schema: Option<&str>
             let cwd = scratch_cwd();
             let _ = std::fs::create_dir_all(&cwd); // `scratch_cwd` only names it
             let args = ask_args(&claude_model(backend, tier), schema);
-            let (status, out) = bounded(claude_cmd(&cwd, &args, None), Some(prompt.to_string()), ASK_TIMEOUT)?;
+            let (status, out) = bounded(claude_cmd(&cwd, &args, None), Some(prompt.to_string()), ASK_TIMEOUT, stop)?;
             parse_ask(status.success(), out.trim(), schema.is_some())
         }
         k => Err(unbuilt(k)),
@@ -269,9 +277,18 @@ fn parse_ask(ok: bool, out: &str, schema: bool) -> Result<Answer, String> {
     Ok(Answer { text, json: Some(json) })
 }
 
-/// Episko's one-shot question for new jobs. `schema`, a JSON Schema object, asks for a filled one.
+type Stopper = Box<dyn Fn() + Send>;
+
+/// The asks a person can still cancel, by the frontend's `ask_id`.
+fn asking() -> &'static std::sync::Mutex<std::collections::HashMap<String, Stopper>> {
+    static A: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Stopper>>> = std::sync::OnceLock::new();
+    A.get_or_init(Default::default)
+}
+
+/// Episko's one-shot question for new jobs. `schema`, a JSON Schema object, asks for a filled one;
+/// `ask_id` lets `stop_ask` end it, which kills a CLI run and drops an HTTP request.
 #[tauri::command]
-pub(crate) async fn episko_ask(backend: BackendSpec, tier: Tier, prompt: String, schema: Option<serde_json::Value>) -> Result<Answer, String> {
+pub(crate) async fn episko_ask(backend: BackendSpec, tier: Tier, prompt: String, schema: Option<serde_json::Value>, ask_id: Option<String>) -> Result<Answer, String> {
     if prompt.trim().is_empty() || prompt.len() > PROMPT_MAX {
         return Err(format!("a prompt is one byte to {PROMPT_MAX} bytes"));
     }
@@ -280,7 +297,21 @@ pub(crate) async fn episko_ask(backend: BackendSpec, tier: Tier, prompt: String,
         Some(s) if s.is_object() && s.to_string().len() <= SCHEMA_MAX => Some(s.to_string()),
         Some(_) => return Err(format!("a schema is one JSON object of at most {SCHEMA_MAX} bytes")),
     };
-    ask(backend, tier, prompt, schema).await
+    let Some(id) = ask_id else { return ask(backend, tier, prompt, schema, None).await };
+    let stop = Arc::new(AtomicBool::new(false));
+    let task = tauri::async_runtime::spawn(ask(backend, tier, prompt, schema, Some(stop.clone())));
+    let (abort, flag) = (task.inner().abort_handle(), stop.clone());
+    asking().lock().unwrap().insert(id.clone(), Box::new(move || { flag.store(true, Ordering::SeqCst); abort.abort(); }));
+    let out = task.await;
+    asking().lock().unwrap().remove(&id);
+    out.map_err(|e| if stop.load(Ordering::SeqCst) { STOPPED.to_string() } else { e.to_string() })?
+}
+
+/// End the ask `episko_ask` started under `ask_id`; `false` when it already finished.
+#[tauri::command(async)]
+pub(crate) fn stop_ask(ask_id: String) -> bool {
+    let stopper = asking().lock().unwrap().remove(&ask_id);
+    stopper.map(|s| s()).is_some()
 }
 
 /// Whether a `claude` was found to run, rather than the bare name `resolve_claude` falls back to.
@@ -334,7 +365,7 @@ fn watched() -> &'static std::sync::Mutex<std::collections::HashMap<String, u32>
     W.get_or_init(Default::default)
 }
 
-/// `read_agent`'s answer to a read `stop_propose` ended; actions.ts matches it.
+/// The answer of a read `stop_propose` ended (actions.ts matches it) or an ask `stop_ask` ended.
 pub(crate) const STOPPED: &str = "stopped";
 
 /// Look around `dir` and answer `prompt`: `-p`, no PTY, no session, in the real project.
@@ -448,7 +479,7 @@ mod tests {
     #[test]
     fn every_job_but_claudes_is_refused_by_name() {
         let codex = spec(r#"{"kind":"codex"}"#).unwrap();
-        assert!(ask_cli(&codex, Tier::Quick, "x", None).unwrap_err().contains("Codex"));
+        assert!(ask_cli(&codex, Tier::Quick, "x", None, None).unwrap_err().contains("Codex"));
         assert!(fork_ask(Kind::Api, Path::new("."), SRC, "haiku", "x", None, ASK_TIMEOUT).unwrap_err().contains("API"));
         assert!(read_agent(&codex, ".", "x", None).unwrap_err().contains("Codex"));
     }
@@ -503,7 +534,7 @@ mod tests {
     fn hash(input: Option<String>) -> String {
         let mut cmd = Command::new("git");
         cmd.args(["hash-object", "--no-filters", "--stdin"]);
-        let (status, out) = bounded(cmd, input, Duration::from_secs(30)).expect("git runs");
+        let (status, out) = bounded(cmd, input, Duration::from_secs(30), None).expect("git runs");
         assert!(status.success());
         out.trim().to_string()
     }
@@ -518,6 +549,15 @@ mod tests {
         std::fs::write(dir.join("big.txt"), &big).unwrap();
         let file = Command::new("git").current_dir(&dir).args(["hash-object", "--no-filters", "big.txt"]).output().unwrap();
         assert_eq!(hash(Some(big)), String::from_utf8_lossy(&file.stdout).trim());
+    }
+
+    #[test]
+    fn a_stopped_run_ends_as_stopped_and_an_unknown_ask_stops_nothing() {
+        let mut cmd = Command::new("git");
+        cmd.args(["hash-object", "--stdin"]);
+        let stop = AtomicBool::new(true);
+        assert_eq!(bounded(cmd, Some("x".into()), Duration::from_secs(30), Some(&stop)).unwrap_err(), STOPPED);
+        assert!(!stop_ask("never-asked".into()));
     }
 
     #[test]
@@ -542,7 +582,7 @@ mod tests {
     fn claude_cli_answers_a_hardened_ask_from_stdin() {
         let schema = r#"{"type":"object","additionalProperties":false,"required":["word"],"properties":{"word":{"type":"string"}}}"#;
         let prompt = format!("Answer with the word heron in the field `word`.\n{}", "Padding past cmd.exe's limit. ".repeat(400));
-        let a = ask_cli(&CLAUDE, Tier::Quick, &prompt, Some(schema)).expect("the hardened ask was refused");
+        let a = ask_cli(&CLAUDE, Tier::Quick, &prompt, Some(schema), None).expect("the hardened ask was refused");
         assert_eq!(a.json.as_ref().and_then(|j| j["word"].as_str()).map(str::to_lowercase).as_deref(), Some("heron"), "{a:?}");
     }
 }

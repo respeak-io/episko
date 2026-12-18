@@ -595,6 +595,7 @@ pub fn run() {
             deploy::propose_deploy,
             headless::stop_propose,
             headless::episko_ask,
+            headless::stop_ask,
             headless::claude_found,
             api_keys::api_keys,
             api_keys::api_key_save,

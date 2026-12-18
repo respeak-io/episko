@@ -478,12 +478,15 @@ function renderStep(w: TourWorld = world()) {
 // ---------- one spotlight, outside any chapter ----------
 // Ask Episko's `point`: the tour's veil and card on one control, with no chapter behind it, so
 // closing it writes nothing to `cc-tour`. Showing is not clicking: any click past the card ends it.
+/** One control to light. `open` marks one whose click only opens something, so the card offers it. */
+export interface Spot { sel: string; title: string; body: string; needs?: readonly TourNeed[]; open?: boolean }
 let spot: { sel: string; back?: () => void } | null = null;
 
-/** Light `sel` with a card saying `title` and `body` (plain text); false while a chapter runs. */
-export function spotlight(sel: string, title: string, body: string, needs: readonly TourNeed[] = [], back?: () => void): boolean {
+/** Light `p.sel` with a card saying `title` and `body` (plain text); false while a chapter runs. */
+export function spotlight(p: Spot, back?: () => void): boolean {
   if (ci >= 0) return false;
-  for (const n of needs) host.ensure(n);
+  const { sel, title, body } = p;
+  for (const n of p.needs ?? []) host.ensure(n);
   spot = { sel, back };
   show();
   const gone = `<div class="tc-wait">It is not on screen right now.</div>`;
@@ -492,9 +495,9 @@ export function spotlight(sel: string, title: string, body: string, needs: reado
     shell("", "Episko shows", "", `
       <div class="tc-t">${esc(keys(title))}</div>
       <div class="tc-b">${esc(keys(body))}</div>${el ? "" : gone}
-      <div class="tc-foot"><span class="tc-sp"></span>
-        ${back ? `<button class="tour-btn" data-tour="spotback">Back to the answer</button>` : ""}
-        <button class="tour-btn go" data-tour="spotend">Got it</button></div>`, "spotend");
+      <div class="tc-foot">${el && p.open ? `<button class="tour-btn go" data-tour="spotopen">Open</button>` : ""}
+        ${back ? `<button class="tour-btn" data-tour="spotback">Back to the answer</button>` : ""}<span class="tc-sp"></span>
+        <button class="tour-btn ${p.open ? "ghost" : "go"}" data-tour="spotend">Got it</button></div>`, "spotend");
     place(el);
   };
   requestAnimationFrame(() => { if (spot?.sel === sel) draw(); });
@@ -530,6 +533,8 @@ function wire() {
     switch (b.dataset.tour) {
       case "spotend": endSpot(); return;
       case "spotback": { const back = spot?.back; endSpot(); back?.(); return; }
+      // The person's click, passed on: only a Spot marked `open` draws this button.
+      case "spotopen": { const el = spot && resolve(spot.sel); endSpot(); el?.click(); return; }
       case "end":     endTour(); break;
       case "welcome": openWelcome(); break;
       case "picker":  renderPicker(); break;

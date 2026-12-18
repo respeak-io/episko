@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  allowedTargets, ASK_SCHEMA, askPrompt, CMD_WORDS, fleetPrefill, isView, POINTS, readAnswer, RUN_OK, VIEWS,
+  allowedTargets, ASK_SCHEMA, askPrompt, CMD_WORDS, fleetPrefill, isView, MODEL_SETTING, POINTS, readAnswer, RUN_OK, VIEWS,
 } from "../src/askepisko";
 import type { Chunk, Hit } from "../src/askindex";
 
 const HTML = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const PALUI = readFileSync(new URL("../src/palui.ts", import.meta.url), "utf8");
+const SETTINGS = readFileSync(new URL("../src/settings.ts", import.meta.url), "utf8");
 const PAL_KEYS = [...PALUI.matchAll(/\{ key: "(cmd:\w+)"/g)].map((m) => m[1]);
 
 // The shapes tour.test.ts accepts, for the same reason: a selector is a join with index.html.
@@ -37,6 +38,18 @@ describe("every target an answer may offer exists", () => {
   });
   it("never runs a command that adds, closes, types or changes a setting", () => {
     for (const k of ["cmd:add", "cmd:term", "cmd:termother", "cmd:sort"]) expect(RUN_OK as readonly string[]).not.toContain(k);
+  });
+  it("offers Open on a spotlight only where a click opens something", () => {
+    for (const id of ["caffeinate", "projects", "new-session", "run"]) expect(POINTS.find((p) => p.id === id)?.open).toBeUndefined();
+  });
+  it("sends the no-answer page to a Settings tab and row that exist", () => {
+    // A tab is declared `id: "<tab>", label:`; its rows run until the next tab's declaration.
+    const at = SETTINGS.indexOf(`id: "${MODEL_SETTING.tab}", label:`);
+    expect(at).toBeGreaterThan(-1);
+    const next = SETTINGS.slice(at + 1).search(/\bid: "\w+", label: "/);
+    const tab = SETTINGS.slice(at, next < 0 ? undefined : at + 1 + next);
+    expect(tab).toMatch(new RegExp(`\\b(set|id): "${MODEL_SETTING.row}"`));
+    expect(PALUI).toContain("host.openSettings(MODEL_SETTING.tab, MODEL_SETTING.row)");
   });
 });
 

@@ -443,7 +443,7 @@ pub(crate) async fn summarize_day(
                 .await
                 .map_err(|e| e.to_string())??
         }
-        Kind::Api => crate::headless::ask(backend, tier, prompt, None).await?.text,
+        Kind::Api => crate::headless::ask(backend, tier, prompt, None, None).await?.text,
         k => return Err(crate::headless::unbuilt(k)),
     };
 

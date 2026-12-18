@@ -88,6 +88,8 @@ backend is refused everywhere until its adapter lands.
   provider can read the transcript. The fork is deleted after every run (`discard_fork`), so
   the pane, its transcript and History stay untouched.
 - No job types into a PTY, so the two places Episko presses Enter stay two.
+- An `episko_ask` with an `askId` can be ended by `stop_ask`: a CLI run is killed with its
+  process tree (`kill_hard`), an API call's task is aborted, and the invoke answers `stopped`.
 - A job is a child of Episko, so the external-session list never shows it.
 
 ## Tests
