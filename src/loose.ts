@@ -13,11 +13,15 @@ export const inLoose = (dir: string, looseDir: string): boolean => !!looseDir &&
 
 /**
  * Episko's model when it is a CLI, else the default agent if it can be told to ask, else Claude.
- * `askMode` is ./providers' `providerAskMode`, passed in so this module stays a leaf.
+ * `askMode` is ./providers' `providerAskMode` and `installed` finds an installed agent by id,
+ * passed in so this module stays a leaf.
  */
-export function looseAgent(backend: BackendSpec | null, def: AgentCli, askMode: (id: string) => string | null): AgentCli {
+export function looseAgent(backend: BackendSpec | null, def: AgentCli, askMode: (id: string) => string | null,
+  installed: (id: string) => AgentCli | undefined = () => undefined): AgentCli {
   if (backend?.kind === CLAUDE_CLI.id) return CLAUDE_CLI;
-  return askMode(def.id) && def.capabilities.includes("launch-permissions") ? def : CLAUDE_CLI;
+  const asks = (a: AgentCli | undefined): a is AgentCli => !!a && !!askMode(a.id) && a.capabilities.includes("launch-permissions");
+  const model = backend && backend.kind !== "api" ? installed(backend.kind) : undefined;
+  return asks(model) ? model : asks(def) ? def : CLAUDE_CLI;
 }
 
 /** The mode a launch sends: the provider's asking one without a project, else the chosen one ("default" is no flag). */

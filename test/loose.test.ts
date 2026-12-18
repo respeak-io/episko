@@ -43,6 +43,12 @@ describe("looseAgent: Episko's model if it is a CLI, else an agent that can be t
     expect(looseAgent(null, codex, providerAskMode)).toBe(codex);
     expect(looseAgent(null, CLAUDE_CLI, providerAskMode)).toBe(CLAUDE_CLI);
   });
+  it("takes Codex when Episko's model is Codex and it is installed, else the default agent", () => {
+    const spec = { kind: "codex" as const, quick: "", strong: "" };
+    const installed = (id: string) => (id === codex.id ? codex : undefined);
+    expect(looseAgent(spec, CLAUDE_CLI, providerAskMode, installed)).toBe(codex);
+    expect(looseAgent(spec, CLAUDE_CLI, providerAskMode), "not installed").toBe(CLAUDE_CLI);
+  });
   it("falls back to Claude for an agent no launch flag can make ask", () => {
     expect(looseAgent(null, terminalOnly, providerAskMode)).toBe(CLAUDE_CLI);
     expect(looseAgent(null, cli("antigravity"), providerAskMode)).toBe(CLAUDE_CLI);

@@ -164,12 +164,13 @@ gone, and the sessions open or shelved in it with their ids and state. Read-only
             "name": "ask_session",
             "description": "Ask one session a question and get its answer. The question goes to a fork of \
 its conversation that runs without tools and is thrown away, so the session itself, its pane and its \
-history are untouched and nothing new appears in Episko. Works for open and shelved sessions alike. \
-Costs one model turn over that session's context, so ask where the facts leave the question open.",
+history are untouched and nothing new appears in Episko. Works for open and shelved sessions alike, \
+Claude's and Codex's. Costs one model turn over that session's context, so ask where the facts leave \
+the question open.",
             "inputSchema": { "type": "object", "properties": {
                 "id": { "type": "string", "description": "A session id from fleet_status, open or shelved." },
                 "question": { "type": "string", "description": "One plain question, e.g. whether anything it was asked to do is still open." },
-                "model": { "type": "string", "enum": ["haiku", "sonnet"], "description": "haiku (default) is quick and cheap; sonnet for a long or subtle conversation." },
+                "model": { "type": "string", "enum": ["haiku", "sonnet"], "description": "haiku (default) is quick and cheap; sonnet for a long or subtle conversation. A Codex session takes these as its quick and strong model." },
                 "wait_seconds": wait,
             }, "required": ["id", "question"] },
         },

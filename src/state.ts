@@ -26,7 +26,8 @@ import { parseMotionPrefs, type MotionPrefs } from "./motion";
 import { clampAccts, type ClaudeAcct } from "./accounts";
 import { paneKillMode, type PaneKill } from "./closeplan";
 import { clampSpawnPrefs, type SpawnPrefs } from "./spawn";
-import { clampApis, clampChoice, resolveBackend, type ApiEntry, type BackendSpec, type ModelChoice } from "./eskmodel";
+import { clampApis, clampChoice, clampCodex, resolveBackend, type ApiEntry, type BackendSpec, type CodexModels, type CodexState, type ModelChoice } from "./eskmodel";
+import { CODEX_ID } from "./providers/ids";
 import type { Proposing } from "./proposing";
 
 export interface Favorite { name: string; path: string }
@@ -163,7 +164,9 @@ export interface ApiTest { ok: boolean; text: string; at: number; busy?: boolean
 export const apiTests: Record<string, ApiTest> = {};
 export let claudeFound: boolean | null = null;
 export function setClaudeFound(f: boolean | null) { claudeFound = f; }
-export const episkoBackend = (): BackendSpec | null => resolveBackend(episkoModel, episkoApis, claudeFound);
+export let episkoCodex: CodexModels = clampCodex(safeParse(localStorage.getItem("cc-episko-codex")));
+export function setEpiskoCodex(m: CodexModels) { episkoCodex = clampCodex(m); }
+export const episkoBackend = (): BackendSpec | null => resolveBackend(episkoModel, episkoApis, claudeFound, codexState());
 // Keyed by repo, not by checkout: one fetch moves every worktree's behind count at once.
 export const fetchedByRepo = new Map<string, FetchState>();
 
@@ -286,12 +289,17 @@ export let availAgents: AgentCli[] = [];
 let finishAgentDiscovery: (() => void) | null = null;
 /** Launches wait for the startup probe, or a persisted non-Claude choice would fall back to Claude. */
 export const agentDiscoveryReady = new Promise<void>((resolve) => { finishAgentDiscovery = resolve; });
+let agentsListed = false;
 export function setAvailAgents(l: AgentCli[]) {
   availAgents = l;
+  agentsListed = true;
   finishAgentDiscovery?.();
   finishAgentDiscovery = null;
 }
 export function installedAgents(): AgentCli[] { return availAgents.filter(agentInstalled); }
+/** Codex for Episko's model: installed per the agent list, null until that list answers. */
+export const codexState = (): CodexState =>
+  ({ ...episkoCodex, found: agentsListed ? installedAgents().some((a) => a.id === CODEX_ID) : null });
 export function agentDef(id: string): AgentCli | undefined {
   return id === CLAUDE_CLI.id ? CLAUDE_CLI : availAgents.find((a) => a.id === id);
 }

@@ -8,7 +8,8 @@ import { toast } from "./dom";
 import { ask } from "./confirm";
 import { closeSession, launch, shelveSession } from "./panes";
 import { rowLabel } from "./sidebarview";
-import { cmpBase, dormants, FAVORITES, fleetDir, looseDir, sessions, spawnPrefs, worktreesByRepo } from "./state";
+import { cmpBase, dormants, episkoCodex, FAVORITES, fleetDir, looseDir, sessions, spawnPrefs, worktreesByRepo } from "./state";
+import { providerAdapter } from "./providers";
 import { inLoose } from "./loose";
 import { forgetDormant } from "./mirror";
 import { removeWorktreeAt } from "./worktree";
@@ -18,7 +19,7 @@ import { allowedText, checkSet, valueLabel } from "./setreg";
 import {
   askArgs, askKey, cleanupArgs, closesText, fleetText, STOPS_TURN, inFleet, outcomeText, pathKey, repoMatches, type CleanupItem, type FleetCheckout, type FleetRepo, type FleetSess,
 } from "./fleetagent";
-import { canShelve, CLAUDE_CLI, isClaude, midWork, phaseText, type DiffStat, type Restorable } from "./types";
+import { canShelve, CLAUDE_CLI, hasConversation, isClaude, midWork, phaseText, type DiffStat, type Restorable } from "./types";
 import type { BranchInfo } from "./branches";
 import {
   freeBranch, mayStart, sessionsText, type LateStart, settled, startArgs, startedText, statusText, type SessFacts, type StartArgs,
@@ -446,7 +447,10 @@ async function askSession(call: McpCall) {
   const src = x ? { provider: x.provider ?? "", workdir: x.home?.workdir ?? x.workdir, resumeId: x.resumeId, title: rowLabel(x) }
     : d ? { provider: d.provider, workdir: d.workdir, resumeId: d.resumeId, title: d.title || d.branch || "session" } : null;
   if (!src) return answer(call.id, `No session with id "${a.id}"; fleet_status lists them.`, true);
-  if (src.provider !== CLAUDE_CLI.id) return answer(call.id, `"${src.title}" runs ${src.provider || "another agent"}; only a Claude conversation can be asked.`, true);
+  if (!providerAdapter(src.provider)?.forkAsk) return answer(call.id, `"${src.title}" runs ${src.provider || "another agent"}; only a Claude or Codex conversation can be asked.`, true);
+  if (x && !hasConversation(x)) return answer(call.id, `"${src.title}" has no conversation to ask yet.`, true);
+  // A fork runs on the session's own agent; Codex names its own models (Settings › Model), blank its default.
+  const model = src.provider === CLAUDE_CLI.id ? a.model : episkoCodex[a.model === "sonnet" ? "strong" : "quick"] || null;
   for (const [k, v] of asks) if (Date.now() - v.at > ASK_KEEP_MS) asks.delete(k);
   const key = askKey(a);
   let run = asks.get(key);
@@ -454,7 +458,7 @@ async function askSession(call: McpCall) {
     dlog("info", `mcp ask_session ${a.id.slice(0, 8)} · ${a.model}`);
     run = {
       at: Date.now(),
-      p: invoke<string>("ask_fork", { workdir: src.workdir, resumeId: src.resumeId, question: a.question, model: a.model })
+      p: invoke<string>("ask_fork", { workdir: src.workdir, resumeId: src.resumeId, question: a.question, model, provider: src.provider })
         .then((text) => ({ ok: true, text }), (e) => ({ ok: false, text: String(e) })),
     };
     asks.set(key, run);

@@ -10,14 +10,14 @@ the callers decide what to ask and how to read the answer.
 
 | Kind | What it is | Today's callers |
 | --- | --- | --- |
-| `ask` | one question, no tools, no session, an answer in prose or filling a JSON Schema | `episko_ask` (Settings › Model's *Test*, Ask Episko in ⌘K: docs/ask.md), `summarize_day` on an API |
+| `ask` | one question, no tools, no session, an answer in prose or filling a JSON Schema | `episko_ask` (Settings › Model's *Test*, Ask Episko in ⌘K: docs/ask.md), `summarize_day` on Codex or an API |
 | `fork_ask` | a question to a forked copy of one session's conversation | `handoff_brief`, `ask_fork` |
 | `read_agent` | a look around one project with Read, Glob and Grep only, streamed as steps | `propose_toml` (`propose_deploy`, `propose_stack`, `propose_maint`, `sweep_check`) |
 
 `summarize_day` takes Episko's model and the `quick` tier. On Claude it runs `ask_plain`, the
 day-sentence argv as it shipped (`-p <prompt> --model haiku`, the user's hooks and MCP servers
-loaded); moving that onto the hardened `ask` is a behaviour change of its own. On an API it runs
-`ask`. With no backend at all it still answers a cached sentence, asks nothing, and the band says
+loaded); moving that onto the hardened `ask` is a behaviour change of its own. On Codex or an
+API it runs `ask`. With no backend at all it still answers a cached sentence, asks nothing, and the band says
 there is no model.
 
 The Fleet's tool agent is not a headless job. It is a PTY pane with Episko's MCP server
@@ -35,22 +35,60 @@ A job asks for a tier, `quick` or `strong`, and the backend maps it to a model. 
 through `model_or`, so a value shaped like a flag falls back to the alias and never reaches
 argv. An API entry uses its own two ids; a blank one borrows the other.
 
-Claude runs every job. An API entry runs `ask` only (`headless_api.rs`). `fork_ask` needs the
-session's own transcript and `read_agent` needs tools, so both refuse an API by name, and a Codex
-backend is refused everywhere until its adapter lands.
+Claude and Codex (`headless_codex.rs`) run every job. An API entry runs `ask` only
+(`headless_api.rs`). `fork_ask` needs the session's own transcript and `read_agent` needs tools,
+so both refuse an API by name. Codex has no fixed tiers: `quick` and `strong` are the ids in
+`cc-episko-codex`, and a blank one is Codex's own configured default.
 
 ## Episko's model (`cc-episko-model`, `src/eskmodel.ts`)
 
-- The choice is `auto`, `claude` or `api:<entryId>`, stored `local` and `own` per channel. The
-  APIs are `cc-episko-apis`. Every read narrows (`clampChoice`, `clampApis`); an unknown choice,
-  such as one from a later build, reads as Auto.
+- The choice is `auto`, `claude`, `codex` or `api:<entryId>`, stored `local` and `own` per
+  channel. The APIs are `cc-episko-apis`; Codex's two model ids are `cc-episko-codex`
+  (`{quick, strong}`, `local`, `own`). Every read narrows (`clampChoice`, `clampApis`,
+  `clampCodex`); an unknown choice, such as one from a later build, reads as Auto. The `codex` id
+  comes from `src/providers/ids.ts`, since no vendor literal may sit outside `src/providers`.
 - `resolveBackend` turns the choice into a `BackendSpec` at each call site. Auto takes Claude when
-  `claude_found` says a `claude` is there, else the first API, else nothing; until the probe
-  answers, Claude counts as there, so nothing changes at boot. A choice naming a removed API reads
-  as Auto. With nothing, the caller says so instead of asking (`NO_MODEL`).
+  `claude_found` says a `claude` is there, then Codex when the agent list has it installed, then
+  the first API, else nothing. Until a probe answers, an explicit choice counts as there, so
+  nothing changes at boot; Auto takes Codex only once it is known. A choice naming a removed API
+  reads as Auto. With nothing, the caller says so instead of asking (`NO_MODEL`).
+- Codex is offered only while it is installed (`list_agents`, the same detection as the agent
+  picker), and so is the *Codex models* row.
 - The setting decides Episko's own questions only. A fork-ask (`ask_session`, the handoff brief)
   runs on the asked session's own agent, and `read_agent` (Describe, Propose, the sweep's checks)
   stays on Claude: without a `claude` it answers that reading a project needs Claude Code.
+
+## Codex (`headless_codex.rs`)
+
+- One `codex app-server --stdio` per job, the binary Codex panes resolve (`resolve_cli`), started
+  like a pane's App Server (`process_command`: `cmd /D /C` for an npm shim) with no console window
+  and the augmented PATH. JSON-RPC lines over its pipes: `initialize`, `initialized`, then
+  `thread/start` or `thread/fork`, then `turn/start` with the prompt as text input and the schema
+  as `outputSchema`. The prompt and the schema never reach argv, so a shim is fine for both.
+- Every thread is `sandbox: "read-only"`, `approvalPolicy: "never"` and `ephemeral: true`. Codex
+  documents an ephemeral thread as never materialised on disk, so an `ask` leaves no rollout and
+  no row in Codex's History; it also runs in `scratch_cwd()`. A request the server makes anyway
+  (an approval, a question for the user, a tool call) is answered no.
+- The answer is the last `item/completed` of type `agentMessage` on the job's own thread; the run
+  ends at that thread's `turn/completed`. A failed turn reports `turn.error.message` (or the last
+  `error` notification that will not be retried). With a schema, the answer must be a JSON object.
+- `fork_ask` forks by thread id (`excludeTurns`, ephemeral where the Codex supports it), asks the
+  fork, and then archives it in every case: an answer, a failed turn, a timeout or a stop. If the
+  server died with the fork in it, a fresh one archives it. The question goes to the fork, never
+  to the session's thread, and never over a pane's own App Server, whose observer would take a new
+  root thread for a `/clear`. It answers in Claude's envelope (`result`, `structured_output`), so
+  `ask_fork` reads both the same way. `ask_session` maps `haiku` to Codex's quick id and `sonnet`
+  to its strong one, and retries nothing.
+- `read_agent` on Codex is an ephemeral thread in the project folder, read-only and never asking,
+  so it can read but never write or run anything that needs a yes. Its `commandActions` (read,
+  search, list files) become the Read, Grep and Glob steps ./proposing draws. No caller sends it
+  a Codex backend yet: Describe, Propose and the sweep still run on Claude.
+- A timeout and `stop_ask` kill the App Server with its process tree (`kill_tree`: the npm shim's
+  node and the native binary with it).
+- There is no minimum version. A Codex too old for this is found when it answers: an App Server
+  that refuses `--stdio` (clap's *unexpected argument*), or a method it does not know (-32601, or
+  serde's *unknown variant*). Either becomes `Codex <version> is too old for this; update it`,
+  the version read from `codex --version`. Codex 0.92 refuses `--stdio`.
 
 ## The API adapter (`headless_api.rs`)
 
@@ -89,7 +127,8 @@ backend is refused everywhere until its adapter lands.
   the pane, its transcript and History stay untouched.
 - No job types into a PTY, so the two places Episko presses Enter stay two.
 - An `episko_ask` with an `askId` can be ended by `stop_ask`: a CLI run is killed with its
-  process tree (`kill_hard`), an API call's task is aborted, and the invoke answers `stopped`.
+  process tree (`kill_hard`, or `kill_tree` for Codex's App Server), an API call's task is
+  aborted, and the invoke answers `stopped`.
 - A job is a child of Episko, so the external-session list never shows it.
 
 ## Tests
@@ -99,3 +138,11 @@ with `git hash-object --stdin` standing in for the CLI. `headless_api.rs`'s test
 format's request and read canned answers and error bodies; none touches the network. A real API
 is a RELEASE.md check (Settings › Model's *Test*). `claude_cli_answers_a_hardened_ask_from_stdin`
 runs the real CLI and spends a few tokens, so it is `#[ignore]`d and listed in RELEASE.md § 1.
+
+`headless_codex.rs`'s tests drive the real spawn, pipes and kill against a scripted App Server:
+the test binary runs itself as `fake_codex_peer` (an `#[ignore]`d test that does nothing by hand)
+with the scenario in `EPISKO_FAKE_CODEX`, and logs every line it was sent. They cover an ask with
+a schema, a prose ask, a failed turn, a timeout, a stop, a fork archived after an answer, a
+failure and a timeout, and the too-old mapping for a refused flag and an unknown method.
+`codex_cli_answers_an_ephemeral_ask` and `codex_cli_forks_asks_and_archives` run the real Codex
+(RELEASE.md § 1 and § Codex as Episko's model).

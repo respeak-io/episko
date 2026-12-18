@@ -38,7 +38,7 @@ struct PendingApproval {
 
 type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
 
-fn process_command(bin: &str) -> Command {
+pub(crate) fn process_command(bin: &str) -> Command {
     #[cfg(windows)]
     {
         // Codex is commonly an npm `.cmd` shim. `CreateProcessW` cannot execute a
@@ -1043,7 +1043,7 @@ const PIPE_GRACE: Duration = Duration::from_secs(2);
 
 /// Ends a child and what it started: `agy` may be a wrapper or a `.cmd` shim, whose real process
 /// would otherwise live on and hold the pipes.
-fn kill_tree(child: &mut std::process::Child) {
+pub(crate) fn kill_tree(child: &mut std::process::Child) {
     let pid = child.id();
     #[cfg(unix)]
     let _ = crate::platform::sys_command("kill").args(["-9", &format!("-{pid}")]).stderr(Stdio::null()).status();
@@ -1055,7 +1055,7 @@ fn kill_tree(child: &mut std::process::Child) {
 
 /// `Command::output` with a deadline. Both pipes drain on their own threads, or a full one would
 /// stall the child.
-fn output_within(mut cmd: Command, what: &str, limit: Duration) -> Result<std::process::Output, String> {
+pub(crate) fn output_within(mut cmd: Command, what: &str, limit: Duration) -> Result<std::process::Output, String> {
     fn drain(pipe: Option<impl Read + Send + 'static>) -> std::sync::mpsc::Receiver<Vec<u8>> {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {

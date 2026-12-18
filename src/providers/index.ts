@@ -66,6 +66,8 @@ export interface AgentProviderAdapter {
   permissionModes?: readonly AgentPermissionMode[];
   /** The launch mode that asks before every command, which a session without a project always gets. */
   askMode?: string;
+  /** `ask_fork` can ask a copy of this provider's conversation (headless.rs `fork_ask`). */
+  forkAsk?: boolean;
   plugin?: ProviderPlugin;
   // `label`/`sub` override the window's name where its length cannot say what it is: two
   // weekly windows differ by the model they cover, not by their span.
@@ -168,7 +170,7 @@ const antigravityPlugin: ProviderPlugin = {
 };
 
 export const PROVIDER_ADAPTERS: readonly AgentProviderAdapter[] = [
-  { id: "claude", label: "Claude", history: claudeHistory, permissionModes: CLAUDE_PERMISSION_MODES, askMode: "ask", rateLimitForecasts: () => [
+  { id: "claude", label: "Claude", history: claudeHistory, permissionModes: CLAUDE_PERMISSION_MODES, askMode: "ask", forkAsk: true, rateLimitForecasts: () => [
     ...(hasH5Window() ? [{ windowMins: 300, forecast: forecast5h() }] : []),
     { windowMins: 10080, forecast: forecast7d() },
     // Per-model weekly windows last: they are the same 7 days, named by the model they cover,
@@ -184,7 +186,7 @@ export const PROVIDER_ADAPTERS: readonly AgentProviderAdapter[] = [
       windows: [...(o.h5 ? [{ windowMins: 300, forecast: o.h5 }] : []), { windowMins: 10080, forecast: o.d7 }],
     })),
   } },
-  { id: "codex", label: "Codex", events: codexEvents, history: codexHistory, permissionModes: CODEX_PERMISSION_MODES, askMode: "ask" },
+  { id: "codex", label: "Codex", events: codexEvents, history: codexHistory, permissionModes: CODEX_PERMISSION_MODES, askMode: "ask", forkAsk: true },
   // No plugin row on Windows: agy runs a plugin hook through `cmd`, and the hook is a POSIX script.
   { id: "antigravity", label: "Antigravity CLI", events: antigravityEvents, forget: forgetAntigravity, permissionModes: ANTIGRAVITY_PERMISSION_MODES, plugin: IS_WIN ? undefined : antigravityPlugin },
   // Community integrations, vendored from episko-integrations: the extension translates.

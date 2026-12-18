@@ -62,13 +62,13 @@ import {
   projPrefs, setProjPrefs, permissionModeFor,
   claudeAccts, setClaudeAccts, acctChecks, foundTokens, setFoundTokens,
   maintTokens, setMaintTokens, maintTokenChecks, type MaintToken,
-  episkoModel, setEpiskoModel as setEpiskoModelState, episkoApis, setEpiskoApis, apiKeys, setApiKeys, apiTests, setClaudeFound,
+  episkoModel, setEpiskoModel as setEpiskoModelState, episkoApis, setEpiskoApis, episkoCodex, setEpiskoCodex as setEpiskoCodexState, apiKeys, setApiKeys, apiTests, setClaudeFound,
   proposals, whereAnswering, whereQueued, looseDir,
   type SortMode, type WtGroup,
 } from "./state";
 import { inLoose } from "./loose";
 import { addStep, startProposing, stepOf, type ProposeKind } from "./proposing";
-import { API_PREFIX, entryProblem, MAX_APIS, sameServer, specOf, TEST_PROMPT, type ApiEntry, type ModelChoice } from "./eskmodel";
+import { API_PREFIX, entryProblem, MAX_APIS, sameServer, specOf, TEST_PROMPT, type ApiEntry, type CodexModels, type ModelChoice } from "./eskmodel";
 import { addAcct, hitUntil, quotaHit, tokenFromLines, validLabel, type ClaudeAcct } from "./accounts";
 import { acctReading, applyAccountReadings, limitHits, loginAcct, rlAccts, saveAccts, showAccount, TOKEN_ID, tokenAccount } from "./rl";
 import { footPrefsJson, toggleFootSeg, type FootSeg } from "./footprefs";
@@ -1165,6 +1165,13 @@ export async function removeMaintToken(kind: string, host: string): Promise<void
 export function setEpiskoModel(c: ModelChoice) {
   setEpiskoModelState(c);
   localStorage.setItem("cc-episko-model", episkoModel);
+  renderSettings();
+}
+
+/** Codex's two model ids, blank for its own default; read by the next job. */
+export function setEpiskoCodex(m: CodexModels) {
+  setEpiskoCodexState(m);
+  localStorage.setItem("cc-episko-codex", JSON.stringify(episkoCodex));
   renderSettings();
 }
 

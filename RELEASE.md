@@ -114,6 +114,14 @@ Seven checks against Claude Code's real state, in one pass:
   hooks, no MCP servers, no transcript and a `--json-schema`. It asserts the CLI still reads a
   prompt from stdin with that flag set and fills the schema (docs/headless.md). **It spends
   tokens** (one short Haiku turn) and needs auth.
+- `codex_cli_answers_an_ephemeral_ask` asks the installed `codex` one question through
+  `app-server --stdio`: an ephemeral, read-only thread and an `outputSchema` it must fill. On a
+  Codex too old for `--stdio` it fails with the app's own message, `Codex <version> is too old for
+  this; update it` (0.92.0 does). **It spends tokens** and needs Codex signed in.
+- `codex_cli_forks_asks_and_archives` forks one of your Codex threads, asks it a question and
+  archives the fork. Set `EPISKO_CODEX_THREAD` to a thread id (Codex's History in Episko shows
+  them) and `EPISKO_CODEX_CWD` to its folder; afterwards Codex's History has no new thread.
+  **It spends tokens.**
 
 A failure here is the highest-signal failure in this document: it means a Claude Code
 release changed something under us, and the app would otherwise have gone quiet
@@ -600,6 +608,30 @@ a real API or reads a real keychain.
 - [ ] **Removing an entry deletes its key.** Remove the chosen entry: the confirm says the choice
       goes back to Auto, the row is gone and Auto is lit. On macOS, Keychain Access shows no
       `episko-api-key` item for it.
+
+### Codex as Episko's model
+
+The App Server conversation is unit-tested against a scripted fake (`headless_codex.rs`); nothing
+in CI runs a real Codex. These need Codex installed and signed in.
+
+- [ ] **Codex is a choice only while installed.** Settings › Model lists *Codex* under *Episko's
+      model*, and a *Codex models* row with two fields. Without Codex on the machine, neither
+      shows. With Claude Code missing, Auto's sub names Codex.
+- [ ] **Ask with Codex.** Pick *Codex*, then ask Episko a question in ⌘K (`?` then a question):
+      the answer comes, with its sources. Codex's own History (in Episko and in `codex resume`)
+      gains no thread for it. Put a model id into *Model for the rest* and ask again: it answers
+      on that model; an id Codex does not know says so in the answer row.
+- [ ] **The Trail's sentence on Codex.** With *Codex* picked, a project with commits today writes
+      today's line; no new Codex thread appears in its History.
+- [ ] **ask_session on a Codex pane.** Open a Codex pane, have one exchange, then ask the Fleet
+      agent to ask that session what it was doing: the answer comes from that conversation, the
+      pane shows nothing typed, and Codex's History lists no new thread (the fork is archived).
+      A Codex pane that has not started a thread yet is refused with *no conversation to ask yet*.
+- [ ] **Too old says so.** With Codex 0.92 (or any build whose `codex app-server` refuses
+      `--stdio`), *Ask* on Codex answers `Codex 0.92.0 is too old for this; update it`, and so does
+      `ask_session` on a Codex pane. No stack trace, no "closed before answering".
+- [ ] **Stop ends it.** Ask a long question on Codex and press Esc while it is still asking: the
+      row says it stopped, and Task Manager / `ps` shows no `codex` process left from it.
 
 ### Ask Episko
 

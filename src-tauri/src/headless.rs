@@ -1,6 +1,6 @@
 //! Episko's own LLM jobs, one adapter per backend (docs/headless.md): a one-shot `ask`, a
 //! `fork_ask` on a session's own transcript, and a read-only `read_agent` in a project. Claude
-//! runs all three; an API entry (./headless_api) only `ask`; anything else is refused by name.
+//! and Codex (./headless_codex) run all three; an API entry (./headless_api) only `ask`.
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::headless_codex::{Job, Origin};
 use crate::platform::{augmented_path, physical_cwd, resolve_claude, sys_command};
 
 // ---------- what an invoke says ----------
@@ -80,6 +81,12 @@ pub(crate) fn scratch_cwd() -> PathBuf {
     d.push("cc-launcher");
     d.push("trail-summary");
     d
+}
+
+/// A Codex model id from the spec, or None for Codex's own default. It rides JSON-RPC, not argv.
+pub(crate) fn codex_model(spec: &BackendSpec, tier: Tier) -> Option<String> {
+    let m = match tier { Tier::Quick => spec.quick.as_deref(), Tier::Strong => spec.strong.as_deref() }?.trim();
+    (!m.is_empty() && m.len() <= 200 && !m.chars().any(|c| c.is_whitespace() || c.is_control())).then(|| m.to_string())
 }
 
 // ---------- the bounded runner ----------
@@ -248,6 +255,13 @@ fn ask_cli(backend: &BackendSpec, tier: Tier, prompt: &str, schema: Option<&str>
             let (status, out) = bounded(claude_cmd(&cwd, &args, None), Some(prompt.to_string()), ASK_TIMEOUT, stop)?;
             parse_ask(status.success(), out.trim(), schema.is_some())
         }
+        Kind::Codex => {
+            let cwd = scratch_cwd();
+            let _ = std::fs::create_dir_all(&cwd);
+            let model = codex_model(backend, tier);
+            let job = Job { cwd: &cwd, origin: Origin::Fresh, model: model.as_deref(), prompt, schema, timeout: ASK_TIMEOUT, pid: None };
+            crate::headless_codex::run(&job, stop, None)
+        }
         k => Err(unbuilt(k)),
     }
 }
@@ -335,10 +349,19 @@ pub(crate) fn fork_id(stdout: &str) -> Option<String> {
 
 /// Runs on `on`, the session's own provider, never the setting: only it can read the transcript.
 /// Returns the exit's success and the CLI's envelope, which the caller judges; the fork is
-/// deleted after every run, so the pane, its transcript and History stay untouched.
+/// deleted (Claude) or archived (Codex) after every run, so the pane, its transcript and History
+/// stay untouched. Codex answers in Claude's envelope (`result`, `structured_output`); `model` ""
+/// is Codex's own default.
 pub(crate) fn fork_ask(on: Kind, cwd: &Path, resume_id: &str, model: &str, prompt: &str, schema: Option<&str>, timeout: Duration) -> Result<(bool, String), String> {
-    if on != Kind::Claude {
-        return Err(unbuilt(on));
+    match on {
+        Kind::Claude => {}
+        Kind::Codex => {
+            let model = Some(model).filter(|m| !m.is_empty());
+            let job = Job { cwd, origin: Origin::Fork(resume_id), model, prompt, schema, timeout, pid: None };
+            let a = crate::headless_codex::run(&job, None, None)?;
+            return Ok((true, serde_json::json!({ "result": a.text, "structured_output": a.json }).to_string()));
+        }
+        Kind::Api => return Err(unbuilt(on)),
     }
     let (status, out) = run_bounded(cwd, &fork_args(resume_id, model, prompt, schema), timeout, None)?;
     if let Some(fork) = fork_id(&out) {
@@ -370,8 +393,10 @@ pub(crate) const STOPPED: &str = "stopped";
 
 /// Look around `dir` and answer `prompt`: `-p`, no PTY, no session, in the real project.
 pub(crate) fn read_agent(backend: &BackendSpec, dir: &str, prompt: &str, watch: Watch) -> Result<String, String> {
-    if backend.kind != Kind::Claude {
-        return Err(unbuilt(backend.kind));
+    match backend.kind {
+        Kind::Claude => {}
+        Kind::Codex => return read_codex(backend, dir, prompt, watch),
+        Kind::Api => return Err(unbuilt(backend.kind)),
     }
     let bin = resolve_claude();
     if !found(&bin) {
@@ -414,6 +439,17 @@ pub(crate) fn read_agent(backend: &BackendSpec, dir: &str, prompt: &str, watch: 
     if stopped { return Err(STOPPED.into()); }
     if late { return Err(format!("no proposal after {PROPOSE_SECS}s")); }
     answer.unwrap_or_else(|| Err(format!("claude exited {status}: {}", errs.join().unwrap_or_default().trim())))
+}
+
+/// Codex's read: an ephemeral thread in the project, read-only and never asking (./headless_codex).
+fn read_codex(backend: &BackendSpec, dir: &str, prompt: &str, watch: Watch) -> Result<String, String> {
+    let tell = |pid: u32| { if watch.is_some() { watched().lock().unwrap().insert(dir.to_string(), pid); } };
+    let model = codex_model(backend, Tier::Strong);
+    let job = Job { cwd: Path::new(dir), origin: Origin::Fresh, model: model.as_deref(), prompt, schema: None,
+        timeout: Duration::from_secs(PROPOSE_SECS), pid: Some(&tell) };
+    let out = crate::headless_codex::run(&job, None, watch);
+    if watch.is_some() && watched().lock().unwrap().remove(dir).is_none() { return Err(STOPPED.into()); }
+    out.map(|a| a.text)
 }
 
 /// End the read a person started in `dir`; `false` when none is out.
@@ -477,11 +513,19 @@ mod tests {
     }
 
     #[test]
-    fn every_job_but_claudes_is_refused_by_name() {
-        let codex = spec(r#"{"kind":"codex"}"#).unwrap();
-        assert!(ask_cli(&codex, Tier::Quick, "x", None, None).unwrap_err().contains("Codex"));
+    fn an_api_is_refused_by_name_where_it_needs_a_cli() {
+        let api = spec(r#"{"kind":"api","entryId":"e1","format":"openai","baseUrl":"https://x/v1"}"#).unwrap();
         assert!(fork_ask(Kind::Api, Path::new("."), SRC, "haiku", "x", None, ASK_TIMEOUT).unwrap_err().contains("API"));
-        assert!(read_agent(&codex, ".", "x", None).unwrap_err().contains("Codex"));
+        assert!(read_agent(&api, ".", "x", None).unwrap_err().contains("API"));
+    }
+
+    #[test]
+    fn a_codex_tier_is_its_own_model_id_or_codexs_default() {
+        let c = spec(r#"{"kind":"codex","quick":" gpt-5.3-codex-mini ","strong":""}"#).unwrap();
+        assert_eq!(codex_model(&c, Tier::Quick).as_deref(), Some("gpt-5.3-codex-mini"));
+        assert_eq!(codex_model(&c, Tier::Strong), None, "blank is Codex's configured default");
+        assert_eq!(codex_model(&spec(r#"{"kind":"codex","quick":"two words"}"#).unwrap(), Tier::Quick), None);
+        assert_eq!(codex_model(&spec(r#"{"kind":"codex"}"#).unwrap(), Tier::Quick), None);
     }
 
     #[test]

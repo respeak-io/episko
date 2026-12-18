@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  clampApis, clampChoice, entryProblem, modelOptions, modelsOf, newEntryId, resolveBackend, sameServer, specOf, urlProblem, validEntryId,
-  type ApiEntry,
+  clampApis, clampChoice, clampCodex, codexModelsText, codexProblem, entryProblem, modelOptions, modelsOf, newEntryId, resolveBackend,
+  sameServer, specOf, urlProblem, validEntryId, type ApiEntry, type CodexState,
 } from "../src/eskmodel";
 
 const api = (id: string, over: Partial<ApiEntry> = {}): ApiEntry =>
@@ -10,8 +10,9 @@ const api = (id: string, over: Partial<ApiEntry> = {}): ApiEntry =>
 describe("Episko's model", () => {
   it("narrows a stored choice, and anything unknown is Auto", () => {
     expect(clampChoice("claude")).toBe("claude");
+    expect(clampChoice("codex")).toBe("codex");
     expect(clampChoice("api:api-1x2y3z")).toBe("api:api-1x2y3z");
-    for (const bad of [null, "", "codex", "api:", "api:../x", 3, { kind: "claude" }]) expect(clampChoice(bad)).toBe("auto");
+    for (const bad of [null, "", "Codex", "gemini", "api:", "api:../x", 3, { kind: "claude" }]) expect(clampChoice(bad)).toBe("auto");
   });
 
   it("keeps only API entries it can send", () => {
@@ -37,6 +38,34 @@ describe("Episko's model", () => {
     expect(resolveBackend("api:gone", apis, true), "a removed API reads as Auto").toEqual({ kind: "claude" });
     expect(resolveBackend("claude", apis, false)).toBeNull();
     expect(specOf(apis[0])).toEqual({ kind: "api", entryId: "one", format: "openai", baseUrl: "https://api.example/v1", quick: "small", strong: "big" });
+  });
+
+  const codex = (over: Partial<CodexState> = {}): CodexState => ({ found: true, quick: "", strong: "", ...over });
+
+  it("takes Codex when chosen, and in Auto after Claude and before any API", () => {
+    const apis = [api("one")];
+    const spec = { kind: "codex", quick: "mini", strong: "" };
+    expect(resolveBackend("codex", apis, true, codex({ quick: "mini" }))).toEqual(spec);
+    expect(resolveBackend("codex", apis, true, codex({ found: null })), "before the agent list answers nothing changes").toEqual({ kind: "codex", quick: "", strong: "" });
+    expect(resolveBackend("codex", apis, true, codex({ found: false }))).toBeNull();
+    expect(resolveBackend("codex", apis, true), "no Codex at all").toBeNull();
+    expect(resolveBackend("auto", apis, true, codex())).toEqual({ kind: "claude" });
+    expect(resolveBackend("auto", apis, false, codex())).toMatchObject({ kind: "codex" });
+    expect(resolveBackend("auto", apis, false, codex({ found: null })), "Auto waits to know").toEqual(specOf(apis[0]));
+    expect(resolveBackend("auto", [], false, codex({ found: false }))).toBeNull();
+  });
+
+  it("offers Codex only while it is installed, its blank ids reading as Codex's own default", () => {
+    expect(modelOptions([], true, codex()).map((o) => o.value)).toEqual(["auto", "claude", "codex"]);
+    expect(modelOptions([], true, codex({ found: false })).map((o) => o.value)).toEqual(["auto", "claude"]);
+    expect(modelOptions([], false, codex())[0].sub).toMatch(/^Codex, since Claude Code is not installed/);
+    expect(codexModelsText({ quick: "", strong: "" })).toMatch(/own default/);
+    expect(codexModelsText({ quick: "a", strong: "a" })).toBe("a for every job");
+    expect(codexModelsText({ quick: "", strong: "big" })).toBe("its default for quick jobs, big for the rest");
+    expect(clampCodex({ quick: " gpt-5.3-codex ", strong: "two words" })).toEqual({ quick: "gpt-5.3-codex", strong: "" });
+    expect(clampCodex(null)).toEqual({ quick: "", strong: "" });
+    expect(codexProblem({ quick: "", strong: "" })).toBeNull();
+    expect(codexProblem({ quick: "a b", strong: "" })).toMatch(/spaces/);
   });
 
   it("says on the page what Auto runs on now", () => {

@@ -54,7 +54,7 @@ import {
   onLimitHit, syncShownAccount, launchTogether,
   saveClaudeAccts, listClaudeTokens, checkClaudeAcct, addClaudeToken, setupClaudeToken, removeClaudeAcct,
   listMaintTokens, addMaintToken, checkMaintToken, removeMaintToken,
-  setEpiskoModel, probeClaude, listApiKeys, saveEpiskoApi, testEpiskoApi, removeEpiskoApi,
+  setEpiskoModel, setEpiskoCodex, probeClaude, listApiKeys, saveEpiskoApi, testEpiskoApi, removeEpiskoApi,
 } from "./actions";
 import { playSound, setSoundLogger } from "./chime";
 import { endBg, foldPages, liveServers } from "./servers";
@@ -318,7 +318,7 @@ setSettingsHost({
   openProjectSettings: (k) => { closeSettings(); openProjectSettings(k); },
   saveClaudeAccts, listClaudeTokens, checkClaudeAcct, addClaudeToken, setupClaudeToken, removeClaudeAcct,
   listMaintTokens, addMaintToken, checkMaintToken, removeMaintToken,
-  setEpiskoModel, listApiKeys, saveEpiskoApi, testEpiskoApi, removeEpiskoApi,
+  setEpiskoModel, setEpiskoCodex, listApiKeys, saveEpiskoApi, testEpiskoApi, removeEpiskoApi,
 });
 setTourHost({
   pasteToActive: (text) => {

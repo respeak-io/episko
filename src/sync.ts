@@ -40,7 +40,7 @@ export const SYNC_KEYS: Readonly<Record<string, SyncClass>> = {
   // The tokens behind these labels live in this machine's keychain and nowhere else.
   "cc-claude-accounts": "local", "cc-frecency": "local", "cc-vitals": "local", "cc-notes": "local",
   // Where Episko's own prompts go, and the APIs whose keys are in this machine's keychain.
-  "cc-episko-model": "local", "cc-episko-apis": "local",
+  "cc-episko-model": "local", "cc-episko-apis": "local", "cc-episko-codex": "local",
   "cc-dash-seen": "local", "cc-branch-lists": "local", "cc-channel": "local", "cc-update-channel": "local",
   "cc-update-resume": "local",
   "cc-maint-prefs": "local", "cc-maint": "local", "cc-maint-scan": "local",

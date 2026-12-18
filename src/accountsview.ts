@@ -7,7 +7,7 @@ import { icon } from "./svgicons";
 import type { AcctReading, ClaudeAcct } from "./accounts";
 import type { AcctCheck, MaintTokenCheck } from "./state";
 import type { TokenDef } from "./maintsources";
-import { FORMATS, formatOf, modelsOf, type ApiEntry, type ApiFormat } from "./eskmodel";
+import { FORMATS, formatOf, modelsOf, type ApiEntry, type ApiFormat, type CodexModels } from "./eskmodel";
 
 /** `blocked`: why a launch skips it (no token in the keychain, or its last Check failed). */
 export interface AcctRow { acct: ClaudeAcct; reading: AcctReading | null; full: boolean; check?: AcctCheck; next: boolean; blocked?: string }
@@ -173,4 +173,15 @@ export function apisPanelHtml(p: ApiPanel): string {
     ${sect("Added here", p.listed || !p.rows.length ? list : `<div class="thint">Reading this machine's keychain…</div>${list}`)}
     ${form}
   </div>`;
+}
+
+/** Settings › Model's Codex ids: a blank one is Codex's own configured default. */
+export function codexPanelHtml(d: CodexModels): string {
+  const field = (id: string, name: "cxquick" | "cxstrong", label: string, value: string) =>
+    `<label class="tlabel" for="${id}">${label}</label><input id="${id}" class="tfield mono" type="text" spellcheck="false" autocomplete="off" data-eskfield="${name}" placeholder="blank: Codex's own default" value="${escAttr(value)}">`;
+  return `<div class="titlebox syncbox">${sect("Codex's models", `
+    ${field("esk-cxq", "cxquick", "Model for quick jobs", d.quick)}
+    ${field("esk-cxs", "cxstrong", "Model for the rest", d.strong)}
+    <div class="thint">A model id as Codex names it, such as one from <span class="mono">codex</span>'s /model list.</div>
+    <div class="trow-end"><button class="set-abtn" data-setesk="cxsave">Save</button></div>`)}</div>`;
 }

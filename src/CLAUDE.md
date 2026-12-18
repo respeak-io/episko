@@ -30,6 +30,7 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `providers/antigravity.ts` | Antigravity statusLine + hooks → normalized events; launch permission modes |
 | `providers/protocol.ts` | the agent protocol → normalized events: schema-checked, a malformed event dropped whole (docs/agent-protocol.md) |
 | `providers/logos.ts` | provider marks for the agent selectors; vendor ids stop here |
+| `providers/ids.ts` | the vendor ids shared code must name (`CODEX_ID` for Episko's model) |
 | `emoji.ts` | the emoji picker's matching, order and virtualised rows; data in generated `emojidata.ts` (`scripts/gen-emoji.mjs`) |
 | `format.ts` | durations, paths, escaping, money, tokens; `dialogBody`, `cleanTitle` + `TitlePrefs`, `nfcPath`, emoji icons as data URIs |
 | `gitops.ts` | the review overlay's write verbs: paths per tick, discardable hunks, stashes (docs/worktrees.md) |
@@ -37,7 +38,7 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `diff.ts` | the unified-diff parser; which deletion became which addition (by similarity) and the word marks inside a pair |
 | `rl.ts` | account-wide rate limits: merging, burn rate, forecast, per-model weekly windows (a level) |
 | `accounts.ts` | setup-token accounts in priority order (`cc-claude-accounts`), `acctFull`, `pickAcct`, `tokenFromLines` (docs/accounts.md) |
-| `eskmodel.ts` | Episko's model: `cc-episko-model`, the APIs in `cc-episko-apis`, `resolveBackend` (the `BackendSpec` an invoke carries; null is "no model") (docs/headless.md) |
+| `eskmodel.ts` | Episko's model: `cc-episko-model`, the APIs in `cc-episko-apis`, Codex's ids in `cc-episko-codex`, `resolveBackend` (the `BackendSpec` an invoke carries; null is "no model"; Auto: Claude, Codex, an API) (docs/headless.md) |
 | `usage.ts` | the `cc-usage` rollup, buckets, `daySpend`, `modelName`/`modelSeries`, the `cc-io` rollup |
 | `phase.ts` | `applyHook`/`applyStatusline`: telemetry → session state, the heart of the display |
 | `permissions.ts` | the pending-approval queue; `Sess`'s scalar fields project its head; `releaseAnswered` |

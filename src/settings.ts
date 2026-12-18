@@ -23,12 +23,13 @@ import {
   type SortMode, type WtGroup,
   FAVORITES, projOrder, shareModeOf, agentByProject, projPrefs, agentTools, spawnPrefs,
   claudeAccts, acctChecks, foundTokens, maintTokens, maintTokenChecks,
-  episkoModel, episkoApis, apiKeys, apiTests, claudeFound, episkoBackend,
+  episkoModel, episkoApis, apiKeys, apiTests, claudeFound, episkoBackend, episkoCodex, codexState,
 } from "./state";
 import { acctFull, acctReady, addAcct, moveAcct, pickAcct, toggleAcct, validLabel, type ClaudeAcct } from "./accounts";
-import { accountsPanelHtml, apisPanelHtml, maintTokensHtml, type ApiDraft } from "./accountsview";
+import { accountsPanelHtml, apisPanelHtml, codexPanelHtml, maintTokensHtml, type ApiDraft } from "./accountsview";
 import {
-  API_PREFIX, backendLabel, entryProblem, formatOf, FORMATS, modelOptions, newEntryId, type ApiEntry, type ApiFormat, type ModelChoice,
+  API_PREFIX, backendLabel, codexModelsText, codexProblem, entryProblem, formatOf, FORMATS, modelOptions, newEntryId,
+  type ApiEntry, type ApiFormat, type CodexModels, type ModelChoice,
 } from "./eskmodel";
 import {
   ATTN_DEFAULTS, ATTN_HIGHLIGHT_RANGE, ATTN_HIGHLIGHT_STEP, ATTN_ORDERS,
@@ -174,6 +175,7 @@ export interface SettingsHost {
   removeMaintToken: (kind: string, host: string) => Promise<void>;
   // Episko's model and its APIs (docs/headless.md): a key is sealed in Rust and never read back here.
   setEpiskoModel: (c: ModelChoice) => void;
+  setEpiskoCodex: (m: CodexModels) => void;
   listApiKeys: () => Promise<unknown>;
   saveEpiskoApi: (entry: ApiEntry, key: string) => Promise<boolean>;
   testEpiskoApi: (id: string) => Promise<void>;
@@ -233,7 +235,7 @@ let host: SettingsHost = {
   addClaudeToken: () => Promise.resolve(false), setupClaudeToken: () => Promise.resolve(), removeClaudeAcct: () => Promise.resolve(),
   listMaintTokens: () => Promise.resolve([]), addMaintToken: () => Promise.resolve(false), checkMaintToken: () => Promise.resolve(),
   removeMaintToken: () => Promise.resolve(),
-  setEpiskoModel: () => {}, listApiKeys: () => Promise.resolve([]), saveEpiskoApi: () => Promise.resolve(false),
+  setEpiskoModel: () => {}, setEpiskoCodex: () => {}, listApiKeys: () => Promise.resolve([]), saveEpiskoApi: () => Promise.resolve(false),
   testEpiskoApi: () => Promise.resolve(), removeEpiskoApi: () => Promise.resolve(),
   setUpdateChannel: () => {},
   refreshAgents: () => Promise.resolve(),
@@ -276,6 +278,7 @@ type SetShape =
   | { kind: "accounts" }
   | { kind: "maintTokens"; token: TokenDef }
   | { kind: "eskApis" }
+  | { kind: "eskCodex" }
   | { kind: "multi"; set: string; on: () => string[]; segs: () => SetSeg[]; empty?: string }
   // Named switches behind one fold, each with the sentence that decides it; `data-val` is the item, and toggles.
   | { kind: "switches"; set: string; items: () => SetSwitch[] }
@@ -634,10 +637,17 @@ const SET_TABS: SetTab[] = [
     controls: () => [
       { kind: "seg", set: "eskmodel", key: "cc-episko-model", label: "Episko's model",
         hint: "What answers when Episko asks a model something of its own, such as the Trail's one sentence about a day.",
-        more: "Asking a running session, as the fleet's ask_session and a handoff brief do, always uses that session's own agent, whatever this says. Reading a project (Describe, Propose, the sweep's checks) still needs Claude Code. Auto takes Claude Code when it is installed, else the first API below. Each job asks for a quick model or a strong one, and an API names its own model for each.",
-        aliases: ["llm", "ai", "api", "provider", "summary", "summaries", "trail", "haiku", "sonnet", "openai", "anthropic", "ollama", "local model", "auto"], since: "0.43.0",
+        more: "Asking a running session, as the fleet's ask_session and a handoff brief do, always uses that session's own agent, Claude Code or Codex, whatever this says. Reading a project (Describe, Propose, the sweep's checks) still needs Claude Code. Auto takes Claude Code when it is installed, then Codex, then the first API below. Each job asks for a quick model or a strong one; Codex and each API name their own model for each.",
+        aliases: ["llm", "ai", "api", "provider", "summary", "summaries", "trail", "haiku", "sonnet", "openai", "anthropic", "ollama", "local model", "auto", "gpt"], since: "0.43.0",
         active: activeModel, isDefault: () => activeModel() === "auto", reset: () => host.setEpiskoModel("auto"),
-        segs: () => modelOptions(episkoApis, claudeFound) },
+        segs: () => modelOptions(episkoApis, claudeFound, codexState()) },
+      // Only while Codex is installed: a field for an agent that is not there decides nothing.
+      ...(codexState().found ? [{ kind: "eskCodex" as const, id: "eskcodex", key: "cc-episko-codex", label: "Codex models",
+        hint: "The Codex models Episko's own jobs use when Episko's model is Codex. Blank uses Codex's own default.",
+        more: "One model for quick jobs, such as the Trail's sentence, and one for the rest, such as Ask Episko. Each job runs in a thread Codex does not keep, read-only and never asking. These never change what a Codex session of yours runs on, and asking a Codex session (ask_session) uses the quick one.",
+        aliases: ["gpt", "model id", "openai"], since: "0.43.0",
+        summary: () => codexModelsText(episkoCodex),
+        isDefault: () => !episkoCodex.quick && !episkoCodex.strong, reset: () => { cxDraft = { quick: "", strong: "" }; host.setEpiskoCodex(cxDraft); } }] : []),
       { kind: "eskApis", id: "eskapis", key: "cc-episko-apis", label: "Model APIs",
         hint: "APIs Episko's model can be, OpenAI-compatible or Anthropic, each with a model for quick jobs and one for the rest.",
         more: "A key is kept in this machine's keychain and never shown again once saved. It goes only to its API's base URL, and over plain http only to a server on this machine; a local server such as Ollama or LM Studio needs none. Nothing here syncs. Test asks the quick model for one word.",
@@ -1744,6 +1754,10 @@ function renderSetControl(c: SetControl, hit: SearchHit | null, words: string[])
       always = true;
       break;
     }
+    case "eskCodex":
+      ctl = fold(c.summary!());
+      panel = codexPanelHtml(cxDraft);
+      break;
     case "eskApis": {
       ctl = `<span class="set-nil">${esc(c.summary!())}</span>`;
       const inUse = episkoBackend();
@@ -2087,6 +2101,7 @@ function applyTokSetting(verb: string) {
 // Settings › Model's APIs: one form for adding and editing (`id` "" is a new one), its key write-only.
 const blankApi = (format: ApiFormat = "openai"): ApiDraft => ({ id: "", name: "", format, baseUrl: formatOf(format).base, quick: "", strong: "", key: "" });
 let apiDraft: ApiDraft = blankApi();
+let cxDraft: CodexModels = { ...episkoCodex };
 // The stored choice, or Auto when it names an API since removed: that is what a job runs on.
 function activeModel(): string {
   return episkoModel.startsWith(API_PREFIX) && !episkoApis.some((a) => API_PREFIX + a.id === episkoModel) ? "auto" : episkoModel;
@@ -2099,6 +2114,13 @@ function applyEskSetting(verb: string) {
   const [v, arg = ""] = verb.split("|");
   if (v === "test") { void host.testEpiskoApi(arg); return; }
   if (v === "remove") { void host.removeEpiskoApi(arg).then(() => { if (apiDraft.id === arg) apiDraft = blankApi(); renderSettings(); }); return; }
+  if (v === "cxsave") {
+    const m = { quick: cxDraft.quick.trim(), strong: cxDraft.strong.trim() };
+    const problem = codexProblem(m);
+    if (problem) { toast(problem); return; }
+    host.setEpiskoCodex(m);
+    return;
+  }
   if (v === "cancel") apiDraft = blankApi();
   else if (v === "edit") {
     const e = episkoApis.find((a) => a.id === arg);
@@ -2493,6 +2515,7 @@ $("setBody").addEventListener("input", (e) => {
   const ef = (e.target as HTMLElement).closest<HTMLInputElement>("[data-eskfield]");
   const en = ef?.dataset.eskfield;
   if (ef && (en === "name" || en === "baseUrl" || en === "quick" || en === "strong" || en === "key")) apiDraft[en] = ef.value;
+  if (ef && (en === "cxquick" || en === "cxstrong")) cxDraft[en === "cxquick" ? "quick" : "strong"] = ef.value;
 });
 
 // Delegated on the persistent #setBody: renderSettings() replaces the demo DOM on every press.

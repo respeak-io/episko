@@ -241,15 +241,22 @@ fn ask_once(cwd: &Path, resume_id: &str, model: &str, prompt: &str) -> Result<St
     parse_answer(ok, out.trim())
 }
 
-/// Ask `resume_id`, filed under `workdir`, one question. Haiku unless told otherwise, Sonnet on overflow.
+/// Ask `resume_id`, filed under `workdir`, one question on the session's own `provider` (Claude
+/// when absent). Claude: Haiku unless told otherwise, Sonnet on overflow. Codex: `model` is its
+/// own id, none its configured default, and no retry.
 #[tauri::command]
-pub(crate) async fn ask_fork(workdir: String, resume_id: String, question: String, model: Option<String>) -> Result<String, String> {
+pub(crate) async fn ask_fork(workdir: String, resume_id: String, question: String, model: Option<String>, provider: Option<Kind>) -> Result<String, String> {
     if !crate::usage::uuid_shaped(&resume_id) {
         return Err(format!("not a session id: {resume_id}"));
     }
     let q = question.trim().to_string();
     if q.is_empty() || q.contains('\0') || q.chars().count() > ASK_MAX {
         return Err(format!("a question is one to {ASK_MAX} characters of plain text"));
+    }
+    match provider.unwrap_or(Kind::Claude) {
+        Kind::Claude => {}
+        Kind::Codex => return ask_codex_fork(workdir, resume_id, q, model).await,
+        k => return Err(crate::headless::unbuilt(k)),
     }
     // An npm shim runs through cmd.exe, where an agent's question would be shell text (pty.rs).
     if !crate::pty::prompt_arg_safe(&resolve_claude()) {
@@ -270,6 +277,22 @@ pub(crate) async fn ask_fork(workdir: String, resume_id: String, question: Strin
             r => r,
         }
         .map_err(|(BriefErr::Retry(e) | BriefErr::Stop(e))| e)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The question to a fork of a Codex thread; the prompt rides JSON-RPC, so no shim check applies.
+async fn ask_codex_fork(workdir: String, thread: String, q: String, model: Option<String>) -> Result<String, String> {
+    let cwd = PathBuf::from(&workdir);
+    if !cwd.is_dir() {
+        return Err(format!("{workdir} is not a folder"));
+    }
+    let spec = BackendSpec { quick: model, ..crate::headless::CLAUDE };
+    let model = crate::headless::codex_model(&spec, Tier::Quick).unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (ok, out) = fork_ask(Kind::Codex, &cwd, &thread, &model, &ask_prompt(&q), None, BRIEF_TIMEOUT)?;
+        parse_answer(ok, out.trim()).map_err(|(BriefErr::Retry(e) | BriefErr::Stop(e))| e)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -443,8 +466,7 @@ pub(crate) async fn summarize_day(
                 .await
                 .map_err(|e| e.to_string())??
         }
-        Kind::Api => crate::headless::ask(backend, tier, prompt, None, None).await?.text,
-        k => return Err(crate::headless::unbuilt(k)),
+        Kind::Codex | Kind::Api => crate::headless::ask(backend, tier, prompt, None, None).await?.text,
     };
 
     // An empty answer is a failure, never cached: "" would make the day permanently unsummarisable.

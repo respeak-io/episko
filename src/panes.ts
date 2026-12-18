@@ -46,7 +46,7 @@ import { childDepth, mayStart } from "./spawn";
 import { inFleet } from "./fleetagent";
 import { inLoose, LOOSE_LABEL, looseAgent, startMode } from "./loose";
 import {
-  accentFor, acctChecks, activeId, agentDef, agentToolsFor, agentDiscoveryReady, claudeAccts, autoFetchFor, availAgents, backendLive, collapsedRuns, dashMirror, reviewMirror, dirtyByFolder, dirtyStale, dormants, fleetMirror, foundTokens,
+  accentFor, acctChecks, activeId, agentDef, installedAgents, agentToolsFor, agentDiscoveryReady, claudeAccts, autoFetchFor, availAgents, backendLive, collapsedRuns, dashMirror, reviewMirror, dirtyByFolder, dirtyStale, dormants, fleetMirror, foundTokens,
   fetchedByRepo,
   defaultAgent, effectiveAgent, engineDef, episkoBackend, looseDir, looseDirReady,
   externals, extMirrorId, FAVORITES, ioAll, openReviews, pastMirrorId, permissionModeFor,
@@ -316,7 +316,8 @@ export async function launchWithText(project: string, workdir: string, opts: Lau
 export async function launchLoose(text = ""): Promise<string | null> {
   await Promise.all([agentDiscoveryReady, looseDirReady]);
   if (!looseDir) { toast("The home folder could not be found; see the debug console"); return null; }
-  const agent = looseAgent(episkoBackend(), pickAgent("", defaultAgent, {}, availAgents), providerAskMode);
+  const agent = looseAgent(episkoBackend(), pickAgent("", defaultAgent, {}, availAgents), providerAskMode,
+    (id) => installedAgents().find((x) => x.id === id));
   return launchWithText(LOOSE_LABEL, looseDir, { colorKey: looseDir, agent: agent.id }, text);
 }
 
