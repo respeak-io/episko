@@ -575,6 +575,29 @@ pinned by the `--ignored` test above, but every surface below is DOM.
       decision half is unit-testable off Windows — the resolution half needs a real
       Windows PATH, so this checkbox is the only proof it works.
 
+### Episko's model
+
+The request building and answer reading are unit-tested with canned JSON; nothing in CI talks to
+a real API or reads a real keychain.
+
+- [ ] **An API answers *Test*.** Settings › Model › *Model APIs*: add an OpenAI-compatible entry
+      with a real key and a cheap model, then *Save and test*. The row shows *answered "ready"*
+      (or close), *key saved*, and the key field is empty. Reopen Settings: the field is still
+      empty and the row still says *key saved*. Do the same for an Anthropic entry.
+- [ ] **A local server needs no key.** With Ollama or LM Studio running, add
+      `http://localhost:11434/v1` (or `:1234/v1`) with no key: *Test* answers. Stop the server
+      and *Test* again: the row says it could not connect, not a stack trace.
+- [ ] **A wrong key or model says what to fix.** Edit the entry with a broken key: *Test* says
+      the key was refused (401). A model id that does not exist says 404 and names the model.
+      Neither message shows the key.
+- [ ] **The Trail's sentence follows the setting.** Pick the API entry under *Episko's model*,
+      open a project whose today has commits, and watch the band write today's line (`dlog` in
+      the 🐞 console shows no `summary … failed`). Back on Auto with Claude Code installed, the
+      next line is written by Claude as before.
+- [ ] **Removing an entry deletes its key.** Remove the chosen entry: the confirm says the choice
+      goes back to Auto, the row is gone and Auto is lit. On macOS, Keychain Access shows no
+      `episko-api-key` item for it.
+
 ### Reading the repo
 
 - [ ] **The commit graph draws a real history.** Right-click a project → `Commit

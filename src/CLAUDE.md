@@ -37,6 +37,7 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `diff.ts` | the unified-diff parser; which deletion became which addition (by similarity) and the word marks inside a pair |
 | `rl.ts` | account-wide rate limits: merging, burn rate, forecast, per-model weekly windows (a level) |
 | `accounts.ts` | setup-token accounts in priority order (`cc-claude-accounts`), `acctFull`, `pickAcct`, `tokenFromLines` (docs/accounts.md) |
+| `eskmodel.ts` | Episko's model: `cc-episko-model`, the APIs in `cc-episko-apis`, `resolveBackend` (the `BackendSpec` an invoke carries; null is "no model") (docs/headless.md) |
 | `usage.ts` | the `cc-usage` rollup, buckets, `daySpend`, `modelName`/`modelSeries`, the `cc-io` rollup |
 | `phase.ts` | `applyHook`/`applyStatusline`: telemetry → session state, the heart of the display |
 | `permissions.ts` | the pending-approval queue; `Sess`'s scalar fields project its head; `releaseAnswered` |

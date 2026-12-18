@@ -32,9 +32,35 @@ Measured on CLI 2.1.312, 2026-10-28. A setup token is narrower than a login:
 
 ## Maintenance's service tokens
 
-Settings › Accounts also keeps the tokens Maintenance reads a service with when that service has no CLI of its own to hold one (an error tracker; `docs/maintenance.md` § Exec). One control per kind the manifest's `token` row names, with its label, default host, the page that makes one and the scopes a read needs, all data.
+Settings › Maintenance keeps the tokens Maintenance reads a service with when that service has no CLI of its own to hold one (an error tracker; `docs/maintenance.md` § Exec). One control per kind the manifest's `token` row names, with its label, default host, the page that makes one and the scopes a read needs, all data.
 
 - **Sealed per kind and host.** `maint_tokens.rs` stores each through the same `platform::seal_secret`: a login-keychain item under the kind's service (`episko-sentry-token`) with the host as its account on macOS, DPAPI on Windows, a 0600 file elsewhere, under `<app_config_dir>/maint-tokens/<kind>/<host, : as _>.token`. A host typed as an address is folded to its slot (`https://de.sentry.io/` is `sentry.io`, and any other `*.sentry.io`, a page rather than the API, is refused), and `maint_token_save` answers the slot it used.
 - **Nothing returns a token.** `maint_tokens` lists kinds and hosts, `maint_token_check` answers who the token is and which needed scopes it lacks (one read of the host's own API root, no project asked about), and only `SysExec` opens one, for the request it is about to make. The paste field is write-only: emptied once saved, never filled back, and the list and checks live in memory (no `cc-` key), so nothing syncs.
 - **A token goes only where it was saved for.** https only, to a host whose own slot is exactly that one (so `sentry.io`'s also to its regions `us.` and `de.sentry.io`, never to another subdomain: `docs.` and `status.sentry.io` are served by third parties), and only on a click whose tip says so: *Check prod* or a Coverage row's *Run*, *Fix* on an errors line or *Brief N agents* with one ticked (the latest event of at most five issues, sent their ids), or *Check* and *Save and check* here, which read the host's own API root once (`tokenSends` is that sentence, shown on the row before anything is saved); a committed `sentry_url` picks among the hosts saved here and cannot send one anywhere else. curl runs with `-q`, so no curlrc can add a `-v` that prints the header, and a failure's words have the token taken out before a card or a brief shows them. None is ever read from an env var or a tool's rc file (`~/.sentryclirc`).
 - **Saving or forgetting one drops every answer read with that kind**, in Rust's cache (`forget_token_reads`), in the view's (`forgetTokenReads` in `maintscan.ts`) and in what the next boot paints (the kept scans, and the snapshots' lines with the cell they coloured, `snapWithout`), so the cell reads *not checked* at once and after a restart and the next click asks again rather than showing what the old token was told.
+
+## API keys for Episko's model
+
+Settings › Model lists the APIs Episko's model can be (docs/headless.md). Each entry is
+`{id, name, format, baseUrl, quick, strong}` in `cc-episko-apis`, and its key is in the keychain.
+
+- **Sealed per entry id.** `api_keys.rs` stores a key through the same `platform::seal_secret`: a
+  login-keychain item under service `episko-api-key` with the entry id as its account on macOS,
+  DPAPI on Windows, a 0600 file elsewhere, under `<app_config_dir>/api-keys/<id>.key`. The id is
+  minted by the frontend (`api-` and six base-36 characters) and checked on both sides, so it is
+  always a safe account and file name. A key must be printable ASCII with no space, quote or
+  backslash, because the keychain arm types it unquoted.
+- **Nothing returns a key.** `api_keys` lists the ids that have one, `api_key_save` and
+  `api_key_forget` write and delete, and only `headless_api.rs` opens one, for the request it is
+  about to send. The key field is write-only: emptied once saved and on closing Settings, and
+  editing an entry with the field left empty keeps the saved key. *Test* and every job's error
+  text have the key taken out.
+- **A key goes to the base URL its entry names**, over https, or over plain http only to a server
+  on this machine (`localhost`, `127.0.0.1`, `::1`). The slot is the entry id, not the host, so
+  two entries on one host keep two keys; the address comes with each invoke, which means editing
+  an entry's base URL sends its saved key to the new one. A redirect is not followed. A local server such as
+  Ollama or LM Studio needs no key, and none is sent when none is saved. Keys are never read from
+  `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`.
+- **Removing an entry deletes its key**, after an `ask`. If it was the chosen model, the choice goes
+  back to Auto. Both keys are `local`, and `cc-episko-apis` is `shared` between channels like
+  `cc-claude-accounts`, since the keychain is not split by channel.

@@ -82,10 +82,11 @@ import {
   leaseFor, projectIdOf, projectTeamSpend, publishDigest, publishNote, releaseLeases, serverDigest, serverNotes, syncOn, takeLease,
 } from "./synclink";
 import {
-  accentFor, cmpBase, dashMirror, dirtyByFolder, effectiveAgent, externals, ghAccountFor, ghLogins, ghOutdated,
+  accentFor, cmpBase, dashMirror, dirtyByFolder, effectiveAgent, episkoBackend, externals, ghAccountFor, ghLogins, ghOutdated,
   permissionModeFor, proposals, removingWt, sessions, setActiveId, setMirror, shareModeOf, whereAnswering, whereQueued,
 } from "./state";
 import { providerPermissionMode } from "./providers";
+import { NO_MODEL } from "./eskmodel";
 import { copyText, refreshGhAccounts } from "./actions";
 import { prefillFresh } from "./panes";
 
@@ -325,6 +326,8 @@ function setProg(keys: Iterable<string>, st: RowProg["st"], note?: string): void
 }
 // The one day out at the model right now; a value, not a set, because `runSummaryQueue` is sequential.
 let writing: { key: string; scope: "me" | "project" } | null = null;
+// A day went unwritten because Episko's model has nothing to use; the band says so rather than going quiet.
+let noModel = false;
 // Which half of a pass is running; lets a shared box be drawn before its sentence exists.
 // Gated on the stage, not the queue, since stage 1 can be a fortnight of calls.
 let stage: "me" | "project" | null = null;
@@ -705,10 +708,13 @@ async function summariseDay(d: TrailDay, r: string, now: number, scope: "me" | "
   if (redo) redone.add(d.key);
   writing = { key: d.key, scope };   // past every early return: a cached or skipped day is not waiting
   renderDash();
+  // Resolved per day: a model chosen mid-pass takes over at the next one. With none, Rust still answers from its cache.
+  const backend = episkoBackend();
   try {
     const line = await invoke<string>("summarize_day", {
-      root: r, key: d.key, facts: f, model: "haiku", scope, force: !closed || redo,
+      root: r, key: d.key, facts: f, backend, tier: "quick", scope, force: !closed || redo,
     });
+    if (backend) noModel = false;
     if (root() !== r) return false;   // both maps are the next project's now
     if (!line) return true;
     into.set(d.key, line);
@@ -723,6 +729,7 @@ async function summariseDay(d: TrailDay, r: string, now: number, scope: "me" | "
     if (!mine && closed && toServer) publishDigest(pid()!, d.key, line, digestCover(held, shas));
   } catch (e) {
     // No summary is a fine state: the band prints one line fewer and nothing else reads it.
+    noModel = !backend;
     dlog("warn", `dash: ${scope} summary for ${d.key} failed: ${e}`);
   } finally {
     writing = null;   // safe unconditionally: the queue is sequential
@@ -984,7 +991,7 @@ export function renderDash(): void {
   landedDrawn = rows.length;
   const movedChanged = paint("dashMoved", (loading
       ? bandSkeleton(tier)
-      : sinceBand(f, lines, densePerDay(days, dashRange, now), dashRange, tier, factsKnown, unshared, bandTeamSpend(f.since)))
+      : sinceBand(f, lines, densePerDay(days, dashRange, now), dashRange, tier, factsKnown, unshared, bandTeamSpend(f.since), noModel && dashSummaries ? NO_MODEL : ""))
     + worksetCard(worksetDir(), worksetTitle(), mainWork, factsKnown && tier !== "none")
     + landedCard({
       rows, span, head, hidden, on: botFold,

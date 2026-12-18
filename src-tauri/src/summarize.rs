@@ -1,4 +1,4 @@
-//! The Trail's one generated sentence: `summarize_day` (Haiku via `claude -p`) and the
+//! The Trail's one generated sentence: `summarize_day` (Episko's model, quick tier) and the
 //! committed `.episko/digest.md`. Ask once per closed day, run in a scratch cwd (never a
 //! real project), and let it fail: no summary is a fine state. See docs/dashboard.md.
 //! Also the handoff brief and `ask_fork`. Every run goes through ./headless (docs/headless.md).
@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
 
-use crate::headless::{fork_ask, model_or, Kind};
+use crate::headless::{fork_ask, model_or, BackendSpec, Kind, Tier};
 use crate::platform::resolve_claude;
 
 /// Long enough for a slow link, short enough that a wedged CLI does not leak a blocked thread.
@@ -399,20 +399,23 @@ pub(crate) fn commit_digest_removal(root: String) -> Result<bool, String> {
 /// One day's sentence, cached per `root` and `key` (`YYYY-MM-DD`). `facts` is titles and
 /// commit subjects only, never transcript bodies; the caller hands over the record that
 /// matches `scope`, since this end cannot tell a private fact from a shared one. `force`
-/// re-asks for today; every other day is answered from disk. Runs on a blocking thread.
+/// re-asks for today; every other day is answered from disk. `backend` is Episko's model as the
+/// frontend resolved it; with none, a cached sentence is still answered and nothing is asked.
+#[allow(clippy::too_many_arguments)] // Tauri command parameters are the frontend wire format.
 #[tauri::command]
 pub(crate) async fn summarize_day(
     app: AppHandle,
     root: String,
     key: String,
     facts: String,
-    model: String,
+    backend: Option<BackendSpec>,
+    tier: Tier,
     scope: String,
     force: bool,
 ) -> Result<String, String> {
     let scope = Scope::parse(&scope);
     let cache_key = cache_key(&root, &key, scope);
-    if !force {
+    if !force || backend.is_none() {
         if let Some(hit) = read_cache(&app).get(&cache_key).and_then(|v| v.as_str()) {
             if !hit.is_empty() {
                 return Ok(hit.to_string());
@@ -429,12 +432,20 @@ pub(crate) async fn summarize_day(
         }
         return Err("nothing to summarise".into());
     }
+    let Some(backend) = backend else { return Err("no model to write it with".into()) };
 
-    let model = model_or(Some(&model), "haiku");
     let prompt = prompt_for(scope, &facts);
-    let text = tauri::async_runtime::spawn_blocking(move || crate::headless::ask_plain(&model, &prompt, TIMEOUT))
-        .await
-        .map_err(|e| e.to_string())??;
+    let text = match backend.kind {
+        // Claude keeps the argv the sentence always had (`headless::ask_plain`).
+        Kind::Claude => {
+            let model = crate::headless::claude_model(&backend, tier);
+            tauri::async_runtime::spawn_blocking(move || crate::headless::ask_plain(&model, &prompt, TIMEOUT))
+                .await
+                .map_err(|e| e.to_string())??
+        }
+        Kind::Api => crate::headless::ask(backend, tier, prompt, None).await?.text,
+        k => return Err(crate::headless::unbuilt(k)),
+    };
 
     // An empty answer is a failure, never cached: "" would make the day permanently unsummarisable.
     let line = first_sentence(&text);

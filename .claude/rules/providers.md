@@ -8,6 +8,8 @@ paths:
   - "src-tauri/src/agent.rs"
   - "src-tauri/src/protocol.rs"
   - "src-tauri/src/headless.rs"
+  - "src-tauri/src/headless_api.rs"
+  - "src/eskmodel.ts"
   - "src-tauri/integrations/**"
 ---
 

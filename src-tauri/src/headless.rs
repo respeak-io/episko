@@ -1,6 +1,6 @@
 //! Episko's own LLM jobs, one adapter per backend (docs/headless.md): a one-shot `ask`, a
-//! `fork_ask` on a session's own transcript, and a read-only `read_agent` in a project. Only
-//! the Claude adapter is built; a Codex or API backend is refused by name.
+//! `fork_ask` on a session's own transcript, and a read-only `read_agent` in a project. Claude
+//! runs all three; an API entry (./headless_api) only `ask`; anything else is refused by name.
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -31,23 +31,20 @@ pub(crate) enum ApiFormat {
 #[derive(serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BackendSpec {
-    kind: Kind,
-    #[allow(dead_code)] // the API adapter's
+    pub(crate) kind: Kind,
     #[serde(default)]
-    entry_id: Option<String>,
-    #[allow(dead_code)] // the API adapter's
+    pub(crate) entry_id: Option<String>,
     #[serde(default)]
-    format: Option<ApiFormat>,
-    #[allow(dead_code)] // the API adapter's
+    pub(crate) format: Option<ApiFormat>,
     #[serde(default)]
-    base_url: Option<String>,
+    pub(crate) base_url: Option<String>,
     #[serde(default)]
-    quick: Option<String>,
+    pub(crate) quick: Option<String>,
     #[serde(default)]
-    strong: Option<String>,
+    pub(crate) strong: Option<String>,
 }
 
-/// The backend every job ran on before there was a choice, and still the only one built.
+/// The backend every job ran on before there was a choice; `read_agent` still runs on it alone.
 pub(crate) const CLAUDE: BackendSpec =
     BackendSpec { kind: Kind::Claude, entry_id: None, format: None, base_url: None, quick: None, strong: None };
 
@@ -67,7 +64,7 @@ pub(crate) fn model_or(model: Option<&str>, fallback: &str) -> String {
     }
 }
 
-fn unbuilt(kind: Kind) -> String {
+pub(crate) fn unbuilt(kind: Kind) -> String {
     let name = match kind { Kind::Claude => "Claude Code", Kind::Codex => "Codex", Kind::Api => "an API backend" };
     format!("Episko cannot run this job on {name} yet")
 }
@@ -199,7 +196,7 @@ fn read_args(prompt: &str) -> Vec<String> {
     .to_vec()
 }
 
-fn claude_model(spec: &BackendSpec, tier: Tier) -> String {
+pub(crate) fn claude_model(spec: &BackendSpec, tier: Tier) -> String {
     match tier {
         Tier::Quick => model_or(spec.quick.as_deref(), "haiku"),
         Tier::Strong => model_or(spec.strong.as_deref(), "sonnet"),
@@ -215,12 +212,22 @@ const SCHEMA_MAX: usize = 4_000; // a schema still rides in argv
 /// `json` is the object a schema asked for; `text` is the model's prose either way.
 #[derive(serde::Serialize, Debug, PartialEq)]
 pub(crate) struct Answer {
-    text: String,
+    pub(crate) text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    json: Option<serde_json::Value>,
+    pub(crate) json: Option<serde_json::Value>,
 }
 
-pub(crate) fn ask(backend: &BackendSpec, tier: Tier, prompt: &str, schema: Option<&str>) -> Result<Answer, String> {
+/// One question to whichever backend the invoke named: an API over HTTP, a CLI on a blocking thread.
+pub(crate) async fn ask(backend: BackendSpec, tier: Tier, prompt: String, schema: Option<String>) -> Result<Answer, String> {
+    if backend.kind == Kind::Api {
+        return crate::headless_api::ask(&backend, tier, &prompt, schema.as_deref()).await;
+    }
+    tauri::async_runtime::spawn_blocking(move || ask_cli(&backend, tier, &prompt, schema.as_deref()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn ask_cli(backend: &BackendSpec, tier: Tier, prompt: &str, schema: Option<&str>) -> Result<Answer, String> {
     match backend.kind {
         Kind::Claude => {
             // The prompt rides stdin, but a schema rides argv, which an npm shim hands to cmd.exe (pty.rs).
@@ -273,9 +280,18 @@ pub(crate) async fn episko_ask(backend: BackendSpec, tier: Tier, prompt: String,
         Some(s) if s.is_object() && s.to_string().len() <= SCHEMA_MAX => Some(s.to_string()),
         Some(_) => return Err(format!("a schema is one JSON object of at most {SCHEMA_MAX} bytes")),
     };
-    tauri::async_runtime::spawn_blocking(move || ask(&backend, tier, &prompt, schema.as_deref()))
-        .await
-        .map_err(|e| e.to_string())?
+    ask(backend, tier, prompt, schema).await
+}
+
+/// Whether a `claude` was found to run, rather than the bare name `resolve_claude` falls back to.
+fn found(bin: &str) -> bool {
+    bin != "claude" || crate::pty::resolve_cli("claude").is_some()
+}
+
+/// For the frontend's Auto, which takes Claude only when it is there.
+#[tauri::command(async)]
+pub(crate) fn claude_found() -> bool {
+    found(&resolve_claude())
 }
 
 // ---------- fork_ask: a question to a copy of one session ----------
@@ -326,8 +342,12 @@ pub(crate) fn read_agent(backend: &BackendSpec, dir: &str, prompt: &str, watch: 
     if backend.kind != Kind::Claude {
         return Err(unbuilt(backend.kind));
     }
+    let bin = resolve_claude();
+    if !found(&bin) {
+        return Err("reading a project needs Claude Code, which this machine does not have: an API model cannot read files yet".into());
+    }
     use std::io::BufRead;
-    let mut cmd = sys_command(resolve_claude());
+    let mut cmd = sys_command(bin);
     cmd.env("PATH", augmented_path()).current_dir(dir).args(read_args(prompt));
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
         .map_err(|e| format!("could not start claude: {e}"))?;
@@ -428,7 +448,7 @@ mod tests {
     #[test]
     fn every_job_but_claudes_is_refused_by_name() {
         let codex = spec(r#"{"kind":"codex"}"#).unwrap();
-        assert!(ask(&codex, Tier::Quick, "x", None).unwrap_err().contains("Codex"));
+        assert!(ask_cli(&codex, Tier::Quick, "x", None).unwrap_err().contains("Codex"));
         assert!(fork_ask(Kind::Api, Path::new("."), SRC, "haiku", "x", None, ASK_TIMEOUT).unwrap_err().contains("API"));
         assert!(read_agent(&codex, ".", "x", None).unwrap_err().contains("Codex"));
     }
@@ -522,7 +542,7 @@ mod tests {
     fn claude_cli_answers_a_hardened_ask_from_stdin() {
         let schema = r#"{"type":"object","additionalProperties":false,"required":["word"],"properties":{"word":{"type":"string"}}}"#;
         let prompt = format!("Answer with the word heron in the field `word`.\n{}", "Padding past cmd.exe's limit. ".repeat(400));
-        let a = ask(&CLAUDE, Tier::Quick, &prompt, Some(schema)).expect("the hardened ask was refused");
+        let a = ask_cli(&CLAUDE, Tier::Quick, &prompt, Some(schema)).expect("the hardened ask was refused");
         assert_eq!(a.json.as_ref().and_then(|j| j["word"].as_str()).map(str::to_lowercase).as_deref(), Some("heron"), "{a:?}");
     }
 }

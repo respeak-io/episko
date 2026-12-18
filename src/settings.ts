@@ -23,9 +23,13 @@ import {
   type SortMode, type WtGroup,
   FAVORITES, projOrder, shareModeOf, agentByProject, projPrefs, agentTools, spawnPrefs,
   claudeAccts, acctChecks, foundTokens, maintTokens, maintTokenChecks,
+  episkoModel, episkoApis, apiKeys, apiTests, claudeFound, episkoBackend,
 } from "./state";
 import { acctFull, acctReady, addAcct, moveAcct, pickAcct, toggleAcct, validLabel, type ClaudeAcct } from "./accounts";
-import { accountsPanelHtml, maintTokensHtml } from "./accountsview";
+import { accountsPanelHtml, apisPanelHtml, maintTokensHtml, type ApiDraft } from "./accountsview";
+import {
+  API_PREFIX, backendLabel, entryProblem, formatOf, FORMATS, modelOptions, newEntryId, type ApiEntry, type ApiFormat, type ModelChoice,
+} from "./eskmodel";
 import {
   ATTN_DEFAULTS, ATTN_HIGHLIGHT_RANGE, ATTN_HIGHLIGHT_STEP, ATTN_ORDERS,
   isDefaultAttnPrefs, type AttnOrder, type AttnPrefs,
@@ -167,6 +171,12 @@ export interface SettingsHost {
   addMaintToken: (kind: string, host: string, token: string) => Promise<boolean>;
   checkMaintToken: (kind: string, host: string) => Promise<void>;
   removeMaintToken: (kind: string, host: string) => Promise<void>;
+  // Episko's model and its APIs (docs/headless.md): a key is sealed in Rust and never read back here.
+  setEpiskoModel: (c: ModelChoice) => void;
+  listApiKeys: () => Promise<unknown>;
+  saveEpiskoApi: (entry: ApiEntry, key: string) => Promise<boolean>;
+  testEpiskoApi: (id: string) => Promise<void>;
+  removeEpiskoApi: (id: string) => Promise<void>;
   // Keeps the choice and checks at once (./update), so a switch is offered from here.
   setUpdateChannel: (c: Channel) => void;
   // Re-probe the agent catalogue after installing/removing a provider plugin so capabilities update.
@@ -222,6 +232,8 @@ let host: SettingsHost = {
   addClaudeToken: () => Promise.resolve(false), setupClaudeToken: () => Promise.resolve(), removeClaudeAcct: () => Promise.resolve(),
   listMaintTokens: () => Promise.resolve([]), addMaintToken: () => Promise.resolve(false), checkMaintToken: () => Promise.resolve(),
   removeMaintToken: () => Promise.resolve(),
+  setEpiskoModel: () => {}, listApiKeys: () => Promise.resolve([]), saveEpiskoApi: () => Promise.resolve(false),
+  testEpiskoApi: () => Promise.resolve(), removeEpiskoApi: () => Promise.resolve(),
   setUpdateChannel: () => {},
   refreshAgents: () => Promise.resolve(),
 };
@@ -262,6 +274,7 @@ type SetShape =
   | { kind: "sync" }
   | { kind: "accounts" }
   | { kind: "maintTokens"; token: TokenDef }
+  | { kind: "eskApis" }
   | { kind: "multi"; set: string; on: () => string[]; segs: () => SetSeg[]; empty?: string }
   // Named switches behind one fold, each with the sentence that decides it; `data-val` is the item, and toggles.
   | { kind: "switches"; set: string; items: () => SetSwitch[] }
@@ -615,6 +628,23 @@ const SET_TABS: SetTab[] = [
     ],
   },
   {
+    // A plain word: a tab label with an apostrophe could never be named by a tour card.
+    id: "model", label: "Model", glyph: "◈", group: "work", sub: "Who answers when Episko itself asks",
+    controls: () => [
+      { kind: "seg", set: "eskmodel", key: "cc-episko-model", label: "Episko's model",
+        hint: "What answers when Episko asks a model something of its own, such as the Trail's one sentence about a day.",
+        more: "Asking a running session, as the fleet's ask_session and a handoff brief do, always uses that session's own agent, whatever this says. Reading a project (Describe, Propose, the sweep's checks) still needs Claude Code. Auto takes Claude Code when it is installed, else the first API below. Each job asks for a quick model or a strong one, and an API names its own model for each.",
+        aliases: ["llm", "ai", "api", "provider", "summary", "summaries", "trail", "haiku", "sonnet", "openai", "anthropic", "ollama", "local model", "auto"], since: "0.43.0",
+        active: activeModel, isDefault: () => activeModel() === "auto", reset: () => host.setEpiskoModel("auto"),
+        segs: () => modelOptions(episkoApis, claudeFound) },
+      { kind: "eskApis", id: "eskapis", key: "cc-episko-apis", label: "Model APIs",
+        hint: "APIs Episko's model can be, OpenAI-compatible or Anthropic, each with a model for quick jobs and one for the rest.",
+        more: "A key is kept in this machine's keychain and never shown again once saved. It goes only to its API's base URL, and over plain http only to a server on this machine; a local server such as Ollama or LM Studio needs none. Nothing here syncs. Test asks the quick model for one word.",
+        aliases: ["api", "api key", "key", "openai", "anthropic", "ollama", "lm studio", "openrouter", "vllm", "llm", "base url", "endpoint", "local model", "keychain"], since: "0.43.0",
+        summary: apiSummary },
+    ],
+  },
+  {
     id: "attention", label: "Attention", glyph: "🔔", group: "work", sub: "Highlight, badge, sounds",
     controls: () => [
       { kind: "attn", id: "attn", key: "cc-attn", label: "When a session wants you", hint: "How a session tells you it needs you.",
@@ -932,6 +962,7 @@ export function openSettings() {
   $("scrim").classList.add("show"); $("setDlg").classList.add("show"); refreshAccess(); refreshProviderPlugins(); renderSettings();
   void host.listClaudeTokens(); // a token added by hand since shows up without a restart
   void host.listMaintTokens();
+  void host.listApiKeys();
   $("setQ").focus(); // typing filters at once
 }
 // `setTab` is a module `let` and an ESM import of it is read-only, so this is the seam.
@@ -963,6 +994,7 @@ export function closeSettings() {
   // A token pasted and never saved is not written back on the next open: the fields are write-only.
   acctDraft.token = "";
   for (const d of Object.values(tokDrafts)) d.token = "";
+  apiDraft.key = "";
 }
 function setQuery(v: string) {
   query = v;
@@ -1708,6 +1740,15 @@ function renderSetControl(c: SetControl, hit: SearchHit | null, words: string[])
       always = true;
       break;
     }
+    case "eskApis": {
+      ctl = `<span class="set-nil">${esc(c.summary!())}</span>`;
+      const inUse = episkoBackend();
+      panel = apisPanelHtml({ listed: apiKeys !== null, draft: apiDraft, now: Date.now(),
+        rows: episkoApis.map((entry) => ({ entry, keyed: !!apiKeys?.includes(entry.id), test: apiTests[entry.id],
+          chosen: inUse?.kind === "api" && inUse.entryId === entry.id })) });
+      always = true;
+      break;
+    }
     case "sync":
       ctl = `<span class="set-nil">${esc(c.summary!())}</span>`;
       panel = syncPanelHtml({
@@ -2039,6 +2080,42 @@ function applyTokSetting(verb: string) {
   }
 }
 
+// Settings › Model's APIs: one form for adding and editing (`id` "" is a new one), its key write-only.
+const blankApi = (format: ApiFormat = "openai"): ApiDraft => ({ id: "", name: "", format, baseUrl: formatOf(format).base, quick: "", strong: "", key: "" });
+let apiDraft: ApiDraft = blankApi();
+// The stored choice, or Auto when it names an API since removed: that is what a job runs on.
+function activeModel(): string {
+  return episkoModel.startsWith(API_PREFIX) && !episkoApis.some((a) => API_PREFIX + a.id === episkoModel) ? "auto" : episkoModel;
+}
+function apiSummary(): string {
+  const n = episkoApis.length;
+  return `${n ? `${n} added` : "none added"} · Episko asks ${backendLabel(episkoBackend(), episkoApis)}`;
+}
+function applyEskSetting(verb: string) {
+  const [v, arg = ""] = verb.split("|");
+  if (v === "test") { void host.testEpiskoApi(arg); return; }
+  if (v === "remove") { void host.removeEpiskoApi(arg).then(() => { if (apiDraft.id === arg) apiDraft = blankApi(); renderSettings(); }); return; }
+  if (v === "cancel") apiDraft = blankApi();
+  else if (v === "edit") {
+    const e = episkoApis.find((a) => a.id === arg);
+    if (e) apiDraft = { ...e, key: "" };
+  } else if (v === "fmt") {
+    const f = FORMATS.find((x) => x.value === arg);
+    // An address still at the other format's default follows the format; one typed by hand stays.
+    if (f && (!apiDraft.baseUrl.trim() || FORMATS.some((x) => x.base === apiDraft.baseUrl.trim()))) apiDraft.baseUrl = f.base;
+    if (f) apiDraft.format = f.value;
+  } else if (v === "save") {
+    const d = apiDraft;
+    const entry: ApiEntry = { id: d.id || newEntryId(episkoApis.map((a) => a.id)), name: d.name.trim(), format: d.format,
+      baseUrl: d.baseUrl.trim(), quick: d.quick.trim(), strong: d.strong.trim() };
+    const problem = entryProblem(entry);
+    if (problem) { toast(problem); return; }
+    void host.saveEpiskoApi(entry, d.key.replace(/\s+/g, "")).then((ok) => { if (ok) { apiDraft = blankApi(); renderSettings(); } });
+    return;
+  }
+  renderSettings();
+}
+
 function syncProjects(): ProjectSyncRow[] {
   const keys = [...new Set([...projOrder.filter((e) => !isGroupToken(e)), ...FAVORITES.map((f) => f.path)])].filter(Boolean);
   return keys.map((key) => ({ key, name: basename(key), mode: shareModeOf(key) }));
@@ -2069,6 +2146,7 @@ function scanAsks() {
 
 function applySetting(set: string, val: string) {
   if (set === "engine") host.setEngine(val as Engine);
+  else if (set === "eskmodel") host.setEpiskoModel(val);
   else if (set === "termsplit") host.setTermSplit(val === "1");
   else if (set === "driftauto") host.setDriftAuto(val === "1");
   else if (set === "prlinks") host.setPrLinks(val === "1");
@@ -2334,6 +2412,8 @@ $("setBody").addEventListener("click", (e) => {
   if (ac) { applyAcctSetting(ac.dataset.setacct!); return; }
   const tk = (e.target as HTMLElement).closest<HTMLElement>("[data-settok]");
   if (tk) { applyTokSetting(tk.dataset.settok!); return; }
+  const ek = (e.target as HTMLElement).closest<HTMLElement>("[data-setesk]");
+  if (ek) { applyEskSetting(ek.dataset.setesk!); return; }
   const rv = (e.target as HTMLElement).closest<HTMLElement>("[data-setrevive]");
   if (rv) { applyReviveSetting(rv.dataset.setrevive!); return; }
   const sd = (e.target as HTMLElement).closest<HTMLElement>("[data-setsound]");
@@ -2365,6 +2445,9 @@ $("setBody").addEventListener("input", (e) => {
   const tf = (e.target as HTMLElement).closest<HTMLInputElement>("[data-tokfield]");
   const def = tf && tokenKinds().find((t) => t.id === tf.dataset.tokkind);
   if (tf && def) tokDraftOf(def)[tf.dataset.tokfield === "host" ? "host" : "token"] = tf.value;
+  const ef = (e.target as HTMLElement).closest<HTMLInputElement>("[data-eskfield]");
+  const en = ef?.dataset.eskfield;
+  if (ef && (en === "name" || en === "baseUrl" || en === "quick" || en === "strong" || en === "key")) apiDraft[en] = ef.value;
 });
 
 // Delegated on the persistent #setBody: renderSettings() replaces the demo DOM on every press.

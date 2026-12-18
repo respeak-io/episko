@@ -62,10 +62,12 @@ import {
   projPrefs, setProjPrefs, permissionModeFor,
   claudeAccts, setClaudeAccts, acctChecks, foundTokens, setFoundTokens,
   maintTokens, setMaintTokens, maintTokenChecks, type MaintToken,
+  episkoModel, setEpiskoModel as setEpiskoModelState, episkoApis, setEpiskoApis, apiKeys, setApiKeys, apiTests, setClaudeFound,
   proposals, whereAnswering, whereQueued,
   type SortMode, type WtGroup,
 } from "./state";
 import { addStep, startProposing, stepOf, type ProposeKind } from "./proposing";
+import { API_PREFIX, entryProblem, specOf, TEST_PROMPT, type ApiEntry, type ModelChoice } from "./eskmodel";
 import { addAcct, hitUntil, quotaHit, tokenFromLines, validLabel, type ClaudeAcct } from "./accounts";
 import { acctReading, applyAccountReadings, limitHits, loginAcct, rlAccts, saveAccts, showAccount, TOKEN_ID, tokenAccount } from "./rl";
 import { footPrefsJson, toggleFootSeg, type FootSeg } from "./footprefs";
@@ -1151,6 +1153,85 @@ export async function removeMaintToken(kind: string, host: string): Promise<void
   forgetTokenReads(kind);
   delete maintTokenChecks[`${kind}@${host}`];
   void listMaintTokens();
+}
+
+// ---------- Episko's model (docs/headless.md): the choice, its APIs, their keys sealed in Rust ----------
+
+// Read by the next job; nothing running changes.
+export function setEpiskoModel(c: ModelChoice) {
+  setEpiskoModelState(c);
+  localStorage.setItem("cc-episko-model", episkoModel);
+  renderSettings();
+}
+
+function saveEpiskoApis(list: ApiEntry[]) {
+  setEpiskoApis(list);
+  localStorage.setItem("cc-episko-apis", JSON.stringify(episkoApis));
+  renderSettings();
+}
+
+/** Whether a claude is there for Auto to take; asked once at boot, and Settings repaints on the answer. */
+export async function probeClaude(): Promise<void> {
+  setClaudeFound(await invoke<boolean>("claude_found").catch(() => null));
+  renderSettings();
+}
+
+/** The entry ids with a key saved. A failed listing keeps the last one. */
+export async function listApiKeys(): Promise<string[]> {
+  const found = await invoke<string[]>("api_keys").catch(() => null);
+  if (found) setApiKeys(found);
+  renderSettings();
+  return found ?? apiKeys ?? [];
+}
+
+/** Asks the entry's quick model for one word: the address, the key and the model in one go. */
+export async function testEpiskoApi(id: string): Promise<void> {
+  const entry = episkoApis.find((a) => a.id === id);
+  if (!entry) return;
+  apiTests[id] = { ok: apiTests[id]?.ok ?? false, text: apiTests[id]?.text ?? "", at: apiTests[id]?.at ?? 0, busy: true };
+  renderSettings();
+  try {
+    const a = await invoke<{ text: string }>("episko_ask", { backend: specOf(entry), tier: "quick", prompt: TEST_PROMPT, schema: null });
+    apiTests[id] = { ok: true, text: a.text, at: Date.now() };
+  } catch (e) {
+    apiTests[id] = { ok: false, text: String(e), at: Date.now() };
+  }
+  renderSettings();
+}
+
+/** An entry added or changed: its key sealed first when one was typed, then listed and tested. */
+export async function saveEpiskoApi(entry: ApiEntry, key: string): Promise<boolean> {
+  const problem = entryProblem(entry);
+  if (problem) { toast(problem); return false; }
+  if (key) {
+    try {
+      await invoke("api_key_save", { id: entry.id, key });
+    } catch (e) {
+      toast(String(e));
+      return false;
+    }
+  }
+  const known = episkoApis.some((a) => a.id === entry.id);
+  saveEpiskoApis(known ? episkoApis.map((a) => (a.id === entry.id ? entry : a)) : [...episkoApis, entry]);
+  if (!episkoApis.some((a) => a.id === entry.id)) { toast("There is no room for another API: remove one first"); return false; }
+  delete apiTests[entry.id];
+  await listApiKeys();
+  void testEpiskoApi(entry.id);
+  return true;
+}
+
+export async function removeEpiskoApi(id: string): Promise<void> {
+  const entry = episkoApis.find((a) => a.id === id);
+  if (!entry) return;
+  const chosen = episkoModel === API_PREFIX + id;
+  const ok = await ask(`Remove ${entry.name}?\n\nIts key is deleted from this machine's keychain too.${chosen ? " Episko's model goes back to Auto." : ""}`,
+    { title: "Remove API", kind: "warning", okLabel: "Remove", cancelLabel: "Cancel" });
+  if (!ok) return;
+  await invoke("api_key_forget", { id }).catch((e) => toast(String(e)));
+  delete apiTests[id];
+  if (chosen) setEpiskoModel("auto");
+  saveEpiskoApis(episkoApis.filter((a) => a.id !== id));
+  void listApiKeys();
 }
 
 // A pane's text with xterm's soft wraps joined back; a hard wrap is ./accounts' to undo.

@@ -13,6 +13,12 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
++ *Settings › Model* picks what answers when Episko asks a model something of its own, such as the
+  Trail's sentence about a day: Claude Code, or an API you add there, OpenAI-compatible (OpenAI,
+  OpenRouter, Ollama, LM Studio) or Anthropic, with a model for quick jobs and one for the rest. A
+  key is kept in this machine's keychain and never shown again; *Test* asks the API for one word.
+  Auto uses Claude Code when it is installed. Asking a running session still uses that session's
+  own agent, and reading a project to propose its settings still needs Claude Code.
 ! An Antigravity CLI pane waiting for your approval says so, with the badge and the sound; it used to
   look busy.
 ! *Move session here* on an Antigravity CLI pane ended it and opened Claude instead. It now offers

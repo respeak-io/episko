@@ -57,6 +57,15 @@ own*), never for the feature that shipped it: the old rail read as a changelog.
   has none. `summary` is the fold button's text and the search's `value`.
 - **Accounts** is *Claude accounts* (docs/accounts.md), a row that is its own panel and has
   no reset: a credential is not a preference.
+- **Model** is Episko's own model (docs/headless.md). The tab label is one plain word, since a tour
+  card cannot name a label with an apostrophe; the row is *Episko's model*. That row is a seg over
+  Auto, Claude Code and one option per API, each option's sub saying what it runs on now (Auto's
+  names Claude Code or the API it falls to). Its *why* says that asking a running session always
+  uses that session's own agent. *Model APIs* (`eskApis`, row id `eskapis`) is its own panel with
+  no reset, like the accounts: each API with its format, address, models, key state and its last
+  *Test*, and one form for adding and editing (format, name, base URL, the quick and strong model
+  ids, and a write-only key field). `data-setesk` carries its clicks and `data-eskfield` its
+  fields, both on `#setBody`. Opening Settings lists the saved keys again, as it lists the tokens.
 - **Maintenance** is this machine's half of the Maintenance view, all of it local
   (docs/maintenance.md § Surfaces). A note says what is the team's instead (`[maintenance]`
   and its thresholds, per project); then *Sources to read*, a `multi` over every manifest

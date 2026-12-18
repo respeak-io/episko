@@ -184,7 +184,7 @@ function ribbonHtml(ribbon: RibbonDay[], range: number, repo: boolean): string {
 // stamp and outruns the window whenever you were last here longer ago than the ribbon reaches.
 export function sinceBand(
   f: SinceFacts, lines: BandLine[], ribbon: RibbonDay[], range: number,
-  tier: ProjectTier, known: boolean, offer: number, team: { user: string; usd: number }[] = [],
+  tier: ProjectTier, known: boolean, offer: number, team: { user: string; usd: number }[] = [], note = "",
 ): string {
   const repo = known && tier !== "none";
   // Four wordings, never interchangeable: no stamp at all, a stamp older than anything read,
@@ -215,6 +215,7 @@ export function sinceBand(
     <div class="sb-h"><span class="t">${esc(head)}</span><span class="sb-ago">${esc(ago)}</span>${read}</div>
     <div class="sb-figs">${figs}</div>
     ${lines.map(bandLine).join("")}
+    ${note ? `<p class="sb-line"><span class="sb-tx dim">${esc(note)}</span></p>` : ""}
     ${ribbonHtml(ribbon, range, repo)}
     ${workLogOffer(offer)}</div>`;
 }

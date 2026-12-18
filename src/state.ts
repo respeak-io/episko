@@ -26,6 +26,7 @@ import { parseMotionPrefs, type MotionPrefs } from "./motion";
 import { clampAccts, type ClaudeAcct } from "./accounts";
 import { paneKillMode, type PaneKill } from "./closeplan";
 import { clampSpawnPrefs, type SpawnPrefs } from "./spawn";
+import { clampApis, clampChoice, resolveBackend, type ApiEntry, type BackendSpec, type ModelChoice } from "./eskmodel";
 import type { Proposing } from "./proposing";
 
 export interface Favorite { name: string; path: string }
@@ -141,6 +142,19 @@ export interface MaintTokenCheck { ok: boolean; who: string | null; missing: str
 export let maintTokens: MaintToken[] | null = null;
 export function setMaintTokens(l: MaintToken[] | null) { maintTokens = l; }
 export const maintTokenChecks: Record<string, MaintTokenCheck> = {};
+// Episko's model (./eskmodel): the choice, the APIs, and in memory which have a key, the last Test
+// per entry, and whether a claude was found (null until the probe answers).
+export let episkoModel: ModelChoice = clampChoice(localStorage.getItem("cc-episko-model"));
+export function setEpiskoModel(c: ModelChoice) { episkoModel = clampChoice(c); }
+export let episkoApis: ApiEntry[] = clampApis(safeParse(localStorage.getItem("cc-episko-apis")));
+export function setEpiskoApis(l: ApiEntry[]) { episkoApis = clampApis(l); }
+export let apiKeys: string[] | null = null;
+export function setApiKeys(l: string[] | null) { apiKeys = l; }
+export interface ApiTest { ok: boolean; text: string; at: number; busy?: boolean }
+export const apiTests: Record<string, ApiTest> = {};
+export let claudeFound: boolean | null = null;
+export function setClaudeFound(f: boolean | null) { claudeFound = f; }
+export const episkoBackend = (): BackendSpec | null => resolveBackend(episkoModel, episkoApis, claudeFound);
 // Keyed by repo, not by checkout: one fetch moves every worktree's behind count at once.
 export const fetchedByRepo = new Map<string, FetchState>();
 

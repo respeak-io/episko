@@ -53,6 +53,7 @@ import {
   onLimitHit, syncShownAccount, launchTogether,
   saveClaudeAccts, listClaudeTokens, checkClaudeAcct, addClaudeToken, setupClaudeToken, removeClaudeAcct,
   listMaintTokens, addMaintToken, checkMaintToken, removeMaintToken,
+  setEpiskoModel, probeClaude, listApiKeys, saveEpiskoApi, testEpiskoApi, removeEpiskoApi,
 } from "./actions";
 import { playSound, setSoundLogger } from "./chime";
 import { endBg, foldPages, liveServers } from "./servers";
@@ -308,6 +309,7 @@ setSettingsHost({
   openProjectSettings: (k) => { closeSettings(); openProjectSettings(k); },
   saveClaudeAccts, listClaudeTokens, checkClaudeAcct, addClaudeToken, setupClaudeToken, removeClaudeAcct,
   listMaintTokens, addMaintToken, checkMaintToken, removeMaintToken,
+  setEpiskoModel, listApiKeys, saveEpiskoApi, testEpiskoApi, removeEpiskoApi,
 });
 setTourHost({
   pasteToActive: (text) => {
@@ -1171,6 +1173,8 @@ function refreshAgents(initial = false): Promise<void> {
   });
 }
 const agentDiscovery = refreshAgents(true);
+// Auto takes Claude only when one is there; until this answers it counts as there.
+void probeClaude();
 
 invoke<string[]>("available_terminals").then((ids) => {
   setAvailEngines(ALL_ENGINES.map((e) => e.id).filter((id) => id === "embedded" || ids.includes(id)));
