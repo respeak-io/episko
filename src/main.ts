@@ -130,7 +130,7 @@ import {
   renderMgr, runDefaultTask, setMgrEdit, setTaskUiHost,
 } from "./taskui";
 import {
-  closeSettings, keyRecording, openSettings, openSettingsOn, setSettingsHost, settingsIndex, settingsOpen,
+  closeSettings, keyRecording, openSettings, openSettingsOn, refreshProviderPlugins, setSettingsHost, settingsIndex, settingsOpen,
   type PrivacyAsk,
 } from "./settings";
 import { closeUsage, openUsage, refreshTokens, renderUsage, usageOpen } from "./usagedlg";
@@ -1160,6 +1160,7 @@ FAVORITES.forEach((f) => probeIcon(f.path));
 function refreshAgents(initial = false): Promise<void> {
   return invoke<AgentCli[]>("list_agents").then((list) => {
     setAvailAgents(list);
+    if (settingsOpen()) refreshProviderPlugins(); // opened before the probe answered: its row is new
     const on = list.filter((a) => a.path !== null).map((a) => a.id);
     dlog("info", `agents on PATH: ${on.length ? on.join(", ") : "none"} (of ${list.length} known)`);
   }).catch((e) => {

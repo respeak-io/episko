@@ -1611,6 +1611,12 @@ describe("canShelve — which panes can be stopped and kept", () => {
     expect(canShelve(sess({ kind: "agent" }))).toBe(false);
   });
 
+  it("refuses another provider's pane until its conversation has an id of its own", () => {
+    const agy = { provider: "antigravity", capabilities: ["session-state", "resume"] as Sess["capabilities"] };
+    expect(canShelve(sess({ ...agy, id: "pane", resumeId: "pane" }))).toBe(false);
+    expect(canShelve(sess({ ...agy, id: "pane", resumeId: "conv-1" }))).toBe(true);
+  });
+
   it("refuses a session running in the user's own terminal", () => {
     // `kill_session` cannot reach it, so the row would go while the agent ran on in Ghostty.
     expect(canShelve(sess({ external: true }))).toBe(false);

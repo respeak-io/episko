@@ -898,7 +898,8 @@ pub(crate) fn start_antigravity(
     let port = state.port.load(Ordering::Relaxed);
     let token = crate::protocol::mint_token(state, session_id, "antigravity")?;
     // In the pane's launch folder, which `forget_session` deletes with the token.
-    let auth = write_auth_header(&crate::protocol::launch_dir(session_id), &token)?;
+    let auth = write_auth_header(&crate::protocol::launch_dir(session_id), &token)
+        .inspect_err(|_| crate::protocol::forget_session(state, session_id))?;
     let env = vec![
         (
             "EPISKO_URL".to_string(),
@@ -945,6 +946,7 @@ fn scrub_antigravity_payload(value: &mut Value) {
     let Some(map) = value.as_object_mut() else {
         return;
     };
+    map.remove("accountScope"); // ours to derive, never the payload's to claim
     if let Some(email_val) = map.remove("email") {
         if let Some(scope) = email_val.as_str().and_then(antigravity_account_scope) {
             map.insert("accountScope".to_string(), Value::String(scope));
@@ -973,19 +975,13 @@ pub(crate) fn handle_antigravity<R: Runtime>(
     if kind != "status" && kind != "hook" {
         return crate::protocol::respond(request, 400, "kind must be status or hook");
     }
-    let mut body = String::new();
-    if request
-        .as_reader()
-        .take(crate::protocol::MAX_BODY + 1)
-        .read_to_string(&mut body)
-        .is_err()
-    {
-        return crate::protocol::respond(request, 400, "body is not UTF-8");
-    }
-    if body.len() as u64 > crate::protocol::MAX_BODY {
-        log::warn!("antigravity: POST exceeded {} bytes", crate::protocol::MAX_BODY);
-        return crate::protocol::respond(request, 413, "body over 1 MiB");
-    }
+    let body = match crate::protocol::read_body(&mut request) {
+        Ok(body) => body,
+        Err((status, why)) => {
+            log::warn!("antigravity: POST refused: {why}");
+            return crate::protocol::respond(request, status, why);
+        }
+    };
     let mut value = match serde_json::from_str::<Value>(&body) {
         Ok(v) if v.is_object() => v,
         _ => return crate::protocol::respond(request, 400, "body must be a JSON object"),
@@ -1038,11 +1034,55 @@ fn parse_agy_plugin_list(raw: &str) -> Result<bool, String> {
     }))
 }
 
+/// The list answers in ~60 ms; every launch waits on the one at startup, so it gets no more than this.
+const AGY_PROBE: Duration = Duration::from_secs(3);
+const AGY_PLUGIN_OP: Duration = Duration::from_secs(60);
+
+/// `Command::output` with a deadline. Both pipes drain on their own threads, or a full one would
+/// stall the child; a killed child's grandchildren may hold them open, so nothing joins on a timeout.
+fn output_within(mut cmd: Command, what: &str, limit: Duration) -> Result<std::process::Output, String> {
+    fn drain(pipe: Option<impl Read + Send + 'static>) -> std::sync::mpsc::Receiver<Vec<u8>> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut p) = pipe {
+                let _ = p.read_to_end(&mut buf);
+            }
+            let _ = tx.send(buf);
+        });
+        rx
+    }
+    let late = || format!("`{what}` gave no answer within {}s", limit.as_secs_f32());
+    let mut child = cmd
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("run `{what}`: {e}"))?;
+    let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
+    let deadline = std::time::Instant::now() + limit;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(late());
+            }
+            Err(e) => return Err(format!("wait for `{what}`: {e}")),
+        }
+    };
+    let rest = |rx: std::sync::mpsc::Receiver<Vec<u8>>| {
+        rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()).max(Duration::from_millis(200)))
+            .map_err(|_| late())
+    };
+    Ok(std::process::Output { status, stdout: rest(out)?, stderr: rest(err)? })
+}
+
 fn agy_plugin_installed(bin: &str) -> Result<bool, String> {
-    let out = agy_command(bin)
-        .args(["plugin", "list", "--json"])
-        .output()
-        .map_err(|e| format!("run `agy plugin list --json`: {e}"))?;
+    let mut cmd = agy_command(bin);
+    cmd.args(["plugin", "list", "--json"]);
+    let out = output_within(cmd, "agy plugin list --json", AGY_PROBE)?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return Err(if err.is_empty() {
@@ -1098,7 +1138,14 @@ pub(crate) fn adjust_capabilities(
         false
     };
     #[cfg(not(test))]
-    let installed = bin.is_some_and(|b| agy_plugin_installed(b).unwrap_or(false));
+    // The plugin's hook is a POSIX script, so on Windows an enabled copy still reports nothing.
+    let installed = !cfg!(windows)
+        && bin.is_some_and(|b| {
+            agy_plugin_installed(b).unwrap_or_else(|e| {
+                log::warn!("antigravity: plugin probe failed, tools and files off: {e}");
+                false
+            })
+        });
     drop_activity_if_uninstalled(provider, installed, capabilities);
 }
 
@@ -1125,12 +1172,9 @@ pub(crate) fn antigravity_plugin_install(app: AppHandle) -> Result<(), String> {
         .join("antigravity-plugin");
     write_agy_plugin_dir(&dir)?;
 
-    let validate = agy_command(&bin)
-        .args(["plugin", "validate"])
-        .arg(&dir)
-        .arg("--json")
-        .output()
-        .map_err(|e| format!("run `agy plugin validate`: {e}"))?;
+    let mut cmd = agy_command(&bin);
+    cmd.args(["plugin", "validate"]).arg(&dir).arg("--json");
+    let validate = output_within(cmd, "agy plugin validate", AGY_PLUGIN_OP)?;
     let val_stdout = String::from_utf8_lossy(&validate.stdout);
     let json_invalid = serde_json::from_str::<Value>(val_stdout.trim())
         .ok()
@@ -1148,11 +1192,9 @@ pub(crate) fn antigravity_plugin_install(app: AppHandle) -> Result<(), String> {
         });
     }
 
-    let install = agy_command(&bin)
-        .args(["plugin", "install"])
-        .arg(&dir)
-        .output()
-        .map_err(|e| format!("run `agy plugin install`: {e}"))?;
+    let mut cmd = agy_command(&bin);
+    cmd.args(["plugin", "install"]).arg(&dir);
+    let install = output_within(cmd, "agy plugin install", AGY_PLUGIN_OP)?;
     if !install.status.success() {
         let detail = String::from_utf8_lossy(&install.stderr).trim().to_string();
         return Err(if detail.is_empty() {
@@ -1162,10 +1204,9 @@ pub(crate) fn antigravity_plugin_install(app: AppHandle) -> Result<(), String> {
         });
     }
     // A reinstall over a disabled copy leaves it disabled (agy 1.5.20), so switch it on explicitly.
-    let enable = agy_command(&bin)
-        .args(["plugin", "enable", AGY_PLUGIN_NAME])
-        .output()
-        .map_err(|e| format!("run `agy plugin enable`: {e}"))?;
+    let mut cmd = agy_command(&bin);
+    cmd.args(["plugin", "enable", AGY_PLUGIN_NAME]);
+    let enable = output_within(cmd, "agy plugin enable", AGY_PLUGIN_OP)?;
     if !enable.status.success() {
         let detail = String::from_utf8_lossy(&enable.stderr).trim().to_string();
         return Err(if detail.is_empty() {
@@ -1182,10 +1223,9 @@ pub(crate) fn antigravity_plugin_install(app: AppHandle) -> Result<(), String> {
 pub(crate) fn antigravity_plugin_uninstall() -> Result<(), String> {
     let bin = crate::pty::resolve_cli("agy")
         .ok_or_else(|| "Antigravity CLI isn't installed".to_string())?;
-    let out = agy_command(&bin)
-        .args(["plugin", "uninstall", AGY_PLUGIN_NAME])
-        .output()
-        .map_err(|e| format!("run `agy plugin uninstall`: {e}"))?;
+    let mut cmd = agy_command(&bin);
+    cmd.args(["plugin", "uninstall", AGY_PLUGIN_NAME]);
+    let out = output_within(cmd, "agy plugin uninstall", AGY_PLUGIN_OP)?;
     if !out.status.success() {
         let detail = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return Err(if detail.is_empty() {
@@ -1682,6 +1722,10 @@ mod tests {
         assert_eq!(scope_a, a2["accountScope"].as_str().unwrap());
         assert_ne!(scope_a, b["accountScope"].as_str().unwrap());
 
+        let mut claimed = json!({ "accountScope": "codex:someone" });
+        scrub_antigravity_payload(&mut claimed);
+        assert!(claimed.get("accountScope").is_none(), "a payload cannot name its own scope");
+
         let mut blank = json!({ "email": "  " });
         scrub_antigravity_payload(&mut blank);
         assert!(blank.get("email").is_none());
@@ -1751,6 +1795,28 @@ mod tests {
             assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "{}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hung_plugin_probe_is_killed_and_a_chatty_one_is_read_whole() {
+        let sh = |script: &str| {
+            let mut c = Command::new("/bin/sh");
+            c.args(["-c", script]);
+            c
+        };
+        let at = std::time::Instant::now();
+        let err = output_within(sh("exec sleep 30"), "agy", Duration::from_millis(200)).unwrap_err();
+        assert!(err.contains("no answer"), "{err}");
+        assert!(at.elapsed() < Duration::from_secs(10), "the deadline did not hold");
+        // More than a pipe buffer on both streams: a child nobody drains would never exit.
+        let out = output_within(
+            sh("head -c 300000 /dev/zero; head -c 300000 /dev/zero >&2; exit 3"),
+            "agy",
+            Duration::from_secs(20),
+        )
+        .unwrap();
+        assert_eq!((out.stdout.len(), out.stderr.len(), out.status.code()), (300_000, 300_000, Some(3)));
     }
 
     #[test]

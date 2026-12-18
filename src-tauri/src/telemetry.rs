@@ -1242,6 +1242,10 @@ mod tests {
         let big = format!(r#"{{"pad":"{}"}}"#, "x".repeat((1 << 20) + 10));
         let res = read_response(open_post(port, &path, &[("Authorization", &bearer)], &big), std::time::Duration::from_secs(10));
         assert!(res.starts_with("HTTP/1.1 413"), "oversized: {}", &res[..res.len().min(200)]);
+        // The cap can fall inside a character, which must still read as too long.
+        let wide = format!(r#"{{"pad":"{}"}}"#, "ä".repeat(1 << 20));
+        let res = read_response(open_post(port, &path, &[("Authorization", &bearer)], &wide), std::time::Duration::from_secs(10));
+        assert!(res.starts_with("HTTP/1.1 413"), "oversized, multi-byte: {}", &res[..res.len().min(200)]);
         assert!(rx.try_recv().is_err(), "refused requests must not emit events");
 
         // Valid status POST -> 204, email stripped and replaced by opaque accountScope.
@@ -1256,8 +1260,8 @@ mod tests {
         let scope = ev["params"]["accountScope"].as_str().expect("accountScope set");
         assert!(scope.starts_with("antigravity:") && !scope.contains("example.com"));
 
-        // Revoked on close, and the header file goes with the launch folder.
-        crate::protocol::forget_session(&state, &sid);
+        // Revoked on quit as on close, and the header file goes with the launch folder.
+        crate::protocol::forget_all(&state);
         assert!(!std::path::Path::new(&env["EPISKO_AUTH"]).exists());
         let res = read_response(open_post(port, &path, &[("Authorization", &bearer)], body), wait);
         assert!(res.starts_with("HTTP/1.1 401"), "revoked token: {res}");
@@ -1302,7 +1306,7 @@ mod tests {
         let ev: serde_json::Value = serde_json::from_str(&rx.recv_timeout(wait).expect("statusLine event")).unwrap();
         assert_eq!((ev["method"].as_str(), ev["params"]["agent_state"].as_str()), (Some("status"), Some("working")));
 
-        let answer = run("/bin/sh", &["./hook.sh"], r#"{"hookEventName":"Stop","terminationReason":"NO_TOOL_CALL"}"#);
+        let answer = run(plugin.join("hook.sh").to_str().unwrap(), &[], r#"{"hookEventName":"Stop","terminationReason":"NO_TOOL_CALL"}"#);
         assert_eq!(answer.trim(), "{}");
         let ev: serde_json::Value = serde_json::from_str(&rx.recv_timeout(wait).expect("hook event")).unwrap();
         assert_eq!((ev["method"].as_str(), ev["params"]["hookEventName"].as_str()), (Some("hook"), Some("Stop")));

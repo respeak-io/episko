@@ -161,4 +161,14 @@ root or an installed plugin:
    The statusLine and the hooks are separate POSTs, so the adapter takes either order: a
    turn opens on the first `PreInvocation` or `working`, ends on an `idle` statusLine only
    after a `working` one or a `Stop`, and a tool or a failed `Stop` reported after that
-   `idle` changes no phase it cannot close again.
+   `idle` changes no phase it cannot close again. If that `idle` came before either, the
+   `Stop` ends the turn itself.
+
+`agent_state` says `tool_use` while an approval is on screen and `working` while a tool runs
+(measured on 1.5.20; auto mode never shows `tool_use`), so `tool_use` raises the pane's
+attention with no buttons: the answer belongs to agy's TUI. The plugin probe behind
+`list_agents` has a 3 s deadline, because every provider's launch waits on that list.
+
+Two things only Claude can do are withheld here: *Move session here* relocates Claude's
+transcript (a drifted agy pane gets *Just show it here*), and a shelved row has no preview,
+since agy offers no `history`.

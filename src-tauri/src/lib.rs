@@ -705,6 +705,7 @@ pub fn run() {
             }
             tauri::RunEvent::Exit => {
                 pty::end_all_on_quit(&app.state::<AppState>());
+                protocol::forget_all(&app.state::<AppState>());
                 log::info!("exit · clean shutdown");
             }
             _ => {}

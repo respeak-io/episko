@@ -265,7 +265,12 @@ export const midFlight = (s: Sess) =>
 // Shelve = stop now, keep a row that resumes later. Needs resume, a workdir (a resume runs in the original
 // dir) and an embedded pane: kill_session cannot reach an external one.
 export const canShelve = (s: Sess) =>
-  isAgent(s) && !s.external && !!s.workdir && hasAgentCapability(s, "resume");
+  isAgent(s) && !s.external && !!s.workdir && hasAgentCapability(s, "resume") && hasConversation(s);
+// Only Claude takes the id we launch it with; any other provider's resumeId is still the pane's own
+// until its first thread names one, and a row for that would resume nothing.
+export const hasConversation = (s: Sess) => isClaude(s) || s.resumeId !== s.id;
+// Moving a session to another checkout relocates Claude's transcript; no other provider's can follow.
+export const canMove = isClaude;
 // ---------- background fan-outs: a session whose agents are still working is not waiting on you ----------
 
 // A workflow's stage boundaries (barrier, dedupe, next parallel()) leave the live count at 0 while the
