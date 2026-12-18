@@ -696,6 +696,11 @@ describe("the No project group: sessions in the home folder (./loose)", () => {
     const top = groupedProjects();
     expect(top.map((s) => (s.kind === "group" ? `group:${s.group.id}` : s.project.path))).toEqual(["group:g", HOME]);
   });
+  it("never becomes a project row through a finished send or a kept checkout", () => {
+    setHandoffs([{ id: "h", dir: "out", state: "done", settled: true, colorKey: HOME, resumeId: "d1", peer: { user: "ben" }, at: 0 }]);
+    open(sess({ id: "a" }));
+    expect(names(projectList([HOME]))).toEqual(["/w/epi"]);
+  });
   it("is no project for the fleet dashboard, Maintenance or the palette's Launch rows", () => {
     open(home({ id: "h" }), sess({ id: "a" }));
     expect(names(realProjects())).toEqual(["/w/epi"]);

@@ -55,12 +55,15 @@ describe("startMode: a session without a project always asks", () => {
       const m = startMode(chosen, true, providerAskMode(CLAUDE_CLI.id));
       expect(m, String(chosen)).toBe("ask");
     }
-    expect(startMode("bypass", true, providerAskMode("codex"))).toBe("on-request");
+    expect(startMode("bypass", true, providerAskMode("codex"))).toBe("ask");
   });
-  it("asks with a mode the adapter defines as asking", () => {
-    expect(providerPermissionMode("codex", providerAskMode("codex")!)?.asks).toBe(true);
-    // Claude's is spelled out (pty.rs maps "ask" to --permission-mode default), never Manual's silence.
-    expect(providerAskMode(CLAUDE_CLI.id)).toBe("ask");
+  it("asks with an id no Settings choice offers, so it cannot be one that runs unattended", () => {
+    // Claude's is spelled out (pty.rs maps "ask" to --permission-mode default), never Manual's silence;
+    // Codex's pins untrusted + read-only in agent.rs, since on-request defers to config.toml's sandbox.
+    for (const p of [CLAUDE_CLI.id, "codex"]) {
+      expect(providerAskMode(p), p).toBe("ask");
+      expect(providerPermissionMode(p, "ask")?.id, p).not.toBe("ask");
+    }
   });
   it("leaves every other launch to the chosen mode, standard as no flag", () => {
     expect(startMode("bypassPermissions", false, "ask")).toBe("bypassPermissions");

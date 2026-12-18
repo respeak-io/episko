@@ -32,9 +32,10 @@ Markers: `+` new · `~` changed · `!` fixed
 + Sessions without a project, for things that belong to no repository, like clearing up a disk.
   Type anything in ⌘K and, under the matches and the ask row, *New session without project* starts
   one in your home folder with your text as its first prompt (or typed into its prompt, for you to
-  send, where it cannot go in at launch). Such a session always asks before it runs a command,
-  whatever your permission settings say, runs on Episko's model when that is Claude Code, and sits
-  in a *No project* group after your projects while it is open or shelved. *New session in
+  send, where it cannot go in at launch, once Claude's folder-trust question is answered). Such a
+  session always asks before it runs a command, whatever your permission settings or Codex's
+  `config.toml` say, runs on Episko's model when that is Claude Code, stays on this machine, and
+  sits in a *No project* group after your projects while it is open or shelved. *New session in
   <project>* does the same in the project on screen. Enter still opens the best match, so a typo
   never starts one.
 ~ The search field in the header is the Fleet agent's door. A dot on its icon says the Fleet

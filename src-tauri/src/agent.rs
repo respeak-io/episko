@@ -1263,6 +1263,9 @@ fn codex_permission_args(mode: Option<&str>) -> &'static [&'static str] {
     match mode.map(str::trim) {
         None | Some("") | Some("default") => &[],
         Some("on-request") => &["--ask-for-approval", "on-request"],
+        // Sessions without a project: every command asks and every write needs an approval,
+        // whatever config.toml's sandbox_mode says (on-request alone defers to it).
+        Some("ask") => &["--ask-for-approval", "untrusted", "--sandbox", "read-only"],
         Some("read-only") => &["--ask-for-approval", "never", "--sandbox", "read-only"],
         // The old full-auto: no approval pauses, but writes stay inside the workspace sandbox.
         Some("auto") => &[
@@ -1277,6 +1280,19 @@ fn codex_permission_args(mode: Option<&str>) -> &'static [&'static str] {
             &[]
         }
     }
+}
+
+/// The mode a provider's launch gets: in the home folder Codex always asks, mirroring Claude's
+/// `launch_mode`, so a bypass, auto or the config default never reaches its argv there.
+pub(crate) fn agent_launch_mode<'m>(
+    provider: &str,
+    workdir: &str,
+    mode: Option<&'m str>,
+) -> Option<&'m str> {
+    if provider == "codex" && crate::pty::is_loose(workdir) {
+        return Some("ask");
+    }
+    mode
 }
 
 fn codex_launch_args(
@@ -1666,6 +1682,10 @@ mod tests {
             &["--ask-for-approval", "never", "--sandbox", "read-only"]
         );
         assert_eq!(
+            codex_permission_args(Some("ask")),
+            &["--ask-for-approval", "untrusted", "--sandbox", "read-only"]
+        );
+        assert_eq!(
             codex_permission_args(Some("bypass")),
             &["--dangerously-bypass-approvals-and-sandbox"]
         );
@@ -1687,6 +1707,40 @@ mod tests {
                 "resume",
                 "thread-1",
             ]
+        );
+    }
+
+    /// In the home folder no mode reaches Codex's argv but the asking one; a project keeps its own.
+    #[test]
+    fn codex_in_the_home_folder_always_asks() {
+        let home = crate::platform::home_dir();
+        assert!(!home.is_empty(), "the test needs HOME / USERPROFILE");
+        let asks = ["--ask-for-approval", "untrusted", "--sandbox", "read-only"];
+        for m in [
+            Some("bypass"),
+            Some("auto"),
+            Some("default"),
+            Some("on-request"),
+            None,
+        ] {
+            for dir in [home.clone(), format!("{home}/")] {
+                let mode = agent_launch_mode("codex", &dir, m);
+                let args = codex_launch_args("ws://127.0.0.1:9", &dir, None, mode);
+                assert_eq!(&args[..4], &asks, "{m:?} in {dir}");
+                let unattended = |a: &String| a == "never" || a.contains("dangerously");
+                assert!(!args.iter().any(unattended), "{m:?}");
+            }
+        }
+        let project = format!("{home}/code/app");
+        assert_eq!(
+            agent_launch_mode("codex", &project, Some("bypass")),
+            Some("bypass")
+        );
+        assert_eq!(agent_launch_mode("codex", &project, None), None);
+        // Other providers keep their own: the frontend never starts one without a project.
+        assert_eq!(
+            agent_launch_mode("antigravity", &home, Some("auto")),
+            Some("auto")
         );
     }
 

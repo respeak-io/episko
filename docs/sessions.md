@@ -29,7 +29,8 @@ Both backend mappings are whitelists, never passthroughs:
   (below), and `launch_mode` forces it for the home folder whatever arrives.
 - Codex's mapping lives at the provider boundary in `agent.rs`: `On request` emits
   `--ask-for-approval on-request`; `Read only` combines `never` with the `read-only`
-  sandbox; `Auto` combines `never` with `workspace-write`; `Full access` emits
+  sandbox; the unoffered `ask` combines `untrusted` with `read-only`, because `on-request`
+  takes its sandbox from `config.toml` and may write anywhere under home without asking; `Auto` combines `never` with `workspace-write`; `Full access` emits
   `--dangerously-bypass-approvals-and-sandbox`; `Codex config` emits nothing. The
   sandboxed `Auto` combination is the current stable expression of the old
   `--full-auto` behavior. Unknown ids emit nothing.
@@ -344,9 +345,9 @@ a command of that name with none; the sidebar files these sessions under *No pro
   therefore one too, with no flag stored; `launch` names them *No project* and keys them to the
   home folder whatever the caller passed.
 - **It always asks.** `launch` and `launchAgent` send the provider's `askMode` past the global
-  and any project mode (`startMode`): Claude's `ask`, Codex's `on-request`. `spawn_claude` and
-  the Ghostty and Terminal spawners check the folder again (`launch_mode`), so a bypass never
-  reaches argv for one. `looseAgent` never picks a provider with no `askMode`; a History resume
+  and any project mode (`startMode`): `ask` for both. `spawn_claude` and the Ghostty and
+  Terminal spawners check the folder again (`launch_mode`), and `spawn_agent` does for Codex
+  (`agent_launch_mode`), so a bypass never reaches argv for one. `looseAgent` never picks a provider with no `askMode`; a History resume
   keeps its provider, and one that cannot be told to ask starts on its own settings.
 - **Provider**: Episko's model when it is a CLI (Claude today), else the default agent if it
   can ask, else Claude. Always embedded and focused on stage, and with no MCP tools:
@@ -354,7 +355,11 @@ a command of that name with none; the sidebar files these sessions under *No pro
 - **The typed text** goes into argv when `claude_takes_prompt` says `spawn_claude` would take it
   (`first_prompt_ok` with `prompt_arg_safe`). Otherwise, for an npm `.cmd` shim, a single word or
   another provider, it is typed into the prompt once the REPL is up and never sent
-  (`launchWithText` → `prefillFresh`), as the Fleet door does. No new Enter.
+  (`launchWithText` → `prefillFresh`), as the Fleet door does. No new Enter. Such a launch is
+  embedded whatever the engine, since an external pane has no PTY to type into. Home is never a
+  trusted folder, so Claude's trust dialog usually comes first: there the text waits for the
+  first statusLine with no 15 s cap (`freshReady(sid, true)`), and is dropped with a toast if
+  the session ends first, because a digit typed into that dialog would answer it.
 - **The palette rows trail everything**: after the matches and the ask row, and `defaultSel`
   never starts on them, so Enter opens the best match or *No matches* and a typo never starts a
   session. *New session in <project>* starts one in the project on screen (its root, its own
@@ -367,10 +372,17 @@ a command of that name with none; the sidebar files these sessions under *No pro
   rows keep their close, shelve and resume. `realProjects()` is the list without it, for the
   fleet dashboard, Maintenance and the palette's *Launch* rows.
 - **Nothing walks home.** Task discovery, the dirty sweep, the branch and worktree polls,
-  auto-fetch, `git_branch` after a launch, icon probing, the dashboard, the explorer and
-  `fleet_status`'s repositories all skip the folder; were home a dotfiles repo, the sweep alone
-  would be a `git status` over every file under it. Home is never a project: *Add a project
-  folder* refuses it and a favourite there is dropped from the list.
+  auto-fetch, `git_branch` after a launch, the dashboard, the explorer and `fleet_status`'s
+  repositories all skip the folder; were home a dotfiles repo, the sweep alone would be a
+  `git status` over every file under it. `probeIcon` refuses it for every caller (its read of
+  first-level folders would raise macOS's access prompts), and `iconFor` ignores a logo found
+  there before. ▶ Run shows no *Describe tasks…* strip for it, and `watchProposal` refuses
+  home, so no stack, deploy or Maintenance read runs there and nothing writes `~/.episko`.
+  Home is never a project: *Add a project folder* refuses it and a favourite there is dropped
+  from the list.
+- **It stays on this machine.** `sendGateFor` refuses a home session, since its folder names
+  nothing on the other one; the palette drops *Send to…* for it, and `projectList` never turns
+  home into a project row through a finished send.
 - **History** files a home row under *No project*, and ◧ scoped to it lists home's own rows,
   never those of the projects under it.
 

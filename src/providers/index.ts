@@ -184,7 +184,7 @@ export const PROVIDER_ADAPTERS: readonly AgentProviderAdapter[] = [
       windows: [...(o.h5 ? [{ windowMins: 300, forecast: o.h5 }] : []), { windowMins: 10080, forecast: o.d7 }],
     })),
   } },
-  { id: "codex", label: "Codex", events: codexEvents, history: codexHistory, permissionModes: CODEX_PERMISSION_MODES, askMode: "on-request" },
+  { id: "codex", label: "Codex", events: codexEvents, history: codexHistory, permissionModes: CODEX_PERMISSION_MODES, askMode: "ask" },
   // No plugin row on Windows: agy runs a plugin hook through `cmd`, and the hook is a POSIX script.
   { id: "antigravity", label: "Antigravity CLI", events: antigravityEvents, forget: forgetAntigravity, permissionModes: ANTIGRAVITY_PERMISSION_MODES, plugin: IS_WIN ? undefined : antigravityPlugin },
   // Community integrations, vendored from episko-integrations: the extension translates.

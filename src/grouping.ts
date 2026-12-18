@@ -241,7 +241,8 @@ export function projectList(keep: readonly string[] = []): ProjGroup[] {
   const list = allProjects();
   const extra = [...handoffs.filter((r) => r.colorKey && handedFrom(r.colorKey)).map((r) => r.colorKey!), ...keep];
   for (const key of extra) {
-    if (list.some((p) => p.path === key)) continue;
+    // Home is the No project group or nothing: never a project row of its own.
+    if (inLoose(key, looseDir) || list.some((p) => p.path === key)) continue;
     list.push({ name: basename(key), path: key, accent: accentFor(key), sessions: [], externals: [], dormants: [] });
   }
   // Sort sessions first so each split group inherits the order, then order the groups.

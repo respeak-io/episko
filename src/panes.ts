@@ -155,19 +155,24 @@ export async function typeInto(sid: string, text: string, size = 240, gapMs = 50
 // A fresh Claude REPL draws its prompt, then remounts its input (raw mode off and on) ~0.5s later;
 // text typed across that remount is lost, and a fixed 1.4s raced it. Its first statusLine (`durMs`)
 // lands after the remount, so wait for that. Other providers keep the plain delay.
-const PREFILL_MIN_MS = 1400, PREFILL_SETTLE_MS = 300, PREFILL_CAP_MS = 15000;
-export async function freshReady(sid: string): Promise<void> {
+// False when no statusLine came: `untilReady` waits out a folder-trust dialog, which typed keys would answer.
+const PREFILL_MIN_MS = 1400, PREFILL_SETTLE_MS = 300, PREFILL_CAP_MS = 15000, PREFILL_TRUST_MS = 600_000;
+export async function freshReady(sid: string, untilReady = false): Promise<boolean> {
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   await wait(PREFILL_MIN_MS);
   const s = sessions.get(sid);
-  if (!s || !isClaude(s)) return;
-  for (let t = PREFILL_MIN_MS; t < PREFILL_CAP_MS && sessions.get(sid) === s && s.durMs == null; t += 100) await wait(100);
+  if (!s || !isClaude(s)) return true;
+  const cap = untilReady ? PREFILL_TRUST_MS : PREFILL_CAP_MS;
+  for (let t = PREFILL_MIN_MS; t < cap && sessions.get(sid) === s && !isExited(s) && s.durMs == null; t += 100) await wait(100);
   await wait(PREFILL_SETTLE_MS);
+  return s.durMs != null;
 }
 // Typed once the REPL can take it, never sent. A failure is logged: a prefill that silently vanished is this bug's history.
-export function prefillFresh(sid: string, text: string): void {
-  void freshReady(sid).then(() => typeInto(sid, text))
-    .catch((e) => dlog("warn", `prefill ${sid.slice(0, 8)} failed: ${e}`));
+export function prefillFresh(sid: string, text: string, untilReady = false): void {
+  void freshReady(sid, untilReady).then((ok) => {
+    if (ok || !untilReady) return typeInto(sid, text);
+    if (sessions.has(sid)) toast("Your text wasn't typed: the session never reached its prompt");
+  }).catch((e) => dlog("warn", `prefill ${sid.slice(0, 8)} failed: ${e}`));
 }
 
 // A group's pane puts its GROUP on stage, not itself: activating each member as it spawned left
@@ -187,9 +192,10 @@ export function launchAccount(skip?: string): string | null {
 
 // `account`: a label to launch on whatever the pick says (a resume on the next account), null for the login.
 // `prompt`: the first message, passed at spawn (an agent's start_session); embedded Claude only.
+// `embedded`: whatever the engine, for text typed in after the spawn (an external pane has no PTY to write to).
 export interface LaunchOpts {
   colorKey?: string; worktree?: string | null; branch?: string; resume?: string; resumeProvider?: string; agent?: string; account?: string | null;
-  prompt?: string; focus?: boolean; spawnedBy?: string; title?: string; group?: Sess["group"];
+  prompt?: string; embedded?: boolean; focus?: boolean; spawnedBy?: string; title?: string; group?: Sess["group"];
 }
 export async function launch(project: string, workdir: string, opts: LaunchOpts = {}): Promise<string | null> {
   await agentDiscoveryReady;
@@ -222,10 +228,10 @@ export async function launch(project: string, workdir: string, opts: LaunchOpts 
     return launchAgent(agent, project, workdir, { colorKey, worktree: opts.worktree, branch: opts.branch, resume: opts.resume, group: opts.group });
   }
   const accent = accentFor(colorKey);
-  if (!loose) probeIcon(colorKey); // it looks for a logo in the folder, and home has none to find
+  probeIcon(colorKey);
   // A started-with-a-prompt pane is embedded whatever the engine: an external one's argv goes through a shell.
   // The fleet's tools ride on the embedded pane; a session without a project opens in the stage.
-  const engine = opts.prompt || fleet || loose ? "embedded" : termEngine;
+  const engine = opts.prompt || opts.embedded || fleet || loose ? "embedded" : termEngine;
   const external = engine !== "embedded";
   const account = external ? null : opts.account !== undefined ? opts.account : launchAccount();
   const eng = engineDef(engine);
@@ -298,8 +304,10 @@ export async function launchWithText(project: string, workdir: string, opts: Lau
   const agent = agentDef(opts.agent ?? "") ?? effectiveAgent(opts.colorKey ?? workdir);
   const t = text.trim();
   const argv = !!t && agent.id === CLAUDE_CLI.id && await invoke<boolean>("claude_takes_prompt", { prompt: t }).catch(() => false);
-  const id = await launch(project, workdir, { ...opts, agent: agent.id, prompt: argv ? t : undefined });
-  if (id && t && !argv) prefillFresh(id, t);
+  const typed = !!t && !argv;
+  const id = await launch(project, workdir, { ...opts, agent: agent.id, prompt: argv ? t : undefined, embedded: typed || opts.embedded });
+  // Home is never a trusted folder, so its trust dialog is the likely first screen (RELEASE.md).
+  if (id && typed) prefillFresh(id, t, inLoose(workdir, looseDir));
   return id;
 }
 
@@ -404,7 +412,7 @@ async function adoptSession(o: { id: string; workdir: string; provider: string; 
   const ident = adoptIdentity(o.workdir, m, heads);
   // By folder, as launch() names it: a roster-less orphan in home would take home's basename.
   const { project, colorKey, worktree, branch } = loose ? { ...ident, project: LOOSE_LABEL, colorKey: looseDir } : ident;
-  if (!loose) probeIcon(colorKey);
+  probeIcon(colorKey);
   const pane = newPane(o.id);
   const { term, fit } = provider === "claude" ? newClaudeTerm(o.id, pane) : newAgentTerm(o.id, pane);
   const s: Sess = {

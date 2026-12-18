@@ -113,7 +113,7 @@ function sessionActions(s: Sess): PalItem[] {
   // Shelve above Close, and only where a resume exists (`canShelve` in ./types).
   if (canShelve(s)) a.push(mk("Shelve session · stop it, keep the row", "⇩", () => host.shelveSession(s.id)));
   // The sheet says why when it cannot open; a palette row has no greyed state to say it with.
-  if (isClaude(s) && canShelve(s)) a.push(mk("Send to… · hand it to another machine", "⇢", () => openSend(s.id)));
+  if (isClaude(s) && canShelve(s) && !inLoose(s.workdir, looseDir)) a.push(mk("Send to… · hand it to another machine", "⇢", () => openSend(s.id)));
   a.push(mk("Close session", "✕", () => host.closeSession(s.id)));
   return a;
 }

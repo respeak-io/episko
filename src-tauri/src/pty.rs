@@ -1038,7 +1038,7 @@ pub(crate) fn spawn_agent(
             &workdir,
             &bin,
             resume.as_deref(),
-            mode.as_deref(),
+            agent::agent_launch_mode(spec.id, &workdir, mode.as_deref()),
         ),
     )?;
     let mut cmd = argv_command(&bin, start.args);

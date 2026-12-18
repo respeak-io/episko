@@ -12,7 +12,8 @@ import {
   type Brief, type HandoffEv, type HandoffGit, type HandoffRec, type Installed, type MemoryFile, type MemoryRow, type Peer, type Target,
 } from "./handoff";
 import { briefingHtml, incomingSheetHtml, reviewBriefHtml, reviewRestHtml, sendSheetHtml, type IncomingView } from "./handoffview";
-import { dormants, handoffs, sessions } from "./state";
+import { dormants, handoffs, looseDir, sessions } from "./state";
+import { inLoose } from "./loose";
 import { deviceLabel, devices, handoffDevices, onlineDevices, pathsOfId, serverHandoff, status as syncStatus } from "./synclink";
 import { dormantBusy } from "./grouping";
 import { nfcPath } from "./format";
@@ -71,6 +72,8 @@ export function sendGateFor(id: string): string | null {
   if (!s && !d) return "That session is gone";
   const busy = handoffBusy(handoffs, s ? s.resumeId || s.id : d!.resumeId);
   if (busy) return `Already ${busy}`;
+  // Its folder is this machine's home, which names nothing on the other one.
+  if (inLoose(s ? filedAt(s).workdir : d!.workdir, looseDir)) return "A session without a project stays on this machine";
   const t = s
     ? { claude: isClaude(s), external: s.external, workdir: filedAt(s).workdir, canResume: canShelve(s) }
     : { claude: isClaudeRow(d!), workdir: d!.workdir, canResume: !dormantBusy(d!) };

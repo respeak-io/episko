@@ -966,6 +966,8 @@ export function applyHandoffCaps() {
 // One headless read per project, on screen while it runs (./proposing): the card or row that
 // started it draws its steps and a Stop. Cleared before the review dialog, which is no longer a read.
 async function watchProposal<T>(root: string, kind: ProposeKind, said: string, read: () => Promise<T>): Promise<T | null> {
+  // Every door to a headless read and an `.episko` write: home holds no project to describe.
+  if (inLoose(root, looseDir)) { toast("Your home folder is no project, so there is nothing to describe"); return null; }
   if (proposals.has(root)) { toast("Already reading this project"); return null; }
   proposals.set(root, startProposing(kind, Date.now()));
   renderAll();
@@ -1381,7 +1383,7 @@ async function applyDeploy(root: string, { current, p }: DeployRead): Promise<vo
 const WHERE_AT_ONCE = 2;
 let whereLive = 0;
 export function proposeDeploys(roots: readonly string[]): void {
-  const fresh = roots.filter((r) => !whereQueued.includes(r) && !proposals.has(r) && !whereAnswering.has(r));
+  const fresh = roots.filter((r) => !inLoose(r, looseDir) && !whereQueued.includes(r) && !proposals.has(r) && !whereAnswering.has(r));
   if (!fresh.length) return;
   whereQueued.push(...fresh);
   toast(`Claude reads ${fresh.length === 1 ? "1 project" : `${fresh.length} projects`}, two at a time, to find where each runs. Each answer asks before it writes`);

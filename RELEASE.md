@@ -651,8 +651,8 @@ real answers and the spotlight are not.
 ### Sessions without a project
 
 `inLoose`, the grouping, the palette rows' order and default selection, and the forced ask mode
-(both the frontend's choice and `launch_mode` in `pty.rs`) are unit-tested; the launch, the
-prefill and the sidebar are not.
+(the frontend's choice, `launch_mode` in `pty.rs` and `agent_launch_mode` in `agent.rs`) are
+unit-tested; the launch, the prefill, the trust dialog and the sidebar are not.
 
 - [ ] **Start one from ⌘K with text.** On a project's session, ⌘K, type *how do I free up space on
       C:*. The selection sits on the best match or *No matches*, never on the new-session rows; ↓
@@ -665,14 +665,31 @@ prefill and the sidebar are not.
 - [ ] **It asks before edits and commands.** Set Settings › Launching to Bypass (and a project
       override to Auto). Ask the session to create a file in the home folder: Claude asks first, and
       Episko's permission card appears. Episko's debug console logs the launch as *asks (no project)*.
+- [ ] **Codex asks too, whatever config.toml says.** Set Codex as the default agent, Episko's model
+      to an API entry, and `sandbox_mode = "danger-full-access"` in `~/.codex/config.toml`. Start a
+      session without a project and ask it to create a file and to run `mkdir episko-probe`: Codex asks before both.
+      Its command line (`ps -o args`, Process Explorer) has `--ask-for-approval untrusted --sandbox read-only`.
+- [ ] **Nothing is typed into the trust dialog.** Remove the home folder's entry from
+      `~/.claude.json` (or set its `hasTrustDialogAccepted` to false). Start one with *free up 20GB*
+      (argv path) and leave the trust dialog up for more than 15 s: nothing is typed into it, and
+      the prompt runs only after you accept. Do the same with a single word (*hallo*, the prefill
+      path): after 15 s still nothing is typed; accept, and the word appears in the input, unsent.
+      Choose *No, exit* instead: a toast says the text was not typed.
+- [ ] **Typed text reaches an external-engine launch too.** Set the engine to Ghostty or Terminal.
+      On a project's session, ⌘K, type *hallo*, choose *New session in <project>*: the session
+      opens embedded in the stage with *hallo* in its input, unsent.
 - [ ] **It sits under No project.** The sidebar shows *No project ~* after every project, under
       a rule, with the session under it; ⌘ numbers reach it after every project's sessions. Its
       header opens no dashboard, has no right-click menu and cannot be dragged; ＋ starts another
       one with no text. *New session in <project>* from ⌘K starts one in that project instead,
       under it.
-- [ ] **Nothing scans home.** With a session in the home folder on stage: ▶ Run lists no tasks,
-      ⌘P says there are no project files, the inspector shows no git card, and the 🐞 console
-      logs no `git_diffstat`/`worktree_heads`/`discover` for the home folder over a minute.
+- [ ] **Nothing scans home.** With a session in the home folder on stage: ▶ Run lists no tasks
+      and has no *Describe tasks…* strip, ⌘P says there are no project files, the inspector shows
+      no git card, and the 🐞 console logs no `git_diffstat`/`worktree_heads`/`discover`/
+      `stack_config`/`find_project_icon` for the home folder over a minute. On macOS, a `claude`
+      started in `~` from a terminal raises no Desktop/Documents/Downloads access prompt.
+- [ ] **It stays on this machine.** ⌘K's actions for a home session have no *Send to…*; a shelved
+      home row's *Send to…* is greyed with *A session without a project stays on this machine*.
 - [ ] **Resume after restart, and the group goes when empty.** Quit with the session open and
       restart: its shelved row is under *No project*, and resuming it starts in the home folder,
       still asking. Close it: the *No project* group disappears.
