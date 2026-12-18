@@ -505,6 +505,13 @@ pinned by the `--ignored` test above, but every surface below is DOM.
 - [ ] **The conversation is still resumable afterwards** (Claude had already re-homed the
       transcript; Episko must not have moved it a second time).
 
+### Antigravity CLI
+
+- [ ] **An approval asks for you.** Start `agy` in *Accept edits* and have it run a shell
+      command: while its prompt is up the row shows ◆ with the sound and no buttons, and
+      answering it in the terminal clears both.
+- [ ] **A shelved agy session** says it has no preview, and resuming reopens the conversation.
+
 ### Panes that aren't agents
 
 - [ ] **`❯ Terminal`** opens a working shell pane.

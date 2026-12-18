@@ -7,7 +7,7 @@ import { FILE_MANAGER } from "./dom";
 import { glyphIcon, icon } from "./svgicons";
 import { fileLabel, GROUP_ORDER, groupTouches, otherTools, shortTool } from "./files";
 import {
-  actKey, apiErrText, bgWaiting, fanoutTally, fanoutText, hasAgentCapability, hasSessionState, integrationOf,
+  actKey, apiErrText, bgWaiting, canMove, fanoutTally, fanoutText, hasAgentCapability, hasSessionState, integrationOf,
   isAgent, liveCount, liveFanout, orphanAgents, ptyGone, statusKey,
   type Act, type DiffStat, type FileTouch, type ProcInfo, type Prompt, type Risk, type Sess, type TouchKind,
 } from "./types";
@@ -186,16 +186,17 @@ export function planHtml(s: Sess): string {
 // "This session is somewhere else": sits above every figure that reads the launch folder.
 // Copy and button differ by `via`: a cwd drift is Episko being behind (follow, free); a
 // write drift is a relocation only Episko can perform (move). See docs/worktrees.md.
+const moveBtn = (s: Sess) => canMove(s) ? `<button data-driftfollow="${esc(s.id)}">Move session here</button>` : "";
 export function driftHtml(s: Sess): string {
   const d = s.drift!;
   const here = esc(s.branch || basename(s.workdir));
   const cwdMove = d.via === "cwd";
   const note = cwdMove
     ? `Claude moved this session itself, so its conversation is already there. Episko is still showing <span class="b">${here}</span>; following it costs nothing and interrupts nothing.`
-    : `The session is still running in <span class="b">${here}</span>, so its branch, working set and git buttons read that checkout. Moving restarts it there with the conversation; showing it here changes only what Episko displays.`;
+    : `The session is still running in <span class="b">${here}</span>, so its branch, working set and git buttons read that checkout. ${canMove(s) ? "Moving restarts it there with the conversation; showing" : "Showing"} it here changes only what Episko displays.`;
   const btns = cwdMove
     ? `<button data-driftfollow="${esc(s.id)}">Follow it here</button>`
-    : `<button data-driftfollow="${esc(s.id)}">Move session here</button><button data-drifttrack="${esc(s.id)}" title="Show this checkout without restarting; the agent keeps running where it started">Just show it here</button>`;
+    : `${moveBtn(s)}<button data-drifttrack="${esc(s.id)}" title="Show this checkout without restarting; the agent keeps running where it started">Just show it here</button>`;
   return `<div class="drift">
     <div class="drift-h"><span class="drift-g">${icon("route", "solo")}</span><span class="drift-t">Working in <span class="b">${esc(d.branch)}</span></span></div>
     <div class="drift-path" title="${esc(d.dir)}">${esc(tilde(d.dir))}</div>
@@ -211,7 +212,7 @@ export function trackedHtml(s: Sess): string {
     <div class="drift-h"><span class="drift-g">${icon("route", "solo")}</span><span class="drift-t">Started in <span class="b">${at}</span></span></div>
     <div class="drift-path" title="${esc(h.workdir)}">${esc(tilde(h.workdir))}</div>
     <div class="drift-note">Episko shows <span class="b">${esc(s.branch || basename(s.workdir))}</span>, where its work lands. The agent itself still runs in <span class="b">${at}</span>: its relative paths, project instructions and settings come from there, and resuming reopens it there.</div>
-    <div class="drift-btns"><button data-driftfollow="${esc(s.id)}">Move session here</button><button data-driftback="${esc(s.id)}" title="Show ${at} again; nothing restarts">Show where it runs</button></div>
+    <div class="drift-btns">${moveBtn(s)}<button data-driftback="${esc(s.id)}" title="Show ${at} again; nothing restarts">Show where it runs</button></div>
   </div>`;
 }
 // The clickable half of the working-set card; ./mirror paints the same block for an

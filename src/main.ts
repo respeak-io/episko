@@ -130,7 +130,7 @@ import {
   renderMgr, runDefaultTask, setMgrEdit, setTaskUiHost,
 } from "./taskui";
 import {
-  closeSettings, keyRecording, openSettings, openSettingsOn, setSettingsHost, settingsIndex, settingsOpen,
+  closeSettings, keyRecording, openSettings, openSettingsOn, refreshProviderPlugins, setSettingsHost, settingsIndex, settingsOpen,
   type PrivacyAsk,
 } from "./settings";
 import { closeUsage, openUsage, refreshTokens, renderUsage, usageOpen } from "./usagedlg";
@@ -797,7 +797,9 @@ listen<ProviderEvent>("agent-event", (e) => {
     dlog("info", `${s.provider} session ${s.id.slice(0, 8)} thread → ${s.resumeId.slice(0, 8)}`);
     flushRoster();
   } else queueRosterSave();
-  const sound = hookSound(before, soundSnap(s));
+  // A failed call need not change the phase (an adapter with no start hook), but it still rings.
+  const toolFail = s.phase !== "error" && events.some((ev) => ev.type === "activity-completed" && ev.failed);
+  const sound = hookSound(before, soundSnap(s)) ?? (toolFail ? "toolFail" : null);
   if (sound) playSound(sound);
   if (s.rateLimits.some((w) => limitCrossed(
     limitsBefore.find((b) => b.windowMins === w.windowMins)?.usedPercent ?? null,
@@ -1160,6 +1162,7 @@ FAVORITES.forEach((f) => probeIcon(f.path));
 function refreshAgents(initial = false): Promise<void> {
   return invoke<AgentCli[]>("list_agents").then((list) => {
     setAvailAgents(list);
+    if (settingsOpen()) refreshProviderPlugins(); // opened before the probe answered: its row is new
     const on = list.filter((a) => a.path !== null).map((a) => a.id);
     dlog("info", `agents on PATH: ${on.length ? on.join(", ") : "none"} (of ${list.length} known)`);
   }).catch((e) => {

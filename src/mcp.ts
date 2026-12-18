@@ -15,7 +15,7 @@ import { cleanupOpen, openCleanup, type SheetRow } from "./cleanupui";
 import {
   askArgs, askKey, cleanupArgs, closesText, fleetText, inFleet, outcomeText, pathKey, repoMatches, type CleanupItem, type FleetCheckout, type FleetRepo, type FleetSess,
 } from "./fleetagent";
-import { canShelve, CLAUDE_CLI, midWork, phaseText, type DiffStat, type Restorable } from "./types";
+import { canShelve, CLAUDE_CLI, isClaude, midWork, phaseText, type DiffStat, type Restorable } from "./types";
 import type { BranchInfo } from "./branches";
 import {
   freeBranch, mayStart, sessionsText, type LateStart, settled, startArgs, startedText, statusText, type SessFacts, type StartArgs,
@@ -188,11 +188,12 @@ const late: LateStart[] = []; // starts whose call was answered before the user 
 let placing: Promise<unknown> = Promise.resolve(); // one new worktree at a time: see placeFor
 
 // What a child is asking its user, if anything: a held permission, or a notice while no turn runs.
-// A Notification's "permission needed" outlives the prompt it named, so it only counts once work stops.
+// Claude's "permission needed" notice outlives the prompt it named, so it only counts once work stops.
 function askingOf(x: Sess): string | null {
   const perm = x.pendingPermissions[0];
   if (perm) return `${perm.tool}${perm.command ? `: ${perm.command}` : ""}`;
-  return x.attention && x.phase !== "working" && x.phase !== "thinking" ? x.attention : null;
+  const running = x.phase === "working" || x.phase === "thinking";
+  return x.attention && !(isClaude(x) && running) ? x.attention : null;
 }
 
 async function commitsOf(x: Sess): Promise<SessFacts["commits"]> {

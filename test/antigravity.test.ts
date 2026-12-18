@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { store } from "./localstorage"; // must precede modules that read localStorage
-import { applyAgentEvent } from "../src/agents";
+import { applyAgentEvent, applyAgentEventToFleet } from "../src/agents";
+import { needsYou } from "../src/grouping";
 import { ANTIGRAVITY_PERMISSION_MODES, antigravityEvents, forget } from "../src/providers/antigravity";
 import { resetCostBaselines, usage, usageDetail } from "../src/usage";
 import type { Sess } from "../src/types";
@@ -86,6 +87,7 @@ describe("Antigravity provider adapter", () => {
 
     // Unknown agent_state leaves state unchanged (no turn-completed or turn-started).
     const bogus = antigravityEvents(raw("status", { ...STATUS_WORKING, agent_state: "compacting_v2" }));
+    expect(antigravityEvents(raw("status", { ...STATUS_WORKING, agent_state: "constructor" })).map((e) => e.type)).not.toContain("blocked");
     expect(bogus.map((e) => e.type)).not.toContain("turn-completed");
     expect(bogus.map((e) => e.type)).not.toContain("turn-started");
 
@@ -190,6 +192,123 @@ describe("Antigravity provider adapter", () => {
     feed(s, "hook", { hookEventName: "Stop", terminationReason: "ERROR", error: "model quota exceeded" });
     expect(s.phase).toBe("error");
     expect(s.apiErr?.detail).toContain("model quota exceeded");
+  });
+
+  it("asks for you while an approval is on screen, and stops once it is answered", () => {
+    // Measured (1.5.20): `tool_use` while the prompt is up, `working` again the moment it is answered.
+    for (const asking of ["tool_use", "waiting"]) {
+      const s = sess(`pane-${asking}`);
+      const at = (agent_state: string) => {
+        for (const ev of antigravityEvents(raw("status", { ...STATUS_WORKING, agent_state }, s.id))) applyAgentEvent(s, ev);
+      };
+      at("working");
+      expect(needsYou(s)).toBe(false);
+      at(asking); at(asking);
+      expect(s.attention).toMatch(/permission/); // what picks the permission sound
+      expect(s.pendingPermId).toBeNull();        // agy answers in its own TUI, so no buttons
+      expect(needsYou(s)).toBe(true);
+      at("working");
+      expect(s.attention).toBeNull();
+      expect(s.phase).toBe("thinking");
+      at(asking);
+      at("idle"); // cancelled at the prompt
+      expect([s.attention, s.phase]).toEqual([null, "done"]);
+    }
+  });
+
+  it("marks a failed call without calling the running turn failed", () => {
+    const s = sess();
+    feed(s, "status", STATUS_WORKING);
+    feed(s, "hook", { hookEventName: "PostToolUse", error: "exit 1", toolCall: { id: "t1", name: "run_command", args: { CommandLine: "ls /nope" } } });
+    expect(s.activity[0].failed).toBe(true);
+    expect(s.phase).toBe("thinking");
+    expect(needsYou(s)).toBe(false);
+  });
+
+  it("ends a turn on its Stop when the only idle statusLine came too early to trust", () => {
+    const s = sess();
+    feed(s, "hook", { hookEventName: "PreInvocation", invocationNum: 0, lastUserInput: "one" });
+    feed(s, "status", idle);
+    feed(s, "hook", { hookEventName: "Stop", terminationReason: "ERROR", error: "model quota exceeded", fullyIdle: true });
+    expect(s.phase).toBe("error");
+    // The next turn starts clean: no leftover failure, and a stale idle cannot end it.
+    feed(s, "hook", { hookEventName: "PreInvocation", invocationNum: 0, lastUserInput: "two" });
+    feed(s, "status", idle);
+    expect(s.phase).toBe("thinking");
+    expect(s.apiErr).toBeNull();
+  });
+
+  it("leaves a turn that did report `working` to its closing idle, whatever came before", () => {
+    const s = sess();
+    const seen: string[] = [];
+    const go = (method: "status" | "hook", p: object) => {
+      for (const ev of antigravityEvents(raw(method, p))) { seen.push(ev.type); applyAgentEvent(s, ev); }
+    };
+    const noCall = { total_input_tokens: 0, total_output_tokens: 0, context_window_size: 1048576, current_usage: null };
+    go("hook", { hookEventName: "PreInvocation", invocationNum: 0, lastUserInput: "one" });
+    go("status", { ...idle, context_window: noCall }); // measured: idle again right after the submit
+    go("status", { ...STATUS_WORKING, context_window: noCall });
+    go("hook", { hookEventName: "Stop", terminationReason: "NO_TOOL_CALL", error: "", fullyIdle: true });
+    go("status", { ...STATUS_WORKING, context_window: noCall }); // still in flight when Stop landed
+    go("status", idle); // carries the turn's only call
+    go("status", idle);
+    expect(seen.filter((t) => t.startsWith("turn-"))).toEqual(["turn-started", "turn-completed"]);
+    expect(s.phase).toBe("done");
+    expect(s.tokenUsage?.total.totalTokens).toBe(10713);
+  });
+
+  it("books a new conversation's first call even when no `working` was seen", () => {
+    const s = sess();
+    feed(s, "status", { ...idle, context_window: { total_input_tokens: 0, total_output_tokens: 0, context_window_size: 1048576, current_usage: null } });
+    feed(s, "hook", { hookEventName: "PreInvocation", invocationNum: 0, lastUserInput: "one" });
+    feed(s, "status", idle);
+    feed(s, "hook", { hookEventName: "Stop", terminationReason: "NO_TOOL_CALL", error: "", fullyIdle: true });
+    expect(s.phase).toBe("done");
+    expect(s.tokenUsage?.total.totalTokens).toBe(10713);
+  });
+
+  it("keeps a turn the agent continues after a Stop open, approval and all", () => {
+    const s = sess();
+    feed(s, "hook", { hookEventName: "PreInvocation", invocationNum: 0, lastUserInput: "one" });
+    feed(s, "status", { ...STATUS_WORKING, agent_state: "tool_use" });
+    feed(s, "hook", { hookEventName: "Stop", terminationReason: "NO_TOOL_CALL", error: "", fullyIdle: false, continuationActive: true });
+    feed(s, "hook", { hookEventName: "PreInvocation", invocationNum: 1 });
+    expect(s.attention).toMatch(/permission/);
+    expect(s.phase).toBe("thinking");
+  });
+
+  it("opens the next turn even if the last one's idle statusLine never arrived", () => {
+    const s = sess();
+    feed(s, "status", STATUS_WORKING);
+    feed(s, "hook", { hookEventName: "Stop", terminationReason: "ERROR", error: "boom" });
+    feed(s, "hook", { hookEventName: "PreInvocation", invocationNum: 0, lastUserInput: "two" });
+    feed(s, "status", STATUS_WORKING);
+    feed(s, "status", idle);
+    expect(s.phase).toBe("done");
+  });
+
+  it("does not book a resumed pane's old call when the prompt beats its first statusLine", () => {
+    const s = sess();
+    feed(s, "hook", { hookEventName: "PreInvocation", invocationNum: 0, conversationId: STATUS_WORKING.conversation_id, lastUserInput: "go" });
+    feed(s, "status", idle);
+    expect(s.tokenUsage?.total.totalTokens).toBe(0);
+    // A later, different call is new work, in or out of a turn we saw.
+    feed(s, "status", { ...idle, context_window: { ...STATUS_WORKING.context_window, current_usage: { input_tokens: 100, output_tokens: 20 } } });
+    expect(s.tokenUsage?.total.totalTokens).toBe(120);
+  });
+
+  it("keeps a quota reading that names no account to its own pane", () => {
+    const a = sess("a"), b = sess("b");
+    const to = (s: Sess, p: object) => {
+      for (const ev of antigravityEvents(raw("status", p, s.id))) applyAgentEventToFleet(s, ev, [a, b]);
+    };
+    to(a, STATUS_WORKING); to(b, STATUS_WORKING);
+    const before = structuredClone(b.rateLimits);
+    const { accountScope: _, ...anonymous } = STATUS_WORKING;
+    to(a, { ...anonymous, quota: { "gemini-5h": { remaining_fraction: 0.1, reset_time: "2026-11-30T13:29:18Z" } } });
+    expect(a.rateLimits[0].usedPercent).toBe(90);
+    expect(b.rateLimits).toEqual(before);
+    expect(b.rateLimitScope).toBe(STATUS_WORKING.accountScope);
   });
 
   it("files a write_file without Overwrite as created, since agy refuses an existing file then", () => {

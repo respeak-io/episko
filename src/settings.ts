@@ -1857,22 +1857,23 @@ export function refreshAccess() {
   void host.fullDiskAccess().then((ok) => { fdaHeld = ok; renderSettings(); });
 }
 
-interface PluginRowState { installed: boolean | null; busy: boolean; verb: string; err: string | null }
+// `gen` moves on every probe and toggle, so an answer that predates either is dropped.
+interface PluginRowState { installed: boolean | null; busy: boolean; verb: string; err: string | null; gen: number }
 const pluginStates = new Map<string, PluginRowState>();
 const pluginState = (id: string): PluginRowState => {
   let st = pluginStates.get(id);
-  if (!st) pluginStates.set(id, st = { installed: null, busy: false, verb: "", err: null });
+  if (!st) pluginStates.set(id, st = { installed: null, busy: false, verb: "", err: null, gen: 0 });
   return st;
 };
 
-function refreshProviderPlugins() {
+export function refreshProviderPlugins() {
   for (const p of installedPluginProviders(installedAgents())) {
     const st = pluginState(p.id);
     if (st.busy) continue;
-    // A toggle started meanwhile owns the row; this answer predates it.
+    const gen = ++st.gen;
     void p.plugin.status()
-      .then((on) => { if (!st.busy) { st.installed = on; st.err = null; } })
-      .catch((e) => { if (!st.busy) st.err = String(e); })
+      .then((on) => { if (st.gen === gen) { st.installed = on; st.err = null; } })
+      .catch((e) => { if (st.gen === gen) st.err = String(e); })
       .finally(() => { if (settingsOpen()) renderSettings(); });
   }
 }
@@ -1895,7 +1896,7 @@ function toggleProviderPlugin(id: string, want: boolean) {
   if (!adapter?.plugin) return;
   const st = pluginState(id);
   if (st.busy) return;
-  st.busy = true; st.verb = want ? "Installing\u2026" : "Removing\u2026"; st.err = null;
+  st.gen++; st.busy = true; st.verb = want ? "Installing\u2026" : "Removing\u2026"; st.err = null;
   renderSettings();
   const op = want ? adapter.plugin.install() : adapter.plugin.uninstall();
   void op

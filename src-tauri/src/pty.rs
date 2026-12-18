@@ -1587,6 +1587,7 @@ pub(crate) fn end_all_on_quit(state: &AppState) -> bool {
     straggle(state, &dirs, &rule, &plan, &mut out);
     for id in &ids {
         state.pane_priority.close_job(id, false);
+        crate::protocol::forget_session(state, id); // the reaper that would may not outlive the app
     }
     log::info!("quit · ended {}, spared {}", out.ended.len(), out.kept.len());
     true
@@ -1596,7 +1597,9 @@ pub(crate) fn end_all_on_quit(state: &AppState) -> bool {
 /// `RunEvent::Exit`): the same end a quit gets.
 #[tauri::command(async)]
 pub(crate) fn end_panes_for_update(state: State<AppState>) -> bool {
-    end_all_on_quit(&state)
+    let ended = end_all_on_quit(&state);
+    crate::protocol::forget_all(&state);
+    ended
 }
 
 #[derive(serde::Serialize)]

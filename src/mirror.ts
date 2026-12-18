@@ -29,7 +29,7 @@ import {
 } from "./providers";
 import { allProjects, dormantBusy } from "./grouping";
 import {
-  filedAt, hasAgentCapability, isAgent, isClaude, isClaudeRow, providerSessionKey,
+  filedAt, hasAgentCapability, hasConversation, isAgent, isClaudeRow, providerSessionKey,
   type DiffStat, type ExtSession, type LiveSess, type Prompt, type Restorable, type Sess,
 } from "./types";
 import {
@@ -67,10 +67,8 @@ export function rosterEntry(s: Sess): Restorable {
 export let rosterReady = false;
 function saveRoster() {
   if (!rosterReady) return;
-  // Only Claude takes the id we launch it with; any other provider's resumeId is still the pane's
-  // own until its first thread names one, and a row for that would resume nothing.
   const open = [...sessions.values()]
-    .filter((s) => hasAgentCapability(s, "resume") && s.workdir && (isClaude(s) || s.resumeId !== s.id))
+    .filter((s) => hasAgentCapability(s, "resume") && s.workdir && hasConversation(s))
     .map(rosterEntry);
   // Undismissed dormant rows stay, so a partial restore does not quietly discard the rest.
   const live = new Set(open.map((r) => r.id));
@@ -217,13 +215,7 @@ export function openDormant(id: string) {
   paintPastBody(d);
   const key = d.resumeId;
   const here = () => pastMirrorId() === id;
-  void readProviderHistory(d.provider, key, d.workdir, 80)
-    .then((msgs) => { pastRaw = { key, msgs, err: "" }; }, (e) => { pastRaw = { key, msgs: [], err: String(e) }; })
-    .then(() => { if (here()) paintPastBody(d); });
-  void readProviderAsked(d.provider, key, d.workdir, PAST_ASK_READ)
-    .then((msgs) => { const prompts: Prompt[] = []; seedPrompts(prompts, msgs); pastAsked = { key, prompts }; },
-      (e) => { pastAsked = { key, prompts: [] }; dlog("info", `shelved: no questions to read for ${key.slice(0, 8)} (${e})`); })
-    .then(() => { if (here()) paintPastBody(d); });
+  if (providerAdapter(d.provider)?.history) readPast(d, key, here);
   void readProviderFacts(d.provider, key, d.workdir).catch(() => null).then((facts) => {
     pastFacts = { key, facts };
     if (!here()) return;
@@ -231,6 +223,16 @@ export function openDormant(id: string) {
     for (const pr of facts?.prs.slice(0, 6) ?? []) void readPrState(d, pr);
   });
   void refreshDirtyStates(true); // forced: this folder is probably cached and would be skipped
+}
+
+function readPast(d: Restorable, key: string, here: () => boolean) {
+  void readProviderHistory(d.provider, key, d.workdir, 80)
+    .then((msgs) => { pastRaw = { key, msgs, err: "" }; }, (e) => { pastRaw = { key, msgs: [], err: String(e) }; })
+    .then(() => { if (here()) paintPastBody(d); });
+  void readProviderAsked(d.provider, key, d.workdir, PAST_ASK_READ)
+    .then((msgs) => { const prompts: Prompt[] = []; seedPrompts(prompts, msgs); pastAsked = { key, prompts }; },
+      (e) => { pastAsked = { key, prompts: [] }; dlog("info", `shelved: no questions to read for ${key.slice(0, 8)} (${e})`); })
+    .then(() => { if (here()) paintPastBody(d); });
 }
 
 let pastFacts: { key: string; facts: ConversationFacts | null } | null = null;
@@ -259,6 +261,12 @@ const pastEntries = (d: Restorable) => (pastAsked?.key === d.resumeId ? qEntries
 
 // Painted when a read lands or the tab changes, never from renderAll: nothing here ticks.
 function paintPastBody(d: Restorable) {
+  const adapter = providerAdapter(d.provider);
+  if (!adapter?.history) {
+    $("extActs").hidden = true;
+    $("extBody").innerHTML = `<div class="ext-empty">${esc(adapter?.label ?? d.provider)} does not share its past conversations, so there is no preview here.<br>Resume opens this one again.</div>`;
+    return;
+  }
   const entries = pastEntries(d);
   const raw = pastRaw?.key === d.resumeId ? pastRaw : null;
   // A conversation with no questions in it has nothing for the first tab to show.
@@ -269,7 +277,7 @@ function paintPastBody(d: Restorable) {
   acts.innerHTML = (qa ? `<button class="q-act" type="button" data-qcopyall="1" title="Copy every question and answer as markdown">Copy all</button>` : "")
     + `<span class="fx-seg">${tab("qa", "Questions")}${tab("raw", "Transcript")}</span>`;
   const body = $("extBody");
-  const label = providerAdapter(d.provider)?.label ?? d.provider;
+  const label = adapter.label;
   if (qa && entries) {
     body.innerHTML = `<div class="ext-qa">${qThreadHtml(entries, (_k, text) => answerMd(d.workdir, text), { running: false, live: false })}</div>`;
     // The newest is what you came back for. The body alone: scrollIntoView would also move

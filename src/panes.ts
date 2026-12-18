@@ -13,7 +13,7 @@ import { dlog } from "./debug";
 import { basename, cleanTitle, esc, typable } from "./format";
 import { icon } from "./svgicons";
 import {
-  canShelve, CLAUDE_CLI, filedAt, hasAgentCapability, hasSessionState, isAgent, isExited,
+  canShelve, CLAUDE_CLI, filedAt, hasAgentCapability, hasConversation, hasSessionState, isAgent, isExited,
   isClaude, liveFanout, phaseText, providerCapabilities, providerSessionKey, resumeAgent,
   statusKey, taskStateText, type AgentCli, type DiffStat, type GitActionResult,
   type InstallFile, type LiveSess, type Restorable, type Runnable, type Sess,
@@ -295,7 +295,7 @@ export async function openFleetAgent(): Promise<void> {
 }
 
 async function seedOutline(s: Sess, resumeId: string) {
-  if (!s.provider) return;
+  if (!s.provider || !providerAdapter(s.provider)?.history) return;
   try {
     const msgs = await readProviderAsked(s.provider, resumeId, filedAt(s).workdir, SEED_READ);
     if (sessions.get(s.id) !== s) return; // closed while we read
@@ -609,6 +609,7 @@ export function shelveSession(id: string): boolean {
   if (!s) return false;
   if (!canShelve(s)) {
     toast(s.external ? "That session runs in your terminal — Episko can't stop it"
+      : hasAgentCapability(s, "resume") && !hasConversation(s) ? "Nothing to shelve yet: this conversation starts with your first message"
       : isAgent(s) ? `${s.provider ?? "This agent"} can't resume a conversation, so shelving it would lose it`
         : "Only agent sessions can be shelved");
     return false;

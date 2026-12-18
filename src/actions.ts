@@ -84,7 +84,7 @@ import type { AttnPrefs } from "./attn";
 import type { PeekPrefs } from "./peek";
 import { cleanTitle, type TitlePrefs } from "./format";
 import type { SoundPrefs } from "./sound";
-import { canShelve, CLAUDE_CLI, filedAt, isAgent, midWork, phaseText, type Sess } from "./types";
+import { canMove, canShelve, CLAUDE_CLI, filedAt, isAgent, midWork, phaseText, type Sess } from "./types";
 import { resolveProviderPermission } from "./providers/control";
 import { removePermission } from "./permissions";
 import { providerAdapter, providerPermissionMode } from "./providers";
@@ -886,7 +886,7 @@ export async function followSessionDrift(id: string, mode: "follow" | "track" | 
     toast(`Back in ${branch}`);
     return;
   }
-  if (mode === "track") {
+  if (mode === "track" || !canMove(s)) {
     const home = s.home ?? { workdir: s.workdir, branch: s.branch, worktree: s.worktree };
     s.home = home;
     adoptCheckout(s, dir, branch);
@@ -925,7 +925,7 @@ export async function followSessionDrift(id: string, mode: "follow" | "track" | 
       // Drifting into the repo's main checkout is not a worktree; `colorKey` is the repo root.
       worktree: moved ? (dir === colorKey ? null : branch) : wasWt,
       branch: moved ? branch : wasBranch,
-      resume: resumeId,
+      resume: resumeId, resumeProvider: s.provider ?? undefined,
     });
   } finally {
     release();

@@ -13,6 +13,16 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
+! An Antigravity CLI pane waiting for your approval says so, with the badge and the sound; it used to
+  look busy.
+! *Move session here* on an Antigravity CLI pane ended it and opened Claude instead. It now offers
+  only *Just show it here*.
+! An `agy` that hangs can no longer keep Episko from starting or restoring sessions.
+! A failed tool call no longer paints a working Antigravity CLI pane red, and a shelved one says it
+  has no preview instead of showing an error.
+! Antigravity CLI: turns that stayed open, tokens counted twice after a resume, limits shown on
+  another account's pane, and a plugin switch stuck on *Checking…*.
+
 ## 0.42.0 — 2026-12-13
 Maintenance shows what is going stale while nobody looks: CI, advisories, dependencies, releases,
 deployments and production across every project, and it reads nothing until you switch it on.
