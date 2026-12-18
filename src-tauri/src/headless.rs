@@ -259,7 +259,7 @@ fn ask_cli(backend: &BackendSpec, tier: Tier, prompt: &str, schema: Option<&str>
             let cwd = scratch_cwd();
             let _ = std::fs::create_dir_all(&cwd);
             let model = codex_model(backend, tier);
-            let job = Job { cwd: &cwd, origin: Origin::Fresh, model: model.as_deref(), prompt, schema, timeout: ASK_TIMEOUT, pid: None };
+            let job = Job { cwd: &cwd, origin: Origin::Fresh, model: model.as_deref(), prompt, schema, timeout: ASK_TIMEOUT, shell: false };
             crate::headless_codex::run(&job, stop, None)
         }
         k => Err(unbuilt(k)),
@@ -357,7 +357,7 @@ pub(crate) fn fork_ask(on: Kind, cwd: &Path, resume_id: &str, model: &str, promp
         Kind::Claude => {}
         Kind::Codex => {
             let model = Some(model).filter(|m| !m.is_empty());
-            let job = Job { cwd, origin: Origin::Fork(resume_id), model, prompt, schema, timeout, pid: None };
+            let job = Job { cwd, origin: Origin::Fork(resume_id), model, prompt, schema, timeout, shell: false };
             let a = crate::headless_codex::run(&job, None, None)?;
             return Ok((true, serde_json::json!({ "result": a.text, "structured_output": a.json }).to_string()));
         }
@@ -381,10 +381,17 @@ const PROPOSE_SECS: u64 = 300;
 /// sweep's checks pass none. A step is a tool call as the agent asked for it, read by ./proposing.
 pub(crate) type Watch<'a> = Option<&'a (dyn Fn(&str, &serde_json::Value) + Sync)>;
 
-/// The reads a person is watching, dir → pid, so `stop_propose` can end one. One per project:
+/// How `stop_propose` ends a read: Claude's by its pid, Codex's by a flag its job polls, so the
+/// App Server's whole process group goes (`kill_tree`), not only an npm launcher.
+enum Halt {
+    Pid(u32),
+    Flag(Arc<AtomicBool>),
+}
+
+/// The reads a person is watching, by dir, so `stop_propose` can end one. One per project:
 /// the frontend refuses a second while one is out.
-fn watched() -> &'static std::sync::Mutex<std::collections::HashMap<String, u32>> {
-    static W: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, u32>>> = std::sync::OnceLock::new();
+fn watched() -> &'static std::sync::Mutex<std::collections::HashMap<String, Halt>> {
+    static W: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Halt>>> = std::sync::OnceLock::new();
     W.get_or_init(Default::default)
 }
 
@@ -409,7 +416,7 @@ pub(crate) fn read_agent(backend: &BackendSpec, dir: &str, prompt: &str, watch: 
         .map_err(|e| format!("could not start claude: {e}"))?;
     let pid = child.id();
     if watch.is_some() {
-        watched().lock().unwrap().insert(dir.to_string(), pid);
+        watched().lock().unwrap().insert(dir.to_string(), Halt::Pid(pid));
     }
     let (out, mut err) = (child.stdout.take().ok_or("no stdout")?, child.stderr.take().ok_or("no stderr")?);
     let errs = std::thread::spawn(move || { let mut s = String::new(); let _ = err.read_to_string(&mut s); s });
@@ -443,11 +450,12 @@ pub(crate) fn read_agent(backend: &BackendSpec, dir: &str, prompt: &str, watch: 
 
 /// Codex's read: an ephemeral thread in the project, read-only and never asking (./headless_codex).
 fn read_codex(backend: &BackendSpec, dir: &str, prompt: &str, watch: Watch) -> Result<String, String> {
-    let tell = |pid: u32| { if watch.is_some() { watched().lock().unwrap().insert(dir.to_string(), pid); } };
+    let stop = Arc::new(AtomicBool::new(false));
+    if watch.is_some() { watched().lock().unwrap().insert(dir.to_string(), Halt::Flag(stop.clone())); }
     let model = codex_model(backend, Tier::Strong);
     let job = Job { cwd: Path::new(dir), origin: Origin::Fresh, model: model.as_deref(), prompt, schema: None,
-        timeout: Duration::from_secs(PROPOSE_SECS), pid: Some(&tell) };
-    let out = crate::headless_codex::run(&job, None, watch);
+        timeout: Duration::from_secs(PROPOSE_SECS), shell: true };
+    let out = crate::headless_codex::run(&job, Some(&stop), watch);
     if watch.is_some() && watched().lock().unwrap().remove(dir).is_none() { return Err(STOPPED.into()); }
     out.map(|a| a.text)
 }
@@ -455,9 +463,13 @@ fn read_codex(backend: &BackendSpec, dir: &str, prompt: &str, watch: Watch) -> R
 /// End the read a person started in `dir`; `false` when none is out.
 #[tauri::command(async)]
 pub(crate) fn stop_propose(dir: String) -> bool {
-    let pid = watched().lock().unwrap().remove(&dir);
-    if let Some(pid) = pid { crate::deps::kill_hard(pid); }
-    pid.is_some()
+    let halt = watched().lock().unwrap().remove(&dir);
+    match &halt {
+        Some(Halt::Pid(pid)) => crate::deps::kill_hard(*pid),
+        Some(Halt::Flag(stop)) => stop.store(true, Ordering::SeqCst),
+        None => {}
+    }
+    halt.is_some()
 }
 
 /// One `stream-json` line: the tool calls it makes, the run's answer, or neither.
@@ -602,6 +614,14 @@ mod tests {
         let stop = AtomicBool::new(true);
         assert_eq!(bounded(cmd, Some("x".into()), Duration::from_secs(30), Some(&stop)).unwrap_err(), STOPPED);
         assert!(!stop_ask("never-asked".into()));
+    }
+
+    #[test]
+    fn stopping_a_codex_read_sets_its_flag() {
+        let (dir, flag) = ("/stop-propose-test/codex".to_string(), Arc::new(AtomicBool::new(false)));
+        watched().lock().unwrap().insert(dir.clone(), Halt::Flag(flag.clone()));
+        assert!(stop_propose(dir.clone()) && flag.load(Ordering::SeqCst), "the job polls it and kills the group");
+        assert!(!stop_propose(dir), "and it is out of the map");
     }
 
     #[test]

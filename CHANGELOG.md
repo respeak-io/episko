@@ -16,9 +16,10 @@ Markers: `+` new · `~` changed · `!` fixed
 + Codex can be Episko's model. *Settings › Model* offers it while Codex is installed, with a model
   for quick jobs and one for the rest (blank uses Codex's own default), and Auto takes it when
   Claude Code is missing. Each question runs through Codex's App Server in a thread Codex does not
-  keep, read-only and never asking. The Fleet agent's `ask_session` can now ask a Codex session too:
-  a fork of its thread answers and is archived afterwards. A Codex too old for this says
-  *Codex 0.92.0 is too old for this; update it* instead of failing quietly.
+  keep, read-only, never asking, and with no shell, web search or MCP server of yours. The Fleet
+  agent's `ask_session` can now ask a Codex session too: a fork of its thread answers and is
+  archived afterwards. A Codex missing something this needs says *Codex <version> is too old for
+  this; update it* instead of failing quietly.
 + *Settings › Model* picks what answers when Episko asks a model something of its own, such as the
   Trail's sentence about a day: Claude Code, or an API you add there, OpenAI-compatible (OpenAI,
   OpenRouter, Ollama, LM Studio) or Anthropic, with a model for quick jobs and one for the rest. A

@@ -644,7 +644,7 @@ const SET_TABS: SetTab[] = [
       // Only while Codex is installed: a field for an agent that is not there decides nothing.
       ...(codexState().found ? [{ kind: "eskCodex" as const, id: "eskcodex", key: "cc-episko-codex", label: "Codex models",
         hint: "The Codex models Episko's own jobs use when Episko's model is Codex. Blank uses Codex's own default.",
-        more: "One model for quick jobs, such as the Trail's sentence, and one for the rest, such as Ask Episko. Each job runs in a thread Codex does not keep, read-only and never asking. These never change what a Codex session of yours runs on, and asking a Codex session (ask_session) uses the quick one.",
+        more: "One model for quick jobs, such as the Trail's sentence, and one for the rest, such as Ask Episko. Each job runs in a thread Codex does not keep, read-only and never asking. These never change what a Codex session of yours runs on. Asking a Codex session (ask_session) uses the quick one, or the strong one when the Fleet agent asks for sonnet.",
         aliases: ["gpt", "model id", "openai"], since: "0.43.0",
         summary: () => codexModelsText(episkoCodex),
         isDefault: () => !episkoCodex.quick && !episkoCodex.strong, reset: () => { cxDraft = { quick: "", strong: "" }; host.setEpiskoCodex(cxDraft); } }] : []),

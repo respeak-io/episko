@@ -114,10 +114,11 @@ Seven checks against Claude Code's real state, in one pass:
   hooks, no MCP servers, no transcript and a `--json-schema`. It asserts the CLI still reads a
   prompt from stdin with that flag set and fills the schema (docs/headless.md). **It spends
   tokens** (one short Haiku turn) and needs auth.
-- `codex_cli_answers_an_ephemeral_ask` asks the installed `codex` one question through
-  `app-server --stdio`: an ephemeral, read-only thread and an `outputSchema` it must fill. On a
-  Codex too old for `--stdio` it fails with the app's own message, `Codex <version> is too old for
-  this; update it` (0.92.0 does). **It spends tokens** and needs Codex signed in.
+- `codex_cli_answers_an_ephemeral_ask` asks the installed `codex` one question through its
+  `app-server` on stdio: an ephemeral, read-only thread with no tools and an `outputSchema` it must
+  fill. 0.92.0 answers it. On a Codex missing a method it needs, it fails with the app's own
+  message, `Codex <version> is too old for this; update it`. **It spends tokens** and needs Codex
+  signed in.
 - `codex_cli_forks_asks_and_archives` forks one of your Codex threads, asks it a question and
   archives the fork. Set `EPISKO_CODEX_THREAD` to a thread id (Codex's History in Episko shows
   them) and `EPISKO_CODEX_CWD` to its folder; afterwards Codex's History has no new thread.
@@ -627,9 +628,13 @@ in CI runs a real Codex. These need Codex installed and signed in.
       agent to ask that session what it was doing: the answer comes from that conversation, the
       pane shows nothing typed, and Codex's History lists no new thread (the fork is archived).
       A Codex pane that has not started a thread yet is refused with *no conversation to ask yet*.
-- [ ] **Too old says so.** With Codex 0.92 (or any build whose `codex app-server` refuses
-      `--stdio`), *Ask* on Codex answers `Codex 0.92.0 is too old for this; update it`, and so does
-      `ask_session` on a Codex pane. No stack trace, no "closed before answering".
+- [ ] **Old Codex works, or says it is too old.** With Codex 0.92, *Ask* on Codex answers. A
+      build whose App Server lacks a method Episko sends (`config/read`, `thread/fork`) answers
+      `Codex <version> is too old for this; update it`, and so does `ask_session` on a Codex pane.
+      No stack trace, no "closed before answering".
+- [ ] **No tools on Codex.** With an MCP server in `~/.codex/config.toml`, ask Episko on Codex to
+      run `dir` / `ls`, to search the web and to call that server: it answers that it cannot, and
+      the server is never started (Task Manager / `ps`).
 - [ ] **Stop ends it.** Ask a long question on Codex and press Esc while it is still asking: the
       row says it stopped, and Task Manager / `ps` shows no `codex` process left from it.
 

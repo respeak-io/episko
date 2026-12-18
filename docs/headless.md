@@ -60,15 +60,29 @@ so both refuse an API by name. Codex has no fixed tiers: `quick` and `strong` ar
 
 ## Codex (`headless_codex.rs`)
 
-- One `codex app-server --stdio` per job, the binary Codex panes resolve (`resolve_cli`), started
-  like a pane's App Server (`process_command`: `cmd /D /C` for an npm shim) with no console window
-  and the augmented PATH. JSON-RPC lines over its pipes: `initialize`, `initialized`, then
-  `thread/start` or `thread/fork`, then `turn/start` with the prompt as text input and the schema
-  as `outputSchema`. The prompt and the schema never reach argv, so a shim is fine for both.
+- One `codex app-server` per job, with no transport flag: stdio is the default in every version
+  (`--stdio` is a later alias that 0.92 refuses). It is the binary Codex panes resolve
+  (`resolve_cli`), started like a pane's App Server (`process_command`: `cmd /D /C` for an npm
+  shim) with no console window and the augmented PATH. JSON-RPC lines over its pipes:
+  `initialize`, `initialized`, `config/read` for the job's folder, then `thread/start` or
+  `thread/fork`, then `turn/start` with the prompt as text input and the schema as
+  `outputSchema`. The prompt and the schema never reach argv, so a shim is fine for both.
 - Every thread is `sandbox: "read-only"`, `approvalPolicy: "never"` and `ephemeral: true`. Codex
   documents an ephemeral thread as never materialised on disk, so an `ask` leaves no rollout and
-  no row in Codex's History; it also runs in `scratch_cwd()`. A request the server makes anyway
-  (an approval, a question for the user, a tool call) is answered no.
+  no row in Codex's History; it also runs in `scratch_cwd()`. A fresh thread whose `thread/start`
+  answer still has a `path` (or `ephemeral: false`) was kept by a Codex that ignores the flag, so
+  it is archived afterwards like a fork. A request the server makes anyway (an approval, a
+  question for the user, a tool call) is answered no.
+- `ask` and `fork_ask` run with no tools, the way Claude's `--tools ""` does. Each thread's
+  `config` turns off the shell (`features.shell_tool`, `unified_exec`), web search
+  (`web_search: "disabled"` and the feature flags), apps, plugins, hooks, image tools, sub-agents
+  and asking the user, and every MCP server `config/read` lists, user's and project's, as
+  `mcp_servers.<name>.enabled = false`. A dotted key keeps the server's own settings; a whole
+  `mcp_servers` table would replace them and fail. Codex ignores feature keys it does not know,
+  so 0.92's names and later ones are both sent. What stays on: the plan tool (`update_plan`,
+  which only records steps), `apply_patch` where a model has it (the read-only sandbox refuses
+  every write), and any tool a later Codex adds under a name not listed in `OFF`. `read_agent`
+  keeps the shell, still read-only, and loses the rest.
 - The answer is the last `item/completed` of type `agentMessage` on the job's own thread; the run
   ends at that thread's `turn/completed`. A failed turn reports `turn.error.message` (or the last
   `error` notification that will not be retried). With a schema, the answer must be a JSON object.
@@ -83,12 +97,14 @@ so both refuse an API by name. Codex has no fixed tiers: `quick` and `strong` ar
   so it can read but never write or run anything that needs a yes. Its `commandActions` (read,
   search, list files) become the Read, Grep and Glob steps ./proposing draws. No caller sends it
   a Codex backend yet: Describe, Propose and the sweep still run on Claude.
-- A timeout and `stop_ask` kill the App Server with its process tree (`kill_tree`: the npm shim's
-  node and the native binary with it).
-- There is no minimum version. A Codex too old for this is found when it answers: an App Server
-  that refuses `--stdio` (clap's *unexpected argument*), or a method it does not know (-32601, or
-  serde's *unknown variant*). Either becomes `Codex <version> is too old for this; update it`,
-  the version read from `codex --version`. Codex 0.92 refuses `--stdio`.
+- A timeout, `stop_ask` and `stop_propose` kill the App Server with its process tree
+  (`kill_tree`, the whole process group on unix: the npm shim's node and the native binary with
+  it). `stop_propose` sets the job's stop flag rather than killing a pid.
+- There is no minimum version. A Codex too old for this is found when it answers: a method it
+  does not know (-32601, or serde's *unknown variant*), or an App Server that refuses a flag
+  (clap's *unexpected argument*), should one ever be added. Either becomes `Codex <version> is too
+  old for this; update it`, the version read from `codex --version`. Codex 0.92 has every method
+  this uses.
 
 ## The API adapter (`headless_api.rs`)
 
@@ -142,7 +158,8 @@ runs the real CLI and spends a few tokens, so it is `#[ignore]`d and listed in R
 `headless_codex.rs`'s tests drive the real spawn, pipes and kill against a scripted App Server:
 the test binary runs itself as `fake_codex_peer` (an `#[ignore]`d test that does nothing by hand)
 with the scenario in `EPISKO_FAKE_CODEX`, and logs every line it was sent. They cover an ask with
-a schema, a prose ask, a failed turn, a timeout, a stop, a fork archived after an answer, a
-failure and a timeout, and the too-old mapping for a refused flag and an unknown method.
+a schema and its tool lockdown, a read that keeps the shell, a prose ask, a failed turn, a
+timeout, a stop, a fork archived after an answer, a failure and a timeout, a fresh thread Codex
+kept on disk, and the too-old mapping for an unknown method and a refused flag.
 `codex_cli_answers_an_ephemeral_ask` and `codex_cli_forks_asks_and_archives` run the real Codex
 (RELEASE.md § 1 and § Codex as Episko's model).

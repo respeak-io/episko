@@ -1,6 +1,6 @@
-//! Codex's headless adapter (docs/headless.md § Codex): one `codex app-server --stdio` per job,
-//! JSON-RPC over its pipes, so a prompt and a schema never reach argv or `cmd.exe`. A fresh
-//! thread is ephemeral; a fork of a session's thread is archived on every way out.
+//! Codex's headless adapter (docs/headless.md § Codex): one `codex app-server` per job, JSON-RPC
+//! over its pipes, so a prompt and a schema never reach argv or `cmd.exe`. A fresh thread is
+//! ephemeral; a fork, or a thread Codex kept anyway, is archived on every way out.
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -29,8 +29,8 @@ pub(crate) struct Job<'a> {
     pub(crate) prompt: &'a str,
     pub(crate) schema: Option<&'a str>,
     pub(crate) timeout: Duration,
-    /// Told the App Server's pid once it runs, for a stop that only knows pids (`stop_propose`).
-    pub(crate) pid: Option<&'a dyn Fn(u32)>,
+    /// Keeps the shell (read-only) for `read_agent`; every other job gets no tool at all.
+    pub(crate) shell: bool,
 }
 
 const ARCHIVE_GRACE: Duration = Duration::from_secs(10);
@@ -55,7 +55,8 @@ pub(crate) fn run(job: &Job, stop: Option<&AtomicBool>, watch: Watch) -> Result<
     run_on(&make, job, stop, watch).map_err(|f| explain(f, job.timeout, || version(&bin)))
 }
 
-/// The npm shim goes through `cmd /D /C` like a pane's App Server (./agent); no flag here is shell text.
+/// The npm shim goes through `cmd /D /C` like a pane's App Server (./agent). No transport flag:
+/// stdio is every version's default, and 0.92 refuses `--stdio`.
 fn command(bin: &str, cwd: &Path) -> Command {
     let mut cmd = crate::agent::process_command(bin);
     #[cfg(windows)]
@@ -63,7 +64,7 @@ fn command(bin: &str, cwd: &Path) -> Command {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    cmd.env("PATH", crate::platform::augmented_path()).current_dir(cwd).args(["app-server", "--stdio"]);
+    cmd.env("PATH", crate::platform::augmented_path()).current_dir(cwd).arg("app-server");
     cmd
 }
 
@@ -119,11 +120,10 @@ fn explain(f: Fail, timeout: Duration, version: impl FnOnce() -> Option<String>)
 
 fn run_on(make: &dyn Fn() -> Command, job: &Job, stop: Option<&AtomicBool>, watch: Watch) -> Result<Answer, Fail> {
     let mut peer = Peer::spawn(make())?;
-    if let Some(tell) = job.pid { tell(peer.child.id()); }
     let until = Instant::now() + job.timeout;
-    let mut thread = None;
-    let said = converse(&mut peer, job, until, stop, watch, &mut thread);
-    if let (Origin::Fork(_), Some(id)) = (job.origin, &thread) {
+    let mut kept = None;
+    let said = converse(&mut peer, job, until, stop, watch, &mut kept);
+    if let Some(id) = &kept {
         archive(&mut peer, make, id);
     }
     peer.end();
@@ -136,9 +136,36 @@ fn handshake(p: &mut Peer, until: Instant, stop: Option<&AtomicBool>) -> Result<
     p.send(&json!({ "method": "initialized", "params": {} }))
 }
 
+/// Turned off for every job; Codex ignores a feature key it does not know, so 0.92's names and
+/// later ones sit side by side.
+const OFF: &[&str] = &[
+    "features.apps", "features.connectors", "features.plugins", "features.hooks", "features.memories",
+    "features.collab", "features.multi_agent", "features.multi_agent_v2", "features.image_generation",
+    "features.view_image", "features.web_search_request", "features.web_search_cached",
+    "features.standalone_web_search", "features.request_permissions_tool", "features.tool_suggest",
+    "features.code_mode", "features.goals", "tools.view_image", "tools.web_search",
+    "tools.experimental_request_user_input.enabled",
+];
+const SHELL: &[&str] = &["features.shell_tool", "features.unified_exec", "features.shell_snapshot"];
+
+/// Thread config that leaves a job no web search, no MCP server of the user's, and no shell unless
+/// it reads a project. A dotted key keeps a server's own settings, which a whole table would replace.
+fn lockdown(servers: &Value, shell: bool) -> Value {
+    let keys = OFF.iter().chain(if shell { &[][..] } else { SHELL });
+    let mut c: serde_json::Map<String, Value> = keys.map(|k| (k.to_string(), json!(false))).collect();
+    c.insert("web_search".into(), json!("disabled"));
+    // Codex starts no server named outside [A-Za-z0-9_-], so the dotted path always fits.
+    let named = |n: &&String| !n.is_empty() && n.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-');
+    for name in servers.as_object().into_iter().flat_map(|m| m.keys()).filter(named) {
+        c.insert(format!("mcp_servers.{name}.enabled"), json!(false));
+    }
+    Value::Object(c)
+}
+
 /// Read-only and never asking: the job can look, and whatever would need a yes is simply not done.
-fn thread_params(job: &Job) -> Value {
-    let mut v = json!({ "cwd": job.cwd.to_string_lossy(), "sandbox": "read-only", "approvalPolicy": "never", "ephemeral": true });
+fn thread_params(job: &Job, servers: &Value) -> Value {
+    let mut v = json!({ "cwd": job.cwd.to_string_lossy(), "sandbox": "read-only", "approvalPolicy": "never", "ephemeral": true,
+        "config": lockdown(servers, job.shell) });
     if let Some(m) = job.model { v["model"] = json!(m); }
     if let Origin::Fork(id) = job.origin {
         v["threadId"] = json!(id);
@@ -147,12 +174,22 @@ fn thread_params(job: &Job) -> Value {
     v
 }
 
-fn converse(p: &mut Peer, job: &Job, until: Instant, stop: Option<&AtomicBool>, watch: Watch, thread: &mut Option<String>) -> Result<String, Fail> {
+/// A thread on disk: a fork, or a fresh one from a Codex that dropped `ephemeral`.
+fn on_disk(origin: Origin, thread: &Value) -> bool {
+    matches!(origin, Origin::Fork(_)) || thread["ephemeral"] == false || thread["path"].as_str().is_some_and(|p| !p.is_empty())
+}
+
+/// `kept` is the thread to archive afterwards, set as soon as there is one.
+fn converse(p: &mut Peer, job: &Job, until: Instant, stop: Option<&AtomicBool>, watch: Watch, kept: &mut Option<String>) -> Result<String, Fail> {
     handshake(p, until, stop)?;
+    // The effective config as seen from the job's folder, a project's .codex/config.toml included.
+    let config = p.request("config/read", json!({ "cwd": job.cwd.to_string_lossy() }), until, stop)?;
     let method = match job.origin { Origin::Fresh => "thread/start", Origin::Fork(_) => "thread/fork" };
-    let started = p.request(method, thread_params(job), until, stop)?;
+    let started = p.request(method, thread_params(job, &config["config"]["mcp_servers"]), until, stop)?;
     let id = started.pointer("/thread/id").and_then(Value::as_str).ok_or_else(|| Fail::Other("Codex started no thread".into()))?.to_string();
-    *thread = Some(id.clone());
+    if on_disk(job.origin, &started["thread"]) {
+        *kept = Some(id.clone());
+    }
     let mut turn = json!({ "threadId": id, "input": [{ "type": "text", "text": job.prompt }] });
     if let Some(s) = job.schema {
         turn["outputSchema"] = serde_json::from_str(s).map_err(|e| Fail::Other(format!("not a schema: {e}")))?;
@@ -180,7 +217,7 @@ fn converse(p: &mut Peer, job: &Job, until: Instant, stop: Option<&AtomicBool>, 
     }
 }
 
-/// The fork wrote a rollout on a Codex that ignores `ephemeral`; archived, History never lists it.
+/// A thread on disk wrote a rollout; archived, History never lists it.
 fn archive(p: &mut Peer, make: &dyn Fn() -> Command, id: &str) {
     let until = Instant::now() + ARCHIVE_GRACE;
     let params = json!({ "threadId": id });
@@ -349,7 +386,7 @@ mod tests {
     }
 
     fn job<'a>(cwd: &'a Path, origin: Origin<'a>, schema: Option<&'a str>, timeout: Duration) -> Job<'a> {
-        Job { cwd, origin, model: None, prompt: "Which word? ".repeat(50).leak(), schema, timeout, pid: None }
+        Job { cwd, origin, model: None, prompt: "Which word? ".repeat(50).leak(), schema, timeout, shell: false }
     }
 
     /// Runs one scenario; the answer as `run` reports it, and every line the fake was sent.
@@ -357,7 +394,7 @@ mod tests {
         let dir = crate::testutil::scratch_dir();
         let log = dir.join("peer.jsonl");
         let make = fake(scenario, &log);
-        let out = run_on(&make, j, stop, watch).map_err(|f| explain(f, j.timeout, || Some("0.92.0".into())));
+        let out = run_on(&make, j, stop, watch).map_err(|f| explain(f, j.timeout, || Some("0.80.0".into())));
         let sent = std::fs::read_to_string(&log).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
         (out, sent)
     }
@@ -376,10 +413,6 @@ mod tests {
             writeln!(f, "{v}").unwrap();
         };
         note(&json!({ "argv": std::env::args().collect::<Vec<_>>() }));
-        if scenario == "old" {
-            eprintln!("error: unexpected argument '--stdio' found");
-            std::process::exit(2);
-        }
         let out = |v: Value| println!("{v}");
         let mut lines = std::io::stdin().lines().map_while(Result::ok);
         while let Some(line) = lines.next() {
@@ -388,7 +421,12 @@ mod tests {
             let (id, tid) = (v["id"].clone(), v["params"]["threadId"].clone());
             match v["method"].as_str().unwrap_or_default() {
                 "initialize" => out(json!({ "id": id, "result": { "userAgent": "fake" } })),
-                "thread/start" => out(json!({ "id": id, "result": { "thread": { "id": "t-1" } } })),
+                "config/read" if scenario == "old" => out(json!({ "id": id, "error": { "code": -32601, "message": "method not found" } })),
+                "config/read" => out(json!({ "id": id, "result": { "origins": {}, "config": { "mcp_servers": {
+                    "docs": { "command": "docs-mcp" }, "a.b": { "command": "never-started" } } } } })),
+                "thread/start" if scenario == "kept" => out(json!({ "id": id, "result": { "thread": { "id": "t-1",
+                    "path": "/home/.codex/sessions/2026/12/18/rollout-t-1.jsonl" } } })),
+                "thread/start" => out(json!({ "id": id, "result": { "thread": { "id": "t-1", "path": null } } })),
                 "thread/fork" if scenario == "nofork" => out(json!({ "id": id, "error": { "code": -32600,
                     "message": "Invalid request: unknown variant `thread/fork`, expected one of `initialize`" } })),
                 "thread/fork" => out(json!({ "id": id, "result": { "thread": { "id": "f-1" } } })),
@@ -444,6 +482,41 @@ mod tests {
         assert!(log.iter().any(|v| v == &json!({ "id": "ask-1", "result": { "decision": "decline" } })), "{log:?}");
         assert_eq!(*seen.lock().unwrap(), [("Read".to_string(), json!({ "file_path": "/p/justfile" }))]);
         assert!(sent(&log, "thread/archive").is_empty(), "a fresh thread is ephemeral, nothing to archive");
+        assert_eq!(sent(&log, "config/read")[0]["params"]["cwd"], json!(dir.to_string_lossy()));
+        let c = &start["config"];
+        assert_eq!((&c["features.shell_tool"], &c["features.unified_exec"], &c["web_search"]), (&json!(false), &json!(false), &json!("disabled")));
+        assert_eq!(c["mcp_servers.docs.enabled"], false, "every MCP server of the user's is off: {c}");
+        assert!(c.get("mcp_servers.a.b.enabled").is_none() && c.get("mcp_servers").is_none(), "{c}");
+    }
+
+    #[test]
+    fn a_read_keeps_the_shell_and_nothing_else() {
+        let dir = crate::testutil::scratch_dir();
+        let mut j = job(&dir, Origin::Fresh, None, Duration::from_secs(60));
+        j.shell = true;
+        let (out, log) = go("ask", &j, None, None);
+        assert_eq!(out.unwrap().text, "Hello there.");
+        let c = &sent(&log, "thread/start")[0]["params"]["config"];
+        assert!(c.get("features.shell_tool").is_none() && c.get("features.unified_exec").is_none(), "{c}");
+        assert_eq!((&c["web_search"], &c["mcp_servers.docs.enabled"]), (&json!("disabled"), &json!(false)));
+    }
+
+    #[test]
+    fn a_fresh_thread_codex_kept_on_disk_is_archived() {
+        let dir = crate::testutil::scratch_dir();
+        let (out, log) = go("kept", &job(&dir, Origin::Fresh, None, Duration::from_secs(60)), None, None);
+        assert_eq!(out.unwrap().text, "Hello there.");
+        assert_eq!(sent(&log, "thread/archive")[0]["params"], json!({ "threadId": "t-1" }));
+        assert!(on_disk(Origin::Fresh, &json!({ "id": "t", "ephemeral": false })));
+        assert!(!on_disk(Origin::Fresh, &json!({ "id": "t", "path": "" })));
+    }
+
+    #[test]
+    fn the_app_server_talks_stdio_by_default_with_no_flag() {
+        let cmd = command("codex.exe", Path::new("."));
+        let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert_eq!(args.last().map(String::as_str), Some("app-server"), "{args:?}");
+        assert!(!args.iter().any(|a| a.starts_with("--")), "a transport flag an old Codex refuses: {args:?}");
     }
 
     #[test]
@@ -486,6 +559,7 @@ mod tests {
         let fork = &sent(&log, "thread/fork")[0]["params"];
         assert_eq!((&fork["threadId"], &fork["ephemeral"], &fork["sandbox"]), (&json!(src), &json!(true), &json!("read-only")));
         assert_eq!(sent(&log, "thread/archive")[0]["params"], json!({ "threadId": "f-1" }));
+        assert_eq!((&fork["config"]["features.shell_tool"], &fork["config"]["mcp_servers.docs.enabled"]), (&json!(false), &json!(false)), "a fork has no tools either");
         assert_eq!(sent(&log, "turn/start")[0]["params"]["threadId"], "f-1", "the question goes to the fork, never the session");
 
         let (out, log) = go("fail", &job(&dir, Origin::Fork(src), None, Duration::from_secs(60)), None, None);
@@ -499,14 +573,17 @@ mod tests {
     #[test]
     fn a_codex_too_old_for_it_is_named() {
         let dir = crate::testutil::scratch_dir();
-        let (out, _) = go("old", &job(&dir, Origin::Fresh, None, Duration::from_secs(60)), None, None);
-        assert_eq!(out.unwrap_err(), "Codex 0.92.0 is too old for this; update it");
+        let (out, log) = go("old", &job(&dir, Origin::Fresh, None, Duration::from_secs(60)), None, None);
+        assert_eq!(out.unwrap_err(), "Codex 0.80.0 is too old for this; update it");
+        assert!(sent(&log, "thread/start").is_empty(), "no thread without its lockdown");
         let (out, log) = go("nofork", &job(&dir, Origin::Fork("x"), None, Duration::from_secs(60)), None, None);
-        assert_eq!(out.unwrap_err(), "Codex 0.92.0 is too old for this; update it");
+        assert_eq!(out.unwrap_err(), "Codex 0.80.0 is too old for this; update it");
         assert!(sent(&log, "thread/archive").is_empty(), "no fork, nothing to archive");
 
         assert!(refused_flag("error: Found argument '--stdio' which wasn't expected, or isn't valid in this context"));
         assert!(!refused_flag("Error: not logged in"));
+        let flag = explain(Fail::Closed("error: unexpected argument '--listen' found".into()), Duration::ZERO, || Some("0.1.0".into()));
+        assert_eq!(flag, "Codex 0.1.0 is too old for this; update it");
         assert!(unknown_method(Some(-32601), "") && unknown_method(None, "Method not found"));
         assert!(!unknown_method(Some(-32600), "Invalid request: missing field `threadId`"));
         assert_eq!(too_old(None), "This Codex is too old for this; update it");
@@ -526,14 +603,14 @@ mod tests {
         assert_eq!(r("item/tool/call")["error"]["code"], -32601);
     }
 
-    /// Against the real CLI (RELEASE.md § Codex): an ephemeral ask filling a schema. A Codex too
-    /// old for the App Server's `--stdio` fails with the message the app shows, naming its version.
+    /// Against the real CLI (RELEASE.md § Codex): an ephemeral, tool-less ask filling a schema. A
+    /// Codex too old for it fails with the message the app shows, naming its version.
     #[test]
     #[ignore = "runs the real codex CLI and spends tokens"]
     fn codex_cli_answers_an_ephemeral_ask() {
         let dir = crate::testutil::scratch_dir();
         let j = Job { cwd: &dir, origin: Origin::Fresh, model: None, prompt: "Answer with the word heron in the field `word`.",
-            schema: Some(SCHEMA), timeout: Duration::from_secs(120), pid: None };
+            schema: Some(SCHEMA), timeout: Duration::from_secs(120), shell: false };
         let a = run(&j, None, None).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(a.json.as_ref().and_then(|v| v["word"].as_str()).map(str::to_lowercase).as_deref(), Some("heron"), "{a:?}");
     }
@@ -546,7 +623,7 @@ mod tests {
         let thread = std::env::var("EPISKO_CODEX_THREAD").expect("set EPISKO_CODEX_THREAD");
         let cwd = PathBuf::from(std::env::var("EPISKO_CODEX_CWD").expect("set EPISKO_CODEX_CWD"));
         let j = Job { cwd: &cwd, origin: Origin::Fork(&thread), model: None, prompt: "In one sentence, what were we working on?",
-            schema: None, timeout: Duration::from_secs(180), pid: None };
+            schema: None, timeout: Duration::from_secs(180), shell: false };
         let a = run(&j, None, None).unwrap_or_else(|e| panic!("{e}"));
         assert!(!a.text.is_empty());
     }
