@@ -25,6 +25,10 @@ Markers: `+` new · `~` changed · `!` fixed
   to three next steps: open a setting or view, light up a control on screen, or run a command that
   only opens something. Enter still opens the best match, and Esc stops a question still being
   asked. With no model it lists what it found.
++ Ask Episko and the Fleet agent can propose a setting change, and nothing changes until you
+  say so. Ask "turn off sounds" and the answer shows a card, *Sounds: On → Off*, with *Apply*; the
+  Fleet agent asks you in a dialog first. Either way a toast offers *Undo*. What tools agents get,
+  what they may start, permission modes, sync, accounts and API keys are never changed this way.
 ~ The search field in the header is the Fleet agent's door. A dot on its icon says the Fleet
   agent is working, something finished since you last looked, or something waits for you, and
   the palette opened empty shows the fleet on top: a waiting cleanup, the agent's last answer,

@@ -12,6 +12,8 @@ import { cmpBase, dormants, FAVORITES, fleetDir, sessions, spawnPrefs, worktrees
 import { forgetDormant } from "./mirror";
 import { removeWorktreeAt } from "./worktree";
 import { cleanupOpen, openCleanup, type SheetRow } from "./cleanupui";
+import { applySettingChange, settingRegistry } from "./settings";
+import { allowedText, checkSet, valueLabel } from "./setreg";
 import {
   askArgs, askKey, cleanupArgs, closesText, fleetText, STOPS_TURN, inFleet, outcomeText, pathKey, repoMatches, type CleanupItem, type FleetCheckout, type FleetRepo, type FleetSess,
 } from "./fleetagent";
@@ -368,6 +370,7 @@ function listSessions(call: McpCall) {
 // ---------- the fleet session's tools (docs/mcp.md § Fleet) ----------
 
 const lateCleanup = new Map<string, string>(); // caller → what the user did with a sheet its call stopped waiting for
+const lateSets = new Map<string, string[]>();   // caller → setting changes decided after its call stopped waiting
 
 function fleetSess(x: Sess): FleetSess {
   const asks = x.prompts.filter((p) => !p.compact);
@@ -418,8 +421,13 @@ async function fleetStatus(call: McpCall) {
     .filter((r) => r.checkouts.length || r.loose.length)
     .sort((a, b) => a.name.localeCompare(b.name));
   const note = lateCleanup.get(call.sessionId);
+  const sets = lateSets.get(call.sessionId) ?? [];
   lateCleanup.delete(call.sessionId);
-  answer(call.id, fleetText(repos, Date.now(), note ? `Your last cleanup, decided after your call stopped waiting:\n${note}` : ""));
+  lateSets.delete(call.sessionId);
+  answer(call.id, fleetText(repos, Date.now(), [
+    note ? `Your last cleanup, decided after your call stopped waiting:\n${note}` : "",
+    sets.length ? `Setting changes the user decided after your call stopped waiting:\n${sets.join("\n")}` : "",
+  ].filter(Boolean).join("\n\n")));
 }
 
 // One fork per question: the same question to the same session joins the run already going.
@@ -517,6 +525,30 @@ async function proposeCleanup(call: McpCall) {
   void sheet.then((r) => { if (sessions.has(me.id)) lateCleanup.set(me.id, outcomeText(r.outcomes, r.kept)); });
 }
 
+// The user's yes applies it, through the path a click in Settings takes; a miss lists what may change.
+async function setSetting(call: McpCall) {
+  const reg = settingRegistry();
+  const r = checkSet(reg, call.args.key, call.args.value);
+  if (!r.ok) return answer(call.id, r.miss ? `${r.reason}\n\n${allowedText(reg)}` : r.reason, true);
+  const e = r.entry, from = e.read();
+  const change = `${e.label}: ${valueLabel(e, from)} → ${valueLabel(e, r.value)}`;
+  if (from === r.value) return answer(call.id, `${e.label} is already ${valueLabel(e, from)}; nothing changed.`);
+  let held = false;
+  const hold = setTimeout(() => {
+    held = true;
+    answer(call.id, `The user has not answered yet. fleet_status reports whether they changed ${e.label}; do not ask again.`);
+  }, ASK_HOLD_MS);
+  const yes = await ask(`The Fleet agent wants to change ${change}\n\nSettings › ${e.tabLabel}. A toast offers Undo afterwards.`, {
+    title: "Change a setting?", kind: "info", okLabel: "Change it", cancelLabel: "Keep it",
+  });
+  clearTimeout(hold);
+  const done = yes ? applySettingChange(e.key, r.value) : null;
+  const text = !done ? `Declined: the user kept ${e.label} at ${valueLabel(e, from)}.`
+    : done.ok ? `Applied: ${done.entry.label} is now ${valueLabel(done.entry, done.to)}. The user can undo it.` : `Refused: ${done.reason}`;
+  if (!held) return answer(call.id, text, !!done && !done.ok);
+  if (sessions.has(call.sessionId)) lateSets.set(call.sessionId, [...(lateSets.get(call.sessionId) ?? []), text]);
+}
+
 export async function onMcpCall(call: McpCall) {
   const s = sessions.get(call.sessionId);
   if (!s) return answer(call.id, "This session is not open in Episko any more.", true);
@@ -546,6 +578,7 @@ export async function onMcpCall(call: McpCall) {
     if (call.tool === "fleet_status") return await fleetStatus(call);
     if (call.tool === "ask_session") return await askSession(call);
     if (call.tool === "propose_cleanup") return await proposeCleanup(call);
+    if (call.tool === "set_setting") return await setSetting(call);
     answer(call.id, `Unknown tool "${call.tool}".`, true);
   } catch (e) {
     dlog("error", `mcp ${call.tool} failed: ${e}`);

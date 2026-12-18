@@ -30,7 +30,7 @@ Loaded once you touch a file under `src-tauri/`. Area rules live in `.claude/rul
 | `priority.rs` | panes run below the desktop: one Windows job object, `setpriority` on macOS, each pane's nested job, `cc-pane-kill`'s mode (docs/sessions.md § Priority, § Closing a pane) |
 | `telemetry.rs` | `write_instrument_settings`, `run_telemetry_server` (`/hook`, `/statusline`, `/permission`, `/agent`, `/agy`, `/mcp`), the `serve_telemetry` supervisor, `resolve_permission` |
 | `accounts.rs` | setup-token accounts sealed via `platform::seal_secret`; `token_for` is only `spawn_claude`'s; no command returns a token (docs/accounts.md) |
-| `mcp.rs` | the Episko MCP server a Claude pane launches with: `--mcp-config`, a bearer token per launch and its `McpGrant`, `fleet_dir`, JSON-RPC on `/mcp`, `resolve_mcp` (docs/mcp.md) |
+| `mcp.rs` | the Episko MCP server a Claude pane launches with: `--mcp-config`, a bearer token per launch and its `McpGrant`, `fleet_dir`, JSON-RPC on `/mcp`, `resolve_mcp`; the fleet-only `set_setting` reads its own args (docs/mcp.md) |
 | `protocol.rs` | the agent protocol: a bundled extension per launch with a token in env, token minting shared with `agent.rs`, the `/agent` route; launch shape from vendored `src/providers/integrations.json`, never a vendor branch (docs/agent-protocol.md) |
 | `platform.rs` | OS leaves (top half: `norm_path`, `physical_cwd`, `path_holders`, `remove_tree`) + OS integrations (bottom: `seal_secret`/`open_secret`, `resolve_link_path`) |
 | `external.rs` | the `~/.claude/sessions` registry, `ProcTable`, terminal focus, `session_ports`, `process_poll`, `kill_proc_tree`, `kill_plan`/`carry_out` (docs/stack.md, docs/sessions.md § Closing a pane) |

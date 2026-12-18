@@ -57,6 +57,17 @@ The fleet session is an agent session that looks after the others: ask it what i
 - **`ask_session` is the handoff brief's fork with a free question** (`ask_fork`): `claude -p --resume --fork-session --no-session-persistence` with no tools, no hooks and no MCP, so the session's whole context answers while its pane, transcript and History stay as they were, and `discard_fork` removes a fork the CLI wrote anyway. It works for shelved rows too. A pane that tracked its agent to another checkout is asked from `home.workdir`, where its transcript is filed. Haiku by default, Sonnet when Haiku's window is too small. An npm `.cmd` shim is refused, as for a first prompt, because the question is agent-written argv. The same question to the same session joins the fork already running (`askKey`), so a call cut off at 45s is asked again without paying twice.
 - **Starting work goes through `start_session`** with `where` a checkout `fleet_status` listed, or `new` plus `repo`. The child is filed under that project, takes its permission mode, and counts the fleet session as its parent.
 - **Nothing closes without the sheet.** `propose_cleanup` resolves every item first (an open session for close or shelve, a shelved row for forget, a non-main checkout for `remove_worktree`) and shows a refused one with why, unticked and untickable: the fleet session itself, a session that cannot be resumed, a checkout with uncommitted files. A removal row says which sessions it closes and how many are still working (`closesText`), since the sheet's yes is the only question asked. The sheet runs sessions before worktrees (`applyOrder`) and calls `removeWorktreeAt` in its `asked` mode, which asks nothing more and returns a refusal rather than handing a terminal over. One sheet at a time, claimed before its rows are read so two parallel calls cannot both open it; an answer later than the 45s hold reaches the agent through its next `fleet_status`. *Later* (and Esc, and the scrim) puts the sheet aside undecided: the dot stays pink and the palette's *Cleanup is waiting for you* brings it back with its rows read again (`sheetRow` per item, your unticks kept), since hours may have passed: a session gone is refused, a removal counts the working sessions anew, and a close or shelve of a session now working says so. *Keep all* is the answer that closes nothing, and the proposal ends as one if the fleet session closes first (`dropCleanupOf`).
+- **`set_setting {key, value}` changes one of Episko's settings, never without the user's yes.**
+  Fleet-only (`Grant.fleet`), and named in its instructions for when the user asks for a change.
+  `mcp.rs` reads the arguments first (`setting_args`: a key, the value as a string, a boolean as
+  on/off) and answers a malformed call itself. The frontend checks the key and value against the
+  registry and its denylist (docs/settings.md § Agents), asks with `ask` (*The Fleet agent wants
+  to change Label: A → B*), and on yes applies through `applySettingChange`, the path a click in
+  Settings takes, with its Undo toast. It answers applied, declined, or refused with the reason; an
+  unknown key or bad value is answered with every setting it may change and its values, as
+  `run_task` lists ids on a miss. A value already set asks nothing. The question can outlast the
+  call, so after 40s the agent is told it waits, and the outcome reaches it through its next
+  `fleet_status`, as a late cleanup does.
 
 ## Not yet
 

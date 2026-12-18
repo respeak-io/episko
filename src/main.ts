@@ -132,7 +132,8 @@ import {
   renderMgr, runDefaultTask, setMgrEdit, setTaskUiHost,
 } from "./taskui";
 import {
-  closeSettings, keyRecording, openSettings, openSettingsOn, refreshProviderPlugins, setSettingsHost, settingsIndex, settingsOpen,
+  applySettingChange, closeSettings, keyRecording, openSettings, openSettingsOn, refreshProviderPlugins, setSettingsHost, settingRegistry,
+  settingsIndex, settingsOpen,
   type PrivacyAsk,
 } from "./settings";
 import { closeUsage, openUsage, refreshTokens, renderUsage, usageOpen } from "./usagedlg";
@@ -255,6 +256,8 @@ setPaletteHost({
   revealActiveFolder, openProjectFolder, openProjectFiles, openUsage, openFleet, openFleetAgent: (prompt) => { void openFleetAgent(prompt); },
   settingsItems: () => settingsIndex().map((s) => ({ key: `${s.tab}/${s.row}`, label: s.label, sub: s.sub, tabLabel: s.tabLabel, hint: s.hint, run: () => openSettingsOn(s.tab, s.row) })),
   openSettings: (tab, row) => { if (tab) openSettingsOn(tab, row); else openSettings(); },
+  setEntries: settingRegistry,
+  applySetting: (key, value) => { const r = applySettingChange(key, value); if (!r.ok) toast(r.reason); },
   spotlight,
 });
 setProjMenuHost({

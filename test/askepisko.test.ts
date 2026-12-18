@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  allowedTargets, ASK_SCHEMA, askPrompt, CMD_WORDS, fleetPrefill, isView, MODEL_SETTING, POINTS, readAnswer, RUN_OK, VIEWS,
+  allowedTargets, ASK_SCHEMA, askPrompt, CMD_WORDS, fleetPrefill, isView, MODEL_SETTING, POINTS, readAnswer, RUN_OK, targetLine, VIEWS,
+  type SetRow,
 } from "../src/askepisko";
 import type { Chunk, Hit } from "../src/askindex";
 
@@ -22,7 +23,12 @@ const hit = (c: Chunk, score = 1): Hit => ({ chunk: c, score });
 const SET = chunk("setting:launching/spawn:on", { kind: "setting", title: "Let agents start sessions of their own", where: "Settings › Launching", target: "setting:launching/spawn:on" });
 const HITS = [hit(chunk("doc:docs/mcp.md#fleet")), hit(SET)];
 const CMDS = [{ key: "cmd:fleetagent", label: "Fleet agent" }, { key: "cmd:add", label: "Add a project folder…" }];
-const TARGETS = allowedTargets(HITS, CMDS, [{ id: "s1", label: "episko · fix" }]);
+const SOUND = chunk("setting:attention/sound", { kind: "setting", title: "Sounds", where: "Settings › Attention", target: "setting:attention/sound" });
+const SETS: SetRow[] = [
+  { key: "sound", tab: "attention", row: "sound", label: "Sounds", tabLabel: "Attention", values: [{ value: "on", label: "On" }, { value: "off", label: "Off" }], current: "on" },
+  { key: "sort", tab: "sidebar", row: "sort", label: "Sort", tabLabel: "Sidebar", values: [{ value: "manual", label: "Manual" }, { value: "active", label: "Active" }], current: "manual" },
+];
+const TARGETS = allowedTargets([...HITS, hit(SOUND)], CMDS, [{ id: "s1", label: "episko · fix" }], SETS);
 
 describe("every target an answer may offer exists", () => {
   it("lights only controls index.html always has", () => {
@@ -62,6 +68,11 @@ describe("allowedTargets", () => {
     expect(TARGETS).toContainEqual({ kind: "run", target: "cmd:fleetagent", label: "Fleet agent" });
     expect(TARGETS.some((t) => t.target === "cmd:add")).toBe(false);
   });
+  it("offers a change only for this question's setting rows, and only to another value", () => {
+    const sets = TARGETS.filter((t) => t.kind === "set");
+    expect(sets).toEqual([{ kind: "set", target: "sound", value: "off", label: "Settings › Attention › Sounds → Off" }]);
+    expect(allowedTargets(HITS, CMDS, [], SETS).some((t) => t.kind === "set")).toBe(false);
+  });
   it("knows a view by its id", () => {
     expect(isView("view:usage")).toBe(true);
     expect(isView("setting:x/y")).toBe(false);
@@ -95,6 +106,25 @@ describe("readAnswer", () => {
     }, TARGETS, HITS)!;
     expect(a.offers.map((o) => o.label)).toEqual(["a", "b", "c"]);
   });
+  it("keeps a set offer only with a value on the list, and carries the value", () => {
+    const a = readAnswer({
+      answer: "x",
+      offers: [
+        { kind: "set", target: "sound", value: "loud", label: "bad value" },
+        { kind: "set", target: "sound", label: "no value" },
+        { kind: "set", target: "sort", value: "active", label: "not asked about" },
+        { kind: "set", target: "agenttools", value: "on", label: "not on the list" },
+        { kind: "set", target: "sound", value: "off", label: "Töne aus" },
+        { kind: "set", target: "sound", value: "off", label: "again" },
+      ],
+      sources: [],
+    }, TARGETS, HITS)!;
+    expect(a.offers).toEqual([{ kind: "set", target: "sound", value: "off", label: "Töne aus" }]);
+  });
+  it("gives no other offer a value", () => {
+    const a = readAnswer({ answer: "x", offers: [{ kind: "point", target: "search", value: "x", label: "a" }], sources: [] }, TARGETS, HITS)!;
+    expect(a.offers).toEqual([{ kind: "point", target: "search", label: "a" }]);
+  });
   it("labels an offer with the target's own name when the model gave none", () => {
     const a = readAnswer({ answer: "x", offers: [{ kind: "run", target: "cmd:fleetagent", label: "" }], sources: [] }, TARGETS, HITS)!;
     expect(a.offers[0].label).toBe("Fleet agent");
@@ -116,7 +146,8 @@ describe("askPrompt", () => {
     const p = askPrompt("main agent for worktrees?", HITS, TARGETS);
     expect(p).toContain("QUESTION: main agent for worktrees?");
     expect(p).toContain("[doc:docs/mcp.md#fleet] Docs · doc:docs/mcp.md#fleet");
-    for (const t of TARGETS) expect(p).toContain(`${t.kind} ${t.target} : ${t.label}`);
+    for (const t of TARGETS) expect(p).toContain(targetLine(t));
+    expect(p).toContain("set sound off : Settings › Attention › Sounds → Off");
   });
   it("keeps the excerpts inside the budget", () => {
     const big = Array.from({ length: 10 }, (_, i) => hit(chunk(`doc:${i}`, { text: `${"word ".repeat(400)}\n\n`.repeat(5) })));
@@ -133,6 +164,12 @@ describe("ASK_SCHEMA", () => {
   it("fits episko_ask's 4,000-byte cap and limits offers to three", () => {
     expect(JSON.stringify(ASK_SCHEMA).length).toBeLessThan(4000);
     expect(ASK_SCHEMA.properties.offers.maxItems).toBe(3);
+  });
+  it("lets an offer change a setting, with a value", () => {
+    const item = ASK_SCHEMA.properties.offers.items;
+    expect(item.properties.kind.enum).toEqual(["open", "point", "run", "set"]);
+    expect(item.properties.value).toEqual({ type: "string" });
+    expect(item.required).not.toContain("value");
   });
 });
 

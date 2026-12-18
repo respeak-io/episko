@@ -637,8 +637,16 @@ real answers and the spotlight are not.
       History spotlight has *Open*, which opens it; a *Run* or *New session* spotlight has none.
       Start a tour chapter, then take a *show me* offer from ⌘K: the answer page comes back with a
       toast that the tour is running.
-- [ ] **Offers only open, show or run harmless commands.** *Continue with the Fleet agent* types
-      the question and answer into its prompt on one line and sends nothing.
+- [ ] **Offers only open, show or run harmless commands, or propose a change you apply.**
+      *Continue with the Fleet agent* types the question and answer into its prompt on one line
+      and sends nothing.
+- [ ] **A setting change waits for Apply, and Undo puts it back.** With sounds on, ask *turn off
+      sounds*: an accent card reads *Sounds: On → Off* with *Apply* and its ⌘ number, and nothing
+      has changed yet (Settings › Attention still shows them on); Enter right away does not land on
+      the card. Apply: the palette closes, a toast
+      says *Sounds: On → Off* with *Undo*, and the switch is off in Settings. *Undo*: they are on
+      again, through the same switch. Ask *let agents run tasks* or *bypass permissions*: an *Open*
+      offer at most, never a card.
 
 ### Reading the repo
 
@@ -991,6 +999,13 @@ Nothing here has automated cover: the frame is drawn by the OS on one side and b
       the dot turns pink and the palette's *Cleanup is waiting for you* reopens the same
       sheet. Close one of the sessions it names before you reopen it: that row now says why
       it can't. *Keep all* answers it and the dot clears; so does closing the Fleet agent.
+- [ ] **The Fleet agent asks before it changes a setting.** Tell it *sort the sidebar by
+      attention*: a dialog asks *The Fleet agent wants to change Sort: Manual → Attention*.
+      *Keep it*: nothing changes and it reports that you declined. Ask again and *Change it*: the
+      sidebar re-sorts, the toast offers *Undo*, and it reports the change applied. Ask it to turn
+      on *Let agents start sessions of their own* or switch the permission mode: no dialog, and it
+      answers that this setting is not one an agent may change. A made-up key is answered with the
+      list of settings it may change.
 - [ ] **Windows:** minimize / maximize / close all work from the header, the middle
       glyph flips to the restore pair when maximized **and back** (also after Win+↑
       and a snap, which don't go through our button), and ✕ still raises the quit

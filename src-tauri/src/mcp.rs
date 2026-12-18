@@ -42,8 +42,9 @@ answers with everything it knows, nothing is typed into its pane, and nothing ne
 Read the facts first and ask only where they leave the question open. To have work done in a checkout \
 (commit, push, a fix, a code review), start a session there with `start_session` rather than doing it \
 yourself. To close sessions, shelve them or remove worktrees, call `propose_cleanup`: the user ticks \
-what goes in a sheet, so give every item a reason they can check at a glance. You may run git and gh \
-yourself to read, never to change another checkout.";
+what goes in a sheet, so give every item a reason they can check at a glance. When the user asks you to \
+change one of Episko's own settings, call `set_setting`: they confirm it in a dialog and can undo it. \
+You may run git and gh yourself to read, never to change another checkout.";
 
 /// What a pane's `--mcp-config` token unlocks, decided at launch.
 #[derive(Clone, Copy, Debug, Default)]
@@ -189,7 +190,33 @@ sheet is still open.",
                 "wait_seconds": wait,
             }, "required": ["items"] },
         },
+        {
+            "name": "set_setting",
+            "description": "Change one of Episko's own settings, such as its sounds, the sidebar's sort or \
+Episko's model. The user is asked in a dialog and nothing changes without their yes; a toast then offers \
+Undo. Answers applied, declined or refused with the reason. A key or value Episko does not know is \
+answered with every setting you may change and its values, so there is no need to list first. What \
+tools agents get, what they may start, permission modes, sync, accounts and keys are never changed this way.",
+            "inputSchema": { "type": "object", "properties": {
+                "key": { "type": "string", "description": "The setting's key, e.g. `sound` or `sort`." },
+                "value": { "type": "string", "description": "One of its values; a switch takes on or off." },
+            }, "required": ["key", "value"] },
+        },
     ])
+}
+
+/// `set_setting`'s arguments as the frontend reads them: a key, and the value as a string
+/// (an agent may send a switch as a boolean). Anything else is answered here, never emitted.
+fn setting_args(args: &Value) -> Result<Value, String> {
+    let key = args.get("key").and_then(Value::as_str).map(str::trim).filter(|k| !k.is_empty())
+        .ok_or("set_setting needs `key`, such as `sound`; one Episko does not know is answered with the list.")?;
+    let value = match args.get("value") {
+        Some(Value::String(v)) => v.trim().to_string(),
+        Some(Value::Bool(b)) => (if *b { "on" } else { "off" }).to_string(),
+        Some(Value::Number(n)) => n.to_string(),
+        _ => return Err(format!("set_setting needs `value` for `{key}`: one of its values, as a string.")),
+    };
+    Ok(json!({ "key": key, "value": value }))
 }
 
 fn session_tools(wait: &Value, fleet: bool) -> [Value; 3] {
@@ -314,6 +341,13 @@ pub(crate) fn handle<R: Runtime>(req: tiny_http::Request, url: &str, body: &str,
                     "isError": true,
                 }))));
             }
+            let mut args = params.get("arguments").cloned().unwrap_or(json!({}));
+            if tool == "set_setting" {
+                match setting_args(&args) {
+                    Ok(a) => args = a,
+                    Err(e) => return respond(req, 200, Some(rpc_result(&id, json!({ "content": [{ "type": "text", "text": e }], "isError": true })))),
+                }
+            }
             let call = format!("m{}", st.next_perm.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
             // Parked before the emit, or an answer quicker than this thread finds nothing to answer.
             st.mcp_pending.lock().unwrap().insert(call.clone(), (req, id));
@@ -321,7 +355,7 @@ pub(crate) fn handle<R: Runtime>(req: tiny_http::Request, url: &str, body: &str,
                 "id": call,
                 "sessionId": sid,
                 "tool": tool,
-                "args": params.get("arguments").cloned().unwrap_or(json!({})),
+                "args": args,
             }));
         }
         _ => respond(req, 200, Some(rpc_error(&id, -32601, "method not found"))),
@@ -403,10 +437,22 @@ mod tests {
     fn each_grant_lists_its_own_tools_and_no_others() {
         let has = |g, n: &str| tool_names(g).iter().any(|x| x == n);
         let session = ["start_session", "list_sessions", "session_status"];
-        let fleet = ["fleet_status", "ask_session", "propose_cleanup"];
+        let fleet = ["fleet_status", "ask_session", "propose_cleanup", "set_setting"];
         for n in session { assert!(!has(ALL[0], n) && has(ALL[1], n) && !has(ALL[2], n) && has(ALL[3], n), "{n}"); }
         for n in fleet { assert!(!has(ALL[0], n) && !has(ALL[1], n) && has(ALL[2], n) && has(ALL[3], n), "{n}"); }
         // The fleet session has no project, so a task tool would only ever refuse.
         assert!(has(ALL[0], "run_task") && !has(ALL[2], "run_task") && !has(ALL[3], "run_task"));
+    }
+
+    #[test]
+    fn set_setting_reads_a_key_and_any_value_as_a_string() {
+        assert_eq!(setting_args(&json!({"key": " sound ", "value": "off"})).unwrap(), json!({"key": "sound", "value": "off"}));
+        assert_eq!(setting_args(&json!({"key": "sound", "value": false})).unwrap()["value"], "off");
+        assert_eq!(setting_args(&json!({"key": "sound", "value": true})).unwrap()["value"], "on");
+        assert_eq!(setting_args(&json!({"key": "fetch:every", "value": 300000})).unwrap()["value"], "300000");
+        for bad in [json!({}), json!({"key": "", "value": "on"}), json!({"key": 3, "value": "on"}), json!({"key": "sound"}),
+            json!({"key": "sound", "value": null}), json!({"key": "sound", "value": ["on"]})] {
+            assert!(setting_args(&bad).is_err(), "{bad}");
+        }
     }
 }

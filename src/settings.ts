@@ -2,7 +2,7 @@
 // dispatcher. Adding a setting means adding a descriptor, not markup. It owns nothing it
 // changes: every setter arrives through the SettingsHost object main.ts hands over.
 
-import { $, dropScrim, FILE_MANAGER, IS_MAC, IS_WIN, toast } from "./dom";
+import { $, actToast, dropScrim, FILE_MANAGER, IS_MAC, IS_WIN, toast } from "./dom";
 import { glyphIcon, icon, keyCap, type IconName } from "./svgicons";
 import {
   basename, cleanTitle, esc, escAttr, tccLabel, tilde, TITLE_DEFAULTS, titleExtra, TITLE_EXTRA_MAX,
@@ -93,6 +93,7 @@ import { CHANNEL, updateChannel } from "./channelhook";
 import { isGroupToken } from "./projgroups";
 import type { Channel } from "./channel";
 import { paneKillMode, type PaneKill } from "./closeplan";
+import { checkSet, registryOf, valueLabel, type SetEntry, type SetOutcome } from "./setreg";
 
 // What this dialog changes but does not own; main.ts fills it at startup, no-ops until then.
 export interface SettingsHost {
@@ -263,7 +264,7 @@ interface SetMeta {
 type SetShape =
   | { kind: "seg"; set: string; active: () => string; segs: () => SetSeg[] }
   | { kind: "font" }
-  | { kind: "wtpreview"; active: () => string }
+  | { kind: "wtpreview"; active: () => string; segs: () => SetSeg[] }
   // peek, sound, attn, revive, keys and title are each one control with a panel under it:
   // they are one decision, and the panel folds behind its summary.
   | { kind: "peek" } | { kind: "sound" } | { kind: "keys" } | { kind: "attn" } | { kind: "revive" } | { kind: "title" }
@@ -432,7 +433,7 @@ const SET_TABS: SetTab[] = [
         segs: () => SORT_MODES.map((m) => ({ value: m, label: SORT_SHORT[m], sub: SORT_META[m].label, glyph: SORT_META[m].glyph })) },
       { kind: "wtpreview", id: "wtgroup", key: "cc-worktree-group", label: "Worktree grouping", hint: "How a repo's other checkouts sit inside its project group.",
         more: "Four layouts, each previewed on the same demo roster.", aliases: ["checkout", "branch", "worktree", "nested", "layout"],
-        active: () => wtGroup, summary: () => WT_GROUP_SEGS.find((s) => s.value === wtGroup)?.label ?? wtGroup,
+        active: () => wtGroup, segs: () => WT_GROUP_SEGS, summary: () => WT_GROUP_SEGS.find((s) => s.value === wtGroup)?.label ?? wtGroup,
         lines: () => WT_GROUP_SEGS.map((s) => ({ label: s.label, value: s.sub ?? "" })),
         isDefault: () => wtGroup === "subheader", reset: () => host.setWtGroup("subheader") },
       { kind: "toggle", set: "shelvedtree", key: "cc-shelved-tree", label: "Shelved sessions under their checkout",
@@ -2214,6 +2215,47 @@ function applySetting(set: string, val: string) {
   else if (set === "untrust") untrustProject(val);
   else if (set === "unstop") clearStopRule(val);
   renderSettings();
+}
+
+// ---------- what an agent may propose (./setreg; docs/settings.md § Agents) ----------
+// A panel's own switch is the one value of it an agent may set, flipped by the panel's own verb.
+const PANEL_SWITCH: Record<string, { on: () => boolean; flip: () => void }> = {
+  peek: { on: () => peekPrefs.enabled, flip: () => applyPeekSetting("toggle") },
+  attn: { on: () => attnPrefs.highlight, flip: () => applyAttnSetting("highlight") },
+  title: { on: () => titlePrefs.scrub, flip: () => applyTitleSetting("toggle") },
+  revive: { on: () => revivePrefs.enabled, flip: () => applyReviveSetting("toggle") },
+  sound: { on: () => soundPrefs.enabled, flip: () => applySoundSetting("toggle") },
+  keys: { on: () => keyPrefs.enabled, flip: () => applyKeySetting("toggle") },
+};
+const PANEL_ON = Object.fromEntries(Object.entries(PANEL_SWITCH).map(([k, p]) => [k, p.on]));
+
+/** Every setting an agent may propose, read from SET_TABS as it stands now. */
+export function settingRegistry(): SetEntry[] { return registryOf(tabsShown(), PANEL_ON); }
+
+// Through the row's own setter, as a click would; several only toggle, hence the compare first.
+function changeSetting(key: string, value: unknown): SetOutcome {
+  const r = checkSet(settingRegistry(), key, value);
+  if (!r.ok) return r;
+  const e = r.entry;
+  const from = e.read();
+  if (from !== r.value) {
+    if (e.panel) PANEL_SWITCH[e.panel]?.flip();
+    else applySetting(e.key, e.kind === "switch" ? (r.value === "on" ? "1" : "0") : r.value);
+  }
+  const to = e.read();
+  return to === r.value ? { ok: true, entry: e, from, to } : { ok: false, miss: false, reason: `${e.label} did not change; Settings › ${e.tabLabel} says why.` };
+}
+
+/** A change the user accepted (an Ask Episko card, the Fleet agent's question), with Undo on its toast. */
+export function applySettingChange(key: string, value: unknown): SetOutcome {
+  const r = changeSetting(key, value);
+  if (!r.ok || r.from === r.to) return r;
+  const e = r.entry;
+  actToast(`${e.label}: ${valueLabel(e, r.from)} → ${valueLabel(e, r.to)}`, [{ label: "Undo", run: () => {
+    const u = changeSetting(key, r.from);
+    toast(u.ok ? `${e.label}: back to ${valueLabel(e, u.to)}` : u.reason);
+  } }]);
+  return r;
 }
 // The switch and Clear. Both repaint: neither owns a live node.
 function applyTitleSetting(cmd: string) {

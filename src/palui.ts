@@ -13,8 +13,9 @@ import { askLeads, bumpFrec, frecScore, parsePal, scoreItem, type PalItem } from
 import { askIndex, commandChunks, search, settingChunks, type Chunk, type Hit } from "./askindex";
 import {
   allowedTargets, ASK_SCHEMA, ASK_WORDS, askPrompt, CMD_WORDS, fleetPrefill, isView, MODEL_SETTING, POINTS, readAnswer, RUN_OK,
-  type Answer, type Offer, type Target, type Turn, type ViewId,
+  type Answer, type Offer, type SetRow, type Target, type Turn, type ViewId,
 } from "./askepisko";
+import { valueLabel, type SetEntry } from "./setreg";
 import { backendLabel, NO_MODEL } from "./eskmodel";
 import { inlineMd } from "./changelog";
 import { openMarkdown } from "./mdreader";
@@ -57,6 +58,9 @@ let host: {
   /** `key` is `<tab>/<row>`; `hint` is the row's hint, more and aliases, for Ask Episko's index. */
   settingsItems: () => { key: string; label: string; sub: string; tabLabel: string; hint: string; run: () => void }[];
   openSettings: (tab?: string, row?: string) => void;
+  /** What an agent may change (./setreg), and a change the user just accepted, applied with Undo. */
+  setEntries: () => SetEntry[];
+  applySetting: (key: string, value: string) => void;
   /** False while a tour chapter runs, which a spotlight never interrupts. */
   spotlight: (p: Spot, back?: () => void) => boolean;
 } = {
@@ -66,7 +70,7 @@ let host: {
   requestLaunch: () => {},
   revealActiveFolder: () => {}, openProjectFolder: () => {}, openProjectFiles: () => {},
   openUsage: () => {}, openFleet: () => {}, openFleetAgent: () => {}, settingsItems: () => [],
-  openSettings: () => {}, spotlight: () => false,
+  openSettings: () => {}, setEntries: () => [], applySetting: () => {}, spotlight: () => false,
 };
 export function setPaletteHost(h: typeof host) { host = h; }
 
@@ -264,11 +268,11 @@ function renderPal() {
     const rows = g.items.map((it) => {
       const i = idx++;
       const ic = it.icon ? `<img class="pal-icimg" src="${it.icon}" alt="" />` : it.sw ? `<span class="pal-sw" style="background:${it.sw}"></span>` : palIcon(it.glyph);
-      const sh = it.go ? `<span class="pal-go">${esc(it.go)}</span>`
+      const sh = it.go ? `<span class="pal-go">${esc(it.go)}</span>${it.shortcut ? `<span class="pal-sh">${capsHtml(it.shortcut)}</span>` : ""}`
         : it.shortcut ? `<span class="pal-sh">${capsHtml(it.shortcut)}</span>`
         : it.session ? `<span class="pal-sh actions">${capsHtml([MOD, "K"])}</span>`
         : it.on ? `<span class="pal-sh on">${icon("check", "solo")}</span>` : "";
-      return `<div class="pal-item${it.go ? " pal-card" : ""} ${i === palSel ? "on" : ""}" data-i="${i}"><span class="pal-ic">${ic}</span><span class="pal-main"><span class="pm">${it.labelHtml}</span>${it.sub ? `<span class="ps">${esc(it.sub)}</span>` : ""}</span>${sh}</div>`;
+      return `<div class="pal-item${it.go ? ` pal-card${it.accent ? " pal-accent" : ""}` : ""} ${i === palSel ? "on" : ""}" data-i="${i}"><span class="pal-ic">${ic}</span><span class="pal-main"><span class="pm">${it.labelHtml}</span>${it.sub ? `<span class="ps">${esc(it.sub)}</span>` : ""}</span>${sh}</div>`;
     }).join("");
     const head = g.name ? `<div class="pal-gh">${g.back ? icon("arrowLeft") : ""}${esc(g.name)}${g.count ? `<span class="gc">${g.count}</span>` : ""}${g.meta ? `<span class="gm">${esc(g.meta)}</span>` : ""}</div>` : "";
     return `${head}${rows}${g.note ?? ""}`;
@@ -288,8 +292,9 @@ function renderPal() {
 function refreshPal() {
   palGroups = buildPalGroups(($("palInput") as HTMLInputElement).value);
   palFlat = palGroups.flatMap((g) => g.items);
-  // Enter opens the best match even when the ask row leads; with nothing else, it asks.
-  palSel = Math.max(0, palFlat.findIndex((i) => i.kind !== "ask"));
+  // Enter opens the best match even when the ask row leads; with nothing else, it asks. It never
+  // starts on a setting change, which waits for a choice of its own.
+  palSel = Math.max(0, palFlat.findIndex((i) => i.kind !== "ask" && !i.accent));
   renderPal();
 }
 let palTasks: Runnable[] = [];
@@ -379,6 +384,8 @@ function runOffer(o: Offer, v: AskView) {
     if (p && !host.spotlight(p, () => reopenAnswer(v))) { reopenAnswer(v); toast("The tour is running; it shows one thing at a time"); }
   } else if (o.kind === "run") {
     if (RUNNABLE.has(o.target)) PAL_CMDS.find((c) => c.key === o.target)?.run();
+  } else if (o.kind === "set") {
+    if (o.value != null) host.applySetting(o.target, o.value); // checked again there, against the registry as it is now
   } else if (o.target.startsWith("setting:")) {
     host.settingsItems().find((r) => `setting:${r.key}` === o.target)?.run();
   } else if (o.target.startsWith("session:")) {
@@ -387,8 +394,16 @@ function runOffer(o: Offer, v: AskView) {
   } else if (isView(o.target)) VIEW_RUN[o.target]();
 }
 
-const OFFER_GLYPH: Record<Offer["kind"], string> = { point: "◉", open: "→", run: "▶" };
+const OFFER_GLYPH: Record<Offer["kind"], string> = { point: "◉", open: "→", run: "▶", set: "⚙" };
+// A change reads as from → to with the value as it is now, and waits for Apply (docs/ask.md).
+function setOfferItem(o: Offer, v: AskView, n: number): PalItem {
+  const e = host.setEntries().find((x) => x.key === o.target);
+  const label = e ? `${e.label}: ${valueLabel(e, e.read())} → ${valueLabel(e, o.value ?? "")}` : o.label;
+  const sub = `${e ? `Settings › ${e.tabLabel} · ` : ""}changes nothing until you apply it`;
+  return { kind: "action", key: "", label, labelHtml: esc(label), sub, glyph: OFFER_GLYPH.set, go: "Apply", accent: true, shortcut: [MOD, String(n)], run: () => runOffer(o, v) };
+}
 function offerItem(o: Offer, v: AskView, n: number): PalItem {
+  if (o.kind === "set") return setOfferItem(o, v, n);
   const t = v.targets?.find((x) => x.kind === o.kind && x.target === o.target);
   const sub = o.kind === "point" ? `shows ${t?.label ?? "it"} on screen` : t?.label ?? "";
   return { kind: "action", key: "", label: o.label, labelHtml: esc(o.label), sub, glyph: OFFER_GLYPH[o.kind], shortcut: [MOD, String(n)], run: () => runOffer(o, v) };
@@ -465,7 +480,8 @@ async function startAsk(q: string, earlier?: Turn) {
   v.phase = "asking";
   showAsk();
   const live = [...sessions.values()].filter((s) => s.kind === "agent").map((s) => ({ id: s.id, label: `${s.project} · ${s.title || s.branch || "session"}` }));
-  const targets = allowedTargets(v.hits, PAL_CMDS, live);
+  const sets: SetRow[] = host.setEntries().map((e) => ({ key: e.key, tab: e.tab, row: e.row, label: e.label, tabLabel: e.tabLabel, values: e.values, current: e.read() }));
+  const targets = allowedTargets(v.hits, PAL_CMDS, live, sets);
   const prompt = askPrompt(question, v.hits, targets, earlier);
   const askId = `ask-${my}`;
   askLive = askId;

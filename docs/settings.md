@@ -129,6 +129,36 @@ One project's own settings, in a dialog of its own. It opens from the dashboard'
 - The committed `.episko/episko.toml` tables (branch locks, `[claim]`, `[health]`) are
   mentioned here but not yet edited from here. They stay where they take effect.
 
+## Agents (`setreg.ts`, pure)
+
+Ask Episko and the Fleet agent can propose a change to a setting; only the user's click or yes
+applies it (docs/ask.md § Offers, docs/mcp.md § Fleet).
+
+- **The registry is generated, never listed by hand.** `settingRegistry()` runs `registryOf` over
+  the tabs on screen: one entry per seg, toggle, toggle cadence and Worktree grouping, plus each
+  panel's own switch (`PANEL_SWITCH`: peek, attention, title, revive, sound, keys). An entry is
+  `{key, tab, tabLabel, row, label, store, kind: switch | choice, values: [{value, label}], read}`.
+  `key` is the row's `set` verb, a cadence's own verb, or the panel's id; `row` is the row a
+  search hit names. A switch takes `on` or `off`. Text fields, steppers, lists of items (`multi`,
+  `switches`), actions, credentials and a switch disabled right now have no entry.
+- **The denylist** (`DENY_KEYS`, `DENY_KEY_PATTERN`, `DENY_SETS`) is applied when the registry is
+  built and again by `checkSet` on every change: `cc-agent-tools`, `cc-agent-spawn` (with its
+  `spawn:ask`, the ask-before-start switch), the permission modes (`permmode:*`, `cc-perm-modes`,
+  `cc-perm-mode`, `cc-proj-prefs`), every `cc-sync-*` key and `cc-memory-sync`, the accounts
+  (`cc-claude-accounts`), the APIs (`cc-episko-apis`), plus what runs a project's code or leaves the
+  machine (`introspect`, `plugin:*`, `maint:*` and `cc-maint-prefs`, `md:remote`, the update
+  `channel`). Verbs are denied besides keys because one key can hold a harmless row next to a
+  denied one (`cc-task-prefs`). `cc-episko-model` is allowed: it is a plain choice.
+  `test/setreg.test.ts` holds every denied name to a key or verb the source still has.
+- **A change goes through the row's own setter** (`changeSetting`): `applySetting` with `1`/`0`
+  for a switch, the panel's own verb for a panel, and only when the value differs, since several
+  setters toggle. Persistence, the Rust pushes, sync's stamping and the repaint are therefore what a
+  click does. A value that did not take is reported, never assumed. `applySettingChange` then
+  shows *Label: A → B* with *Undo*, which goes back through the same path.
+- `checkSet` takes a switch as on/off/true/false/1/0 and a choice by its value or by a label naming
+  one option. A miss (an unknown key, a bad value) is worth the whole list (`allowedText`); a
+  denied key gets the reason only.
+
 ## Contracts
 
 - `test/tour.test.ts` and `test/dispatch.test.ts` parse `id: "…", label: "…"` pairs out of

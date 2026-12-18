@@ -5,8 +5,9 @@ import type { Chunk, Hit } from "./askindex";
 import { excerpt } from "./askindex";
 import type { TourNeed } from "./tour";
 
-export type OfferKind = "open" | "point" | "run";
-export interface Offer { kind: OfferKind; target: string; label: string }
+export type OfferKind = "open" | "point" | "run" | "set";
+/** `value`: a `set` offer's new value; the user's click applies it, never the answer. */
+export interface Offer { kind: OfferKind; target: string; label: string; value?: string }
 export type Target = Offer;
 export interface Answer { answer: string; offers: Offer[]; sources: Chunk[] }
 
@@ -66,11 +67,21 @@ export const POINTS: PointTarget[] = [
   { id: "usage", sel: "#fUsageSeg", open: true, title: "Usage limits", body: "How much of the plan's limits is used; click it for the detail." },
 ];
 
+/** A setting an agent may change (./setreg), with its value now; its row is `<tab>/<row>`. */
+export interface SetRow { key: string; tab: string; row: string; label: string; tabLabel: string; values: { value: string; label: string }[]; current: string }
+
 /** Everything this question's answer may offer, each with the label the model sees. */
-export function allowedTargets(hits: Hit[], cmds: { key: string; label: string }[], sessions: { id: string; label: string }[]): Target[] {
+export function allowedTargets(hits: Hit[], cmds: { key: string; label: string }[], sessions: { id: string; label: string }[], sets: SetRow[] = []): Target[] {
   const out: Target[] = POINTS.map((p) => ({ kind: "point", target: p.id, label: p.title }));
   for (const [id, label] of Object.entries(VIEWS)) out.push({ kind: "open", target: id, label });
   for (const h of hits) if (h.chunk.kind === "setting" && h.chunk.target) out.push({ kind: "open", target: h.chunk.target, label: `${h.chunk.where} › ${h.chunk.title}` });
+  // A change only for the rows this question found, and only to a value other than the one set.
+  for (const h of hits) {
+    for (const s of sets) {
+      if (h.chunk.kind !== "setting" || h.chunk.target !== `setting:${s.tab}/${s.row}`) continue;
+      for (const v of s.values) if (v.value !== s.current) out.push({ kind: "set", target: s.key, value: v.value, label: `Settings › ${s.tabLabel} › ${s.label} → ${v.label}` });
+    }
+  }
   for (const s of sessions.slice(0, 12)) out.push({ kind: "open", target: `session:${s.id}`, label: s.label });
   for (const c of cmds) if ((RUN_OK as readonly string[]).includes(c.key)) out.push({ kind: "run", target: c.key, label: c.label });
   return out;
@@ -84,7 +95,7 @@ export const ASK_SCHEMA = {
       type: "array", maxItems: MAX_OFFERS,
       items: {
         type: "object",
-        properties: { kind: { type: "string", enum: ["open", "point", "run"] }, target: { type: "string" }, label: { type: "string" } },
+        properties: { kind: { type: "string", enum: ["open", "point", "run", "set"] }, target: { type: "string" }, value: { type: "string" }, label: { type: "string" } },
         required: ["kind", "target", "label"], additionalProperties: false,
       },
     },
@@ -94,6 +105,9 @@ export const ASK_SCHEMA = {
 };
 
 export interface Turn { q: string; a: string }
+
+/** A target as the prompt lists it, and as an offer must copy it. */
+export const targetLine = (t: Target): string => `${t.kind} ${t.target}${t.value != null ? ` ${t.value}` : ""} : ${t.label}`;
 
 export function askPrompt(question: string, hits: Hit[], targets: Target[], earlier?: Turn, budget = PROMPT_BUDGET): string {
   const q = question.trim().slice(0, 500);
@@ -113,6 +127,7 @@ export function askPrompt(question: string, hits: Hit[], targets: Target[], earl
     "Name a setting as Settings › Tab and its row's label.",
     `Offer at most ${MAX_OFFERS} next steps, each copied exactly from ALLOWED TARGETS (kind and target), with a short label in the question's language.`,
     "Use point to show where something is, open for a setting, view or session, run for a command. Offer nothing rather than a weak match.",
+    "Use set, with its target and value, only when the question asks to change that setting; the user still has to apply it.",
     "In sources, list the ids of the excerpts you used.",
     "",
     `QUESTION: ${q}`,
@@ -122,7 +137,7 @@ export function askPrompt(question: string, hits: Hit[], targets: Target[], earl
     parts.join("\n\n") || "(none matched)",
     "",
     "ALLOWED TARGETS:",
-    ...targets.map((t) => `${t.kind} ${t.target} : ${t.label}`),
+    ...targets.map(targetLine),
   ].join("\n");
 }
 
@@ -137,9 +152,9 @@ export function readAnswer(json: unknown, targets: Target[], hits: Hit[]): Answe
   const offers: Offer[] = [];
   for (const x of Array.isArray(o.offers) ? o.offers : []) {
     const r = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
-    const t = targets.find((a) => a.kind === r.kind && a.target === r.target);
+    const t = targets.find((a) => a.kind === r.kind && a.target === r.target && (a.value == null || a.value === r.value));
     if (!t || offers.some((f) => f.kind === t.kind && f.target === t.target)) continue;
-    offers.push({ kind: t.kind, target: t.target, label: str(r.label, 80) || t.label });
+    offers.push({ kind: t.kind, target: t.target, label: str(r.label, 80) || t.label, ...(t.value != null ? { value: t.value } : {}) });
     if (offers.length >= MAX_OFFERS) break;
   }
   const ids = new Set(Array.isArray(o.sources) ? o.sources.filter((s): s is string => typeof s === "string") : []);

@@ -1482,6 +1482,10 @@ html.win .wctl { display: flex; }
 .pal-item.pal-card { margin: 4px 0 2px; border: 1px solid color-mix(in srgb, var(--st-attention) 45%, transparent); background: color-mix(in srgb, var(--st-attention) 8%, transparent); }
 .pal-item.pal-card.on { box-shadow: inset 0 0 0 1px var(--st-attention); }
 .pal-card .pal-go { margin-left: auto; flex: none; padding: 3px 10px; border-radius: 6px; font: 650 11px var(--font-ui); color: var(--bg); background: var(--st-attention); }
+.pal-card .pal-go + .pal-sh { margin-left: 8px; }
+.pal-item.pal-card.pal-accent { border-color: var(--accent-line); background: var(--accent-wash); }
+.pal-item.pal-card.pal-accent.on { box-shadow: inset 0 0 0 1px var(--accent); }
+.pal-card.pal-accent .pal-go { background: var(--accent); }
 .pal-said { margin: 4px 10px 6px; padding: 1px 0 1px 10px; border-left: 2px solid var(--accent-line); font-size: 11.5px; line-height: 1.5; color: var(--text); }
 .pal-said .when { color: var(--muted-2); }
 /* Ask Episko's answer page (docs/ask.md): wider, prose first, the offers as ordinary rows. */

@@ -43,12 +43,12 @@ The model never acts: it names targets from lists Episko keeps, and Episko runs 
 ## The answer
 
 - `episko_ask` with `episkoBackend()`, tier `quick`, and `ASK_SCHEMA`:
-  `{answer, offers: [{kind: open | point | run, target, label}] (at most 3), sources: [chunk id]}`.
+  `{answer, offers: [{kind: open | point | run | set, target, value?, label}] (at most 3), sources: [chunk id]}`.
   The prompt holds the question, the top six hits trimmed to 9,000 characters (`excerpt` keeps
   the paragraphs sharing most words with the question), and the allowed targets. A follow-up
   carries the previous question and answer.
-- `readAnswer` keeps an offer only when its kind and target are on this question's list, drops
-  repeats past three, and keeps only sources that were hits. An empty or malformed answer is an
+- `readAnswer` keeps an offer only when its kind and target (and a `set` offer's value) are on
+  this question's list, drops repeats past three, and keeps only sources that were hits. An empty or malformed answer is an
   error.
 - The answer is plain text through `inlineMd` (code, bold, italic; `&` and `<` escaped first).
   The palette is never painted from `renderAll`, so its `innerHTML` needs no guard.
@@ -69,9 +69,18 @@ The model never acts: it names targets from lists Episko keeps, and Episko runs 
 | `open` | `setting:<tab>/<row>` from this question's hits, `view:<id>` (`VIEWS`), `session:<id>` of a live agent pane | `openSettingsOn`, the view's opener, `setActive` |
 | `point` | `POINTS`: always-mounted controls (`#kbar`, `#btnNew`, `#setBtn`, …) with Episko's own copy | `spotlight` in `tourui.ts` |
 | `run` | `RUN_OK`: palette commands that open or show something | the `PAL_CMDS` row's `run` |
+| `set` | a registry entry (docs/settings.md § Agents) whose row is one of this question's hits, with a value other than the current one | `applySettingChange`, on Apply |
 
 - `RUN_OK` holds nothing that adds, closes, changes a setting or types into a terminal. Each
   offer is checked again when it runs: a row, session or command gone since is a no-op.
+- **A `set` offer changes nothing until you apply it.** The model sees a change only for the
+  setting rows its question found (`allowedTargets`' `sets`, as `set <key> <value> : Settings › Tab ›
+  Label → Value`), so the prompt grows by a few lines, not the whole registry. The answer page shows
+  it as an accent card, *Label: now → new* with the value read when the page paints, *Apply* and its
+  ⌘ number. The selection never starts on it, so a stray Enter applies nothing. A click, Enter once
+  it is selected, or its ⌘ number applies it through `applySettingChange`, which checks the
+  key, the value and the denylist again against the registry as it is then; a refusal is a toast.
+  The change's own toast offers Undo.
 - *Continue with the Fleet agent* is always offered under an answer: `openFleetAgent` with the
   question and answer typed into its prompt as one line (`fleetPrefill`), never sent. Ask mode
   writes nothing else to a PTY, so the two places Episko presses Enter stay two.
@@ -93,4 +102,4 @@ The model never acts: it names targets from lists Episko keeps, and Episko runs 
 
 The answer is not streamed, and there is no cost line under it. The design notes are English
 developer prose; a German question finds them through the glossary only. Settings rows can be
-opened but never changed from an answer.
+changed only through the registry: a panel's insides, lists and text fields are opened, never set.
