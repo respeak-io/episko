@@ -19,6 +19,11 @@ Markers: `+` new · `~` changed · `!` fixed
   key is kept in this machine's keychain and never shown again; *Test* asks the API for one word.
   Auto uses Claude Code when it is installed. Asking a running session still uses that session's
   own agent, and reading a project to propose its settings still needs Claude Code.
+~ The search field in the header is the Fleet agent's door. A dot on its icon says the Fleet
+  agent is working, something finished since you last looked, or something waits for you, and
+  the palette opened empty shows the fleet on top: a waiting cleanup, the agent's last answer,
+  and questions it types into its prompt for you to send. The Fleet agent has no sidebar row
+  any more. *Later* on a proposed cleanup puts it aside undecided; *Keep all* declines it.
 ! An Antigravity CLI pane waiting for your approval says so, with the badge and the sound; it used to
   look busy.
 ! *Move session here* on an Antigravity CLI pane ended it and opened Claude instead. It now offers

@@ -12,9 +12,16 @@ export interface SheetResult { outcomes: CleanupOutcome[] | null; kept: CleanupR
 let rows: SheetRow[] = [];
 let ticked = new Set<number>();
 let busy = false;
+let shown = false;
 let settle: ((r: SheetResult) => void) | null = null;
+let onChange: () => void = () => {};
+/** Called whenever a proposal starts, is put aside or settles: the header's dot reads it. */
+export function setCleanupHook(fn: () => void) { onChange = fn; }
 
 export const cleanupOpen = (): boolean => settle !== null;
+/** A proposal put aside with *Later*: still undecided, back through the palette's Fleet group. */
+export const cleanupWaiting = (): boolean => settle !== null && !shown;
+export const cleanupCount = (): number => rows.filter((r) => !r.refused).length;
 
 /** Shows the sheet; settles once the user cleans up (outcomes) or closes it (null). */
 export function openCleanup(by: string, list: SheetRow[]): Promise<SheetResult> {
@@ -23,10 +30,22 @@ export function openCleanup(by: string, list: SheetRow[]): Promise<SheetResult> 
   ticked = new Set(list.flatMap((r, i) => (r.refused ? [] : [i])));
   busy = false;
   $("cuTitle").textContent = `${by} proposes a cleanup`;
+  const p = new Promise<SheetResult>((res) => { settle = res; });
+  showCleanup();
+  return p;
+}
+
+function setShown(on: boolean) {
+  shown = on;
+  $("cuDlg").classList.toggle("show", on);
+  $("cuScrim").classList.toggle("show", on);
+  onChange();
+}
+/** Brings a proposal put aside back in front; nothing when none waits. */
+export function showCleanup() {
+  if (!settle) return;
   paint();
-  $("cuDlg").classList.add("show");
-  $("cuScrim").classList.add("show");
-  return new Promise((res) => { settle = res; });
+  setShown(true);
 }
 
 function paint() {
@@ -46,10 +65,9 @@ function paint() {
 }
 
 function finish(r: SheetResult) {
-  $("cuDlg").classList.remove("show");
-  $("cuScrim").classList.remove("show");
   const s = settle;
   settle = null;
+  setShown(false);
   s?.(r);
 }
 
@@ -73,6 +91,8 @@ async function apply() {
 }
 
 const cancel = () => { if (!busy && settle) finish({ outcomes: null, kept: rows }); };
+// Later decides nothing: the agent's call is left waiting as it would be on a slow answer.
+const later = () => { if (!busy && settle) setShown(false); };
 
 $("cuBody").addEventListener("change", (e) => {
   const el = (e.target as HTMLElement).closest<HTMLInputElement>("input[data-cu]");
@@ -82,11 +102,12 @@ $("cuBody").addEventListener("change", (e) => {
   paint();
 });
 $("cuGo").addEventListener("click", () => { void apply(); });
-$("cuCancel").addEventListener("click", cancel);
-$("cuScrim").addEventListener("click", cancel);
+$("cuKeep").addEventListener("click", cancel);
+$("cuLater").addEventListener("click", later);
+$("cuScrim").addEventListener("click", later);
 // Capture phase at module scope, like ./syncreview, so Esc closes this before main.ts sees it.
 window.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !settle) return;
+  if (e.key !== "Escape" || !settle || !shown) return;
   e.preventDefault(); e.stopImmediatePropagation();
-  cancel();
+  later();
 }, true);

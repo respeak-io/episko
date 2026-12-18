@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
-  applyOrder, askArgs, askKey, cleanupArgs, cleanupGoText, closesText, fleetText, gitFacts, inFleet, outcomeText, pathKey, repoMatches,
+  applyOrder, askArgs, askKey, cleanupArgs, cleanupGoText, closesText, fleetHead, fleetMeta, fleetText, gitFacts, inFleet, lastAnswer,
+  outcomeText, pathKey, repoMatches,
   type CleanupRow, type FleetCheckout, type FleetRepo,
 } from "../src/fleetagent";
 
@@ -119,5 +120,26 @@ describe("the sheet", () => {
     expect(t).toContain("(refused: cannot be resumed)");
     expect(t).toContain("- Forget epi · Fix (unticked)");
     expect(outcomeText(null, rows)).toBe("The user closed the sheet without cleaning anything up.");
+  });
+});
+
+describe("the palette's Fleet group", () => {
+  it("counts projects and sessions in plain words", () => {
+    expect(fleetHead(4, 7)).toBe("Fleet · 4 projects, 7 sessions");
+    expect(fleetHead(1, 1)).toBe("Fleet · 1 project, 1 session");
+  });
+  it("leaves out a figure nobody reported", () => {
+    expect(fleetMeta("Claude Code", 18.4, 0.8412)).toBe("Claude Code · 18% ctx · $0.84");
+    expect(fleetMeta("Codex", null, null)).toBe("Codex");
+  });
+  it("takes the last answer's first line, skipping a compaction and a question still open", () => {
+    const at = NOW - 12 * 60_000;
+    expect(lastAnswer([
+      { at, answer: "\n  billing-api is done, PR #41 waits.\nMore below." },
+      { at: NOW - 60_000, answer: "summary", compact: true },
+      { at: NOW - 30_000 },
+    ], NOW)).toEqual({ when: "12m ago", text: "billing-api is done, PR #41 waits." });
+    expect(lastAnswer([{ at, answer: "   " }], NOW)).toBeNull();
+    expect(lastAnswer([], NOW)).toBeNull();
   });
 });

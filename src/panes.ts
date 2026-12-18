@@ -37,7 +37,7 @@ import { renderAttn, renderFoot } from "./footer";
 import { updateTray } from "./tray";
 import { closeExternalView, flushRoster, queueRosterSave, refreshDirtyStates, rosterEntry } from "./mirror";
 import { openWt, refreshWtDialog } from "./worktree";
-import { adoptIdentity, groupFocus, groupKey, inStageGroup, memberTakesStage, nextAfterClose, nextInGroup, orphanAdoptions, paneCapName, splitAnchorFor, splitShells, stageMembers } from "./grouping";
+import { adoptIdentity, fleetSession, groupFocus, groupKey, inStageGroup, memberTakesStage, nextAfterClose, nextInGroup, orphanAdoptions, paneCapName, splitAnchorFor, splitShells, stageMembers } from "./grouping";
 import { probeIcon } from "./icons";
 import { addIo, ioCreditBps, ioExcludedMb } from "./usage";
 import { execCmd, exitWaiters, replacedRuns, runnableIn, taskPrefs, type TaskLaunchOpts } from "./tasks";
@@ -286,12 +286,20 @@ export async function launch(project: string, workdir: string, opts: LaunchOpts 
 // hooks it is about to receive. The questions alone and from the whole file, since a tail read
 // of a day's work holds none of them (docs/sessions.md); ./outline refuses a second seeding.
 const SEED_READ = 200; // what the outline would keep anyway (PROMPT_CAP)
-/** The fleet session (docs/mcp.md § Fleet): the one already open, else a new one in Episko's folder. */
-export async function openFleetAgent(): Promise<void> {
+/** The fleet session (docs/mcp.md § Fleet): the one already open, else a new one in Episko's folder.
+ *  `prompt` is typed into an open one and never sent; a new one gets it at spawn, as start_session does. */
+export async function openFleetAgent(prompt?: string): Promise<void> {
   if (!fleetDir) { toast("The fleet folder could not be made; see the debug console"); return; }
-  const open = [...sessions.values()].find((x) => x.kind === "agent" && inFleet(x.workdir, fleetDir));
-  if (open) { setActive(open.id); return; }
-  await launch("Fleet", fleetDir, { colorKey: fleetDir, agent: CLAUDE_CLI.id, title: "Fleet" });
+  const open = fleetSession();
+  if (open) {
+    setActive(open.id);
+    if (!prompt) return;
+    // Keys typed into a permission prompt would answer it.
+    if (open.attention || open.phase === "ended") { toast(open.attention ? "The Fleet agent is waiting on your answer first" : "The Fleet agent has ended"); return; }
+    void typeInto(open.id, prompt).catch((e) => dlog("warn", `fleet prefill failed: ${e}`));
+    return;
+  }
+  await launch("Fleet", fleetDir, { colorKey: fleetDir, agent: CLAUDE_CLI.id, title: "Fleet", ...(prompt ? { prompt } : {}) });
 }
 
 async function seedOutline(s: Sess, resumeId: string) {

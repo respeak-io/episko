@@ -22,7 +22,8 @@ import {
   renderAttn, renderFoot, renderTelemetry, setEngine, setFooterCloseColorPop,
   setFooterSetActive,
 } from "./footer";
-import { closePalette, openPalette, setPaletteHost } from "./palui";
+import { closePalette, openPalette, renderKbar, setPaletteHost } from "./palui";
+import { setCleanupHook } from "./cleanupui";
 import {
   closeColorPop, closeCtxMenu, ctxMenuOpen, openAgentPicker, openColorPopover, openGhPicker, openNewGroup, setProjMenuHost,
 } from "./projmenu";
@@ -251,7 +252,7 @@ function openProjectFiles() {
 setPaletteHost({
   setActive, resolvePermission, openPlainTerminal, closeSession: closeSessionAsked, shelveSession: shelveSessionAsked, addProject,
   cycleSort, toggleInsp, toggleRail, requestLaunch,
-  revealActiveFolder, openProjectFolder, openProjectFiles, openUsage, openFleet, openFleetAgent: () => { void openFleetAgent(); },
+  revealActiveFolder, openProjectFolder, openProjectFiles, openUsage, openFleet, openFleetAgent: (prompt) => { void openFleetAgent(prompt); },
   settingsItems: () => settingsIndex().map((s) => ({ key: `${s.tab}/${s.row}`, label: s.label, sub: s.sub, run: () => openSettingsOn(s.tab, s.row) })),
 });
 setProjMenuHost({
@@ -277,6 +278,7 @@ setTaskRunSetActive(setActive);
 setTaskRunCloseSession(closeSession);
 setTaskRunLaunchTask(launchTask);
 setPanesRenderAll(renderAll);
+setCleanupHook(renderAll); // the header's dot turns pink while a cleanup waits
 setPanesOnClose(paneClosing);
 setActionsRenderAll(renderAll);
 setMirrorSetActive(setActive);
@@ -486,7 +488,7 @@ function renderAllNow() {
   syncAttn(); // first, before anything paints: the one place attnAt is stamped
   if (!navHeld()) nav = visit(nav, here()); // the one place history records; a back/forward step already moved its cursor
   renderNav();
-  renderSidebar(); renderMini(); renderFoot(); renderAttn(); renderTelemetry(); renderSync(); renderMaintBadge(); renderServers(); syncStageButtons();
+  renderSidebar(); renderMini(); renderFoot(); renderAttn(); renderKbar(); renderTelemetry(); renderSync(); renderMaintBadge(); renderServers(); syncStageButtons();
   refreshPaneCaps(); // panes sit outside the sweep; no-op unless a group is tiled
   // A mirror owns the stage while activeId is null: paint it, not the "no session" state.
   if (fleetMirror()) {

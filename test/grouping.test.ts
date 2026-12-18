@@ -6,7 +6,7 @@ import {
 import { store } from "./localstorage"; // must precede the subject imports
 import {
   accentFor, colorOverrides, dirtyByFolder, sessions, setActiveId, setAttnPrefs,
-  setBackendLive, setDormants, setHandoffs,
+  setBackendLive, setDormants, setFleetDir, setHandoffs,
   setExternals, setFavorites, setOpenReviews, setProjGroups, setProjOrder, setRailHold, setSortMode, setWtGroup,
   worktreesByRepo,
 } from "../src/state";
@@ -17,7 +17,7 @@ import {
   allProjects, attnPending, checkoutOf, clusterByWorktree, clusterIsLive, dashHeads, dormantBusy,
   checkoutBusy, foldRunGroups, groupFocus, groupKey, holdOrder, inStageGroup, memberTakesStage, paneCapName, railRanks, splitAnchorFor, splitShells,
   stageKeyOf, stageMembers,
-  groupedProjects, groupPhase, groupSummary, needsYou, needsYouSessions,
+  fleetDot, fleetSession, groupedProjects, groupPhase, groupSummary, needsYou, needsYouSessions,
   nextAfterClose, nextInGroup, orderedSessions, orphanAdoptions, placeDormants, placeReviews, projectList,
   groupReviews, reactorLabel, reactorState, reviewCheckout, shellElsewhere, splitByWorktree, syncAttn, urgencyRank,
   type ProjGroup, type SidebarSlot,
@@ -79,6 +79,7 @@ beforeEach(() => {
   taskPrefs.attention = true; // needsYou reads it; restore the shipped default
   setAttnPrefs(ATTN_DEFAULTS); // ditto for the reactor's queue (./attn)
   setActiveId(null);
+  setFleetDir("");
   store.clear();
 });
 afterEach(() => { vi.useRealTimers(); });
@@ -613,6 +614,22 @@ describe("allProjects — the one set the sidebar and the launch palette share",
     const l = allProjects();
     expect(l[0].accent).toBe("#abcdef");
     expect(l[1].accent).toBe(accentFor("/w/two")); // the rest stay on the path hash
+  });
+  it("leaves the fleet session out, live or shelved: the header's search field is its door", () => {
+    setFleetDir("/app/fleet");
+    open(sess({ id: "f", project: "Fleet", workdir: "/app/fleet", colorKey: "/app/fleet", phase: "done" }), sess({ id: "a" }));
+    setDormants([dorm({ id: "d1", project: "Fleet", workdir: "/app/fleet", colorKey: "/app/fleet" })]);
+    expect(names(allProjects())).toEqual(["/w/epi"]);
+    expect(orderedSessions().map((s) => s.id)).toEqual(["a"]); // ⌘1-9 and the tray agree
+    expect(ids(needsYouSessions())).toEqual(["f"]); // the badge still counts it
+  });
+  it("keeps a project of the user's that happens to be called Fleet", () => {
+    setFleetDir("/app/fleet");
+    setFavorites([{ name: "Fleet", path: "/w/fleet" }]);
+    open(sess({ id: "f", project: "Fleet", workdir: "/app/fleet", colorKey: "/app/fleet" }));
+    const l = allProjects();
+    expect(names(l)).toEqual(["/w/fleet"]);
+    expect(l[0].sessions).toEqual([]);
   });
   it("returns fresh arrays each call — a caller may sort them in place", () => {
     open(sess({ id: "a" }));
@@ -1947,5 +1964,38 @@ describe("an agent group: a maintenance session's panes on one stage", () => {
     it("still knows a checkout by its exact path when the roster has not caught up", () => {
       expect(checkoutBusy("/wt/maint-ci", [], [sess({ workdir: "/wt/maint-ci" })], [])).toBe(true);
     });
+  });
+});
+
+describe("fleetDot — the fleet session's dot on the header's search field", () => {
+  const fleetSess = (o: Partial<Sess> = {}) => sess({ id: "f", project: "Fleet", workdir: "/app/fleet", colorKey: "/app/fleet", ...o });
+  beforeEach(() => setFleetDir("/app/fleet"));
+  it("shows nothing when the fleet session is not running and nothing finished", () => {
+    open(sess({ id: "a", phase: "working" }));
+    expect(fleetSession()).toBeUndefined();
+    expect(fleetDot(false, 0)).toBe("");
+  });
+  it("is waiting for a cleanup, or a fleet session blocked on you, before anything else", () => {
+    expect(fleetDot(true, 0)).toBe("waiting");
+    open(fleetSess({ phase: "working", attention: "Bash" }));
+    expect(fleetDot(false, 0)).toBe("waiting");
+  });
+  it("is working while the fleet session works", () => {
+    open(fleetSess({ phase: "thinking" }));
+    expect(fleetSession()?.id).toBe("f");
+    expect(fleetDot(false, 0)).toBe("working");
+  });
+  it("is done for a turn that ended after the palette was last opened, and not before", () => {
+    const [a] = open(sess({ id: "a", phase: "done" }));
+    syncAttn(NOW_MS);
+    expect(a.attnAt).toBe(NOW_MS);
+    expect(fleetDot(false, NOW_MS - 1)).toBe("done");
+    expect(fleetDot(false, NOW_MS)).toBe("");
+  });
+  it("forgets a finished turn you have already been to", () => {
+    const [a] = open(sess({ id: "a", phase: "done" }));
+    syncAttn(NOW_MS);
+    a.seenAt = NOW_MS + 1;
+    expect(fleetDot(false, 0)).toBe("");
   });
 });

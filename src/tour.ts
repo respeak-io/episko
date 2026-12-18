@@ -197,7 +197,9 @@ export const CHAPTERS: Chapter[] = [
         anchor: "#kbar",
         title: "Everything else is behind ⌘K",
         body: "Jump to a session, launch a project, run a task, reopen a conversation from three weeks ago.<br>"
-          + "Three prefixes: <code>⟩</code> commands, <code>@</code> sessions, <code>/</code> filter.",
+          + "Three prefixes: <code>⟩</code> commands, <code>@</code> sessions, <code>/</code> filter.<br>"
+          + "It is also the Fleet agent's door: opened empty it shows the fleet on top, and a dot on its icon "
+          + "says the Fleet agent is working, something finished, or something waits for you.",
       },
     ],
   },

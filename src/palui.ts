@@ -9,9 +9,11 @@ import { setEngine } from "./footer";
 import { runGit } from "./panes";
 import { verbFor } from "./inspectorview";
 import { bumpFrec, frecScore, parsePal, scoreItem, type PalItem } from "./palette";
-import { canShelve, hasSessionState, isAgent, isClaude, taskStateText, type Runnable, type Sess } from "./types";
+import { canShelve, hasSessionState, isAgent, isClaude, phaseText, taskStateText, type Runnable, type Sess } from "./types";
 import { openSend } from "./handoffui";
-import { allProjects, attnPending, orderedSessions, urgencyRank } from "./grouping";
+import { allProjects, attnPending, fleetDot, fleetSession, orderedSessions, urgencyRank, type FleetDot } from "./grouping";
+import { cleanupCount, cleanupOpen, cleanupWaiting, showCleanup } from "./cleanupui";
+import { fleetHead, fleetMeta, lastAnswer } from "./fleetagent";
 import { openWt, removeWorktreeSession } from "./worktree";
 import { openHistory } from "./historyui";
 import {
@@ -19,7 +21,7 @@ import {
 } from "./taskui";
 import { discoverTasks, execCmd } from "./tasks";
 import {
-  accentFor, availEngines, engineDef, keyPrefs, sessions, termEngine,
+  accentFor, agentDef, availEngines, engineDef, keyPrefs, sessions, termEngine,
 } from "./state";
 import { activeBind, comboKeys, type KeyAction } from "./keys";
 
@@ -40,7 +42,7 @@ let host: {
   openProjectFiles: () => void;
   openUsage: () => void;
   openFleet: () => void;
-  openFleetAgent: () => void;
+  openFleetAgent: (prompt?: string) => void;
   settingsItems: () => { key: string; label: string; sub: string; run: () => void }[];
 } = {
   setActive: () => {}, resolvePermission: () => {},
@@ -55,7 +57,8 @@ export function setPaletteHost(h: typeof host) { host = h; }
 // ---------- palette (⌘K) ----------
 // Prefixes scope the search (⟩ commands, @ sessions/projects, / by state); "Needs you" is
 // pinned on top. ⌘K on a session opens an action page you back out of with ⌫/Esc.
-interface PalGroup { name: string; count?: number; back?: boolean; items: PalItem[] }
+// `meta` sits right of the heading, `note` (trusted HTML) under the rows; an empty name draws no heading.
+interface PalGroup { name: string; count?: number; back?: boolean; meta?: string; note?: string; items: PalItem[] }
 let palGroups: PalGroup[] = [];
 let palFlat: PalItem[] = [];   // the selectable rows, in display order
 let palSel = 0;
@@ -109,7 +112,7 @@ const PAL_CMDS: { key: string; label: string; glyph: string; run: () => void; ac
   { key: "cmd:rail", label: "Toggle the sidebar", glyph: "◧", run: () => host.toggleRail(), act: "sidebar" },
   { key: "cmd:usage", label: "Usage & spend · where the money and tokens went", glyph: "▥", run: () => host.openUsage() },
   { key: "cmd:fleet", label: "All projects · the fleet dashboard", glyph: "▦", run: () => host.openFleet() },
-  { key: "cmd:fleetagent", label: "Fleet agent · a session that sees every project", glyph: "◈", run: () => host.openFleetAgent() },
+  { key: "cmd:fleetagent", label: "Fleet agent · an agent that sees every project", glyph: "◈", run: () => host.openFleetAgent() },
 ];
 // The chord as it stands now, or nothing if cleared: a hint naming a dead shortcut is worse than none.
 function palShortcut(act?: KeyAction): string[] | undefined {
@@ -122,6 +125,27 @@ function palDigitShortcut(n: number): string[] | undefined {
   if (!keys.length) return undefined;
   keys[keys.length - 1] = String(n);
   return keys;
+}
+// Typed into the fleet session's prompt and left for you to send; a new one starts with it.
+const FLEET_ASKS = ["What is still open?", "Start reviews for finished branches"];
+// The empty palette's top, from what the frontend already holds: no fleet_status, no agent call.
+function fleetGroups(): PalGroup[] {
+  const f = fleetSession();
+  const others = [...sessions.values()].filter((s) => s.kind === "agent" && s !== f).length;
+  const meta = f ? fleetMeta(agentDef(f.provider ?? "")?.label ?? f.provider ?? "", f.ctxPct, f.cost) : "";
+  const top: PalItem[] = [];
+  if (cleanupWaiting()) {
+    const n = cleanupCount();
+    top.push({ kind: "action", key: "", label: "Cleanup is waiting for you", labelHtml: esc("Cleanup is waiting for you"), sub: `${n} item${n === 1 ? "" : "s"} the Fleet agent proposed to close`, glyph: "⌫", go: "Review", run: showCleanup });
+  }
+  const said = f ? lastAnswer(f.prompts, Date.now()) : null;
+  const note = said ? `<div class="pal-said"><span class="when">${esc(said.when)} · </span>${esc(said.text)}</div>` : undefined;
+  const mk = (label: string, sub: string, glyph: string, run: () => void): PalItem => ({ kind: "action", key: "", label, labelHtml: esc(label), sub, glyph, run });
+  const rows = [
+    mk("Open the Fleet agent", f ? `${phaseText(f)} · in Episko's own folder` : "Starts in Episko's own folder and sees every project", "◈", () => host.openFleetAgent()),
+    ...FLEET_ASKS.map((q) => mk(q, f ? "typed into its prompt, you send it" : "starts it with this question", "❯", () => host.openFleetAgent(q))),
+  ];
+  return [{ name: fleetHead(allProjects().length, others), meta, note, items: top }, { name: "", items: rows }];
 }
 function buildPalGroups(raw: string): PalGroup[] {
   if (palPage === "actions" && palActionSess) {
@@ -176,7 +200,7 @@ function buildPalGroups(raw: string): PalGroup[] {
   const needy = sess.filter((i) => attnPending(i.session!)).sort(emptyTerm ? sessNatural : byScore);
   const rest = sess.filter((i) => !attnPending(i.session!)).sort(emptyTerm ? sessNatural : byScore);
 
-  const groups: PalGroup[] = [];
+  const groups: PalGroup[] = emptyTerm && mode === "all" ? fleetGroups() : [];
   const recentKeys = new Set<string>();
   if (mode !== "cmd" && needy.length) groups.push({ name: "Needs you", count: needy.length, items: needy });
   if (emptyTerm && mode === "all") {
@@ -209,12 +233,14 @@ function renderPal() {
     const rows = g.items.map((it) => {
       const i = idx++;
       const ic = it.icon ? `<img class="pal-icimg" src="${it.icon}" alt="" />` : it.sw ? `<span class="pal-sw" style="background:${it.sw}"></span>` : palIcon(it.glyph);
-      const sh = it.shortcut ? `<span class="pal-sh">${capsHtml(it.shortcut)}</span>`
+      const sh = it.go ? `<span class="pal-go">${esc(it.go)}</span>`
+        : it.shortcut ? `<span class="pal-sh">${capsHtml(it.shortcut)}</span>`
         : it.session ? `<span class="pal-sh actions">${capsHtml([MOD, "K"])}</span>`
         : it.on ? `<span class="pal-sh on">${icon("check", "solo")}</span>` : "";
-      return `<div class="pal-item ${i === palSel ? "on" : ""}" data-i="${i}"><span class="pal-ic">${ic}</span><span class="pal-main"><span class="pm">${it.labelHtml}</span>${it.sub ? `<span class="ps">${esc(it.sub)}</span>` : ""}</span>${sh}</div>`;
+      return `<div class="pal-item${it.go ? " pal-card" : ""} ${i === palSel ? "on" : ""}" data-i="${i}"><span class="pal-ic">${ic}</span><span class="pal-main"><span class="pm">${it.labelHtml}</span>${it.sub ? `<span class="ps">${esc(it.sub)}</span>` : ""}</span>${sh}</div>`;
     }).join("");
-    return `<div class="pal-gh">${g.back ? icon("arrowLeft") : ""}${esc(g.name)}${g.count ? `<span class="gc">${g.count}</span>` : ""}</div>${rows}`;
+    const head = g.name ? `<div class="pal-gh">${g.back ? icon("arrowLeft") : ""}${esc(g.name)}${g.count ? `<span class="gc">${g.count}</span>` : ""}${g.meta ? `<span class="gm">${esc(g.meta)}</span>` : ""}</div>` : "";
+    return `${head}${rows}${g.note ?? ""}`;
   }).join("");
   $("palList").innerHTML = html || `<div class="pal-item"><span class="pal-main"><span class="pm" style="color:var(--muted)">No matches</span></span></div>`;
   $("palList").querySelectorAll<HTMLElement>(".pal-item[data-i]").forEach((el) => el.addEventListener("click", () => runPalItem(palFlat[+el.dataset.i!])));
@@ -226,8 +252,19 @@ function renderPal() {
 }
 function refreshPal() { palGroups = buildPalGroups(($("palInput") as HTMLInputElement).value); palFlat = palGroups.flatMap((g) => g.items); palSel = 0; renderPal(); }
 let palTasks: Runnable[] = [];
+let palOpenedAt = Date.now(); // the header dot's green is "finished since you last looked here"
+let kbarDot: FleetDot | null = null;
+/** The fleet session's dot on the header's search field; called from renderAll, class set only on change. */
+export function renderKbar() {
+  const d = fleetDot(cleanupOpen(), palOpenedAt);
+  if (d === kbarDot) return;
+  kbarDot = d;
+  $("kbar").className = d ? `kbar f-${d}` : "kbar";
+}
 export function openPalette() {
   palPage = "root"; palActionSess = null; palSel = 0;
+  palOpenedAt = Date.now();
+  renderKbar();
   const c = runTargetCtx();
   palTasks = [];
   if (c) void discoverTasks(c.workdir, c.colorKey).then((l) => { palTasks = l; if ($("palette").classList.contains("show")) refreshPal(); });

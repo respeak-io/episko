@@ -47,10 +47,10 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `termlinks.ts` | what in pane output is worth a click: URL ends, path readings (proposals only; disk decides) |
 | `palette.ts` | ⌘K ranking: fuzzy match, scoring, prefixes, frecency |
 | `setsearch.ts` | Settings search: matching, order, the `@` words, highlights |
-| `grouping.ts` | sidebar contents and order (+ the hover hold), `urgencyRank`, `needsYou`/`attnPending`/`syncAttn`, run groups, stage groups, split shells, review rows |
+| `grouping.ts` | sidebar contents and order (+ the hover hold), `urgencyRank`, `needsYou`/`attnPending`/`syncAttn`, the fleet's `fleetDot` (no sidebar row), run groups, stage groups, split shells, review rows |
 | `tasks.ts` | Runnables' frontend half: stop rules, `launchWithDeps` (memoised), cycles, runners, inputs, `replacedRuns` |
 | `spawn.ts` | sessions an agent starts (`start_session`): settings, depth, args, branch, `settled` (docs/mcp.md § Sessions) |
-| `fleetagent.ts` | the fleet session: `fleet_status`, `ask_session` args, cleanup proposals (docs/mcp.md § Fleet) |
+| `fleetagent.ts` | the fleet session: `fleet_status`, `ask_session` args, cleanup proposals, the empty palette's Fleet lines (docs/mcp.md § Fleet) |
 | `mcptools.ts` | what MCP tools tell an agent: `refuseRun`, input values, output folded like a terminal |
 | `history.ts` | History: `histProject`, `histBusy`, scope/search, day buckets |
 | `servers.ts` | dev servers behind the header pill: bg shells, task URLs, kernel ports, process trees, left-behind trees, pane load |

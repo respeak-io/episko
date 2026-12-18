@@ -500,7 +500,7 @@ let building = false; // claimed before the rows are read, or two parallel calls
 async function proposeCleanup(call: McpCall) {
   const items = cleanupArgs(call.args);
   if (typeof items === "string") return answer(call.id, items, true);
-  if (cleanupOpen() || building) return answer(call.id, "A cleanup sheet is already in front of the user; wait for its answer (fleet_status reports it).", true);
+  if (cleanupOpen() || building) return answer(call.id, "A cleanup is already waiting for the user's answer (fleet_status reports it once they decide).", true);
   const me = sessions.get(call.sessionId)!;
   building = true;
   let sheet: ReturnType<typeof openCleanup>;

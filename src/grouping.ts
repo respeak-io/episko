@@ -4,13 +4,14 @@
 import { basename } from "./format";
 import { checkoutDir, sameCheckout, sameDir } from "./gitwatch";
 import {
-  bgWaiting, hasSessionState, isAgent, isExited, paneDir, providerSessionKey,
+  bgWaiting, hasSessionState, isAgent, isExited, paneDir, providerSessionKey, statusKey,
   type ExtSession, type LiveSess, type Phase, type Restorable, type Sess, type WtHead,
 } from "./types";
 import { attnCleared, attnOrder } from "./attn";
+import { inFleet } from "./fleetagent";
 import { groupOf, groupToken, type GroupDef } from "./projgroups";
 import {
-  accentFor, activeId, attnPrefs, backendLive, dormants, externals, FAVORITES, folderDirty, handoffs,
+  accentFor, activeId, attnPrefs, backendLive, dormants, externals, FAVORITES, fleetDir, folderDirty, handoffs,
   openReviews, projGroups, projOrder, railHold, removingWt, sessions, sortMode, wtGroup, worktreesByRepo,
 } from "./state";
 import type { OpenReview } from "./review";
@@ -143,22 +144,27 @@ export function splitByWorktree(list: ProjGroup[], keep: readonly string[] = [])
   return out;
 }
 // Every project known, unsorted and unsplit; the sidebar and the launch palette must both use it.
+// The fleet session is no project: the header's search field is its door (docs/mcp.md § Fleet).
 export function allProjects(): ProjGroup[] {
   const list: ProjGroup[] = FAVORITES.map((f) => ({ name: f.name, path: f.path, accent: accentFor(f.path), sessions: [], externals: [], dormants: [] }));
   const byName = new Map(list.map((p) => [p.name, p]));
   const byPath = new Map(list.map((p) => [p.path, p]));
+  const fleet = (dir: string) => inFleet(dir, fleetDir);
   for (const s of sessions.values()) {
+    if (fleet(s.colorKey)) continue;
     let p = byName.get(s.project) || byPath.get(s.colorKey);
     if (!p) { p = { name: s.project, path: s.colorKey, accent: accentFor(s.colorKey), sessions: [], externals: [], dormants: [] }; list.push(p); byName.set(s.project, p); byPath.set(s.colorKey, p); }
     p.sessions.push(s);
   }
   for (const e of externals) {
     const key = e.repo_root || e.cwd; // main worktree first, so all of a repo's worktrees land under it
+    if (fleet(key)) continue;
     let p = byPath.get(key);
     if (!p) { p = { name: basename(key), path: key, accent: accentFor(key), sessions: [], externals: [], dormants: [] }; list.push(p); byPath.set(key, p); byName.set(p.name, p); }
     p.externals.push(e);
   }
   for (const d of dormants) {
+    if (fleet(d.colorKey)) continue;
     let p = byName.get(d.project) || byPath.get(d.colorKey);
     if (!p) { p = { name: d.project, path: d.colorKey, accent: accentFor(d.colorKey), sessions: [], externals: [], dormants: [] }; list.push(p); byName.set(d.project, p); byPath.set(d.colorKey, p); }
     p.dormants.push(d);
@@ -170,7 +176,7 @@ export function allProjects(): ProjGroup[] {
     const p = { name: basename(repo), path: repo, accent: accentFor(repo), sessions: [], externals: [], dormants: [] };
     list.push(p); byPath.set(repo, p); byName.set(p.name, p);
   }
-  return list;
+  return list.filter((p) => !fleet(p.path));
 }
 // A live session must not be offered for restore: a second resume interleaves into its transcript.
 // Three sources: our panes, `backendLive` (PTYs the backend held across a webview reload, #47,
@@ -528,6 +534,21 @@ export function attnPending(s: Sess): boolean {
 export function needsYouSessions(): Sess[] {
   const wait = attnOrder(attnPrefs);
   return [...sessions.values()].filter(attnPending).sort((a, b) => urgencyRank(a) - urgencyRank(b) || wait(a, b));
+}
+
+// ---------- the fleet session's dot on the header's search field ----------
+
+export const fleetSession = (): Sess | undefined => [...sessions.values()].find((x) => x.kind === "agent" && inFleet(x.workdir, fleetDir));
+export type FleetDot = "" | "done" | "working" | "waiting";
+/** Most urgent first: a cleanup or the fleet session waiting on you, the fleet session at work, then
+ *  a turn anywhere that ended after `since` (the palette's last open) and that you have not been to. */
+export function fleetDot(cleanup: boolean, since: number, now = Date.now()): FleetDot {
+  const f = fleetSession();
+  if (cleanup || (f && (f.attention || (f.phase === "error" && attnPending(f))))) return "waiting";
+  const k = f ? statusKey(f, now) : "";
+  if (k === "working" || k === "thinking" || k === "background") return "working";
+  for (const s of sessions.values()) if (s.attnAt > since && attnPending(s) && reactorState(s) === "done") return "done";
+  return "";
 }
 export function reactorState(s: Sess): "attention" | "error" | "done" { return s.attention ? "attention" : s.phase === "error" ? "error" : "done"; }
 export function reactorLabel(dom: "attention" | "error" | "done", n: number): string {

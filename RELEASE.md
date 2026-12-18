@@ -931,6 +931,21 @@ Nothing here has automated cover: the frame is drawn by the OS on one side and b
       (its background, the logo, the empty space around ⌘K) and the window follows;
       double-clicking it maximizes. **⌘K still opens on a single click** — the search
       bar opts out of the drag region, and a regression there is silent.
+- [ ] **The search field is the Fleet agent's door.** Its icon is the bot, the placeholder
+      reads *Ask Episko or search…*, and one click still opens the palette. The dot: none
+      with no Fleet agent and nothing new; amber while the Fleet agent works; green after
+      any session finishes and before you open the palette or that session; pink while a
+      cleanup waits or the Fleet agent asks a permission. It never pulses.
+- [ ] **The empty palette opens on the fleet**: the head counts projects and sessions (with
+      the Fleet agent running: its agent, context and cost), its last answer shows once it
+      has said something, *Open the Fleet agent* focuses or starts it, and *What is still
+      open?* types the question into its prompt without sending it (with none running, a
+      new one starts with that question). Typing anything swaps all of it for results.
+- [ ] **No Fleet row in the sidebar**: start the Fleet agent; the sidebar, ⌘1-9 and the tray
+      leave it out, ⌘K's Sessions group and the dashboard's *Fleet agent* still reach it.
+- [ ] **A cleanup put aside comes back**: have the Fleet agent propose one, press *Later*;
+      the dot turns pink and the palette's *Cleanup is waiting for you* reopens the same
+      sheet. *Keep all* answers it and the dot clears.
 - [ ] **Windows:** minimize / maximize / close all work from the header, the middle
       glyph flips to the restore pair when maximized **and back** (also after Win+↑
       and a snap, which don't go through our button), and ✕ still raises the quit
