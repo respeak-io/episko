@@ -25,9 +25,10 @@ own*), never for the feature that shipped it: the old rail read as a changelog.
 - A click sets the tab and scrolls, and `spyHold` keeps the spy out of the smooth scroll it
   started. The tour reads `.set-tab.on` as `settingsTab`, so `goToTab` marks the tab itself
   rather than leaving it to a scroll that may never happen.
-- `openSettingsOn(tab, row?)`: the quick opens, the ⑃ dialog, ⌘K and the tour land on a row
+- `openSettingsOn(tab, row?)`: the quick opens, the ⑃ dialog, ⌘K, Ask Episko and the tour land on a row
   lit for three seconds (`.set-lit`). `row` is the control's `id`, else its `set` verb, else
-  its kind (`rowId`). Keep those stable: they are addresses. With no `row`, a row that shares
+  its kind (`rowId`). Keep those stable: they are addresses, and Ask Episko's answers name them
+  (`settingsIndex` hands it each row's hint, more and aliases to search; docs/ask.md). With no `row`, a row that shares
   the section's id is taken (`keys`), so a one-row section lights its row. Opening Settings
   lists the account and token stores, and each answer repaints the page: `renderSettings`
   puts the light back mid-animation (`landed`) and resumes the scroll, and hands a text field

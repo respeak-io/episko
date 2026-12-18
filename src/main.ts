@@ -109,7 +109,7 @@ import { closeExplorer, explorerOpen, openExplorer, setExplorerCloseFootMenus } 
 import { closeGraph, graphEscape, graphOpen, openGraph as openGraphFor } from "./graphview";
 import { changelogOpen, closeChangelog, initChangelog, openChangelog, versionUnread } from "./changelogui";
 import { initCompositorReset, resetCompositor } from "./compositorresetui";
-import { initTour, setTourHost, startChapter, tourTick } from "./tourui";
+import { initTour, setTourHost, spotlight, startChapter, tourTick } from "./tourui";
 import {
   closeDashboard, dashBranchSwitched, dashEscape, dashKey, dashLaunchHint, dashPlace, dashToday, openDashboard,
   openDashboardAt, openDashboardMaint, refreshDashWorkset, releaseClaimFor, reloadDashGh, renderDash, renderDashHeader,
@@ -253,7 +253,9 @@ setPaletteHost({
   setActive, resolvePermission, openPlainTerminal, closeSession: closeSessionAsked, shelveSession: shelveSessionAsked, addProject,
   cycleSort, toggleInsp, toggleRail, requestLaunch,
   revealActiveFolder, openProjectFolder, openProjectFiles, openUsage, openFleet, openFleetAgent: (prompt) => { void openFleetAgent(prompt); },
-  settingsItems: () => settingsIndex().map((s) => ({ key: `${s.tab}/${s.row}`, label: s.label, sub: s.sub, run: () => openSettingsOn(s.tab, s.row) })),
+  settingsItems: () => settingsIndex().map((s) => ({ key: `${s.tab}/${s.row}`, label: s.label, sub: s.sub, tabLabel: s.tabLabel, hint: s.hint, run: () => openSettingsOn(s.tab, s.row) })),
+  openSettings: (tab, row) => { if (tab) openSettingsOn(tab, row); else openSettings(); },
+  spotlight: (sel, title, body, needs, back) => { spotlight(sel, title, body, needs, back); },
 });
 setProjMenuHost({
   renderAll, requestLaunch, launchWorktree, launchShell, setProjectAgent, openProjectFolder,

@@ -1484,6 +1484,20 @@ html.win .wctl { display: flex; }
 .pal-card .pal-go { margin-left: auto; flex: none; padding: 3px 10px; border-radius: 6px; font: 650 11px var(--font-ui); color: var(--bg); background: var(--st-attention); }
 .pal-said { margin: 4px 10px 6px; padding: 1px 0 1px 10px; border-left: 2px solid var(--accent-line); font-size: 11.5px; line-height: 1.5; color: var(--text); }
 .pal-said .when { color: var(--muted-2); }
+/* Ask Episko's answer page (docs/ask.md): wider, prose first, the offers as ordinary rows. */
+.palette.asking { width: min(680px, 92vw); }
+.palette.asking .pal-list { max-height: 56vh; }
+.ask-ans { padding: 4px 10px 8px; font-size: 13px; line-height: 1.6; color: var(--text); }
+.ask-ans p { margin: 0 0 8px; }
+.ask-ans code { font: 11.5px var(--font-mono); background: var(--surface-2); border: 1px solid var(--hair); border-radius: 4px; padding: 0 4px; }
+.ask-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.ask-chip { font: 11px var(--font-ui); color: var(--accent-ink); background: var(--accent-wash); border: 1px solid var(--accent-line); border-radius: 999px; padding: 2px 9px; cursor: pointer; }
+.ask-chip:hover { color: var(--text); }
+.ask-wait, .ask-note { margin: 2px 10px 8px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.pal-follow { display: none; margin: 0 12px 10px; border: 1px solid var(--hair-strong); border-radius: var(--radius-sm); background: var(--surface); }
+.pal-follow.show { display: block; }
+#palFollowIn { width: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font: 13px var(--font-ui); padding: 8px 10px; }
+#palFollowIn::placeholder { color: var(--muted-2); }
 .pal-foot { display: flex; gap: 14px; align-items: center; padding: 7px 13px; border-top: 1px solid var(--hair); font: 9.5px var(--font-mono); color: var(--muted-2); }
 .pal-foot .sp { flex: 1; }
 .pal-foot .pf-mode { color: var(--st-done); }

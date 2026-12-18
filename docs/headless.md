@@ -10,7 +10,7 @@ the callers decide what to ask and how to read the answer.
 
 | Kind | What it is | Today's callers |
 | --- | --- | --- |
-| `ask` | one question, no tools, no session, an answer in prose or filling a JSON Schema | `episko_ask` (Settings › Model's *Test*), `summarize_day` on an API |
+| `ask` | one question, no tools, no session, an answer in prose or filling a JSON Schema | `episko_ask` (Settings › Model's *Test*, Ask Episko in ⌘K: docs/ask.md), `summarize_day` on an API |
 | `fork_ask` | a question to a forked copy of one session's conversation | `handoff_brief`, `ask_fork` |
 | `read_agent` | a look around one project with Read, Glob and Grep only, streamed as steps | `propose_toml` (`propose_deploy`, `propose_stack`, `propose_maint`, `sweep_check`) |
 

@@ -1,14 +1,25 @@
 // The ⌘K palette's UI; the ranking rules are ./palette's and tested there. Renders on
 // demand, never from renderAll(). Takes one host object rather than a dozen setters.
 
+import { invoke } from "@tauri-apps/api/core";
 import { $, FILE_MANAGER, IS_MAC, MOD } from "./dom";
 import { glyphIcon, icon, keyCap, type IconName } from "./svgicons";
-import { esc, tilde } from "./format";
+import { esc, escAttr, tilde } from "./format";
 import { iconFor } from "./icons";
 import { setEngine } from "./footer";
 import { runGit } from "./panes";
 import { verbFor } from "./inspectorview";
-import { bumpFrec, frecScore, parsePal, scoreItem, type PalItem } from "./palette";
+import { askLeads, bumpFrec, frecScore, parsePal, scoreItem, type PalItem } from "./palette";
+import { askIndex, commandChunks, search, settingChunks, type Chunk, type Hit } from "./askindex";
+import {
+  allowedTargets, ASK_SCHEMA, ASK_WORDS, askPrompt, CMD_WORDS, fleetPrefill, isView, POINTS, readAnswer, RUN_OK,
+  type Answer, type Offer, type Target, type Turn, type ViewId,
+} from "./askepisko";
+import { backendLabel, NO_MODEL } from "./eskmodel";
+import { inlineMd } from "./changelog";
+import { openMarkdown } from "./mdreader";
+import { dlog } from "./debug";
+import type { TourNeed } from "./tour";
 import { canShelve, hasSessionState, isAgent, isClaude, phaseText, taskStateText, type Runnable, type Sess } from "./types";
 import { openSend } from "./handoffui";
 import { allProjects, attnPending, fleetDot, fleetSession, orderedSessions, urgencyRank, type FleetDot } from "./grouping";
@@ -21,7 +32,7 @@ import {
 } from "./taskui";
 import { discoverTasks, execCmd } from "./tasks";
 import {
-  accentFor, agentDef, availEngines, engineDef, keyPrefs, sessions, termEngine,
+  accentFor, agentDef, availEngines, engineDef, episkoApis, episkoBackend, keyPrefs, sessions, termEngine,
 } from "./state";
 import { activeBind, comboKeys, type KeyAction } from "./keys";
 
@@ -43,7 +54,10 @@ let host: {
   openUsage: () => void;
   openFleet: () => void;
   openFleetAgent: (prompt?: string) => void;
-  settingsItems: () => { key: string; label: string; sub: string; run: () => void }[];
+  /** `key` is `<tab>/<row>`; `hint` is the row's hint, more and aliases, for Ask Episko's index. */
+  settingsItems: () => { key: string; label: string; sub: string; tabLabel: string; hint: string; run: () => void }[];
+  openSettings: (tab?: string, row?: string) => void;
+  spotlight: (sel: string, title: string, body: string, needs: readonly TourNeed[], back?: () => void) => void;
 } = {
   setActive: () => {}, resolvePermission: () => {},
   openPlainTerminal: () => {}, closeSession: () => {}, shelveSession: () => {}, addProject: () => {},
@@ -51,6 +65,7 @@ let host: {
   requestLaunch: () => {},
   revealActiveFolder: () => {}, openProjectFolder: () => {}, openProjectFiles: () => {},
   openUsage: () => {}, openFleet: () => {}, openFleetAgent: () => {}, settingsItems: () => [],
+  openSettings: () => {}, spotlight: () => {},
 };
 export function setPaletteHost(h: typeof host) { host = h; }
 
@@ -62,7 +77,7 @@ interface PalGroup { name: string; count?: number; back?: boolean; meta?: string
 let palGroups: PalGroup[] = [];
 let palFlat: PalItem[] = [];   // the selectable rows, in display order
 let palSel = 0;
-let palPage: "root" | "actions" = "root";
+let palPage: "root" | "actions" | "answer" = "root";
 let palActionSess: Sess | null = null;
 
 function sessionActions(s: Sess): PalItem[] {
@@ -155,7 +170,11 @@ function buildPalGroups(raw: string): PalGroup[] {
     const label = palActionSess.title || palActionSess.branch || "session";
     return [{ name: `${palActionSess.project} · ${label}`, back: true, items }];
   }
+  if (palPage === "answer" && askView) return answerGroups(askView);
   const { mode, term } = parsePal(raw);
+  if (mode === "ask") {
+    return [{ name: "Ask Episko", items: term ? [askItem(term)] : [], note: term ? undefined : `<div class="ask-note">Ask anything about Episko: where a setting is, what a view shows, how to start something.</div>` }];
+  }
   const searchTerm = mode === "filter" ? "" : term;   // in /filter mode the term is a state, not a name
   const emptyTerm = !searchTerm;
   const order = new Map(orderedSessions().map((s, i) => [s.id, i]));
@@ -196,6 +215,7 @@ function buildPalGroups(raw: string): PalGroup[] {
   const sessNatural = (a: PalItem, b: PalItem) => urgencyRank(a.session!) - urgencyRank(b.session!) || b.session!.lastActivity - a.session!.lastActivity;
 
   const sess = score(sessCands), launch = score(launchCands), cmds = score(cmdCands), tsk = score(taskCands);
+  const sets = (mode === "all" || mode === "cmd") && !emptyTerm ? score(setCands).sort(byScore) : [];
   // `attnPending`, not `needsYou`: a session visited since it finished is not pinned on top (./attn).
   const needy = sess.filter((i) => attnPending(i.session!)).sort(emptyTerm ? sessNatural : byScore);
   const rest = sess.filter((i) => !attnPending(i.session!)).sort(emptyTerm ? sessNatural : byScore);
@@ -213,17 +233,26 @@ function buildPalGroups(raw: string): PalGroup[] {
   if (mode === "all" || mode === "sess") { const t = tsk.filter((i) => !recentKeys.has(i.key)).sort(emptyTerm ? byFrec : byScore); if (t.length) groups.push({ name: "Tasks", count: t.length, items: t }); }
   if (mode === "all" || mode === "cmd") { const c = cmds.filter((i) => !recentKeys.has(i.key)).sort(emptyTerm ? byFrec : byScore); if (c.length) groups.push({ name: "Commands", items: c }); }
   // Settings only once there is a term: forty rows would swamp an empty palette.
-  if ((mode === "all" || mode === "cmd") && !emptyTerm) { const st = score(setCands).sort(byScore); if (st.length) groups.push({ name: "Settings", items: st }); }
+  if (sets.length) groups.push({ name: "Settings", items: sets });
+  if (mode === "all" && !emptyTerm) {
+    const best = [...sess, ...launch, ...cmds, ...tsk, ...sets].reduce<number | null>((m, i) => Math.max(m ?? -Infinity, i.score ?? 0), null);
+    if (askLeads(term, best, ASK_WORDS)) groups.unshift({ name: "", items: [askItem(term)] });
+    else groups.push({ name: "Ask", items: [askItem(term)] });
+  }
   if (!groups.length) groups.push({ name: "No matches", items: [{ kind: "fallback", key: "", label: "Add a project folder…", labelHtml: esc("Add a project folder…"), glyph: "＋", run: () => host.addProject() }] });
   return groups;
 }
-function runPalItem(it: PalItem | undefined) { if (!it) return; bumpFrec(it.key); closePalette(); it.run(); }
+function runPalItem(it: PalItem | undefined) {
+  if (!it) return;
+  if (it.kind === "ask") { it.run(); return; } // the answer is a page of the palette, which stays open
+  bumpFrec(it.key); closePalette(); it.run();
+}
 function openPalActions(s: Sess) { palPage = "actions"; palActionSess = s; const inp = $("palInput") as HTMLInputElement; inp.value = ""; palSel = 0; refreshPal(); inp.focus(); }
 function popPalPage() { palPage = "root"; palActionSess = null; const inp = $("palInput") as HTMLInputElement; inp.value = ""; palSel = 0; refreshPal(); inp.focus(); }
 // Glyphs this table means differently from ./svgicons' shared map, or that it has no entry for.
 const PAL_IC: Record<string, IconName> = {
   "→": "arrowRight", "↑": "arrowUp", "↓": "arrowDown", "▤": "squareTerminal", "⧉": "appWindow",
-  "⃠": "ban", "▥": "chartColumn",
+  "⃠": "ban", "▥": "chartColumn", "¶": "fileText",
 };
 const palIcon = (g?: string) => (!g ? icon("chevronRight", "solo") : PAL_IC[g] ? icon(PAL_IC[g], "solo") : glyphIcon(g));
 const capsHtml = (keys: string[]) => keys.map((k) => `<span class="k">${keyCap(esc(k))}</span>`).join("");
@@ -245,12 +274,22 @@ function renderPal() {
   $("palList").innerHTML = html || `<div class="pal-item"><span class="pal-main"><span class="pm" style="color:var(--muted)">No matches</span></span></div>`;
   $("palList").querySelectorAll<HTMLElement>(".pal-item[data-i]").forEach((el) => el.addEventListener("click", () => runPalItem(palFlat[+el.dataset.i!])));
   const foot = $("palFoot");
+  const asking = askView && (askView.phase === "index" || askView.phase === "asking");
   foot.innerHTML = palPage === "actions"
     ? `<span>${keyCap("↵")} run</span><span>${keyCap("⌫")} back</span><span class="sp"></span><span>esc close</span>`
-    : `<span class="pf-mode">⟩ command</span><span>@ project</span><span>/ state</span><span class="sp"></span><span>${IS_MAC ? keyCap("⌘") + "K" : "Ctrl+K"} actions · esc</span>`;
+    : palPage === "answer"
+      ? (asking ? `<span class="sp"></span><span>esc cancel</span>`
+        : `<span>${keyCap("↵")} run</span>${askView?.phase === "answer" ? `<span>${keyCap("⇥")} follow-up</span>` : ""}<span class="sp"></span><span>esc back to search</span>`)
+      : `<span class="pf-mode">⟩ command</span><span>@ project</span><span>/ state</span><span>? ask</span><span class="sp"></span>${palFlat.some((i) => i.kind === "ask") ? `<span>${keyCap("⇥")} ask</span>` : ""}<span>${IS_MAC ? keyCap("⌘") + "K" : "Ctrl+K"} actions · esc</span>`;
   $("palList").querySelector(".pal-item.on")?.scrollIntoView({ block: "nearest" });
 }
-function refreshPal() { palGroups = buildPalGroups(($("palInput") as HTMLInputElement).value); palFlat = palGroups.flatMap((g) => g.items); palSel = 0; renderPal(); }
+function refreshPal() {
+  palGroups = buildPalGroups(($("palInput") as HTMLInputElement).value);
+  palFlat = palGroups.flatMap((g) => g.items);
+  // Enter opens the best match even when the ask row leads; with nothing else, it asks.
+  palSel = Math.max(0, palFlat.findIndex((i) => i.kind !== "ask"));
+  renderPal();
+}
 let palTasks: Runnable[] = [];
 let palOpenedAt = Date.now(); // the header dot's green is "finished since you last looked here"
 let kbarDot: FleetDot | null = null;
@@ -274,15 +313,199 @@ export function openPalette() {
   refreshPal();
   setTimeout(() => ($("palInput") as HTMLInputElement).focus(), 30);
 }
-export function closePalette() { $("scrim").classList.remove("show"); $("palette").classList.remove("show"); palPage = "root"; palActionSess = null; }
+export function closePalette() {
+  $("scrim").classList.remove("show"); $("palette").classList.remove("show"); palPage = "root"; palActionSess = null;
+  askReq++; // an answer still on its way is dropped; one already in stays for Back to the answer
+  askChrome(false);
+}
 
-$("palInput").addEventListener("input", refreshPal);
+// ---------- Ask Episko (docs/ask.md) ----------
+// The model only names targets from ./askepisko's lists; everything an offer does is run here.
+interface AskView {
+  q: string;
+  phase: "index" | "asking" | "answer" | "fallback";
+  by: string;          // the backend's name
+  hits: Hit[];
+  earlier?: Turn;
+  answer?: Answer;
+  targets?: Target[];
+  note?: string;       // why there is no answer
+}
+let askView: AskView | null = null;
+let askReq = 0;
+
+const askItem = (term: string): PalItem => ({
+  kind: "ask", key: "", label: `Ask Episko: “${term}”`, labelHtml: esc(`Ask Episko: “${term}”`),
+  sub: "searches the docs, settings and commands, and answers in a few sentences", glyph: "✦", shortcut: ["⇥"],
+  run: () => { void startAsk(term); },
+});
+
+function askChunks(): Chunk[] {
+  const rows = host.settingsItems().map((r) => {
+    const [tab, ...row] = r.key.split("/");
+    return { tab, row: row.join("/"), label: r.label, hint: r.hint, tabLabel: r.tabLabel };
+  });
+  return [...settingChunks(rows), ...commandChunks(PAL_CMDS.map((c) => ({ key: c.key, label: c.label, words: CMD_WORDS[c.key] })))];
+}
+
+function openChunk(c: Chunk) {
+  if (c.kind === "setting" && c.target) host.settingsItems().find((r) => `setting:${r.key}` === c.target)?.run();
+  else if (c.kind === "command") PAL_CMDS.find((x) => x.key === c.target)?.run();
+  else if (c.path) void openMarkdown(c.path, c.slug ?? "");
+}
+
+const VIEW_RUN: Record<ViewId, () => void> = {
+  "view:fleet": () => host.openFleet(),
+  "view:usage": () => host.openUsage(),
+  "view:history": () => { void openHistory(false); },
+  "view:settings": () => host.openSettings(),
+};
+const RUNNABLE = new Set<string>(RUN_OK);
+
+/** An offer, checked again against the live app: a row, session or command gone since is a no-op. */
+function runOffer(o: Offer, v: AskView) {
+  if (o.kind === "point") {
+    const p = POINTS.find((x) => x.id === o.target);
+    if (p) host.spotlight(p.sel, p.title, p.body, p.needs ?? [], () => reopenAnswer(v));
+  } else if (o.kind === "run") {
+    if (RUNNABLE.has(o.target)) PAL_CMDS.find((c) => c.key === o.target)?.run();
+  } else if (o.target.startsWith("setting:")) {
+    host.settingsItems().find((r) => `setting:${r.key}` === o.target)?.run();
+  } else if (o.target.startsWith("session:")) {
+    const id = o.target.slice("session:".length);
+    if (sessions.has(id)) host.setActive(id);
+  } else if (isView(o.target)) VIEW_RUN[o.target]();
+}
+
+const OFFER_GLYPH: Record<Offer["kind"], string> = { point: "◉", open: "→", run: "▶" };
+function offerItem(o: Offer, v: AskView): PalItem {
+  const t = v.targets?.find((x) => x.kind === o.kind && x.target === o.target);
+  const sub = o.kind === "point" ? `shows ${t?.label ?? "it"} on screen` : t?.label ?? "";
+  return { kind: "action", key: "", label: o.label, labelHtml: esc(o.label), sub, glyph: OFFER_GLYPH[o.kind], run: () => runOffer(o, v) };
+}
+const CHUNK_GLYPH: Record<Chunk["kind"], string> = { guide: "¶", doc: "¶", setting: "⚙", command: "▶" };
+const hitItem = (c: Chunk): PalItem =>
+  ({ kind: "action", key: "", label: c.title, labelHtml: esc(c.title), sub: c.where, glyph: CHUNK_GLYPH[c.kind], run: () => openChunk(c) });
+
+const paras = (t: string) => t.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean).map((p) => `<p>${inlineMd(p).replace(/\n/g, "<br>")}</p>`).join("");
+
+function answerGroups(v: AskView): PalGroup[] {
+  if (v.phase === "index" || v.phase === "asking") {
+    const n = v.hits.length;
+    const what = v.phase === "index" ? "Looking through the docs, settings and commands…" : `Asking ${v.by} with ${n} source${n === 1 ? "" : "s"}…`;
+    return [{ name: "Episko", items: [], note: `<div class="ask-wait">${esc(what)}</div>` }];
+  }
+  if (v.phase === "answer" && v.answer) {
+    const a = v.answer;
+    // A command chip runs it, so only the harmless ones get one.
+    const chips = a.sources.map((c, i) => c.kind === "command" && !RUNNABLE.has(c.id) ? "" : `<button class="ask-chip" type="button" data-askchip="${i}" title="${escAttr(c.title)}">${esc(c.where)}</button>`).join("");
+    const n = a.sources.length;
+    const rows = a.offers.map((o) => offerItem(o, v));
+    rows.push({
+      kind: "action", key: "", label: "Continue with the Fleet agent", labelHtml: esc("Continue with the Fleet agent"),
+      sub: "opens it with this question and answer in its prompt, for you to send", glyph: "◈",
+      run: () => host.openFleetAgent(fleetPrefill({ q: v.q, a: a.answer })),
+    });
+    return [
+      { name: `Episko · ${v.by}${n ? ` · from ${n} source${n === 1 ? "" : "s"}` : ""}`, items: [], note: `<div class="ask-ans">${paras(a.answer)}${chips ? `<div class="ask-chips">${chips}</div>` : ""}</div>` },
+      { name: "Next", items: rows },
+    ];
+  }
+  const model: PalItem = { kind: "action", key: "", label: "Open Settings › Model", labelHtml: esc("Open Settings › Model"), sub: "choose what answers Episko's questions", glyph: "⚙", run: () => host.openSettings("model", "eskmodel") };
+  return [
+    { name: "No answer", items: [], note: `<div class="ask-note">${esc(v.note ?? "")}</div>` },
+    { name: "", items: [model] },
+    ...(v.hits.length ? [{ name: "From the docs, settings and commands", items: v.hits.map((h) => hitItem(h.chunk)) }] : []),
+  ];
+}
+
+function askChrome(on: boolean) {
+  $("palette").classList.toggle("asking", on);
+  $("palFollow").classList.toggle("show", on && askView?.phase === "answer");
+}
+function showAsk() {
+  if (palPage !== "answer" || !$("palette").classList.contains("show")) return;
+  askChrome(true);
+  refreshPal();
+}
+function leaveAsk() { askReq++; palPage = "root"; askView = null; askChrome(false); }
+
+async function startAsk(q: string, earlier?: Turn) {
+  const question = q.trim();
+  if (!question) return;
+  const my = ++askReq;
+  const backend = episkoBackend();
+  const v: AskView = { q: question, phase: "index", by: backendLabel(backend, episkoApis), hits: [], earlier };
+  askView = v; palPage = "answer";
+  showAsk();
+  try { v.hits = search(await askIndex(askChunks()), earlier ? `${question} ${earlier.q}` : question, 8); }
+  catch (e) { dlog("warn", `ask: the index failed: ${e}`); }
+  if (my !== askReq) return;
+  if (!backend) { v.phase = "fallback"; v.note = NO_MODEL; showAsk(); return; }
+  v.phase = "asking";
+  showAsk();
+  const live = [...sessions.values()].filter((s) => s.kind === "agent").map((s) => ({ id: s.id, label: `${s.project} · ${s.title || s.branch || "session"}` }));
+  const targets = allowedTargets(v.hits, PAL_CMDS, live);
+  const prompt = askPrompt(question, v.hits, targets, earlier);
+  try {
+    const r = await invoke<{ text: string; json?: unknown }>("episko_ask", { backend, tier: "quick", prompt, schema: ASK_SCHEMA });
+    if (my !== askReq) return;
+    const a = readAnswer(r.json, targets, v.hits);
+    if (!a) throw new Error("the reply did not fill in the answer form");
+    v.phase = "answer"; v.answer = a; v.targets = targets;
+  } catch (e) {
+    if (my !== askReq) return;
+    v.phase = "fallback";
+    v.note = `${v.by} could not answer: ${String(e).slice(0, 240)}. Settings › Model picks what answers; the closest matches are below.`;
+  }
+  showAsk();
+}
+
+/** Back to the answer from a spotlight: the same page, asked nothing again. */
+function reopenAnswer(v: AskView) {
+  openPalette();
+  ($("palInput") as HTMLInputElement).value = v.q;
+  askView = v; palPage = "answer";
+  showAsk();
+}
+
+function askFollowUp() {
+  const inp = $("palFollowIn") as HTMLInputElement;
+  const t = inp.value.trim();
+  const v = askView;
+  if (!t || !v?.answer) return;
+  inp.value = "";
+  ($("palInput") as HTMLInputElement).value = t;
+  $("palInput").focus();
+  void startAsk(t, { q: v.q, a: v.answer.answer });
+}
+
+// The palette's own listener, like the rows': chips never reach main.ts's dispatcher.
+$("palList").addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-askchip]");
+  const c = b && askView?.answer?.sources[+(b.dataset.askchip ?? -1)];
+  if (!c) return;
+  closePalette();
+  openChunk(c);
+});
+$("palFollowIn").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); askFollowUp(); }
+  else if (e.key === "Escape") { e.preventDefault(); leaveAsk(); refreshPal(); $("palInput").focus(); }
+});
+
+$("palInput").addEventListener("input", () => { if (palPage === "answer") leaveAsk(); refreshPal(); });
 $("palInput").addEventListener("keydown", (e) => {
   const meta = e.metaKey || e.ctrlKey;
   const val = ($("palInput") as HTMLInputElement).value;
   if (e.key === "ArrowDown") { e.preventDefault(); palSel = Math.min(palSel + 1, palFlat.length - 1); renderPal(); }
   else if (e.key === "ArrowUp") { e.preventDefault(); palSel = Math.max(palSel - 1, 0); renderPal(); }
   else if (e.key === "Enter") { e.preventDefault(); runPalItem(palFlat[palSel]); }
+  else if (e.key === "Tab") {
+    // Tab never leaves the field: it asks from a search, and reaches the follow-up from an answer.
+    e.preventDefault();
+    if (palPage === "root") palFlat.find((i) => i.kind === "ask")?.run();
+    else if (palPage === "answer" && askView?.phase === "answer") $("palFollowIn").focus();
+  }
   else if (meta && e.key.toLowerCase() === "k") {
     // Swallowed either way, or the global ⌘K handler closes the palette under an open action list.
     e.preventDefault(); e.stopPropagation();
@@ -290,5 +513,10 @@ $("palInput").addEventListener("keydown", (e) => {
     if (palPage === "root" && it?.session) openPalActions(it.session);
   }
   else if (e.key === "Backspace" && !val && palPage === "actions") { e.preventDefault(); popPalPage(); }
-  else if (e.key === "Escape") { e.preventDefault(); if (palPage === "actions") popPalPage(); else closePalette(); }
+  else if (e.key === "Escape") {
+    e.preventDefault();
+    if (palPage === "actions") popPalPage();
+    else if (palPage === "answer") { leaveAsk(); refreshPal(); }
+    else closePalette();
+  }
 });

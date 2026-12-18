@@ -1026,9 +1026,12 @@ const doorRow = (d: (typeof ELSEWHERE)[number]): SearchRow => ({
 });
 
 /** Every setting, for ⌘K: the label, where it lives, and how to land on it. */
-export function settingsIndex(): { label: string; tab: string; row: string; sub: string }[] {
+export function settingsIndex(): { label: string; tab: string; row: string; sub: string; tabLabel: string; hint: string }[] {
   return tabsShown().flatMap((t) => t.controls().filter((c) => c.kind !== "note")
-    .map((c) => ({ label: c.label, tab: t.id, row: rowId(c), sub: `Setting · ${t.label}` })));
+    .map((c) => ({
+      label: c.label, tab: t.id, row: rowId(c), sub: `Setting · ${t.label}`, tabLabel: t.label,
+      hint: [c.hint, c.more, ...(c.aliases ?? [])].filter(Boolean).join(" "),
+    })));
 }
 
 // One page: every section in order, each under a sticky header, and the rail a table of

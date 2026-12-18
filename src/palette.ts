@@ -6,7 +6,7 @@ import { readObj } from "./store";
 import { esc } from "./format";
 
 export interface PalItem {
-  kind: "session" | "launch" | "command" | "action" | "task" | "fallback";
+  kind: "session" | "launch" | "command" | "action" | "task" | "fallback" | "ask";
   key: string;                 // stable key for frecency (commands/launches)
   label: string; labelHtml: string; sub?: string;
   sw?: string; icon?: string; glyph?: string;
@@ -55,10 +55,22 @@ export function scoreItem(it: PalItem, term: string): PalItem | null {
   if (term && it.sub) { const s = fuzzy(it.sub, term); if (s) return { ...it, labelHtml: esc(it.label), score: s.score - 2 }; }
   return null;
 }
-export function parsePal(raw: string): { mode: "all" | "cmd" | "sess" | "filter"; term: string } {
+export function parsePal(raw: string): { mode: "all" | "cmd" | "sess" | "filter" | "ask"; term: string } {
   const s = raw.replace(/^\s+/, "");
+  if (s[0] === "?") return { mode: "ask", term: s.slice(1).trim() };
   if (s[0] === ">" || s[0] === "⟩") return { mode: "cmd", term: s.slice(1).trim() };
   if (s[0] === "@") return { mode: "sess", term: s.slice(1).trim() };
   if (s[0] === "/") return { mode: "filter", term: s.slice(1).trim() };
   return { mode: "all", term: s.trim() };
+}
+
+/** A match worth Enter: about three points a character, what a run of the term inside a word earns. */
+export const goodMatch = (score: number, term: string) => score >= 3 * term.replace(/\s+/g, "").length;
+/**
+ * Whether the palette's Ask Episko row leads: for a question of `words` words or more, or when
+ * nothing matched well. Otherwise it trails the matches, so a setting's name still offers the
+ * setting first; Enter never asks unless the ask row is all there is.
+ */
+export function askLeads(term: string, best: number | null, words: number): boolean {
+  return term.split(/\s+/).filter(Boolean).length >= words || best == null || !goodMatch(best, term);
 }

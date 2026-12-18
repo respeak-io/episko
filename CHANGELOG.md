@@ -19,6 +19,11 @@ Markers: `+` new · `~` changed · `!` fixed
   key is kept in this machine's keychain and never shown again; *Test* asks the API for one word.
   Auto uses Claude Code when it is installed. Asking a running session still uses that session's
   own agent, and reading a project to propose its settings still needs Claude Code.
++ *Ask Episko* in ⌘K answers questions about Episko itself. Start with `?`, or press Tab on any
+  search: Episko looks through its guide, its design notes, the settings and the commands, asks
+  the model chosen under *Settings › Model*, and answers in a few sentences with its sources and up
+  to three next steps: open a setting or view, light up a control on screen, or run a command that
+  only opens something. Enter still opens the best match. With no model it lists what it found.
 ~ The search field in the header is the Fleet agent's door. A dot on its icon says the Fleet
   agent is working, something finished since you last looked, or something waits for you, and
   the palette opened empty shows the fleet on top: a waiting cleanup, the agent's last answer,

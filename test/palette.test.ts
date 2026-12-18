@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { store } from "./localstorage"; // must precede the subject import
 import {
-  bumpFrec, forgetFrec, frecency, frecScore, fuzzy, parsePal, scoreItem, type PalItem,
+  askLeads, bumpFrec, forgetFrec, frecency, frecScore, fuzzy, goodMatch, parsePal, scoreItem, type PalItem,
 } from "../src/palette";
+import { ASK_WORDS } from "../src/askepisko";
 
 const NOW_MS = 1800000000000; // 2027-01-15T08:00:00Z
 const DAY = 86400000;
@@ -171,6 +172,31 @@ describe("parsePal — the prefixes that scope the search", () => {
   });
   it("only reads a sigil at the front", () => {
     expect(parsePal("a>b")).toEqual({ mode: "all", term: "a>b" });
+    expect(parsePal("why?")).toEqual({ mode: "all", term: "why?" });
+  });
+  it("asks Episko with ?", () => {
+    expect(parsePal("? where is the fleet agent")).toEqual({ mode: "ask", term: "where is the fleet agent" });
+    expect(parsePal("?")).toEqual({ mode: "ask", term: "" });
+  });
+});
+
+describe("askLeads — where the Ask Episko row goes", () => {
+  const best = (label: string, term: string) => fuzzy(label, term)?.score ?? null;
+  it("trails a setting's name, so ⌘K with it still offers the setting first (RELEASE.md)", () => {
+    expect(askLeads("theme", best("Theme", "theme"), ASK_WORDS)).toBe(false);
+    expect(askLeads("let agents", best("Let agents start sessions of their own", "let agents"), ASK_WORDS)).toBe(false);
+  });
+  it("leads a question of three words or more, matched or not", () => {
+    const t = "main agent for worktrees";
+    expect(askLeads(t, best("Let agents start sessions of their own", t), ASK_WORDS)).toBe(true);
+  });
+  it("leads when nothing matched, or nothing matched well", () => {
+    expect(askLeads("worktree", null, ASK_WORDS)).toBe(true);
+    expect(askLeads("ure", best("Reveal the current folder", "ure"), ASK_WORDS)).toBe(true);
+  });
+  it("counts a run inside a word as a good match and scattered letters as none", () => {
+    expect(goodMatch(best("Toggle the inspector", "insp")!, "insp")).toBe(true);
+    expect(goodMatch(best("xaxbxcxd", "abcd") ?? 0, "abcd")).toBe(false);
   });
 });
 
