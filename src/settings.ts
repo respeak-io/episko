@@ -14,7 +14,7 @@ import {
 } from "./setsearch";
 import { agentLogo } from "./providers/logos";
 import {
-  allAgents, attnPrefs, autoFetchPrefs, availEngines, defaultAgentDef, engineDef, footPrefs,
+  allAgents, attnPrefs, autoFetchPrefs, availEngines, briefClis, defaultAgentDef, engineDef, footPrefs,
   installedAgents, motionPrefs,
   keyPrefs, missingAgents,
   mdPrefs, outlinePrefs, peekPrefs, permissionModeFor, revivePrefs, sessions, termScrollback, titlePrefs, vitalsPrefs,
@@ -193,6 +193,9 @@ function agentMore(): string {
     + (missing ? `, which also lists the ${missing} agents Episko supports that are not on your PATH` : "")
     + ". Each row lists what its provider integrates, and one with no adapter still gets a real terminal, worktree and project tools.";
 }
+// Codex never opens externally, so an external engine silences the tool rows only when no such agent is installed.
+const toolsInert = (): boolean =>
+  termEngine !== "embedded" && !briefClis().some((a) => !a.capabilities.includes("external-terminal"));
 function permissionControl(): SetControl {
   const agent = defaultAgentDef();
   const provider = providerAdapter(agent.id);
@@ -563,14 +566,14 @@ const SET_TABS: SetTab[] = [
         hint: "A new Claude Code or Codex session can list this project's tasks and run one in its own pane, rather than in Bash.",
         more: "It starts with a small tool server of Episko's: the run gets a pane you can watch, your PATH, overrides and remembered inputs, and the agent gets its exit code and output back. Each run still asks through the usual permission prompt. A session already running keeps what it started with. Claude Code in an embedded pane and Codex only, and only one-shot tasks; a dev server is still yours to start.",
         aliases: ["mcp", "tools", "run_task", "tasks", "runnables", "agent", "scripts", "tool server"], since: "0.35.0",
-        dim: () => termEngine !== "embedded",
+        dim: toolsInert,
         on: () => agentTools, elsewhere: () => overriders(projPrefs, "tools"),
         isDefault: () => !agentTools, reset: () => host.setAgentTools(false) },
       { kind: "toggle", set: "spawn:on", key: "cc-agent-spawn", label: "Let agents start sessions of their own",
         hint: "A session with Episko's tools can hand work to a new Claude Code or Codex session: its own pane, row and worktree, which you can watch and talk to.",
         more: "The agent writes the brief and Episko starts it as a session like any other, by default in a new worktree on its own branch, with this project's permission mode rather than one the agent picks. The agent can wait for its answer and read what it changed. Depth counts sessions started by sessions, so 1 lets only the ones you started do it. Needs the task tools above. Turning it on reaches sessions started from now on; turning it off also stops the ones already running.",
         aliases: ["start_session", "subagent", "sub-agent", "orchestrator", "spawn", "delegate", "worktree", "fleet", "depth", "recursion"], since: "0.42.0",
-        dim: () => termEngine !== "embedded" || !agentTools,
+        dim: () => toolsInert() || !agentTools,
         on: () => spawnPrefs.on,
         isDefault: () => spawnPrefs.on === SPAWN_DEFAULTS.on && spawnPrefs.depth === SPAWN_DEFAULTS.depth,
         reset: () => host.setSpawnPrefs({ ...spawnPrefs, on: SPAWN_DEFAULTS.on, depth: SPAWN_DEFAULTS.depth }),
@@ -586,7 +589,7 @@ const SET_TABS: SetTab[] = [
         hint: "Each start shows you the agent's brief and where it will work, and waits for your yes.",
         more: "Off, it starts at once, the way Claude's own subagents do; you see it arrive in the sidebar and can close it. A no is passed back to the agent as a refusal.",
         aliases: ["confirm", "approve", "start_session", "spawn", "permission"], since: "0.42.0",
-        dim: () => termEngine !== "embedded" || !agentTools || !spawnPrefs.on,
+        dim: () => toolsInert() || !agentTools || !spawnPrefs.on,
         on: () => spawnPrefs.ask,
         isDefault: () => spawnPrefs.ask === SPAWN_DEFAULTS.ask, reset: () => host.setSpawnPrefs({ ...spawnPrefs, ask: SPAWN_DEFAULTS.ask }) },
       ...providerPluginControls(),
