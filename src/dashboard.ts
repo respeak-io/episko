@@ -993,7 +993,7 @@ export function renderDash(): void {
 
   // ---- column C: one ranked queue over what were four cards ----
   const holder = (t: GhThread) => holderOf(t, gh.viewer, claims.filter((c) => c.root === root()), now,
-    leaseFor(pid(), t.kind === "pr" ? "pr" : "issue", t.number));
+    leaseFor(pid(), t.kind === "pr" ? "pr" : "issue", t.number), ghLogins.map((a) => a.login));
   const stale = staleCandidates(gh.threads, kept, now).map((t) => ({ t, why: quietFor(t.updated_at, now) }));
   const dn = depsNow();
   const dtally = depTally(dn.adv, dn.prs, dn.out);

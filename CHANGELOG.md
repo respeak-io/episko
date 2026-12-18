@@ -13,6 +13,9 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
+! Starting an agent on an issue assigned to you no longer warns that you are already on it. Every
+  account `gh` has logged in on this machine counts as you, so a work and a personal login are one person.
+
 ## 0.42.0 — 2026-12-13
 Maintenance shows what is going stale while nobody looks: CI, advisories, dependencies, releases,
 deployments and production across every project, and it reads nothing until you switch it on.

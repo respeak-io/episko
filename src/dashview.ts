@@ -1144,6 +1144,14 @@ function whereBlock(w: WhereView): string {
     </div>`;
 }
 
+// Being assigned yourself is the normal case, so it says nothing; your own earlier agent is
+// worth a quiet line, someone else's a warning.
+function holderLine(h: Holder | null): string {
+  if (!h || (h.mine && h.via === "assignee")) return "";
+  if (h.mine) return `<p class="dim-line">${icon("userRoundCheck")}You ${h.stale ? "claimed this a while ago" : "already have an agent on this"}. Starting another is fine.</p>`;
+  return `<p class="warn-line">${icon("userRoundCheck")}${esc(h.who)} ${h.stale ? "claimed this a while ago, probably stale" : "is already on this"}. Starting a second agent is allowed; a claim is only ever a hint.</p>`;
+}
+
 export function dispatchSheet(t: GhThread, p: ClaimPolicy, allow: ClaimAllow, mode: string, holder: Holder | null, w: WhereView | null): string {
   const sw = (k: string, on: boolean, permitted: boolean, label: string) =>
     `<span class="dsw${on && permitted ? " on" : ""}${permitted ? "" : " off"}" data-dashclaim="${k}"
@@ -1151,7 +1159,7 @@ export function dispatchSheet(t: GhThread, p: ClaimPolicy, allow: ClaimAllow, mo
   return `<h4>Start an agent on #${t.number}</h4>
     <div class="body">
       <p class="sheet-ti">${esc(t.title)}</p>
-      ${holder ? `<p class="warn-line">${icon("userRoundCheck")}${esc(holder.who)} ${holder.stale ? "claimed this a while ago, probably stale" : "is already on this"}. Starting a second agent is allowed; a claim is only ever a hint.</p>` : ""}
+      ${holderLine(holder)}
       <p>A session in this project, with the prompt <b>typed in but not sent</b>: say what you want done, then press Enter.</p>
       ${w ? whereBlock(w) : ""}
       <div class="opts">
