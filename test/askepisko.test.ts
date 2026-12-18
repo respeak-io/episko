@@ -121,6 +121,10 @@ describe("readAnswer", () => {
     }, TARGETS, HITS)!;
     expect(a.offers).toEqual([{ kind: "set", target: "sound", value: "off", label: "Töne aus" }]);
   });
+  it("ignores the empty value the schema makes every offer carry", () => {
+    const a = readAnswer({ answer: "x", offers: [{ kind: "point", target: "search", value: "", label: "a" }, { kind: "set", target: "sound", value: "", label: "b" }], sources: [] }, TARGETS, HITS)!;
+    expect(a.offers).toEqual([{ kind: "point", target: "search", label: "a" }]);
+  });
   it("gives no other offer a value", () => {
     const a = readAnswer({ answer: "x", offers: [{ kind: "point", target: "search", value: "x", label: "a" }], sources: [] }, TARGETS, HITS)!;
     expect(a.offers).toEqual([{ kind: "point", target: "search", label: "a" }]);
@@ -169,7 +173,10 @@ describe("ASK_SCHEMA", () => {
     const item = ASK_SCHEMA.properties.offers.items;
     expect(item.properties.kind.enum).toEqual(["open", "point", "run", "set"]);
     expect(item.properties.value).toEqual({ type: "string" });
-    expect(item.required).not.toContain("value");
+  });
+  it("requires every offer property, as OpenAI's strict mode does", () => {
+    const item = ASK_SCHEMA.properties.offers.items;
+    expect([...item.required].sort()).toEqual(Object.keys(item.properties).sort());
   });
 });
 

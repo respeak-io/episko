@@ -43,7 +43,8 @@ The model never acts: it names targets from lists Episko keeps, and Episko runs 
 ## The answer
 
 - `episko_ask` with `episkoBackend()`, tier `quick`, and `ASK_SCHEMA`:
-  `{answer, offers: [{kind: open | point | run | set, target, value?, label}] (at most 3), sources: [chunk id]}`.
+  `{answer, offers: [{kind: open | point | run | set, target, value, label}] (at most 3), sources: [chunk id]}`.
+  Every property is required, as OpenAI's strict structured outputs demand; `value` is `""` except on `set`.
   The prompt holds the question, the top six hits trimmed to 9,000 characters (`excerpt` keeps
   the paragraphs sharing most words with the question), and the allowed targets. A follow-up
   carries the previous question and answer.

@@ -96,7 +96,8 @@ export const ASK_SCHEMA = {
       items: {
         type: "object",
         properties: { kind: { type: "string", enum: ["open", "point", "run", "set"] }, target: { type: "string" }, value: { type: "string" }, label: { type: "string" } },
-        required: ["kind", "target", "label"], additionalProperties: false,
+        // Every property required: OpenAI strict structured outputs refuse an optional one.
+        required: ["kind", "target", "value", "label"], additionalProperties: false,
       },
     },
     sources: { type: "array", items: { type: "string" } },
@@ -127,7 +128,7 @@ export function askPrompt(question: string, hits: Hit[], targets: Target[], earl
     "Name a setting as Settings › Tab and its row's label.",
     `Offer at most ${MAX_OFFERS} next steps, each copied exactly from ALLOWED TARGETS (kind and target), with a short label in the question's language.`,
     "Use point to show where something is, open for a setting, view or session, run for a command. Offer nothing rather than a weak match.",
-    "Use set, with its target and value, only when the question asks to change that setting; the user still has to apply it.",
+    "Use set, with its target and value, only when the question asks to change that setting; the user still has to apply it. Every other offer has value \"\".",
     "In sources, list the ids of the excerpts you used.",
     "",
     `QUESTION: ${q}`,
