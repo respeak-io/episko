@@ -223,6 +223,10 @@ pub(crate) struct Answer {
 pub(crate) fn ask(backend: &BackendSpec, tier: Tier, prompt: &str, schema: Option<&str>) -> Result<Answer, String> {
     match backend.kind {
         Kind::Claude => {
+            // The prompt rides stdin, but a schema rides argv, which an npm shim hands to cmd.exe (pty.rs).
+            if schema.is_some() && !crate::pty::prompt_arg_safe(&resolve_claude()) {
+                return Err("this claude is an npm shim run through cmd.exe, which cannot take a schema safely; install the native claude".into());
+            }
             let cwd = scratch_cwd();
             let _ = std::fs::create_dir_all(&cwd); // `scratch_cwd` only names it
             let args = ask_args(&claude_model(backend, tier), schema);

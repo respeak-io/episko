@@ -40,7 +40,11 @@ it.
 
 - A new job's prompt goes on stdin, never in argv. `claude -p` with no prompt argument reads
   stdin to EOF. The 8,191-character `cmd.exe` limit on an npm shim, and the shell parsing
-  there, never apply. The older jobs keep their argv prompts until a change says otherwise.
+  there, never apply to the prompt. The older jobs keep their argv prompts until a change
+  says otherwise.
+- A schema still rides in argv (`--json-schema`), so `episko_ask` caps it at 4,000 bytes,
+  and `ask` refuses one when `claude` is an npm shim (`prompt_arg_safe`), the way `ask_fork`
+  refuses a question. A prose ask still works on a shim.
 - The hardened `ask` loads nothing of the user's: `--tools "" --settings
   {"disableAllHooks":true} --strict-mcp-config --mcp-config {"mcpServers":{}}
   --no-session-persistence`, plus `--output-format json` always (its `is_error` is the only
