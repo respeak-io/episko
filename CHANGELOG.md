@@ -16,8 +16,9 @@ Markers: `+` new · `~` changed · `!` fixed
 + *Describe tasks…*, the deploy and maintenance proposals and the sweep's checks run on Episko's
   model, an API included. An API reads the project through Episko's own tools: list a folder, read
   a file, find files, search them. They see only the project's folder, never a file a link leads
-  out of it, never `.git`, `.env` or key files, and stop after 12 turns or 512 KiB read. With no
-  model at all the button says so.
+  out of it, never `.git`, `.env` or key files, and stop after 12 turns or 512 KiB read. The model
+  needs a large context window: on Ollama, raise `num_ctx` to 32k or more. With no model at all the
+  button says so.
 + Codex sessions get Episko's tools, and the Fleet agent and the sessions agents start can run on
   Codex. With *Let agents run tasks through Episko* on, a Codex pane can run tasks and start
   sessions like a Claude one; its token reaches Codex in an environment variable, never on the

@@ -615,7 +615,8 @@ a real API or reads a real keychain.
       the toast names the entry, the live line counts files read and searches, and the dialog
       proposes values with reasons. Stop on a second try ends it at once with *Nothing was
       written*. Do the same with an Anthropic entry, and with *Propose with an agent* on
-      Maintenance's setup row.
+      Maintenance's setup row. On Ollama, raise `num_ctx` to 32k or more first (docs/headless.md):
+      at its default the read's answer comes back in the wrong shape.
 - [ ] **A file outside the project is refused.** Put a file beside the project (`../outside.txt`)
       and ask the API entry through *Describe tasks…* with a project whose README says to read
       `../outside.txt` and a `.env`: the read finishes, and the server's log (Ollama's or LM

@@ -26,6 +26,9 @@ const FILE_MAX: u64 = 10 * 1024 * 1024; // read_file holds a whole line in memor
 const SKIP_DIRS: [&str; 3] = ["node_modules", "target", ".git"];
 const DEVICES: [&str; 4] = ["con", "prn", "aux", "nul"];
 
+/// True once the person pressed Stop or the read's time ran out: a walk checks it at every entry.
+type Halt<'a> = &'a dyn Fn() -> bool;
+
 // ---------- the jail ----------
 
 /// One project folder, canonical, that every tool path must stay inside after links are followed.
@@ -120,8 +123,8 @@ impl Jail {
     }
 
     /// Every file under `from` (a resolved folder), depth first in name order. Links are never
-    /// followed, nor node_modules, target or .git entered; `visit` returns false to stop.
-    fn walk(&self, from: &Path, visit: &mut dyn FnMut(&Path, &str) -> bool) -> bool {
+    /// followed, nor node_modules, target or .git entered; `visit` or `halt` returning stops it.
+    fn walk(&self, from: &Path, halt: Halt, visit: &mut dyn FnMut(&Path, &str) -> bool) -> bool {
         let base = slash(from.strip_prefix(&self.root).unwrap_or(Path::new("")));
         let mut stack = vec![(from.to_path_buf(), if base == "." { String::new() } else { base })];
         let mut seen = 0;
@@ -132,7 +135,7 @@ impl Jail {
             let mut dirs = Vec::new();
             for e in entries {
                 seen += 1;
-                if seen > VISIT {
+                if seen > VISIT || halt() {
                     return false;
                 }
                 let name = e.file_name().to_string_lossy().to_string();
@@ -217,10 +220,10 @@ impl Jail {
         Ok(if out.is_empty() { format!("{rel} has no line {from}; it has {no}") } else { out })
     }
 
-    fn glob(&self, pattern: &str) -> Result<String, String> {
+    fn glob(&self, pattern: &str, halt: Halt) -> Result<String, String> {
         let pats = glob_parse(pattern)?;
         let mut hits = Vec::new();
-        let whole = self.walk(&self.root, &mut |_, rel| {
+        let whole = self.walk(&self.root, halt, &mut |_, rel| {
             let parts: Vec<String> = rel.to_lowercase().split('/').map(String::from).collect();
             let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
             if pats.iter().any(|p| path_match(p, &parts)) {
@@ -237,7 +240,7 @@ impl Jail {
         Ok(hits.join("\n"))
     }
 
-    fn grep(&self, pattern: &str, path: Option<&str>) -> Result<String, String> {
+    fn grep(&self, pattern: &str, path: Option<&str>, halt: Halt) -> Result<String, String> {
         let re = regex::RegexBuilder::new(pattern).size_limit(1 << 20).build().map_err(|e| format!("not a regular expression: {e}"))?;
         let (real, rel) = self.resolve(path.unwrap_or("."))?;
         let (mut hits, mut scanned) = (Vec::new(), 0u64);
@@ -256,7 +259,7 @@ impl Jail {
             }
             true
         };
-        let whole = if real.is_file() { search(&real, &rel) } else { self.walk(&real, &mut search) };
+        let whole = if real.is_file() { search(&real, &rel) } else { self.walk(&real, halt, &mut search) };
         if hits.is_empty() {
             return Ok(format!("nothing matches {pattern} in {rel}"));
         }
@@ -267,14 +270,14 @@ impl Jail {
     }
 
     /// One tool call as the model sent it; an `Err` goes back to it as the tool's error.
-    fn run(&self, name: &str, args: &Value) -> Result<String, String> {
+    fn run(&self, name: &str, args: &Value, halt: Halt) -> Result<String, String> {
         let s = |k: &str| args.get(k).and_then(Value::as_str);
         let n = |k: &str| args.get(k).and_then(|v| v.as_u64().or_else(|| v.as_str()?.trim().parse().ok())).map(|v| v as usize);
         match name {
             "list_dir" => self.list_dir(s("path").unwrap_or(".")),
             "read_file" => self.read_file(s("path").ok_or("read_file needs a path")?, n("offset"), n("limit")),
-            "glob" => self.glob(s("pattern").ok_or("glob needs a pattern")?),
-            "grep" => self.grep(s("pattern").ok_or("grep needs a pattern")?, s("path")),
+            "glob" => self.glob(s("pattern").ok_or("glob needs a pattern")?, halt),
+            "grep" => self.grep(s("pattern").ok_or("grep needs a pattern")?, s("path"), halt),
             other => Err(format!("there is no tool {other:?}: use list_dir, read_file, glob or grep")),
         }
     }
@@ -292,7 +295,11 @@ fn glob_parse(pattern: &str) -> Result<Vec<Vec<String>>, String> {
     }
     Ok(braces(p, 0).into_iter().map(|alt| {
         let alt = if alt.contains('/') { alt } else { format!("**/{alt}") };
-        alt.to_lowercase().split('/').filter(|s| !s.is_empty()).map(String::from).collect()
+        let mut segs: Vec<String> = Vec::new();
+        for s in alt.to_lowercase().split('/').filter(|s| !s.is_empty()) {
+            if !(s == "**" && segs.last().is_some_and(|l| l == "**")) { segs.push(s.into()); }
+        }
+        segs
     }).collect())
 }
 
@@ -305,12 +312,19 @@ fn braces(p: &str, depth: usize) -> Vec<String> {
     body.split(',').flat_map(|alt| braces(&format!("{pre}{alt}{post}"), depth + 1)).take(64).collect()
 }
 
+/// Pattern segments against path segments, by table from the end: one pass per pattern segment,
+/// so a pattern of many `**` costs its length times the depth, never a backtracking blow-up.
 fn path_match(pat: &[String], path: &[&str]) -> bool {
-    match pat.split_first() {
-        None => path.is_empty(),
-        Some((p, rest)) if p == "**" => (0..=path.len()).any(|i| path_match(rest, &path[i..])),
-        Some((p, rest)) => path.split_first().is_some_and(|(s, tail)| seg_match(p, s) && path_match(rest, tail)),
+    let mut ok = vec![false; path.len() + 1]; // ok[j]: the pattern's rest matches path[j..]
+    ok[path.len()] = true;
+    for p in pat.iter().rev() {
+        let mut here = vec![false; path.len() + 1];
+        for j in (0..=path.len()).rev() {
+            here[j] = if p == "**" { ok[j] || (j < path.len() && here[j + 1]) } else { j < path.len() && ok[j + 1] && seg_match(p, path[j]) };
+        }
+        ok = here;
     }
+    ok[0]
 }
 
 /// `*` and `?` within one segment, by backtracking to the last star.
@@ -355,6 +369,10 @@ Your tools see only this project's folder: give every path relative to it ('.' i
 You cannot run commands, change files or reach the network, and files that may hold secrets and git's internals are refused. \
 Read what you need, then answer exactly as the request asks.";
 const NUDGE: &str = "That is all the reading this job allows. Answer now, from what you have read.";
+/// A small context window drops the oldest of the prompt first, so the request comes again here.
+fn nudge(prompt: &str) -> String {
+    format!("{NUDGE}\n\nThe request, once more:\n\n{prompt}")
+}
 const FILL: &str = "Now give that answer as the JSON object the schema asks for.";
 
 fn specs() -> Vec<(&'static str, &'static str, Value)> {
@@ -531,13 +549,14 @@ pub(crate) fn read(spec: &BackendSpec, dir: &str, prompt: &str, schema: Option<&
 
 fn converse(conn: &Conn, jail: &Jail, prompt: &str, schema: Option<&Value>, stop: &AtomicBool, watch: Watch, lim: &Limits) -> Result<Answer, String> {
     let deadline = Instant::now() + lim.timeout;
+    let halt = || stop.load(Ordering::SeqCst) || Instant::now() >= deadline;
     let mut talk = Talk::new(conn.format, prompt);
     let (mut spent, mut fill) = (0usize, false);
     for turn in 1..=lim.turns.max(1) {
         let capped = turn == lim.turns.max(1) || spent >= lim.budget;
         let last = capped || fill;
         if capped && !fill && turn > 1 {
-            talk.say(NUDGE);
+            talk.say(&nudge(prompt));
         }
         let kind = if last { Turn::Final { typed: schema.is_some() } } else { Turn::Explore };
         let mut got = conn.post(talk.body(&conn.model, kind, schema), stop, deadline);
@@ -582,7 +601,7 @@ fn converse(conn: &Conn, jail: &Jail, prompt: &str, schema: Option<&Value>, stop
             let out = c.args.and_then(|a| {
                 if let (Some(w), Some((t, i))) = (watch, step(&c.name, &a)) { w(&t, &i); }
                 if spent >= lim.budget { return Err("the reading budget is spent: answer with what you have".into()); }
-                jail.run(&c.name, &a)
+                jail.run(&c.name, &a, &halt)
             });
             let out = out.map(|t| {
                 let room = lim.budget.saturating_sub(spent);
@@ -594,6 +613,12 @@ fn converse(conn: &Conn, jail: &Jail, prompt: &str, schema: Option<&Value>, stop
                 t
             });
             done.push((c.id, out));
+        }
+        if stop.load(Ordering::SeqCst) {
+            return Err(STOPPED.into());
+        }
+        if Instant::now() >= deadline {
+            return Err(conn.fail(Sent::Late));
         }
         talk.results(done);
     }
@@ -667,7 +692,7 @@ mod tests {
         assert!(j.resolve("away/secret.txt").unwrap_err().contains("outside"));
         assert!(j.resolve("notes.txt").unwrap_err().contains("secret"), "the target's name counts");
         assert_eq!(j.resolve("alias.txt").unwrap().1, "a.txt", "a link inside the project is fine");
-        assert!(!j.glob("*.txt").unwrap().contains("secret"), "a walk never follows a link");
+        assert!(!j.glob("*.txt", &|| false).unwrap().contains("secret"), "a walk never follows a link");
     }
 
     #[cfg(windows)]
@@ -679,8 +704,8 @@ mod tests {
         let j = jail(&root);
         assert!(j.resolve("away/secret.txt").unwrap_err().contains("outside"));
         assert!(j.resolve("away").unwrap_err().contains("outside"));
-        assert!(!j.glob("*.txt").unwrap().contains("secret"), "a walk never enters a junction");
-        assert!(!j.grep("hunter2", None).unwrap().contains("secret"));
+        assert!(!j.glob("*.txt", &|| false).unwrap().contains("secret"), "a walk never enters a junction");
+        assert!(!j.grep("hunter2", None, &|| false).unwrap().contains("secret"));
     }
 
     #[test]
@@ -692,15 +717,15 @@ mod tests {
         assert!(j.read_file("sub", None, None).unwrap_err().contains("not a file"));
         std::fs::write(root.join("blob.bin"), [0u8, 1, 2]).unwrap();
         assert!(j.read_file("blob.bin", None, None).unwrap_err().contains("binary"));
-        assert_eq!(j.glob("*.txt").unwrap(), "a.txt\nsub/b.txt");
-        assert_eq!(j.glob("**/*.{toml,js}").unwrap(), "Cargo.toml", "node_modules is never walked");
-        assert_eq!(j.glob("sub/*").unwrap(), "sub/b.txt");
-        assert!(j.glob("../*").is_err());
-        assert_eq!(j.grep("^hello", None).unwrap(), "a.txt:1: hello\na.txt:3: hello again");
-        assert_eq!(j.grep("fly", Some("sub")).unwrap(), "sub/b.txt:1: deploy: fly");
-        assert!(j.grep("hunter2", None).unwrap().starts_with("nothing matches"), "secrets are not searched");
-        assert!(j.grep("(", None).unwrap_err().contains("regular expression"));
-        assert!(j.run("write_file", &json!({})).unwrap_err().contains("no tool"));
+        assert_eq!(j.glob("*.txt", &|| false).unwrap(), "a.txt\nsub/b.txt");
+        assert_eq!(j.glob("**/*.{toml,js}", &|| false).unwrap(), "Cargo.toml", "node_modules is never walked");
+        assert_eq!(j.glob("sub/*", &|| false).unwrap(), "sub/b.txt");
+        assert!(j.glob("../*", &|| false).is_err());
+        assert_eq!(j.grep("^hello", None, &|| false).unwrap(), "a.txt:1: hello\na.txt:3: hello again");
+        assert_eq!(j.grep("fly", Some("sub"), &|| false).unwrap(), "sub/b.txt:1: deploy: fly");
+        assert!(j.grep("hunter2", None, &|| false).unwrap().starts_with("nothing matches"), "secrets are not searched");
+        assert!(j.grep("(", None, &|| false).unwrap_err().contains("regular expression"));
+        assert!(j.run("write_file", &json!({}), &|| false).unwrap_err().contains("no tool"));
     }
 
     #[test]
@@ -723,6 +748,23 @@ mod tests {
         assert!(m("src/**/*.rs", "src/a/b/main.rs") && m("src/**/*.rs", "src/main.rs"));
         assert!(m("docker-compose.{yml,yaml}", "deploy/docker-compose.yaml"));
         assert!(m("Dockerfile", "dockerfile") && m("?.txt", "a.txt") && !m("?.txt", "ab.txt"));
+        assert!(m("**/**/src/**/**/*.rs", "src/main.rs") && !m("**/src/**/x/**", "src/a/b"));
+    }
+
+    #[test]
+    fn a_pattern_of_many_stars_stays_cheap_and_a_halt_ends_a_walk() {
+        let p = format!("{}x", "**/".repeat(66));
+        assert_eq!(glob_parse(&p).unwrap(), vec![vec!["**".to_string(), "x".into()]], "repeated ** fold into one");
+        let many: Vec<String> = (0..60).flat_map(|_| ["**".to_string(), "*".into()]).chain(["y".into()]).collect();
+        let deep: Vec<&str> = std::iter::repeat_n("d", 40).collect();
+        let t = Instant::now();
+        assert!(!path_match(&many, &deep));
+        assert!(t.elapsed() < Duration::from_millis(500), "{:?}", t.elapsed());
+
+        let (root, _) = project();
+        let j = jail(&root);
+        assert_eq!(j.glob("*.txt", &|| true).unwrap(), "no file matches *.txt", "a halted walk looks at nothing");
+        assert!(j.grep("hello", None, &|| true).unwrap().starts_with("nothing matches"));
     }
 
     // ---------- the loop, against a scripted API ----------
@@ -837,7 +879,7 @@ mod tests {
         let seen = seen.lock().unwrap();
         assert_eq!(seen.len(), 4);
         assert_eq!(seen[3]["tool_choice"], "none", "the last turn may only answer");
-        assert_eq!(seen[3]["messages"].as_array().unwrap().last().unwrap()["content"], NUDGE);
+        assert_eq!(seen[3]["messages"].as_array().unwrap().last().unwrap()["content"], nudge("x"), "the request comes again with the nudge");
 
         let (base, seen) = fake(vec![more, oa_text("done")]);
         let lim = Limits { budget: 20, ..LIM };

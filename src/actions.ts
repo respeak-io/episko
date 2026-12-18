@@ -1394,6 +1394,7 @@ async function applyDeploy(root: string, { current, p }: DeployRead): Promise<vo
 const WHERE_AT_ONCE = 2;
 let whereLive = 0;
 export function proposeDeploys(roots: readonly string[]): void {
+  if (!episkoBackend()) { toast(NO_MODEL); return; }
   const fresh = roots.filter((r) => !inLoose(r, looseDir) && !whereQueued.includes(r) && !proposals.has(r) && !whereAnswering.has(r));
   if (!fresh.length) return;
   whereQueued.push(...fresh);

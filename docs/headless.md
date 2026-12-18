@@ -143,12 +143,14 @@ repeats until the model answers in prose. The model is the entry's `strong` id.
   `id_rsa*` and the other ssh key names) and credential files (`.netrc`, `.npmrc`, `.pypirc`,
   `.git-credentials`). A hard link is the file itself and cannot be told apart.
 - Walks (`glob`, `grep` over a folder) never follow a link and never enter `node_modules`, `target`
-  or `.git`; they stop after 50,000 entries. `list_dir` hides `.git` and secret files.
+  or `.git`; they stop after 50,000 entries, and at the next entry once Stop is pressed or the
+  300 s are up. `list_dir` hides `.git` and secret files. A glob is matched by table, its repeated
+  `**` folded into one, so no pattern costs more than its length times the path's depth.
 - A refused path, a missing file or a bad pattern goes back to the model as the tool's error
   (`is_error` on Anthropic, `Error: …` on OpenAI), and the loop goes on.
 - Caps: 12 model turns, 512 KiB of tool output in all, and the read's 300 s. The last turn, or the
-  first after the budget is spent, sends `tool_choice: none` and asks for the answer now; a model
-  that still calls a tool fails the read. A stop (`stop_propose`) or the deadline drops the HTTP
+  first after the budget is spent, sends `tool_choice: none`, asks for the answer now and repeats
+  the request; a model that still calls a tool fails the read. A stop (`stop_propose`) or the deadline drops the HTTP
   request in flight: `Conn::post` runs it as a task and aborts it.
 - With a schema (no caller sends one yet), Anthropic gets an `answer` tool all along and a forced
   `tool_choice` on the last turn; OpenAI gets `response_format: json_schema` on the last turn, and
@@ -156,6 +158,11 @@ repeats until the model answers in prose. The model is the entry's `strong` id.
 - Each tool call becomes the Read, Glob or Grep step ./proposing already draws.
 - A model must support tool calls. One that does not usually answers 400, and the read shows the
   server's own words.
+- The whole conversation goes out on every turn, so a full read is about 130k tokens. A model
+  with a small window fails it: a hosted one answers 400 partway, and Ollama, whose default
+  `num_ctx` is a few thousand tokens, silently drops the oldest of the prompt. Repeating the
+  request with the last turn's nudge softens that; for a real read, raise `num_ctx` (or LM
+  Studio's context length) to 32k or more.
 - `read_agent` refuses the home folder on every backend before anything starts (`pty::is_loose`):
   sessions without a project run there, and it holds no project but every secret.
 
