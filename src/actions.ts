@@ -67,7 +67,7 @@ import {
   type SortMode, type WtGroup,
 } from "./state";
 import { addStep, startProposing, stepOf, type ProposeKind } from "./proposing";
-import { API_PREFIX, entryProblem, specOf, TEST_PROMPT, type ApiEntry, type ModelChoice } from "./eskmodel";
+import { API_PREFIX, entryProblem, MAX_APIS, sameServer, specOf, TEST_PROMPT, type ApiEntry, type ModelChoice } from "./eskmodel";
 import { addAcct, hitUntil, quotaHit, tokenFromLines, validLabel, type ClaudeAcct } from "./accounts";
 import { acctReading, applyAccountReadings, limitHits, loginAcct, rlAccts, saveAccts, showAccount, TOKEN_ID, tokenAccount } from "./rl";
 import { footPrefsJson, toggleFootSeg, type FootSeg } from "./footprefs";
@@ -1199,24 +1199,26 @@ export async function testEpiskoApi(id: string): Promise<void> {
   renderSettings();
 }
 
-/** An entry added or changed: its key sealed first when one was typed, then listed and tested. */
+/** An entry added or changed: its key sealed first when one was typed (dropped when the server moved), then listed and tested. */
 export async function saveEpiskoApi(entry: ApiEntry, key: string): Promise<boolean> {
   const problem = entryProblem(entry);
   if (problem) { toast(problem); return false; }
-  if (key) {
-    try {
-      await invoke("api_key_save", { id: entry.id, key });
-    } catch (e) {
-      toast(String(e));
-      return false;
-    }
+  const old = episkoApis.find((a) => a.id === entry.id);
+  if (!old && episkoApis.length >= MAX_APIS) { toast("There is no room for another API: remove one first"); return false; }
+  // The key is filed under the entry, so a new server would get the old one's key unasked.
+  const moved = !key && !!old && !sameServer(old.baseUrl, entry.baseUrl) && (apiKeys?.includes(entry.id) ?? true);
+  try {
+    if (key) await invoke("api_key_save", { id: entry.id, key });
+    else if (moved) await invoke("api_key_forget", { id: entry.id });
+  } catch (e) {
+    toast(String(e));
+    return false;
   }
-  const known = episkoApis.some((a) => a.id === entry.id);
-  saveEpiskoApis(known ? episkoApis.map((a) => (a.id === entry.id ? entry : a)) : [...episkoApis, entry]);
-  if (!episkoApis.some((a) => a.id === entry.id)) { toast("There is no room for another API: remove one first"); return false; }
+  saveEpiskoApis(old ? episkoApis.map((a) => (a.id === entry.id ? entry : a)) : [...episkoApis, entry]);
   delete apiTests[entry.id];
   await listApiKeys();
-  void testEpiskoApi(entry.id);
+  if (moved) toast(`The base URL moved to another server, so ${entry.name}'s saved key was deleted: type it again to test`);
+  else void testEpiskoApi(entry.id);
   return true;
 }
 

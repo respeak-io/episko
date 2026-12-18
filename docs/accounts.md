@@ -57,8 +57,9 @@ Settings › Model lists the APIs Episko's model can be (docs/headless.md). Each
   text have the key taken out.
 - **A key goes to the base URL its entry names**, over https, or over plain http only to a server
   on this machine (`localhost`, `127.0.0.1`, `::1`). The slot is the entry id, not the host, so
-  two entries on one host keep two keys; the address comes with each invoke, which means editing
-  an entry's base URL sends its saved key to the new one. A redirect is not followed. A local server such as
+  two entries on one host keep two keys. Saving an entry whose base URL moved to another server
+  (scheme, host or port) with the key field empty deletes the saved key and skips the automatic
+  *Test*, so the old key never reaches the new server from this form. A redirect is not followed. A local server such as
   Ollama or LM Studio needs no key, and none is sent when none is saved. Keys are never read from
   `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`.
 - **Removing an entry deletes its key**, after an `ask`. If it was the chosen model, the choice goes

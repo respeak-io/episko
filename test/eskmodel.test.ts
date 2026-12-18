@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  clampApis, clampChoice, entryProblem, modelOptions, modelsOf, newEntryId, resolveBackend, specOf, urlProblem, validEntryId,
+  clampApis, clampChoice, entryProblem, modelOptions, modelsOf, newEntryId, resolveBackend, sameServer, specOf, urlProblem, validEntryId,
   type ApiEntry,
 } from "../src/eskmodel";
 
@@ -59,6 +59,14 @@ describe("Episko's model", () => {
     expect(entryProblem({ ...ok, quick: "anthropic/claude-x@2025", strong: "models/gemini-pro" })).toBeNull();
     expect(urlProblem("https://user:pw@x/v1")).toMatch(/alone/);
     expect(urlProblem("https://x/v1?key=1")).toMatch(/alone/);
+  });
+
+  it("tells a moved server from a moved path", () => {
+    expect(sameServer("https://api.openai.com/v1", "https://API.openai.com:443/other")).toBe(true);
+    expect(sameServer("https://api.openai.com/v1", "https://openrouter.ai/api/v1")).toBe(false);
+    expect(sameServer("http://localhost:11434/v1", "http://localhost:1234/v1")).toBe(false);
+    expect(sameServer("https://x/v1", "http://x/v1")).toBe(false);
+    expect(sameServer("not a url", "not a url")).toBe(false);
   });
 
   it("mints ids the keychain can hold and no entry has", () => {

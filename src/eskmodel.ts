@@ -14,7 +14,7 @@ export type BackendSpec =
   | { kind: "api"; entryId: string; format: ApiFormat; baseUrl: string; quick: string; strong: string };
 
 export const API_PREFIX = "api:";
-const MAX_APIS = 12;
+export const MAX_APIS = 12;
 export const FORMATS: { value: ApiFormat; label: string; base: string; sub: string }[] = [
   { value: "openai", label: "OpenAI-compatible", base: "https://api.openai.com/v1", sub: "OpenAI, OpenRouter, Ollama, LM Studio, vLLM and others: /chat/completions" },
   { value: "anthropic", label: "Anthropic", base: "https://api.anthropic.com", sub: "Anthropic's Messages API: /v1/messages" },
@@ -54,6 +54,11 @@ export function urlProblem(url: string): string | null {
   if (u.protocol !== "https:" && u.protocol !== "http:") return "The base URL starts with https:// or http://";
   if (u.username || u.password || u.search || u.hash) return "The base URL is an address alone: no user name, password, ? or #";
   return null;
+}
+
+/** Whether two base URLs reach the same server (scheme, host, port); a saved key stays with one. */
+export function sameServer(a: string, b: string): boolean {
+  try { return new URL(a.trim()).origin === new URL(b.trim()).origin; } catch { return false; }
 }
 
 const MODEL_ID = /^[A-Za-z0-9._:/@+\-[\]]{1,200}$/;

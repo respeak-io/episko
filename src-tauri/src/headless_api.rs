@@ -229,7 +229,9 @@ fn scrub(s: String, key: Option<&str>) -> String {
 pub(crate) async fn ask(spec: &BackendSpec, tier: Tier, prompt: &str, schema: Option<&str>) -> Result<Answer, String> {
     let format = spec.format.ok_or("this API names no format")?;
     let id = spec.entry_id.as_deref().filter(|id| crate::api_keys::valid_id(id)).ok_or("this API has no entry id")?;
-    let key = crate::api_keys::open(id);
+    // macOS opens it through /usr/bin/security; keep that wait off the async workers.
+    let owned = id.to_string();
+    let key = tauri::async_runtime::spawn_blocking(move || crate::api_keys::open(&owned)).await.map_err(|e| e.to_string())?;
     let url = endpoint(format, spec.base_url.as_deref().unwrap_or_default(), key.is_some())?;
     let (host, local) = (url.host_str().unwrap_or("the server").to_string(), loopback(&url));
     let model = model_for(spec, tier)?;

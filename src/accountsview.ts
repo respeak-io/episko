@@ -159,7 +159,7 @@ export function apisPanelHtml(p: ApiPanel): string {
     `<button class="set-segb${f.value === d.format ? " on" : ""}" data-setesk="fmt|${f.value}" title="${escAttr(f.sub)}" aria-pressed="${f.value === d.format}">${esc(f.label)}</button>`).join("")}</div>`;
   const field = (id: string, name: keyof ApiDraft, label: string, ph: string, type = "text") =>
     `<label class="tlabel" for="${id}">${label}</label><input id="${id}" class="tfield mono" type="${type}" spellcheck="false" autocomplete="off" data-eskfield="${name}" placeholder="${escAttr(ph)}" value="${escAttr(String(d[name]))}">`;
-  const keyPh = editing?.keyed ? "Saved. Type a new one to replace it" : "None needed for a server on this machine";
+  const keyPh = editing?.keyed ? "Saved for this server. Type a new one to replace it" : "None needed for a server on this machine";
   const form = sect(editing ? `Edit ${esc(editing.entry.name)}` : "Add an API", `
     <div class="tlabel">Format</div>${fmt}
     ${field("esk-name", "name", "Name", "Work OpenAI")}
@@ -167,7 +167,7 @@ export function apisPanelHtml(p: ApiPanel): string {
     ${field("esk-quick", "quick", "Model for quick jobs", "a model id")}
     ${field("esk-strong", "strong", "Model for the rest", "a model id, or the same one")}
     ${field("esk-key", "key", "Key", keyPh, "password")}
-    <div class="thint">The key is kept in this machine's keychain and sent only to this base URL; over plain http, only to a server on this machine.</div>
+    <div class="thint">The key is kept in this machine's keychain and sent only to this base URL; over plain http, only to a server on this machine. A base URL moved to another server deletes it.</div>
     <div class="trow-end">${editing ? `<button class="set-freset" data-setesk="cancel">Cancel</button>` : ""}<button class="set-abtn" data-setesk="save">Save and test</button></div>`);
   return `<div class="titlebox syncbox">
     ${sect("Added here", p.listed || !p.rows.length ? list : `<div class="thint">Reading this machine's keychain…</div>${list}`)}

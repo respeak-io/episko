@@ -594,6 +594,9 @@ a real API or reads a real keychain.
       open a project whose today has commits, and watch the band write today's line (`dlog` in
       the 🐞 console shows no `summary … failed`). Back on Auto with Claude Code installed, the
       next line is written by Claude as before.
+- [ ] **A key stays with its server.** Edit an entry with a saved key, change its base URL to
+      another host and *Save and test* with the key field empty: a toast says the key was deleted,
+      no *Test* runs, and the row no longer says *key saved*. A new path on the same host keeps it.
 - [ ] **Removing an entry deletes its key.** Remove the chosen entry: the confirm says the choice
       goes back to Auto, the row is gone and Auto is lit. On macOS, Keychain Access shows no
       `episko-api-key` item for it.
