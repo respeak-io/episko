@@ -12,6 +12,7 @@ mod forge;
 mod git;
 mod github;
 mod handoff;
+mod headless;
 mod health;
 mod icons;
 mod lockfile;
@@ -589,7 +590,8 @@ pub fn run() {
             deploy::episko_toml_path,
             deploy::maint_thumb,
             deploy::propose_deploy,
-            deploy::stop_propose,
+            headless::stop_propose,
+            headless::episko_ask,
             deploy::write_deploy,
             github::gh_threads,
             github::gh_issue,

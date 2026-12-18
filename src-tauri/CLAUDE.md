@@ -52,12 +52,13 @@ Loaded once you touch a file under `src-tauri/`. Area rules live in `.claude/rul
 | `maint_repo.rs` | forge records: `dependabot-prs`/`renovate-prs`, `github-releases`, `github-deployments` (`norm_deploy`), `github-work`/`gitlab-work` |
 | `maint_git.rs` | local sources `git-local`, `git-tags`, `changelog`, `deploy-tags`; `measure` (`behind: None` is a gap, never 0, never a lazy fetch), `env_tier` |
 | `notes.rs` | shared notes (`.episko/notes.toml`) |
-| `summarize.rs` | `summarize_day` (Haiku via `claude -p`) + `.episko/digest.md`, `handoff_brief`, `ask_fork` (docs/handoff.md, docs/mcp.md § Fleet) |
+| `headless.rs` | Episko's own LLM jobs, one adapter per backend (`BackendSpec` per invoke, `Tier`): `ask`/`episko_ask` (prompt on stdin, nothing of the user's loaded), `fork_ask` (the session's own provider), `read_agent`/`stop_propose`; `run_bounded`, `scratch_cwd`, `model_or`. Only Claude is built (docs/headless.md) |
+| `summarize.rs` | `summarize_day` (Haiku via `headless::ask_plain`) + `.episko/digest.md`, `handoff_brief`, `ask_fork`: prompts and answer parsing over `headless::fork_ask` (docs/handoff.md, docs/mcp.md § Fleet) |
 | `icons.rs` | project favicon/logo probing; the tray's status glyphs (`glyph_rgba`, `shape_sdf`) |
 | `files.rs` | the explorer's index (`git ls-files`, else a bounded walk); `index_of` is what `health.rs` measures |
 | `health.rs` | code-shape facts (lines, spans, nesting, complexity, duplicates); thresholds are `health.ts`'s. `is_code_file` is held to `isSourcePath` by `test/health.test.ts` |
 | `stack.rs` | Compose containers, `compose_stop` (stop, never down), `[stack]` read/write, `propose_stack` (docs/stack.md) |
-| `deploy.rs` | `[deploy]` parse/write (an unsafe value refused), `edit_toml` (the shared read-modify-write), `propose_toml`/`fenced` (the one headless read-only `claude -p`), `http_probe` (remote, click only), `og_image` |
+| `deploy.rs` | `[deploy]` parse/write (an unsafe value refused), `edit_toml` (the shared read-modify-write), `propose_toml` (`headless::read_agent` on Claude)/`fenced`, `http_probe` (remote, click only), `og_image` |
 | `sync.rs` | the sync WebSocket, pairing, the sealed token, the cursor, `sync-event`; decides nothing about what syncs (docs/sync.md) |
 | `handoff.rs` | the `EPKH` container, staging, `Transfers`, pack/send/claim/install/settle; installs nothing before the server's `done` (docs/handoff.md) |
 | `updates.rs` | the update check per channel (docs/releases.md § Preview builds) |

@@ -64,7 +64,7 @@ cd src-tauri
 cargo test --locked -- --ignored --nocapture
 ```
 
-Six checks against Claude Code's real state, in one pass:
+Seven checks against Claude Code's real state, in one pass:
 
 - `claude_cli_still_honours_our_instrumentation` runs one real `claude -p` against a
   throwaway session in a temp dir and asserts our hooks reach our server, that routing
@@ -109,6 +109,11 @@ Six checks against Claude Code's real state, in one pass:
   project's folder. The app deletes a leaked fork after the fact, so a regression here is
   otherwise silent: a second, unlisted copy of a conversation on the sender's disk.
   **It spends tokens** (two short Haiku turns) and needs auth.
+- `claude_cli_answers_a_hardened_ask_from_stdin` asks one Haiku question the way Episko's new
+  jobs do: the prompt on stdin, longer than `cmd.exe`'s 8,191 characters, with no tools, no
+  hooks, no MCP servers, no transcript and a `--json-schema`. It asserts the CLI still reads a
+  prompt from stdin with that flag set and fills the schema (docs/headless.md). **It spends
+  tokens** (one short Haiku turn) and needs auth.
 
 A failure here is the highest-signal failure in this document: it means a Claude Code
 release changed something under us, and the app would otherwise have gone quiet

@@ -86,6 +86,7 @@ On every launch `write_instrument_settings` writes a throwaway `--settings` file
 - `dependencies.md`, `maintenance.md`: dependency work and the Maintenance view.
 - `stack.md`: dev stacks, servers, process trees.
 - `mcp.md`: the Episko MCP server in a Claude pane, sessions an agent starts, the fleet session.
+- `headless.md`: Episko's own LLM jobs (ask, fork-ask, read agent), their backends and invariants.
 - `handoff.md`, `sync.md`, `accounts.md`: moving sessions between machines, the sync server, setup-token accounts.
 - `native-ui.md`, `tour.md`, `settings.md`, `markdown.md`, `sounds.md`, `macos-access.md`: UI chrome and smaller features.
 - `releases.md`: CHANGELOG's three consumers, preview builds.

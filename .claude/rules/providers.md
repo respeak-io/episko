@@ -7,6 +7,7 @@ paths:
   - "src/projprefs.ts"
   - "src-tauri/src/agent.rs"
   - "src-tauri/src/protocol.rs"
+  - "src-tauri/src/headless.rs"
   - "src-tauri/integrations/**"
 ---
 
@@ -18,3 +19,4 @@ paths:
 - **An agent nobody here runs (OMP, OpenCode) is not adapted here**: an extension inside it speaks the agent protocol. Its folder in episko-integrations is vendored into `src/providers/integrations.json` by a daily bot PR; **never hand-edit the vendored files**. Such a session is *community*, and the revive watchdog never types into it.
 - **Provider events carry `sessionId` + `provider`** and are rejected if either does not match the pane. Integrated-provider limits live on `Sess.rateLimits` and fan out only between panes with the same non-null `rateLimitScope`.
 - **Three orthogonal facts decide a launch**: what runs (`effectiveAgent(colorKey)`: `defaultAgent`, overridden per project by `agentByProject` and per launch by the dialog's agent chip), where its terminal lives (`termEngine`), and how it starts (`permissionModeFor(provider, colorKey)`). The bare `permissionModeFor(provider)` is the global value, for Settings only. Adapters own the choices, backend whitelists own the CLI mapping; a resume keeps its original provider (docs/sessions.md).
+- **Episko's own LLM jobs go through `headless.rs`** with the backend the invoke sends, never a Rust static. A fork-ask runs on the session's own provider, never the setting; a new job's prompt goes on stdin (docs/headless.md).

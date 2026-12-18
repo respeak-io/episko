@@ -90,14 +90,14 @@ pub(crate) struct TokenCheck {
 #[tauri::command(async)]
 pub(crate) fn claude_token_check(app: AppHandle, label: String) -> Result<TokenCheck, String> {
     let token = token_for(&app, &label)?;
-    let cwd = crate::summarize::scratch_cwd();
+    let cwd = crate::headless::scratch_cwd();
     let _ = std::fs::create_dir_all(&cwd);
     let args = [
         "-p", "--model", "haiku", "--output-format", "stream-json", "--verbose",
         "--no-session-persistence", "--settings", r#"{"disableAllHooks":true}"#, "Reply with ok",
     ].map(String::from);
     // A refused token exits non-zero with its reason on stdout, so the status is not the answer.
-    let (_, out) = crate::summarize::run_bounded(&cwd, &args, CHECK_TIMEOUT, Some(&token))?;
+    let (_, out) = crate::headless::run_bounded(&cwd, &args, CHECK_TIMEOUT, Some(&token))?;
     Ok(parse_check(&out))
 }
 
