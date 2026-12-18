@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::maint::exec::HttpReq;
-use crate::headless::Watch;
+use crate::headless::{BackendSpec, Watch};
 use crate::maint::{Coverage, Ctx, Exec, Facts, Probe, Read};
 
 /// Committed, and never a secret: `host` is an ssh alias and `sentry` an `org/project`, each
@@ -420,10 +420,10 @@ pub(crate) fn http_probe(ctx: &Ctx, ex: &dyn Exec) -> Result<Read, Coverage> {
 
 // ---------- the proposal ----------
 
-/// Ask a headless Claude to read the project, the way the day summary asks for a sentence:
-/// `headless::read_agent`, which can look and nothing else (docs/stack.md).
-pub(crate) fn propose_toml(dir: &str, prompt: &str, watch: Watch) -> Result<String, String> {
-    crate::headless::read_agent(&crate::headless::CLAUDE, dir, prompt, watch)
+/// Ask Episko's model to read the project, the way the day summary asks for a sentence:
+/// `headless::read_agent`, which can look and nothing else (docs/stack.md). No backend is Claude.
+pub(crate) fn propose_toml(dir: &str, prompt: &str, backend: Option<&BackendSpec>, watch: Watch) -> Result<String, String> {
+    crate::headless::read_agent(backend.unwrap_or(&crate::headless::CLAUDE), dir, prompt, watch)
 }
 
 /// Each step as a `propose-step` event, tagged with the project it reads.
@@ -460,8 +460,8 @@ fn parse_deploy_proposal(out: &str) -> Result<DeployProposal, String> {
 }
 
 #[tauri::command]
-pub(crate) async fn propose_deploy(app: tauri::AppHandle, dir: String, prompt: String) -> Result<DeployProposal, String> {
-    tauri::async_runtime::spawn_blocking(move || parse_deploy_proposal(&propose_toml(&dir, &prompt, Some(&step_to(&app, &dir)))?))
+pub(crate) async fn propose_deploy(app: tauri::AppHandle, dir: String, prompt: String, backend: Option<BackendSpec>) -> Result<DeployProposal, String> {
+    tauri::async_runtime::spawn_blocking(move || parse_deploy_proposal(&propose_toml(&dir, &prompt, backend.as_ref(), Some(&step_to(&app, &dir)))?))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -623,7 +623,7 @@ mod tests {
         let steps = std::sync::Mutex::new(vec![]);
         let step = |t: &str, _: &serde_json::Value| steps.lock().unwrap().push(t.to_string());
         let prompt = "Read deploy.sh, then answer with one fenced ```toml block holding a [deploy] table whose host is the ssh host it names, and nothing else.";
-        let out = propose_toml(&s(&dir), prompt, Some(&step)).unwrap();
+        let out = propose_toml(&s(&dir), prompt, None, Some(&step)).unwrap();
         assert!(steps.lock().unwrap().iter().any(|t| t == "Read"), "{:?}", steps.lock().unwrap());
         assert_eq!(parse_deploy_proposal(&out).unwrap().deploy.host.as_deref(), Some("prod-1"));
     }
@@ -637,7 +637,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_secs(3));
             stop_propose(d2)
         });
-        let r = propose_toml(&dir, "Read every file here, one at a time, then write a long essay about them.", Some(&|_, _| {}));
+        let r = propose_toml(&dir, "Read every file here, one at a time, then write a long essay about them.", None, Some(&|_, _| {}));
         assert!(stopper.join().unwrap(), "nothing was out to stop");
         assert_eq!(r, Err(STOPPED.to_string()));
         assert!(!stop_propose(dir), "the read is still registered");

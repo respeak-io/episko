@@ -334,7 +334,7 @@ function coverChips(v: MaintTabView, g: CoverGroup): string {
 // What a [maintenance] key would answer: an agent proposes it, or a person edits the file.
 const setupHtml = (root: string, p: Proposing | null | undefined) => p?.kind === "maint"
   ? liveHtml(p, `data-mtcfg="stop" data-mtroot="${escAttr(root)}"`, true) : [["propose", "Propose with an agent",
-  "Claude reads the repository in the background, read-only, and proposes [maintenance]'s trunk, tag pattern, SARIF paths and bots for you to apply or discard"],
+  "Episko's model reads the repository in the background, read-only, and proposes [maintenance]'s trunk, tag pattern, SARIF paths and bots for you to apply or discard"],
 ["file", "Open file", "Open .episko/episko.toml"]].map(([what, label, tip]) =>
   `<button class="aslink" data-mtcfg="${what}" data-mtroot="${escAttr(root)}" data-tip="${escAttr(tip)}">${esc(label)}</button>`).join(" · ");
 
@@ -1062,7 +1062,7 @@ function nowhereHtml(v: MaintTabView, b: Boards): string {
     const st = v.where.reading.includes(r) ? "reading…" : v.where.answering.includes(r) ? "your answer" : v.where.queued.includes(r) ? "waiting" : "";
     return projChip(v, r, ` data-mtproj="${escAttr(r)}" data-mtname="${escAttr(nameOf(v, r))}"`, `Open ${nameOf(v, r)}`, st ? `<span class="st">${st}</span>` : "");
   }).join("");
-  const tip = "Claude reads each project's deploy scripts, compose files and CI in the background, read-only, two at a time, and proposes"
+  const tip = "Episko's model reads each project's deploy scripts, compose files and CI in the background, read-only, two at a time, and proposes"
     + " [deploy]: its addresses, ssh host and error tracker. Each answer asks before it writes. One agent run per project, so it costs tokens";
   const go = idle.length ? `<button class="mt-verb" data-mtwhere="go" data-mtroot="${escAttr(idle.join("\n"))}" data-tip="${escAttr(tip)}">${icon("sparkle")}`
     + `${esc(idle.length === 1 ? "Find where it runs" : `Find where these ${idle.length} run`)}</button>` : "";
@@ -1103,7 +1103,7 @@ function sweepRowHtml(v: MaintTabView, b: Boards, run: NonNullable<MaintSweepVie
   const verb = r.verdict === "affected" ? sweepBtn("patch", "Patch", AGENT_TIP, r.root, "agent")
     : r.verdict === "unsure" && a?.state !== "running"
       ? sweepBtn("check", a ? "Ask again" : "Check with an agent",
-        "Claude reads this project in the background, read-only (Read, Glob, Grep), and says whether it is affected. Its answer is shown here and changes nothing", r.root)
+        "Episko's model reads this project in the background, read-only (reading and searching only), and says whether it is affected. Its answer is shown here and changes nothing", r.root)
       : "";
   return `<tr>${projTd(v, b, r.root)}` + td(`<span class="mt-n ${SWEEP_CLS[r.verdict]}">${esc(r.word)}</span>`)
     + td(r.evidence.map(esc).join("<br>") + agentHtml(a), "mt-sw-ev mono")

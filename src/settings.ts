@@ -640,7 +640,7 @@ const SET_TABS: SetTab[] = [
     controls: () => [
       { kind: "seg", set: "eskmodel", key: "cc-episko-model", label: "Episko's model",
         hint: "What answers when Episko asks a model something of its own, such as the Trail's one sentence about a day.",
-        more: "Asking a running session, as the fleet's ask_session and a handoff brief do, always uses that session's own agent, Claude Code or Codex, whatever this says. Reading a project (Describe, Propose, the sweep's checks) still needs Claude Code. Auto takes Claude Code when it is installed, then Codex, then the first API below. Each job asks for a quick model or a strong one; Codex and each API name their own model for each.",
+        more: "Asking a running session, as the fleet's ask_session and a handoff brief do, always uses that session's own agent, Claude Code or Codex, whatever this says. Reading a project (Describe, Propose, the sweep's checks) runs on this too; an API reads it through Episko's own read-only tools, confined to the project. Auto takes Claude Code when it is installed, then Codex, then the first API below. Each job asks for a quick model or a strong one; Codex and each API name their own model for each.",
         aliases: ["llm", "ai", "api", "provider", "summary", "summaries", "trail", "haiku", "sonnet", "openai", "anthropic", "ollama", "local model", "auto", "gpt"], since: "0.43.0",
         active: activeModel, isDefault: () => activeModel() === "auto", reset: () => host.setEpiskoModel("auto"),
         segs: () => modelOptions(episkoApis, claudeFound, codexState()) },

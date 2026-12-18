@@ -16,6 +16,7 @@ mod handoff;
 mod headless;
 mod headless_api;
 mod headless_codex;
+mod headless_tools;
 mod health;
 mod icons;
 mod lockfile;

@@ -14,7 +14,7 @@ import { DETECT, scanProgress, scanStale, type ScanProgress } from "./maintbadge
 import { findSource, MAINT_PREFS_DEFAULT, SOURCES, type MaintPrefs, type Mode } from "./maintsources";
 import { realProjects } from "./grouping";
 import { maintAnyOn, maintOnFor, type SetupProject } from "./maintsetup";
-import { ghAccountFor, projPrefs } from "./state";
+import { episkoBackend, ghAccountFor, projPrefs } from "./state";
 import { readObj } from "./store";
 
 /** One project's answers so far, keyed by `repoRoot ?? path`. */
@@ -421,7 +421,7 @@ export async function checkSweep(n: number, root: string, prompt: string): Promi
   s.agents[root] = { state: "running" };
   paint();
   try {
-    const check = narrowSweepCheck(await invoke<unknown>("sweep_check", { dir: root, prompt }));
+    const check = narrowSweepCheck(await invoke<unknown>("sweep_check", { dir: root, prompt, backend: episkoBackend() }));
     s.agents[root] = check ? { state: "done", check } : { state: "error", err: "the answer came back in the wrong shape" };
   } catch (e) {
     s.agents[root] = { state: "error", err: String(e) };

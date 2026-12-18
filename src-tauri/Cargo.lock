@@ -1076,6 +1076,7 @@ dependencies = [
  "listeners",
  "log",
  "portable-pty",
+ "regex",
  "reqwest",
  "rusqlite",
  "rustls",

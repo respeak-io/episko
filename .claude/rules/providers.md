@@ -10,6 +10,7 @@ paths:
   - "src-tauri/src/headless.rs"
   - "src-tauri/src/headless_api.rs"
   - "src-tauri/src/headless_codex.rs"
+  - "src-tauri/src/headless_tools.rs"
   - "src/eskmodel.ts"
   - "src-tauri/integrations/**"
 ---

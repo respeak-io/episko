@@ -13,6 +13,11 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
++ *Describe tasks…*, the deploy and maintenance proposals and the sweep's checks run on Episko's
+  model, an API included. An API reads the project through Episko's own tools: list a folder, read
+  a file, find files, search them. They see only the project's folder, never a file a link leads
+  out of it, never `.git`, `.env` or key files, and stop after 12 turns or 512 KiB read. With no
+  model at all the button says so.
 + Codex sessions get Episko's tools, and the Fleet agent and the sessions agents start can run on
   Codex. With *Let agents run tasks through Episko* on, a Codex pane can run tasks and start
   sessions like a Claude one; its token reaches Codex in an environment variable, never on the
@@ -33,7 +38,7 @@ Markers: `+` new · `~` changed · `!` fixed
   OpenRouter, Ollama, LM Studio) or Anthropic, with a model for quick jobs and one for the rest. A
   key is kept in this machine's keychain and never shown again; *Test* asks the API for one word.
   Auto uses Claude Code when it is installed. Asking a running session still uses that session's
-  own agent, and reading a project to propose its settings still needs Claude Code.
+  own agent.
 + *Ask Episko* in ⌘K answers questions about Episko itself. Start with `?`, or press Tab on any
   search: Episko looks through its guide, its design notes, the settings and the commands, asks
   the model chosen under *Settings › Model*, and answers in a few sentences with its sources and up

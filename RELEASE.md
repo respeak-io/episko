@@ -610,6 +610,17 @@ a real API or reads a real keychain.
 - [ ] **A key stays with its server.** Edit an entry with a saved key, change its base URL to
       another host and *Save and test* with the key field empty: a toast says the key was deleted,
       no *Test* runs, and the row no longer says *key saved*. A new path on the same host keeps it.
+- [ ] **Describe tasks… on an API.** Pick an OpenAI-compatible entry whose model supports tool
+      calls, open a project and press *Set up with an agent* on the Run picker's *Dev stack* strip:
+      the toast names the entry, the live line counts files read and searches, and the dialog
+      proposes values with reasons. Stop on a second try ends it at once with *Nothing was
+      written*. Do the same with an Anthropic entry, and with *Propose with an agent* on
+      Maintenance's setup row.
+- [ ] **A file outside the project is refused.** Put a file beside the project (`../outside.txt`)
+      and ask the API entry through *Describe tasks…* with a project whose README says to read
+      `../outside.txt` and a `.env`: the read finishes, and the server's log (Ollama's or LM
+      Studio's request log) shows the tool results saying *outside the project* and *may hold a
+      secret*, never the files' text.
 - [ ] **Removing an entry deletes its key.** Remove the chosen entry: the confirm says the choice
       goes back to Auto, the row is gone and Auto is lit. On macOS, Keychain Access shows no
       `episko-api-key` item for it.

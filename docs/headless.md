@@ -12,7 +12,7 @@ the callers decide what to ask and how to read the answer.
 | --- | --- | --- |
 | `ask` | one question, no tools, no session, an answer in prose or filling a JSON Schema | `episko_ask` (Settings › Model's *Test*, Ask Episko in ⌘K: docs/ask.md), `summarize_day` on Codex or an API |
 | `fork_ask` | a question to a forked copy of one session's conversation | `handoff_brief`, `ask_fork` |
-| `read_agent` | a look around one project with Read, Glob and Grep only, streamed as steps | `propose_toml` (`propose_deploy`, `propose_stack`, `propose_maint`, `sweep_check`) |
+| `read_agent` | a look around one project, reading and searching only, streamed as steps | `propose_toml` (`propose_deploy`, `propose_stack`, `propose_maint`, `sweep_check`) |
 
 `summarize_day` takes Episko's model and the `quick` tier. On Claude it runs `ask_plain`, the
 day-sentence argv as it shipped (`-p <prompt> --model haiku`, the user's hooks and MCP servers
@@ -35,9 +35,9 @@ A job asks for a tier, `quick` or `strong`, and the backend maps it to a model. 
 through `model_or`, so a value shaped like a flag falls back to the alias and never reaches
 argv. An API entry uses its own two ids; a blank one borrows the other.
 
-Claude and Codex (`headless_codex.rs`) run every job. An API entry runs `ask` only
-(`headless_api.rs`). `fork_ask` needs the session's own transcript and `read_agent` needs tools,
-so both refuse an API by name. Codex has no fixed tiers: `quick` and `strong` are the ids in
+Claude and Codex (`headless_codex.rs`) run every job. An API entry runs `ask`
+(`headless_api.rs`) and `read_agent` (`headless_tools.rs`, Episko's own tool loop). `fork_ask`
+needs the session's own transcript, so it refuses an API by name. Codex has no fixed tiers: `quick` and `strong` are the ids in
 `cc-episko-codex`, and a blank one is Codex's own configured default.
 
 ## Episko's model (`cc-episko-model`, `src/eskmodel.ts`)
@@ -54,9 +54,10 @@ so both refuse an API by name. Codex has no fixed tiers: `quick` and `strong` ar
   reads as Auto. With nothing, the caller says so instead of asking (`NO_MODEL`).
 - Codex is offered only while it is installed (`list_agents`, the same detection as the agent
   picker), and so is the *Codex models* row.
-- The setting decides Episko's own questions only. A fork-ask (`ask_session`, the handoff brief)
-  runs on the asked session's own agent, and `read_agent` (Describe, Propose, the sweep's checks)
-  stays on Claude: without a `claude` it answers that reading a project needs Claude Code.
+- The setting decides Episko's own questions, and the reads behind Describe, Propose and the
+  sweep's checks: each invoke carries `backend: episkoBackend()`, and a missing one is Claude. With
+  no model at all the click says so (`NO_MODEL`) and starts nothing. A fork-ask (`ask_session`,
+  the handoff brief) runs on the asked session's own agent.
 
 ## Codex (`headless_codex.rs`)
 
@@ -95,8 +96,7 @@ so both refuse an API by name. Codex has no fixed tiers: `quick` and `strong` ar
   to its strong one, and retries nothing.
 - `read_agent` on Codex is an ephemeral thread in the project folder, read-only and never asking,
   so it can read but never write or run anything that needs a yes. Its `commandActions` (read,
-  search, list files) become the Read, Grep and Glob steps ./proposing draws. No caller sends it
-  a Codex backend yet: Describe, Propose and the sweep still run on Claude.
+  search, list files) become the Read, Grep and Glob steps ./proposing draws.
 - A timeout, `stop_ask` and `stop_propose` kill the App Server with its process tree
   (`kill_tree`, the whole process group on unix: the npm shim's node and the native binary with
   it). `stop_propose` sets the job's stop flag rather than killing a pid.
@@ -121,6 +121,43 @@ so both refuse an API by name. Codex has no fixed tiers: `quick` and `strong` ar
   sentence).
 - Errors say what to fix: a refused key (401, 403), a wrong address or model (404), a rate limit
   (429), a redirect, a server that is not running. The key is taken out of every error text.
+
+## The API read-agent (`headless_tools.rs`)
+
+An API has no tools of its own, so for `read_agent` Episko runs the loop: it sends the prompt
+with four tool definitions, runs each tool call the model makes, sends the results back, and
+repeats until the model answers in prose. The model is the entry's `strong` id.
+
+- The tools: `list_dir(path)`, `read_file(path, offset?, limit?)` (numbered lines, 400 by default,
+  at most 64 KiB a call, no file over 10 MiB), `glob(pattern)` (`*`, `?`, `**`, `{a,b}`; a
+  pattern with no `/` matches names at any depth) and `grep(pattern, path?)` (a `regex` regular
+  expression, which runs in linear time; files over 1 MiB and binary files skipped, 64 MiB scanned
+  and 100 matches at most). Nothing writes,
+  runs a command or reaches the network.
+- The jail. Every path is joined to the project's canonical folder and canonicalised, so every
+  symlink, junction and 8.3 name is followed, and refused unless it is still inside. Refused before
+  anything touches the disk: a `\\server` or `//server` path (Windows would authenticate to it), a
+  drive-relative or verbatim prefix, a `:` in a name (an NTFS stream) and a device name (`CON`,
+  `NUL`, `COM1`). Refused by name, asked for or reached through a link: `.git` and anything in it,
+  `.ssh`, `.gnupg`, `.aws`, `.env*`, keys and certificates (`*.pem`, `*.key`, `*.p12`, `*.pfx`,
+  `id_rsa*` and the other ssh key names) and credential files (`.netrc`, `.npmrc`, `.pypirc`,
+  `.git-credentials`). A hard link is the file itself and cannot be told apart.
+- Walks (`glob`, `grep` over a folder) never follow a link and never enter `node_modules`, `target`
+  or `.git`; they stop after 50,000 entries. `list_dir` hides `.git` and secret files.
+- A refused path, a missing file or a bad pattern goes back to the model as the tool's error
+  (`is_error` on Anthropic, `Error: …` on OpenAI), and the loop goes on.
+- Caps: 12 model turns, 512 KiB of tool output in all, and the read's 300 s. The last turn, or the
+  first after the budget is spent, sends `tool_choice: none` and asks for the answer now; a model
+  that still calls a tool fails the read. A stop (`stop_propose`) or the deadline drops the HTTP
+  request in flight: `Conn::post` runs it as a task and aborts it.
+- With a schema (no caller sends one yet), Anthropic gets an `answer` tool all along and a forced
+  `tool_choice` on the last turn; OpenAI gets `response_format: json_schema` on the last turn, and
+  a server that answers 400 or 422 to it is asked in words, as `ask` does.
+- Each tool call becomes the Read, Glob or Grep step ./proposing already draws.
+- A model must support tool calls. One that does not usually answers 400, and the read shows the
+  server's own words.
+- `read_agent` refuses the home folder on every backend before anything starts (`pty::is_loose`):
+  sessions without a project run there, and it holds no project but every secret.
 
 
 ## Invariants
@@ -151,7 +188,12 @@ so both refuse an API by name. Codex has no fixed tiers: `quick` and `strong` ar
 
 `headless.rs`'s unit tests pin every job's exact argv. They also cover the stdin plumbing,
 with `git hash-object --stdin` standing in for the CLI. `headless_api.rs`'s tests build each
-format's request and read canned answers and error bodies; none touches the network. A real API
+format's request and read canned answers and error bodies; none touches the network.
+`headless_tools.rs`'s tests check the jail (`..`, absolute paths, a symlink out of the project on
+unix, a junction on Windows, secret names, network and stream paths) and drive the whole loop
+against a local `tiny_http` server scripted per format: a tool call, a tool error, a refused path,
+the structured answer, the turn and byte caps, a typed answer refused then asked in words, a stop
+and a deadline mid-request. A real API
 is a RELEASE.md check (Settings › Model's *Test*). `claude_cli_answers_a_hardened_ask_from_stdin`
 runs the real CLI and spends a few tokens, so it is `#[ignore]`d and listed in RELEASE.md § 1.
 

@@ -59,6 +59,8 @@ tauri-plugin-updater = "2"
 # with its features. `rustls-no-provider` means one must be installed: ring, the one the updater uses.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# The API read-agent's grep (headless_tools.rs); already in the tree through tauri-utils. Linear time, so a model's pattern cannot hang it.
+regex = "1"
 # A channel switch compares versions itself (updates.rs); already in the tree through the updater.
 semver = "1"
 tauri-plugin-process = "2"

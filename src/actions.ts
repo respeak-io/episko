@@ -62,13 +62,13 @@ import {
   projPrefs, setProjPrefs, permissionModeFor,
   claudeAccts, setClaudeAccts, acctChecks, foundTokens, setFoundTokens,
   maintTokens, setMaintTokens, maintTokenChecks, type MaintToken,
-  episkoModel, setEpiskoModel as setEpiskoModelState, episkoApis, setEpiskoApis, episkoCodex, setEpiskoCodex as setEpiskoCodexState, apiKeys, setApiKeys, apiTests, setClaudeFound,
+  episkoModel, setEpiskoModel as setEpiskoModelState, episkoApis, episkoBackend, setEpiskoApis, episkoCodex, setEpiskoCodex as setEpiskoCodexState, apiKeys, setApiKeys, apiTests, setClaudeFound,
   proposals, whereAnswering, whereQueued, looseDir,
   type SortMode, type WtGroup,
 } from "./state";
 import { inLoose } from "./loose";
 import { addStep, startProposing, stepOf, type ProposeKind } from "./proposing";
-import { API_PREFIX, entryProblem, MAX_APIS, sameServer, specOf, TEST_PROMPT, type ApiEntry, type CodexModels, type ModelChoice } from "./eskmodel";
+import { API_PREFIX, backendLabel, entryProblem, MAX_APIS, NO_MODEL, sameServer, specOf, TEST_PROMPT, type ApiEntry, type CodexModels, type ModelChoice } from "./eskmodel";
 import { addAcct, hitUntil, quotaHit, tokenFromLines, validLabel, type ClaudeAcct } from "./accounts";
 import { acctReading, applyAccountReadings, limitHits, loginAcct, rlAccts, saveAccts, showAccount, TOKEN_ID, tokenAccount } from "./rl";
 import { footPrefsJson, toggleFootSeg, type FootSeg } from "./footprefs";
@@ -968,6 +968,7 @@ export function applyHandoffCaps() {
 async function watchProposal<T>(root: string, kind: ProposeKind, said: string, read: () => Promise<T>): Promise<T | null> {
   // Every door to a headless read and an `.episko` write: home holds no project to describe.
   if (inLoose(root, looseDir)) { toast("Your home folder is no project, so there is nothing to describe"); return null; }
+  if (!episkoBackend()) { toast(NO_MODEL); return null; }
   if (proposals.has(root)) { toast("Already reading this project"); return null; }
   proposals.set(root, startProposing(kind, Date.now()));
   renderAll();
@@ -993,14 +994,17 @@ export function stopProposal(root: string) {
   void invoke<boolean>("stop_propose", { dir: root }).catch(() => false);
 }
 
+/** Who reads a project: Episko's model, an API through Episko's own read-only tools (docs/headless.md). */
+const reader = (): string => backendLabel(episkoBackend(), episkoApis);
+
 // deploy.rs's STOPPED: the person ended the read, so there is nothing to report but that.
 const proposeFailed = (what: string, e: unknown) => toast(String(e) === "stopped" ? "Stopped. Nothing was written" : `No ${what} proposal: ${e}`);
 
-// Headless and read-only, like the day summary: `propose_stack` runs `claude -p` in the project
-// with nothing but Read/Glob/Grep. Nothing is written until the dialog's Apply (docs/stack.md).
+// Headless and read-only, like the day summary: `propose_stack` runs Episko's model in the project
+// with nothing but reading and searching. Nothing is written until the dialog's Apply (docs/stack.md).
 export async function proposeStack(root: string): Promise<void> {
   try {
-    const got = await watchProposal(root, "stack", "Claude is reading the project to describe its tasks. This can take a minute or two", async () => {
+    const got = await watchProposal(root, "stack", `${reader()} is reading the project to describe its tasks. This can take a minute or two`, async () => {
       const [cfg, before, found] = await Promise.all([
         invoke<StackCfg>("stack_config", { dir: root }).catch(() => ({}) as StackCfg),
         invoke<Record<string, RunInfo>>("run_infos", { dir: root }).catch(() => ({}) as Record<string, RunInfo>),
@@ -1008,7 +1012,7 @@ export async function proposeStack(root: string): Promise<void> {
       ]);
       const real = found.filter((r) => !r.blocked);
       const tasks = real.map((r) => ({ id: r.id, cmd: taskCmd(r), background: r.background }));
-      const p = await invoke<StackProposal>("propose_stack", { dir: root, prompt: describePrompt(cfg, tasks) });
+      const p = await invoke<StackProposal>("propose_stack", { dir: root, prompt: describePrompt(cfg, tasks), backend: episkoBackend() });
       return { before, real, tasks, p };
     });
     if (!got) return;
@@ -1349,7 +1353,7 @@ export async function proposeDeploy(root: string): Promise<void> {
   if (whereAnswering.has(root)) { toast(`${basename(root)}: its proposal is waiting for your answer`); return; }
   dequeueWhere(root); // asked here, so the fleet's queue must not read it a second time
   try {
-    const got = await readDeploy(root, "Claude is reading the project to find where it runs. This can take a minute or two");
+    const got = await readDeploy(root, `${reader()} is reading the project to find where it runs. This can take a minute or two`);
     if (got) await answering(root, applyDeploy(root, got));
   } catch (e) {
     proposeFailed("deploy", e);
@@ -1367,7 +1371,7 @@ async function answering(root: string, apply: Promise<void>): Promise<void> {
 type DeployRead = { current: DeployCfg | null; p: DeployProposal };
 const readDeploy = (root: string, said: string) => watchProposal(root, "deploy", said, async (): Promise<DeployRead> => {
   const current = await invoke<unknown>("deploy_config", { dir: root }).then(narrowDeploy, () => null);
-  return { current, p: await invoke<DeployProposal>("propose_deploy", { dir: root, prompt: deployPrompt(current) }) };
+  return { current, p: await invoke<DeployProposal>("propose_deploy", { dir: root, prompt: deployPrompt(current), backend: episkoBackend() }) };
 });
 
 async function applyDeploy(root: string, { current, p }: DeployRead): Promise<void> {
@@ -1393,7 +1397,7 @@ export function proposeDeploys(roots: readonly string[]): void {
   const fresh = roots.filter((r) => !inLoose(r, looseDir) && !whereQueued.includes(r) && !proposals.has(r) && !whereAnswering.has(r));
   if (!fresh.length) return;
   whereQueued.push(...fresh);
-  toast(`Claude reads ${fresh.length === 1 ? "1 project" : `${fresh.length} projects`}, two at a time, to find where each runs. Each answer asks before it writes`);
+  toast(`${reader()} reads ${fresh.length === 1 ? "1 project" : `${fresh.length} projects`}, two at a time, to find where each runs. Each answer asks before it writes`);
   pumpWhere();
   renderAll();
 }
@@ -1418,11 +1422,11 @@ function pumpWhere(): void {
 // own; only those keys are written, and only after Apply (docs/maintenance.md).
 export async function proposeMaint(root: string): Promise<void> {
   try {
-    const got = await watchProposal(root, "maint", "Claude is reading the project's branches, releases and scanners. This can take a minute or two", async () => {
+    const got = await watchProposal(root, "maint", `${reader()} is reading the project's branches, releases and scanners. This can take a minute or two`, async () => {
       const current = await invoke<unknown>("maint_setup", { dir: root }).then(narrowMaintCfg, () => null);
       const inp = maintInput(root);
       const asks = inp ? coverRows(inp).filter((r) => r.cfg).map((r) => `${r.label}: ${r.text}`) : [];
-      return { current, p: await invoke<MaintCfgProposal>("propose_maint", { dir: root, prompt: maintPrompt(current, asks) }) };
+      return { current, p: await invoke<MaintCfgProposal>("propose_maint", { dir: root, prompt: maintPrompt(current, asks), backend: episkoBackend() }) };
     });
     if (!got) return;
     const { current, p } = got;

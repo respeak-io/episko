@@ -1,6 +1,7 @@
 //! Episko's own LLM jobs, one adapter per backend (docs/headless.md): a one-shot `ask`, a
 //! `fork_ask` on a session's own transcript, and a read-only `read_agent` in a project. Claude
-//! and Codex (./headless_codex) run all three; an API entry (./headless_api) only `ask`.
+//! and Codex (./headless_codex) run all three; an API entry `ask` (./headless_api) and
+//! `read_agent` (./headless_tools' own tool loop), never `fork_ask`.
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -47,7 +48,7 @@ pub(crate) struct BackendSpec {
     pub(crate) strong: Option<String>,
 }
 
-/// The backend every job ran on before there was a choice; `read_agent` still runs on it alone.
+/// The backend every job ran on before there was a choice, and a read's when the invoke names none.
 pub(crate) const CLAUDE: BackendSpec =
     BackendSpec { kind: Kind::Claude, entry_id: None, format: None, base_url: None, quick: None, strong: None };
 
@@ -398,16 +399,20 @@ fn watched() -> &'static std::sync::Mutex<std::collections::HashMap<String, Halt
 /// The answer of a read `stop_propose` ended (actions.ts matches it) or an ask `stop_ask` ended.
 pub(crate) const STOPPED: &str = "stopped";
 
-/// Look around `dir` and answer `prompt`: `-p`, no PTY, no session, in the real project.
+/// Look around `dir` and answer `prompt`: `-p`, no PTY, no session, in the real project. Never in
+/// the home folder, where sessions without a project run: it holds no project, and every secret.
 pub(crate) fn read_agent(backend: &BackendSpec, dir: &str, prompt: &str, watch: Watch) -> Result<String, String> {
+    if crate::pty::is_loose(dir) {
+        return Err("your home folder is no project, so Episko reads nothing there".into());
+    }
     match backend.kind {
         Kind::Claude => {}
-        Kind::Codex => return read_codex(backend, dir, prompt, watch),
-        Kind::Api => return Err(unbuilt(backend.kind)),
+        Kind::Codex => return flagged(dir, watch, |stop| read_codex(backend, dir, prompt, stop, watch)),
+        Kind::Api => return flagged(dir, watch, |stop| read_api(backend, dir, prompt, stop, watch)),
     }
     let bin = resolve_claude();
     if !found(&bin) {
-        return Err("reading a project needs Claude Code, which this machine does not have: an API model cannot read files yet".into());
+        return Err("reading a project on Claude Code needs it installed, and this machine does not have it: pick Codex or an API under Settings › Model".into());
     }
     use std::io::BufRead;
     let mut cmd = sys_command(bin);
@@ -448,16 +453,28 @@ pub(crate) fn read_agent(backend: &BackendSpec, dir: &str, prompt: &str, watch: 
     answer.unwrap_or_else(|| Err(format!("claude exited {status}: {}", errs.join().unwrap_or_default().trim())))
 }
 
-/// Codex's read: an ephemeral thread in the project, read-only and never asking (./headless_codex).
-fn read_codex(backend: &BackendSpec, dir: &str, prompt: &str, watch: Watch) -> Result<String, String> {
+/// A read `stop_propose` ends by a flag the job polls, registered while somebody watches it.
+fn flagged(dir: &str, watch: Watch, run: impl FnOnce(&AtomicBool) -> Result<String, String>) -> Result<String, String> {
     let stop = Arc::new(AtomicBool::new(false));
     if watch.is_some() { watched().lock().unwrap().insert(dir.to_string(), Halt::Flag(stop.clone())); }
+    let out = run(&stop);
+    if watch.is_some() && watched().lock().unwrap().remove(dir).is_none() { return Err(STOPPED.into()); }
+    out
+}
+
+/// Codex's read: an ephemeral thread in the project, read-only and never asking (./headless_codex).
+fn read_codex(backend: &BackendSpec, dir: &str, prompt: &str, stop: &AtomicBool, watch: Watch) -> Result<String, String> {
     let model = codex_model(backend, Tier::Strong);
     let job = Job { cwd: Path::new(dir), origin: Origin::Fresh, model: model.as_deref(), prompt, schema: None,
         timeout: Duration::from_secs(PROPOSE_SECS), shell: true };
-    let out = crate::headless_codex::run(&job, Some(&stop), watch);
-    if watch.is_some() && watched().lock().unwrap().remove(dir).is_none() { return Err(STOPPED.into()); }
-    out.map(|a| a.text)
+    crate::headless_codex::run(&job, Some(stop), watch).map(|a| a.text)
+}
+
+/// An API's read: Episko's own loop with four read-only tools jailed to `dir` (./headless_tools).
+fn read_api(backend: &BackendSpec, dir: &str, prompt: &str, stop: &AtomicBool, watch: Watch) -> Result<String, String> {
+    use crate::headless_tools::{read, Limits, BUDGET, MAX_TURNS};
+    let lim = Limits { turns: MAX_TURNS, budget: BUDGET, timeout: Duration::from_secs(PROPOSE_SECS) };
+    read(backend, dir, prompt, None, stop, watch, &lim).map(|a| a.text)
 }
 
 /// End the read a person started in `dir`; `false` when none is out.
@@ -526,9 +543,18 @@ mod tests {
 
     #[test]
     fn an_api_is_refused_by_name_where_it_needs_a_cli() {
-        let api = spec(r#"{"kind":"api","entryId":"e1","format":"openai","baseUrl":"https://x/v1"}"#).unwrap();
         assert!(fork_ask(Kind::Api, Path::new("."), SRC, "haiku", "x", None, ASK_TIMEOUT).unwrap_err().contains("API"));
-        assert!(read_agent(&api, ".", "x", None).unwrap_err().contains("API"));
+    }
+
+    #[test]
+    fn no_read_starts_in_the_home_folder() {
+        let api = spec(r#"{"kind":"api","entryId":"e1","format":"openai","baseUrl":"http://127.0.0.1:9/v1","strong":"m"}"#).unwrap();
+        let home = crate::platform::home_dir();
+        for b in [&api, &CLAUDE] {
+            assert!(read_agent(b, &home, "x", None).unwrap_err().contains("home folder"));
+        }
+        assert!(read_agent(&api, ".", "x", Some(&|_, _| {})).unwrap_err().contains("127.0.0.1"), "elsewhere the loop runs");
+        assert!(!stop_propose(".".into()), "and a watched read leaves the map when it ends");
     }
 
     #[test]

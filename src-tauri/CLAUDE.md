@@ -52,16 +52,17 @@ Loaded once you touch a file under `src-tauri/`. Area rules live in `.claude/rul
 | `maint_repo.rs` | forge records: `dependabot-prs`/`renovate-prs`, `github-releases`, `github-deployments` (`norm_deploy`), `github-work`/`gitlab-work` |
 | `maint_git.rs` | local sources `git-local`, `git-tags`, `changelog`, `deploy-tags`; `measure` (`behind: None` is a gap, never 0, never a lazy fetch), `env_tier` |
 | `notes.rs` | shared notes (`.episko/notes.toml`) |
-| `headless.rs` | Episko's own LLM jobs, one adapter per backend (`BackendSpec` per invoke, `Tier`): `ask`/`episko_ask`/`stop_ask` (Claude: prompt on stdin, nothing of the user's loaded; Codex: `headless_codex`; an API: `headless_api`), `fork_ask` (the session's own provider), `read_agent`/`stop_propose` (Claude or Codex), `claude_found`; `run_bounded`, `scratch_cwd`, `model_or`, `codex_model` (docs/headless.md) |
+| `headless.rs` | Episko's own LLM jobs, one adapter per backend (`BackendSpec` per invoke, `Tier`): `ask`/`episko_ask`/`stop_ask` (Claude: prompt on stdin, nothing of the user's loaded; Codex: `headless_codex`; an API: `headless_api`), `fork_ask` (the session's own provider), `read_agent`/`stop_propose` (any backend, never in the home folder), `claude_found`; `run_bounded`, `scratch_cwd`, `model_or`, `codex_model` (docs/headless.md) |
 | `headless_codex.rs` | Codex's jobs over one `codex app-server` (stdio) each: ephemeral read-only threads with no tools that never ask, a fork or kept thread archived on every way out, requests answered no, a too-old Codex named by version (docs/headless.md § Codex) |
-| `headless_api.rs` | `ask` over an OpenAI-style or Anthropic HTTP API (`reqwest`, rustls + ring): request building, schema typed then in words, answers and errors read; no redirect, the key scrubbed from every error |
+| `headless_api.rs` | `ask` over an OpenAI-style or Anthropic HTTP API (`reqwest`, rustls + ring): request building, schema typed then in words, answers and errors read; no redirect, the key scrubbed from every error; `Conn` for the tool loop |
+| `headless_tools.rs` | `read_agent` on an API: Episko's own tool loop (list_dir, read_file, glob, grep) jailed to the folder after every link, secrets and `.git` refused, turn/byte/time caps, a stop drops the request in flight (docs/headless.md § The API read-agent) |
 | `api_keys.rs` | API keys sealed per entry id (`episko-api-key`); `open` is `headless_api`'s alone; no command returns a key (docs/accounts.md) |
 | `summarize.rs` | `summarize_day` (Episko's model, quick tier; Claude keeps `headless::ask_plain`'s argv) + `.episko/digest.md`, `handoff_brief`, `ask_fork` (on the session's `provider`, Claude or Codex): prompts and answer parsing over `headless::fork_ask` (docs/handoff.md, docs/mcp.md § Fleet) |
 | `icons.rs` | project favicon/logo probing; the tray's status glyphs (`glyph_rgba`, `shape_sdf`) |
 | `files.rs` | the explorer's index (`git ls-files`, else a bounded walk); `index_of` is what `health.rs` measures |
 | `health.rs` | code-shape facts (lines, spans, nesting, complexity, duplicates); thresholds are `health.ts`'s. `is_code_file` is held to `isSourcePath` by `test/health.test.ts` |
 | `stack.rs` | Compose containers, `compose_stop` (stop, never down), `[stack]` read/write, `propose_stack` (docs/stack.md) |
-| `deploy.rs` | `[deploy]` parse/write (an unsafe value refused), `edit_toml` (the shared read-modify-write), `propose_toml` (`headless::read_agent` on Claude)/`fenced`, `http_probe` (remote, click only), `og_image` |
+| `deploy.rs` | `[deploy]` parse/write (an unsafe value refused), `edit_toml` (the shared read-modify-write), `propose_toml` (`headless::read_agent` on the invoke's backend, else Claude)/`fenced`, `http_probe` (remote, click only), `og_image` |
 | `sync.rs` | the sync WebSocket, pairing, the sealed token, the cursor, `sync-event`; decides nothing about what syncs (docs/sync.md) |
 | `handoff.rs` | the `EPKH` container, staging, `Transfers`, pack/send/claim/install/settle; installs nothing before the server's `done` (docs/handoff.md) |
 | `updates.rs` | the update check per channel (docs/releases.md § Preview builds) |

@@ -1,19 +1,21 @@
 //! Episko's model over an HTTP API (docs/headless.md): `ask` on an OpenAI-style
-//! `/chat/completions` or Anthropic's `/v1/messages`. The entry comes with the invoke; its key
-//! comes from ./api_keys by entry id and is never logged, echoed or sent over plain http off the machine.
+//! `/chat/completions` or Anthropic's `/v1/messages`, and the `Conn` ./headless_tools' loop posts
+//! through. The entry comes with the invoke; its key comes from ./api_keys by entry id and is never
+//! logged, echoed or sent over plain http off the machine.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use crate::headless::{Answer, ApiFormat, BackendSpec, Tier};
+use crate::headless::{Answer, ApiFormat, BackendSpec, Tier, STOPPED};
 
 const CONNECT: Duration = Duration::from_secs(10);
 const TOTAL: Duration = Duration::from_secs(120);
-const MAX_TOKENS: u32 = 4096;
+pub(crate) const MAX_TOKENS: u32 = 4096;
 const ANTHROPIC_VERSION: &str = "2023-06-01";
-const TOOL: &str = "answer";
+pub(crate) const TOOL: &str = "answer";
 
 /// One request as it goes out, built without a client so a test can read it whole.
 #[derive(PartialEq)]
@@ -73,7 +75,7 @@ fn endpoint(format: ApiFormat, base: &str, keyed: bool) -> Result<url::Url, Stri
 }
 
 /// Asked in words, for a server that refused the typed way or never had one.
-fn with_instruction(prompt: &str, schema: &Value) -> String {
+pub(crate) fn with_instruction(prompt: &str, schema: &Value) -> String {
     format!("{prompt}\n\nAnswer with one JSON object that fits this JSON Schema, and nothing else: no prose, no code fence.\n{schema}")
 }
 
@@ -91,8 +93,7 @@ fn build(format: ApiFormat, url: &url::Url, model: &str, key: Option<&str>, prom
             if let Some(s) = typed {
                 body["response_format"] = json!({ "type": "json_schema", "json_schema": { "name": TOOL, "schema": s } });
             }
-            let headers = key.map(|k| vec![("authorization", format!("Bearer {k}"))]).unwrap_or_default();
-            Call { url: url.to_string(), headers, body }
+            Call { url: url.to_string(), headers: headers(format, key), body }
         }
         ApiFormat::Anthropic => {
             let mut body = json!({ "model": model, "max_tokens": MAX_TOKENS, "messages": messages });
@@ -100,17 +101,24 @@ fn build(format: ApiFormat, url: &url::Url, model: &str, key: Option<&str>, prom
                 body["tools"] = json!([{ "name": TOOL, "description": "Give the answer.", "input_schema": s }]);
                 body["tool_choice"] = json!({ "type": "tool", "name": TOOL });
             }
-            let mut headers = vec![("anthropic-version", ANTHROPIC_VERSION.to_string())];
-            if let Some(k) = key {
-                headers.push(("x-api-key", k.to_string()));
-            }
-            Call { url: url.to_string(), headers, body }
+            Call { url: url.to_string(), headers: headers(format, key), body }
+        }
+    }
+}
+
+fn headers(format: ApiFormat, key: Option<&str>) -> Vec<(&'static str, String)> {
+    match format {
+        ApiFormat::Openai => key.map(|k| vec![("authorization", format!("Bearer {k}"))]).unwrap_or_default(),
+        ApiFormat::Anthropic => {
+            let mut h = vec![("anthropic-version", ANTHROPIC_VERSION.to_string())];
+            h.extend(key.map(|k| ("x-api-key", k.to_string())));
+            h
         }
     }
 }
 
 /// A JSON object in a model's prose: bare, fenced, or the outermost braces in a sentence.
-fn json_in(text: &str) -> Option<Value> {
+pub(crate) fn json_in(text: &str) -> Option<Value> {
     let t = text.trim();
     let t = t.strip_prefix("```json").or_else(|| t.strip_prefix("```")).map_or(t, |r| r.trim_end().trim_end_matches("```")).trim();
     if let Some(v) = serde_json::from_str::<Value>(t).ok().filter(Value::is_object) {
@@ -149,7 +157,7 @@ fn read_answer(format: ApiFormat, v: &Value, schema: bool) -> Result<Answer, Str
     Ok(Answer { text: if text.is_empty() { json.to_string() } else { text }, json: Some(json) })
 }
 
-fn clip(s: &str) -> String {
+pub(crate) fn clip(s: &str) -> String {
     let s = s.trim();
     if s.chars().count() <= 200 { s.to_string() } else { format!("{}…", s.chars().take(199).collect::<String>()) }
 }
@@ -175,7 +183,7 @@ fn status_error(host: &str, status: u16, body: &str, model: &str, keyed: bool) -
 }
 
 /// A server that cannot take a typed schema answers 400 or 422; the retry asks in words.
-fn schema_refused(status: u16) -> bool {
+pub(crate) fn schema_refused(status: u16) -> bool {
     matches!(status, 400 | 422)
 }
 
@@ -193,9 +201,11 @@ fn client(local: bool) -> Result<reqwest::Client, String> {
     (if local { &LOCAL } else { &REMOTE }).get_or_init(make).clone()
 }
 
-enum Sent {
+pub(crate) enum Sent {
     Status(u16, String),
     Failed(String),
+    Stopped,
+    Late,
 }
 
 async fn send(call: &Call, host: &str, local: bool) -> Result<Value, Sent> {
@@ -226,26 +236,77 @@ fn scrub(s: String, key: Option<&str>) -> String {
     }
 }
 
-pub(crate) async fn ask(spec: &BackendSpec, tier: Tier, prompt: &str, schema: Option<&str>) -> Result<Answer, String> {
-    let format = spec.format.ok_or("this API names no format")?;
-    let id = spec.entry_id.as_deref().filter(|id| crate::api_keys::valid_id(id)).ok_or("this API has no entry id")?;
-    // macOS opens it through /usr/bin/security; keep that wait off the async workers.
-    let owned = id.to_string();
-    let key = tauri::async_runtime::spawn_blocking(move || crate::api_keys::open(&owned)).await.map_err(|e| e.to_string())?;
-    let url = endpoint(format, spec.base_url.as_deref().unwrap_or_default(), key.is_some())?;
-    let (host, local) = (url.host_str().unwrap_or("the server").to_string(), loopback(&url));
-    let model = model_for(spec, tier)?;
-    let schema = schema.map(serde_json::from_str::<Value>).transpose().map_err(|e| format!("the schema is not JSON: {e}"))?;
-    let call = |typed| build(format, &url, &model, key.as_deref(), prompt, schema.as_ref(), typed);
-    let mut out = send(&call(true), &host, local).await;
-    if matches!(&out, Err(Sent::Status(s, _)) if schema.is_some() && schema_refused(*s)) {
-        out = send(&call(false), &host, local).await;
+/// One entry, ready to post to. No `Debug`: it holds the key.
+pub(crate) struct Conn {
+    pub(crate) format: ApiFormat,
+    url: url::Url,
+    host: String,
+    local: bool,
+    pub(crate) model: String,
+    key: Option<String>,
+}
+
+impl Conn {
+    /// Opens the key, which on macOS waits on /usr/bin/security: call it off the async workers.
+    pub(crate) fn open(spec: &BackendSpec, tier: Tier) -> Result<Conn, String> {
+        let format = spec.format.ok_or("this API names no format")?;
+        let id = spec.entry_id.as_deref().filter(|id| crate::api_keys::valid_id(id)).ok_or("this API has no entry id")?;
+        let key = crate::api_keys::open(id);
+        let url = endpoint(format, spec.base_url.as_deref().unwrap_or_default(), key.is_some())?;
+        let (host, local) = (url.host_str().unwrap_or("the server").to_string(), loopback(&url));
+        Ok(Conn { format, model: model_for(spec, tier)?, url, host, local, key })
     }
-    let err = |e: String| scrub(e, key.as_deref());
+
+    fn call(&self, body: Value) -> Call {
+        Call { url: self.url.to_string(), headers: headers(self.format, self.key.as_deref()), body }
+    }
+
+    /// What went wrong in words, the key taken out of anything the server echoed.
+    pub(crate) fn fail(&self, s: Sent) -> String {
+        let e = match s {
+            Sent::Status(status, body) => status_error(&self.host, status, &body, &self.model, self.key.is_some()),
+            Sent::Failed(e) => e,
+            Sent::Stopped => STOPPED.to_string(),
+            Sent::Late => format!("{} gave no answer in time", self.host),
+        };
+        scrub(e, self.key.as_deref())
+    }
+
+    /// One request from a blocking thread. `stop` or `deadline` drops it mid-flight.
+    pub(crate) fn post(&self, body: Value, stop: &AtomicBool, deadline: Instant) -> Result<Value, Sent> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (call, host, local) = (self.call(body), self.host.clone(), self.local);
+        let task = tauri::async_runtime::spawn(async move { let _ = tx.send(send(&call, &host, local).await); });
+        loop {
+            match rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(r) => return r,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(Sent::Failed("the request ended without an answer".into())),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            }
+            if stop.load(Ordering::SeqCst) {
+                task.abort();
+                return Err(Sent::Stopped);
+            }
+            if Instant::now() >= deadline {
+                task.abort();
+                return Err(Sent::Late);
+            }
+        }
+    }
+}
+
+pub(crate) async fn ask(spec: &BackendSpec, tier: Tier, prompt: &str, schema: Option<&str>) -> Result<Answer, String> {
+    let owned = spec.clone();
+    let conn = tauri::async_runtime::spawn_blocking(move || Conn::open(&owned, tier)).await.map_err(|e| e.to_string())??;
+    let schema = schema.map(serde_json::from_str::<Value>).transpose().map_err(|e| format!("the schema is not JSON: {e}"))?;
+    let call = |typed| build(conn.format, &conn.url, &conn.model, conn.key.as_deref(), prompt, schema.as_ref(), typed);
+    let mut out = send(&call(true), &conn.host, conn.local).await;
+    if matches!(&out, Err(Sent::Status(s, _)) if schema.is_some() && schema_refused(*s)) {
+        out = send(&call(false), &conn.host, conn.local).await;
+    }
     match out {
-        Ok(v) => read_answer(format, &v, schema.is_some()).map_err(err),
-        Err(Sent::Status(status, body)) => Err(err(status_error(&host, status, &body, &model, key.is_some()))),
-        Err(Sent::Failed(e)) => Err(err(e)),
+        Ok(v) => read_answer(conn.format, &v, schema.is_some()).map_err(|e| scrub(e, conn.key.as_deref())),
+        Err(s) => Err(conn.fail(s)),
     }
 }
 
