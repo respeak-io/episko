@@ -304,6 +304,9 @@ export function agentDef(id: string): AgentCli | undefined {
   return id === CLAUDE_CLI.id ? CLAUDE_CLI : availAgents.find((a) => a.id === id);
 }
 export function allAgents(): AgentCli[] { return [CLAUDE_CLI, ...installedAgents()]; }
+/** What a started session or the Fleet agent can run on: installed and taking Episko's tools, Claude first. */
+export const briefClis = (): AgentCli[] =>
+  [...(claudeFound === false ? [] : [CLAUDE_CLI]), ...installedAgents()].filter((a) => a.capabilities.includes("episko-tools"));
 export function missingAgents(): AgentCli[] { return availAgents.filter((a) => !agentInstalled(a)); }
 // --- which agent a new session runs -------------------------------------------
 // Resolution order and the uninstalled fallback: `pickAgent` in ./types.

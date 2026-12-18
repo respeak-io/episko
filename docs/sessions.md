@@ -302,7 +302,7 @@ the cursor, `sameLoc`, the labels); main.ts holds the driver beside `renderAllNo
 
 ## Coding-agent providers (`kind:"agent"`)
 
-Every coding conversation is now `Sess.kind === "agent"`. `provider` is a stable catalogue id and `capabilities` says what its adapter can actually supply: session state, activity, context, usage, runtime permissions, launch-permission choices, resume, history and external-terminal support. Shells and tasks remain their own kinds. `isClaude` is reserved for Claude-specific launch/protocol decisions; shared surfaces gate on `hasAgentCapability` / `hasSessionState`.
+Every coding conversation is now `Sess.kind === "agent"`. `provider` is a stable catalogue id and `capabilities` says what its adapter can actually supply: session state, activity, context, usage, runtime permissions, launch-permission choices, resume, history, external-terminal support, and Episko's tools with a brief at spawn (`episko-tools`). Shells and tasks remain their own kinds. `isClaude` is reserved for Claude-specific launch/protocol decisions; shared surfaces gate on `hasAgentCapability` / `hasSessionState`.
 
 `spawn_agent` runs non-Claude CLIs in an embedded pane: same PTY, xterm and project tree, with an optional provider control plane beside it. `AGENTS` in `pty.rs` is the discovery table (21 entries); `list_agents` returns all rows with `path` and `capabilities`, and `launchAgent` builds the self-describing session.
 

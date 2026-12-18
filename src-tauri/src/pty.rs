@@ -214,7 +214,10 @@ pub(crate) fn spawn_claude(
     if prompt.is_some() {
         log::info!("spawn claude · {session_id} · started with a prompt");
     }
-    let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
+    let child = pair.slave.spawn_command(cmd).map_err(|e| {
+        crate::mcp::forget_session(&state, &session_id);
+        e.to_string()
+    })?;
     drop(pair.slave);
 
     let reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
@@ -442,6 +445,7 @@ fn stream_pty_session(
             drop(live);
             agent::stop_runtime(&st, &session_id);
             crate::protocol::forget_session(&st, &session_id);
+            crate::mcp::forget_session(&st, &session_id);
             if let Some(p) = child_pid {
                 st.owned_pids.lock().unwrap().remove(&p);
             }
@@ -989,6 +993,26 @@ pub(crate) fn list_agents() -> Vec<AgentInfo> {
         .collect()
 }
 
+/// The grant and first turn a provider pane starts with: refused, not dropped, by a provider that
+/// takes neither, so a started session never comes up without its brief.
+fn agent_tools(
+    provider: &str,
+    tools: bool,
+    spawn: bool,
+    fleet: bool,
+    prompt: Option<String>,
+) -> Result<(Option<crate::mcp::Grant>, Option<String>), String> {
+    let wanted = tools || prompt.is_some();
+    if wanted && !agent::takes_brief(provider) {
+        return Err(format!("{provider} takes no Episko tools and no first prompt"));
+    }
+    if let Some(p) = &prompt {
+        // Over JSON-RPC, not argv, so no shim to refuse; the rest is start_session's own rule.
+        first_prompt_ok(p, true)?;
+    }
+    Ok((tools.then_some(crate::mcp::Grant { spawn, fleet }), prompt))
+}
+
 /// Run a coding-agent provider in an embedded PTY. Codex starts a loopback App Server
 /// beside the TUI; providers without an adapter are terminal-only. The TUI pid stays out
 /// of `owned_pids`, which exists only to filter Claude's external-session registry.
@@ -1004,10 +1028,19 @@ pub(crate) fn spawn_agent(
     cols: u16,
     resume: Option<String>,
     mode: Option<String>,
+    tools: bool,
+    spawn: bool,
+    fleet: bool,
+    prompt: Option<String>,
 ) -> Result<(), String> {
     let spec = agent_spec(&agent).ok_or_else(|| format!("unknown agent: {agent}"))?;
     if resume.is_some() && !std::path::Path::new(&workdir).is_dir() {
         return Err(format!("can't resume: {workdir} no longer exists"));
+    }
+    let (grant, prompt) = agent_tools(spec.id, tools, spawn, fleet, prompt.filter(|_| resume.is_none()))?;
+    // As spawn_claude's: the fleet tools reach every project, so only the fleet folder gets them.
+    if grant.is_some_and(|g| g.fleet) && !crate::mcp::same_folder(&workdir, &crate::mcp::fleet_dir(app.clone())?) {
+        return Err("the fleet tools are only for a session in Episko's fleet folder".into());
     }
     // Resolve here so a miss names the agent rather than opening a pane onto "not recognized".
     let bin = resolve_cli(spec.bin).ok_or_else(|| {
@@ -1039,7 +1072,8 @@ pub(crate) fn spawn_agent(
             &bin,
             resume.as_deref(),
             agent::agent_launch_mode(spec.id, &workdir, mode.as_deref()),
-        ),
+        )
+        .with_tools(grant, prompt.as_deref()),
     )?;
     let mut cmd = argv_command(&bin, start.args);
     cmd.cwd(&workdir);
@@ -1065,6 +1099,7 @@ pub(crate) fn spawn_agent(
         Err(e) => {
             agent::stop_runtime(&state, &session_id);
             crate::protocol::forget_session(&state, &session_id);
+            crate::mcp::forget_session(&state, &session_id);
             return Err(e.to_string());
         }
     };
@@ -3978,6 +4013,7 @@ mod tests {
             "history",
             "external-terminal",
             "launch-permissions",
+            "episko-tools",
         ];
         let providers = provider_manifest();
         for (id, provider) in &providers {
@@ -3996,6 +4032,24 @@ mod tests {
                     "provider {id:?} advertises unknown capability {capability:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_provider_pane_gets_tools_and_a_brief_only_where_it_takes_them() {
+        let brief = || Some("Fix the flaky test and commit it.".to_string());
+        let (g, p) = agent_tools("codex", true, true, false, brief()).unwrap();
+        assert_eq!(g.map(|g| (g.spawn, g.fleet)), Some((true, false)));
+        assert_eq!(p, brief());
+        let (g, p) = agent_tools("codex", false, true, true, None).unwrap();
+        assert!(g.is_none() && p.is_none(), "tools off: no grant, whatever else was sent");
+        assert!(agent_tools("codex", true, false, true, None).unwrap().0.is_some_and(|g| g.fleet && !g.spawn));
+        // Anything else would come up without the brief it was started for.
+        assert!(agent_tools("antigravity", false, false, false, brief()).is_err());
+        assert!(agent_tools("antigravity", true, false, false, None).is_err());
+        assert!(matches!(agent_tools("antigravity", false, false, false, None), Ok((None, None))));
+        for bad in ["", "   ", "--yolo now", "word", "nul\0 inside"] {
+            assert!(agent_tools("codex", true, true, false, Some(bad.to_string())).is_err(), "{bad:?}");
         }
     }
 

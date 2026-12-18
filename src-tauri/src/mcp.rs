@@ -1,6 +1,6 @@
-// The Episko MCP server a Claude pane is launched with (`--mcp-config`): JSON-RPC over the
-// telemetry listener's `/mcp`, answered here for the protocol and by the frontend for every
-// tool call, since the task launch path lives there. docs/mcp.md.
+// The Episko MCP server a Claude pane (`--mcp-config`) or a Codex pane (`-c mcp_servers.episko.*`)
+// is launched with: JSON-RPC over the telemetry listener's `/mcp`, answered here for the protocol
+// and by the frontend for every tool call, since the task launch path lives there. docs/mcp.md.
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
@@ -27,7 +27,7 @@ database or container, so starting the dev task in your checkout is usually righ
 /// Appended for a pane that may start sessions of its own (docs/mcp.md § Sessions).
 const SPAWN_INSTRUCTIONS: &str = " To hand a piece of work to a full agent of its own, one the user \
 can watch, talk to and review in Episko, call `start_session` with a complete brief: it starts a new \
-Claude session, by default in a git worktree on a new branch, and returns at once. Prefer it to an \
+agent session, by default in a git worktree on a new branch, and returns at once. Prefer it to an \
 in-process subagent when the work is a change worth reviewing on its own branch. `session_status` \
 waits for one to finish its turn and reports its answer; `list_sessions` shows what runs.";
 
@@ -66,6 +66,55 @@ pub(crate) fn token() -> Result<String, String> {
     Ok(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
+/// Files this launch's token under its pane, with what it unlocks.
+fn remember(state: &AppState, session_id: &str, token: &str, grant: Grant) {
+    state.mcp_tokens.lock().unwrap().insert(session_id.to_string(), McpGrant { token: token.to_string(), grant });
+}
+
+/// The variable a Codex App Server reads its bearer from: argv is readable through `ps`.
+pub(crate) const CODEX_TOKEN_ENV: &str = "EPISKO_MCP_TOKEN";
+
+/// A Codex pane's share of the server: `-c` overrides for its App Server, the token for its env.
+pub(crate) struct CodexMcp {
+    pub(crate) args: Vec<String>,
+    pub(crate) token: String,
+}
+
+/// Mints and files the token; the overrides name only the variable that holds it.
+pub(crate) fn codex_mcp(state: &AppState, port: u16, session_id: &str, grant: Grant) -> Result<CodexMcp, String> {
+    let args = codex_args(port, session_id, grant)?;
+    let token = token()?;
+    remember(state, session_id, &token, grant);
+    Ok(CodexMcp { args, token })
+}
+
+/// An npm shim reads these through `cmd /D /C`, so every value is a TOML literal string of
+/// characters that stay literal there and in Windows' argv quoting.
+fn codex_args(port: u16, session_id: &str, grant: Grant) -> Result<Vec<String>, String> {
+    if session_id.is_empty() || !session_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err("a pane's id is letters, digits and dashes".into());
+    }
+    let mut kv = vec![
+        format!("mcp_servers.episko.url='http://127.0.0.1:{port}/mcp?sid={session_id}'"),
+        format!("mcp_servers.episko.bearer_token_env_var='{CODEX_TOKEN_ENV}'"),
+        // Past Episko's own 45s hold, so a held call is answered before Codex gives up on it.
+        "mcp_servers.episko.tool_timeout_sec=120".to_string(),
+    ];
+    // Codex reads a server's instructions as its tools' description at most; the fleet's are its prompt.
+    if grant.fleet {
+        let text = toml_literal(FLEET_INSTRUCTIONS).ok_or("the fleet's instructions cannot ride argv")?;
+        kv.push(format!("developer_instructions={text}"));
+    }
+    Ok(kv.into_iter().flat_map(|v| ["-c".to_string(), v]).collect())
+}
+
+/// A TOML multi-line literal string, or None for text a shell or argv quoting would change.
+fn toml_literal(text: &str) -> Option<String> {
+    let safe = |c: char| (' '..='~').contains(&c) && !matches!(c, '"' | '%' | '!' | '^' | '\\');
+    let ok = text.chars().all(safe) && !text.contains("'''") && !text.ends_with('\'');
+    ok.then(|| format!("'''{text}'''"))
+}
+
 /// The per-launch `--mcp-config` file. A file and not an inline argument, because an
 /// argument (and the token in it) is readable by every user through `ps`.
 pub(crate) fn write_mcp_config(state: &AppState, port: u16, session_id: &str, grant: Grant) -> std::io::Result<String> {
@@ -85,7 +134,7 @@ pub(crate) fn write_mcp_config(state: &AppState, port: u16, session_id: &str, gr
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     }
-    state.mcp_tokens.lock().unwrap().insert(session_id.to_string(), McpGrant { token: tok, grant });
+    remember(state, session_id, &tok, grant);
     Ok(path.to_string_lossy().to_string())
 }
 
@@ -231,8 +280,8 @@ fn session_tools(wait: &Value, fleet: bool) -> [Value; 3] {
     [
         json!({
             "name": "start_session",
-            "description": "Start a new Claude session in Episko with `prompt` as its first message. It \
-gets its own pane, sidebar row, inspector and history, the user can talk to it, and it runs with the \
+            "description": "Start a new agent session in Episko, Claude Code or Codex, with `prompt` as its \
+first message. It gets its own pane, sidebar row, inspector and history, the user can talk to it, and it runs with the \
 project's own permission mode. Answers at once with its id; session_status follows it. By default it \
 works in a new git worktree on a new branch cut from your current branch, so several can change code \
 at once without colliding.",
@@ -243,6 +292,7 @@ at once without colliding.",
                 "repo": { "type": "string", "description": "Fleet session only: the repository a `new` worktree is made in, as fleet_status names it." },
                 "branch": { "type": "string", "description": "The branch for a new worktree; an existing one is checked out, a new one is cut from `base`. Defaults to agent/<title>." },
                 "base": { "type": "string", "description": "What a new branch is cut from. Defaults to the branch you are on." },
+                "agent": { "type": "string", "enum": ["claude", "codex"], "description": "Which agent runs it. Defaults to the project's own agent, or whichever of the two is installed." },
             }, "required": ["prompt"] },
         }),
         json!({
@@ -443,6 +493,30 @@ mod tests {
         for n in fleet { assert!(!has(ALL[0], n) && !has(ALL[1], n) && has(ALL[2], n) && has(ALL[3], n), "{n}"); }
         // The fleet session has no project, so a task tool would only ever refuse.
         assert!(has(ALL[0], "run_task") && !has(ALL[2], "run_task") && !has(ALL[3], "run_task"));
+    }
+
+    #[test]
+    fn a_codex_pane_names_the_server_and_the_token_variable_never_the_token() {
+        let sid = "0b7e9c1a-1111-4222-8333-444455556666";
+        let args = codex_args(4317, sid, Grant { spawn: true, fleet: false }).unwrap();
+        assert_eq!(args, [
+            "-c", &format!("mcp_servers.episko.url='http://127.0.0.1:4317/mcp?sid={sid}'"),
+            "-c", "mcp_servers.episko.bearer_token_env_var='EPISKO_MCP_TOKEN'",
+            "-c", "mcp_servers.episko.tool_timeout_sec=120",
+        ]);
+        let fleet = codex_args(4317, sid, Grant { spawn: true, fleet: true }).unwrap();
+        let dev = fleet.iter().find(|a| a.starts_with("developer_instructions=")).expect("the fleet's prompt");
+        assert_eq!(dev, &format!("developer_instructions='''{FLEET_INSTRUCTIONS}'''"));
+        assert!(codex_args(1, "a b", Grant::default()).is_err() && codex_args(1, "a&calc", Grant::default()).is_err());
+        assert!(codex_args(1, "", Grant::default()).is_err());
+    }
+
+    #[test]
+    fn only_shell_inert_text_becomes_a_toml_literal() {
+        assert_eq!(toml_literal("Episko's own (a, b): `x`").as_deref(), Some("'''Episko's own (a, b): `x`'''"));
+        for bad in ["50% done", "say \"hi\"", "a\nb", "c:\\dir", "wow!", "x^y", "it'''s", "ends'", "naïve"] {
+            assert_eq!(toml_literal(bad), None, "{bad}");
+        }
     }
 
     #[test]

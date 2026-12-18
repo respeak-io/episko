@@ -65,6 +65,16 @@ export const inFleet = (workdir: string, fleetDir: string): boolean => !!fleetDi
 
 // ---------- the palette's Fleet group (docs/mcp.md § Fleet) ----------
 
+export const FLEET_NEEDS = "The Fleet agent needs Claude Code or Codex";
+/**
+ * The CLI a new Fleet agent starts on: Episko's model when it is one of `clis` (installed and
+ * taking Episko's tools, Claude first), else the first of them, so an API choice still has one.
+ */
+export function fleetCli<A extends { id: string }>(backend: { kind: string } | null, clis: readonly A[]): A | null {
+  const kind = backend && backend.kind !== "api" ? backend.kind : "";
+  return clis.find((a) => a.id === kind) ?? clis[0] ?? null;
+}
+
 export const fleetHead = (projects: number, sessions: number): string =>
   `Fleet · ${projects} project${projects === 1 ? "" : "s"}, ${sessions} session${sessions === 1 ? "" : "s"}`;
 /** The running fleet session's provider, context and cost; a figure nobody reported is left out. */

@@ -42,11 +42,11 @@ import { probeIcon } from "./icons";
 import { addIo, ioCreditBps, ioExcludedMb } from "./usage";
 import { execCmd, exitWaiters, replacedRuns, runnableIn, taskPrefs, type TaskLaunchOpts } from "./tasks";
 import { runRunnable } from "./taskui";
-import { childDepth, mayStart } from "./spawn";
-import { inFleet } from "./fleetagent";
+import { childDepth, mayStart, takesBrief } from "./spawn";
+import { FLEET_NEEDS, fleetCli, inFleet } from "./fleetagent";
 import { inLoose, LOOSE_LABEL, looseAgent, startMode } from "./loose";
 import {
-  accentFor, acctChecks, activeId, agentDef, installedAgents, agentToolsFor, agentDiscoveryReady, claudeAccts, autoFetchFor, availAgents, backendLive, collapsedRuns, dashMirror, reviewMirror, dirtyByFolder, dirtyStale, dormants, fleetMirror, foundTokens,
+  accentFor, acctChecks, activeId, agentDef, briefClis, installedAgents, agentToolsFor, agentDiscoveryReady, claudeAccts, autoFetchFor, availAgents, backendLive, collapsedRuns, dashMirror, reviewMirror, dirtyByFolder, dirtyStale, dormants, fleetMirror, foundTokens,
   fetchedByRepo,
   defaultAgent, effectiveAgent, engineDef, episkoBackend, looseDir, looseDirReady,
   externals, extMirrorId, FAVORITES, ioAll, openReviews, pastMirrorId, permissionModeFor,
@@ -191,7 +191,7 @@ export function launchAccount(skip?: string): string | null {
 }
 
 // `account`: a label to launch on whatever the pick says (a resume on the next account), null for the login.
-// `prompt`: the first message, passed at spawn (an agent's start_session); embedded Claude only.
+// `prompt`: the first message, passed at spawn (an agent's start_session); embedded, on an agent that `takesBrief`.
 // `embedded`: whatever the engine, for text typed in after the spawn (an external pane has no PTY to write to).
 export interface LaunchOpts {
   colorKey?: string; worktree?: string | null; branch?: string; resume?: string; resumeProvider?: string; agent?: string; account?: string | null;
@@ -208,10 +208,10 @@ export async function launch(project: string, workdir: string, opts: LaunchOpts 
   const colorKey = loose ? looseDir : opts.colorKey ?? workdir;
   if (loose) project = LOOSE_LABEL;
   // The provider first: a resume carries its own, an explicit opts.agent overrides the
-  // project preference, and only Claude uses the hook-backed spawner below.
+  // project preference (the fleet's is its own pick), and only Claude uses the hook-backed spawner below.
   const agent = opts.resume
     ? resumeAgent(opts.resumeProvider, availAgents)
-    : agentDef(fleet ? CLAUDE_CLI.id : opts.agent ?? "") ?? effectiveAgent(colorKey);
+    : agentDef(opts.agent ?? "") ?? (fleet ? fleetCli(episkoBackend(), briefClis()) ?? undefined : undefined) ?? effectiveAgent(colorKey);
   // A restore row's provider is identity, not a preference: refuse before any pane,
   // session or roster mutation rather than open the conversation under Claude.
   if (!agent) {
@@ -220,12 +220,17 @@ export async function launch(project: string, workdir: string, opts: LaunchOpts 
     toast(`Can't resume: ${provider} isn't supported by this build`);
     return null;
   }
-  if (opts.prompt && agent.id !== CLAUDE_CLI.id) {
-    dlog("warn", `launch with a prompt refused for ${agent.id}: only Claude takes one at spawn`);
+  // The fleet's tools are its whole job, and a brief must not be dropped.
+  if (fleet && !takesBrief(agent)) { toast(FLEET_NEEDS); return null; }
+  if (opts.prompt && !takesBrief(agent)) {
+    dlog("warn", `launch with a prompt refused for ${agent.id}: it takes none at spawn`);
     return null;
   }
   if (agent.id !== CLAUDE_CLI.id) {
-    return launchAgent(agent, project, workdir, { colorKey, worktree: opts.worktree, branch: opts.branch, resume: opts.resume, group: opts.group });
+    return launchAgent(agent, project, workdir, {
+      colorKey, worktree: opts.worktree, branch: opts.branch, resume: opts.resume, group: opts.group,
+      prompt: opts.prompt, focus: opts.focus, spawnedBy: opts.spawnedBy, title: opts.title,
+    });
   }
   const accent = accentFor(colorKey);
   probeIcon(colorKey);
@@ -340,7 +345,10 @@ export async function openFleetAgent(prompt?: string): Promise<void> {
   }
   // Never a prompt at spawn: a resume takes none, and an npm shim refuses any (prompt_arg_safe).
   const last = fleetDormant();
-  const id = last ? await resumeDormant(last.id) : await launch("Fleet", fleetDir, { colorKey: fleetDir, agent: CLAUDE_CLI.id, title: "Fleet" });
+  await agentDiscoveryReady;
+  const cli = last ? null : fleetCli(episkoBackend(), briefClis());
+  if (!last && !cli) { toast(`${FLEET_NEEDS}; Settings › Model shows what Episko can use`); return; }
+  const id = last ? await resumeDormant(last.id) : await launch("Fleet", fleetDir, { colorKey: fleetDir, agent: cli!.id, title: "Fleet" });
   if (id && prompt) prefillFresh(id, prompt);
 }
 
@@ -509,28 +517,38 @@ export async function launchShell(project: string, workdir: string, opts: { colo
 }
 
 // Any non-Claude agent; the AgentCli capability set serves integrated and terminal-only providers alike.
-export async function launchAgent(agent: AgentCli, project: string, workdir: string, opts: { colorKey?: string; worktree?: string | null; branch?: string; resume?: string; group?: Sess["group"] } = {}): Promise<string | null> {
+export async function launchAgent(agent: AgentCli, project: string, workdir: string, opts: Pick<LaunchOpts, "colorKey" | "worktree" | "branch" | "resume" | "group" | "prompt" | "focus" | "spawnedBy" | "title"> = {}): Promise<string | null> {
+  await fleetDirReady;
   const id = crypto.randomUUID();
   const colorKey = opts.colorKey ?? workdir;
   const pane = newPane(id);
   const { term, fit } = newAgentTerm(id, pane);
   const s: Sess = {
     id, project, accent: accentFor(colorKey), workdir, colorKey, resumeId: opts.resume ?? id,
-    branch: opts.branch ?? "", worktree: opts.worktree ?? null, title: agent.label,
+    branch: opts.branch ?? "", worktree: opts.worktree ?? null, title: opts.title ?? agent.label,
     phase: "idle", phaseSince: Date.now(), attnAt: 0, seenAt: Date.now(), lastActivity: Date.now(), attention: null, pendingCmd: "", pendingPermId: null, pendRisk: null, pendingPermissions: [], agents: new Map(), fanout: null, queuedPrompt: false, apiErr: null, revive: null, drift: null,
     model: "", effort: null, ctxPct: null, ctxTokens: null, cost: null, durMs: null, apiMs: null, apiMsSince: 0,
     curTool: "", curArg: "", todos: [], ctxHist: [], costHist: [], tokenUsage: null, rateLimits: [], rateLimitScope: null, git: null,
     lastEvent: "", activity: [], prompts: [],
     files: [], tally: {}, servers: [],
     kind: "agent", provider: agent.id, capabilities: [...agent.capabilities], external: false, term, fit, pane, ...(opts.group ? { group: opts.group } : {}),
+    ...(opts.spawnedBy ? { spawnedBy: opts.spawnedBy, spawnDepth: childDepth(sessions.get(opts.spawnedBy)?.spawnDepth) } : {}),
   };
   sessions.set(id, s);
-  stageNew(s);
-  const permission = launchPermission(agent, colorKey, inLoose(workdir, looseDir));
+  if (opts.focus !== false) stageNew(s);
+  const loose = inLoose(workdir, looseDir);
+  const permission = launchPermission(agent, colorKey, loose);
+  // As for Claude: the fleet folder decides the fleet's tools, so a resumed fleet row gets them back.
+  const fleet = inFleet(workdir, fleetDir);
+  const tools = takesBrief(agent) && (fleet || (!loose && agentToolsFor(colorKey)));
+  const spawn = tools && mayStart(spawnPrefs, s.spawnDepth ?? 0);
   dlog("info", `${opts.resume ? "resume" : "agent"} ${agent.id} · ${project} · ${id.slice(0, 8)}${permission.mode ? ` · ${permission.label}` : ""}`);
   let spawned = true;
   try {
-    await invoke("spawn_agent", { sessionId: id, workdir, agent: agent.id, rows: term.rows || 24, cols: term.cols || 80, resume: opts.resume ?? null, mode: permission.mode });
+    await invoke("spawn_agent", {
+      sessionId: id, workdir, agent: agent.id, rows: term.rows || 24, cols: term.cols || 80, resume: opts.resume ?? null, mode: permission.mode,
+      tools, spawn, fleet, prompt: opts.prompt ?? null,
+    });
     if (opts.resume) {
       setDormants(dormants.filter((d) => d.provider !== agent.id || d.resumeId !== opts.resume));
       void seedOutline(s, opts.resume);

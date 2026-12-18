@@ -25,6 +25,10 @@ as terminal-only. Never infer trusted state by scraping a TUI's text.
 - `src/providers/manifest.json` is the single capability matrix consumed by the
   frontend and Rust's `list_agents`. A capability is a user-visible promise, not a
   transport detail.
+- `episko-tools` promises that a pane takes Episko's MCP server and starts on a brief
+  at spawn (Claude: `--mcp-config` and argv; Codex: `-c` overrides on its App Server and
+  a first `turn/start`). `start_session` and the Fleet agent run only on such a provider
+  (`takesBrief`; docs/mcp.md), and `agent::takes_brief` refuses both for any other.
 - `src/providers/index.ts` is the frontend registry for normalized event/history
   adapters and provider-owned launch-policy choices. Shared modules call the registry
   rather than importing `codex.ts` or a future vendor module.

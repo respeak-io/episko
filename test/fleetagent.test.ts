@@ -1,9 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
-  applyOrder, askArgs, askKey, cleanupArgs, cleanupGoText, closesText, fleetHead, fleetMeta, fleetText, gitFacts, inFleet, lastAnswer,
+  applyOrder, askArgs, askKey, cleanupArgs, cleanupGoText, closesText, fleetCli, fleetHead, fleetMeta, fleetText, gitFacts, inFleet, lastAnswer,
   outcomeText, pathKey, repoMatches,
   type CleanupRow, type FleetCheckout, type FleetRepo,
 } from "../src/fleetagent";
+import { CODEX_ID } from "../src/providers/ids";
 
 const NOW = Date.UTC(2026, 11, 12, 12);
 const co = (o: Partial<FleetCheckout> = {}): FleetCheckout => ({
@@ -120,6 +121,26 @@ describe("the sheet", () => {
     expect(t).toContain("(refused: cannot be resumed)");
     expect(t).toContain("- Forget epi · Fix (unticked)");
     expect(outcomeText(null, rows)).toBe("The user closed the sheet without cleaning anything up.");
+  });
+});
+
+describe("fleetCli", () => {
+  const claude = { id: "claude" }, codex = { id: CODEX_ID };
+  const api = { kind: "api" }, onClaude = { kind: "claude" }, onCodex = { kind: CODEX_ID };
+  it("starts on Episko's model when it is a CLI, else the first installed, else nothing", () => {
+    const table: [{ kind: string } | null, { id: string }[], string | null][] = [
+      [onClaude, [claude, codex], "claude"],
+      [onCodex, [claude, codex], CODEX_ID],
+      [onCodex, [claude], "claude"],            // chosen but gone: the other one, never a dead end
+      [onClaude, [codex], CODEX_ID],
+      [api, [claude, codex], "claude"],         // an API cannot run a pane: the first CLI
+      [api, [codex], CODEX_ID],
+      [null, [claude, codex], "claude"],
+      [api, [], null],
+      [null, [], null],
+      [onCodex, [], null],
+    ];
+    for (const [backend, clis, want] of table) expect(fleetCli(backend, clis)?.id ?? null, JSON.stringify([backend, clis])).toBe(want);
   });
 });
 

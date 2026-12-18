@@ -13,6 +13,14 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
++ Codex sessions get Episko's tools, and the Fleet agent and the sessions agents start can run on
+  Codex. With *Let agents run tasks through Episko* on, a Codex pane can run tasks and start
+  sessions like a Claude one; its token reaches Codex in an environment variable, never on the
+  command line. The Fleet agent starts on Episko's model when that is Claude Code or Codex, else
+  on whichever of them is installed; with neither, the empty ⌘K says so and opens *Settings ›
+  Model*. `start_session` takes `agent` (`claude` or `codex`), else the project's own agent, and a
+  Codex session starts on its brief as its first turn, nothing typed. A Codex too old for any of
+  it says so by version.
 + Codex can be Episko's model. *Settings › Model* offers it while Codex is installed, with a model
   for quick jobs and one for the rest (blank uses Codex's own default), and Auto takes it when
   Claude Code is missing. Each question runs through Codex's App Server in a thread Codex does not

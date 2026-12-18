@@ -15,7 +15,7 @@ Loaded once you touch a file under `src-tauri/`. Area rules live in `.claude/rul
 
 `AppState` holds the telemetry `port` (`AtomicU16`), `sync`, `sessions` (PTY master + writer + child killer per id), `agent_runtimes`, `owned_pids` (docs/sessions.md), `io_samples`/`io_retired` (subtle: read docs/architecture.md first), the held-open permission requests `pending`, and `caffeinate`.
 
-**Launch path.** `spawn_claude` opens a PTY, spawns Claude and starts the reader/reaper pair via `stream_pty_session`; `write_pty`/`resize_pty`/`kill_session` work by session id. `spawn_shell` runs a login shell, `spawn_task` a discovered task, `spawn_agent` a non-Claude provider: Codex first gets a loopback App Server (`agent.rs`) and the TUI is pointed at it with `--remote`; an agent-protocol provider gets its extension and token from `protocol.rs`; terminal-only providers go through `argv_command`. The reaper stops a provider runtime before emitting `pty-exit`.
+**Launch path.** `spawn_claude` opens a PTY, spawns Claude and starts the reader/reaper pair via `stream_pty_session`; `write_pty`/`resize_pty`/`kill_session` work by session id. `spawn_shell` runs a login shell, `spawn_task` a discovered task, `spawn_agent` a non-Claude provider: Codex first gets a loopback App Server (`agent.rs`), with Episko's tools and a brief when asked, and the TUI is pointed at it with `--remote`; an agent-protocol provider gets its extension and token from `protocol.rs`; terminal-only providers go through `argv_command`. The reaper stops a provider runtime before emitting `pty-exit`.
 
 ## Modules
 
@@ -26,11 +26,11 @@ Loaded once you touch a file under `src-tauri/`. Area rules live in `.claude/rul
 | `tasks.rs` | runnable discovery (docs/tasks.md) |
 | `usage.rs` | everything read from `~/.claude`: transcripts, History's scan, the token ledger, `transcript_facts`, the memory handoff and stream (`memory_scan`/`memory_write`: replace only the copy last agreed, `if_sha`; only ever append to `MEMORY.md`), `current_account`, `claude_usage_limits` |
 | `pty.rs` | the four launch engines, Claude's permission-mode whitelist (`launch_mode`: home always asks), app-wide disk I/O, background-shell logs (`bg_log_roots`, `read_bg_log`), `stream_pty_session`, the PTY lifecycle, `write_pty` |
-| `agent.rs` | provider control planes beside a PTY: Codex App Server observer, Antigravity statusLine + `/agy` route + hooks plugin, launch-policy/approval routing, history calls |
+| `agent.rs` | provider control planes beside a PTY: Codex App Server observer (Episko's MCP server as `-c` overrides on it, a brief as the bound thread's first `turn/start`), Antigravity statusLine + `/agy` route + hooks plugin, launch-policy/approval routing, history calls |
 | `priority.rs` | panes run below the desktop: one Windows job object, `setpriority` on macOS, each pane's nested job, `cc-pane-kill`'s mode (docs/sessions.md § Priority, § Closing a pane) |
 | `telemetry.rs` | `write_instrument_settings`, `run_telemetry_server` (`/hook`, `/statusline`, `/permission`, `/agent`, `/agy`, `/mcp`), the `serve_telemetry` supervisor, `resolve_permission` |
 | `accounts.rs` | setup-token accounts sealed via `platform::seal_secret`; `token_for` is only `spawn_claude`'s; no command returns a token (docs/accounts.md) |
-| `mcp.rs` | the Episko MCP server a Claude pane launches with: `--mcp-config`, a bearer token per launch and its `McpGrant`, `fleet_dir`, JSON-RPC on `/mcp`, `resolve_mcp`; the fleet-only `set_setting` reads its own args (docs/mcp.md) |
+| `mcp.rs` | the Episko MCP server a Claude pane (`--mcp-config`) or Codex pane (`codex_mcp`: `-c` overrides, the token in env) launches with: a bearer token per launch and its `McpGrant`, `fleet_dir`, JSON-RPC on `/mcp`, `resolve_mcp`; the fleet-only `set_setting` reads its own args (docs/mcp.md) |
 | `protocol.rs` | the agent protocol: a bundled extension per launch with a token in env, token minting shared with `agent.rs`, the `/agent` route; launch shape from vendored `src/providers/integrations.json`, never a vendor branch (docs/agent-protocol.md) |
 | `platform.rs` | OS leaves (top half: `norm_path`, `loose_dir`, `physical_cwd`, `path_holders`, `remove_tree`) + OS integrations (bottom: `seal_secret`/`open_secret`, `resolve_link_path`) |
 | `external.rs` | the `~/.claude/sessions` registry, `ProcTable`, terminal focus, `session_ports`, `process_poll`, `kill_proc_tree`, `kill_plan`/`carry_out` (docs/stack.md, docs/sessions.md § Closing a pane) |

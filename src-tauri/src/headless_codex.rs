@@ -68,7 +68,7 @@ fn command(bin: &str, cwd: &Path) -> Command {
     cmd
 }
 
-fn version(bin: &str) -> Option<String> {
+pub(crate) fn version(bin: &str) -> Option<String> {
     let mut cmd = crate::agent::process_command(bin);
     cmd.env("PATH", crate::platform::augmented_path()).arg("--version").stdin(Stdio::null());
     let out = crate::agent::output_within(cmd, "codex --version", Duration::from_secs(5)).ok()?;
@@ -88,13 +88,13 @@ pub(crate) fn too_old(version: Option<&str>) -> String {
 }
 
 /// A flag the CLI does not know, as clap words it, old and new.
-fn refused_flag(stderr: &str) -> bool {
+pub(crate) fn refused_flag(stderr: &str) -> bool {
     let e = stderr.to_ascii_lowercase();
     ["unexpected argument", "unrecognized", "unknown option", "wasn't expected"].iter().any(|w| e.contains(w))
 }
 
 /// A method the server does not know: -32601, or serde's word for an unknown request tag.
-fn unknown_method(code: Option<i64>, message: &str) -> bool {
+pub(crate) fn unknown_method(code: Option<i64>, message: &str) -> bool {
     let m = message.to_ascii_lowercase();
     code == Some(-32601) || ["method not found", "unknown variant", "unknown method"].iter().any(|w| m.contains(w))
 }

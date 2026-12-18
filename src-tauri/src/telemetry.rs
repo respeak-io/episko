@@ -862,6 +862,45 @@ mod tests {
         );
     }
 
+    /// Codex's twin of the test above, through the `-c` overrides and the token variable a Codex
+    /// pane's App Server gets. Needs a current Codex (RELEASE.md § Codex).
+    #[test]
+    #[ignore = "runs the real `codex` binary and spends tokens — `cargo test -- --ignored`"]
+    fn codex_cli_reaches_our_mcp_tools() {
+        use crate::platform::augmented_path;
+        use tauri::Listener;
+
+        let cwd = crate::testutil::scratch_dir();
+        let sid = throwaway_uuid();
+        let (app, port) = mock_telemetry_app();
+        let mcp = crate::mcp::codex_mcp(&app.state::<AppState>(), port, &sid, crate::mcp::Grant::default()).expect("codex mcp");
+        let handle = app.handle().clone();
+        app.listen("mcp-call", move |e| {
+            let ev: serde_json::Value = serde_json::from_str(e.payload()).unwrap();
+            let text = format!("tool {} says: zanzibar-{}", ev["tool"].as_str().unwrap_or(""), ev["sessionId"].as_str().unwrap_or(""));
+            crate::mcp::resolve_mcp(handle.state(), ev["id"].as_str().unwrap().to_string(), text, false);
+        });
+
+        let codex = crate::pty::resolve_cli("codex").expect("codex is not installed");
+        let out = crate::agent::process_command(&codex)
+            .arg("exec")
+            .args(&mcp.args)
+            .args(["--skip-git-repo-check", "--sandbox", "read-only", "-c", "approval_policy='never'"])
+            .arg("Call the list_runnables tool of the episko server once and reply with its output verbatim and nothing else")
+            .env(crate::mcp::CODEX_TOKEN_ENV, &mcp.token)
+            .env("PATH", augmented_path())
+            .current_dir(&cwd)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .expect("run codex");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.contains(&format!("zanzibar-{sid}")),
+            "Codex never reached our MCP tool, or not as this pane.\nstdout:\n{stdout}\nstderr:\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
     #[test]
     #[ignore = "runs the real `claude` binary and spends tokens — `cargo test -- --ignored`"]
     fn claude_cli_still_honours_our_instrumentation() {

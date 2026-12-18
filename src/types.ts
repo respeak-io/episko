@@ -147,7 +147,7 @@ export interface PurgeResult { gone: boolean; stranded: Stranded | null }
 export type SessKind = "agent" | "shell" | "task";
 export const AGENT_CAPABILITIES = [
   "session-state", "activity", "context", "usage", "permissions", "resume",
-  "history", "external-terminal", "launch-permissions",
+  "history", "external-terminal", "launch-permissions", "episko-tools",
 ] as const; // user-facing capabilities, not transport names: any protocol may produce session-state
 export type AgentCapability = typeof AGENT_CAPABILITIES[number];
 

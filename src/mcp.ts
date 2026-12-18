@@ -8,7 +8,7 @@ import { toast } from "./dom";
 import { ask } from "./confirm";
 import { closeSession, launch, shelveSession } from "./panes";
 import { rowLabel } from "./sidebarview";
-import { cmpBase, dormants, episkoCodex, FAVORITES, fleetDir, looseDir, sessions, spawnPrefs, worktreesByRepo } from "./state";
+import { briefClis, cmpBase, dormants, effectiveAgent, episkoCodex, FAVORITES, fleetDir, looseDir, sessions, spawnPrefs, worktreesByRepo } from "./state";
 import { providerAdapter } from "./providers";
 import { inLoose } from "./loose";
 import { forgetDormant } from "./mirror";
@@ -22,7 +22,7 @@ import {
 import { canShelve, CLAUDE_CLI, hasConversation, isClaude, midWork, phaseText, type DiffStat, type Restorable } from "./types";
 import type { BranchInfo } from "./branches";
 import {
-  freeBranch, mayStart, sessionsText, type LateStart, settled, startArgs, startedText, statusText, type SessFacts, type StartArgs,
+  childAgent, freeBranch, mayStart, sessionsText, type LateStart, settled, startArgs, startedText, statusText, type SessFacts, type StartArgs,
 } from "./spawn";
 import { currentStacks, pollServers, portsOf, refreshStacksNow } from "./serversui";
 import type { Stack } from "./stack";
@@ -301,6 +301,9 @@ async function startSession(call: McpCall) {
   // `s` is where the work is placed from: the caller, or for the fleet session the project it named.
   const s = isFleet(me) ? fleetCaller(me, a, call.args.repo) : me;
   if (typeof s === "string") return answer(call.id, s, true);
+  // Before the question and any worktree: an agent that is not there cannot start.
+  const agent = childAgent(a.agent, effectiveAgent(s.colorKey), briefClis());
+  if (typeof agent === "string") return answer(call.id, agent, true);
   // A call is cut off at ~60s, and the user may take longer to decide: past ASK_HOLD_MS the agent
   // is told it waits, and from then on list_sessions carries the outcome instead of this call.
   let held: LateStart | null = null;
@@ -317,7 +320,7 @@ async function startSession(call: McpCall) {
       late.push(held);
       answer(call.id, `"${a.title}" is waiting for the user to approve it. list_sessions shows it once it starts, or says why it did not; do not ask again.`);
     }, ASK_HOLD_MS);
-    const yes = await ask(`${rowLabel(me)} wants to start a session in ${s.project}, ${at}, with this brief:\n\n${brief}`, {
+    const yes = await ask(`${rowLabel(me)} wants to start a ${agent.label} session in ${s.project}, ${at}, with this brief:\n\n${brief}`, {
       title: `Start "${a.title}"?`, kind: "info", okLabel: "Start it", cancelLabel: "Refuse",
     });
     clearTimeout(hold);
@@ -331,7 +334,7 @@ async function startSession(call: McpCall) {
   }
   if (typeof place === "string") return reply(place, true);
   const id = await launch(s.project, place.dir, {
-    colorKey: s.colorKey, worktree: place.worktree, branch: place.branch, agent: CLAUDE_CLI.id,
+    colorKey: s.colorKey, worktree: place.worktree, branch: place.branch, agent: agent.id,
     prompt: a.prompt, focus: false, spawnedBy: me.id, title: a.title,
   });
   if (!id) {
@@ -339,7 +342,7 @@ async function startSession(call: McpCall) {
     return reply(`The session did not start; its pane says why.${left}`, true);
   }
   if (place.base) baseOf.set(id, place.base);
-  dlog("info", `mcp start_session ${id.slice(0, 8)} · for ${me.id.slice(0, 8)} · ${place.branch || place.dir}`);
+  dlog("info", `mcp start_session ${id.slice(0, 8)} · ${agent.id} · for ${me.id.slice(0, 8)} · ${place.branch || place.dir}`);
   toast(`${rowLabel(me)} started "${a.title}"`);
   reply(startedText(id, a.title, place.dir, place.branch, place.made));
 }

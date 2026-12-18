@@ -24,9 +24,9 @@ import { dlog } from "./debug";
 import type { Spot } from "./tourui";
 import { canShelve, hasSessionState, isAgent, isClaude, phaseText, taskStateText, type Runnable, type Sess } from "./types";
 import { openSend } from "./handoffui";
-import { attnPending, fleetDot, fleetSession, orderedSessions, realProjects, urgencyRank, type FleetDot } from "./grouping";
+import { attnPending, fleetDormant, fleetDot, fleetSession, orderedSessions, realProjects, urgencyRank, type FleetDot } from "./grouping";
 import { cleanupCount, cleanupOpen, cleanupWaiting, showCleanup } from "./cleanupui";
-import { fleetHead, fleetMeta, inFleet, lastAnswer } from "./fleetagent";
+import { FLEET_NEEDS, fleetCli, fleetHead, fleetMeta, inFleet, lastAnswer } from "./fleetagent";
 import { openWt, removeWorktreeSession } from "./worktree";
 import { openHistory } from "./historyui";
 import {
@@ -34,7 +34,7 @@ import {
 } from "./taskui";
 import { discoverTasks, execCmd } from "./tasks";
 import {
-  accentFor, agentDef, availEngines, engineDef, episkoApis, episkoBackend, fleetDir, keyPrefs, looseDir, sessions, termEngine,
+  accentFor, agentDef, availEngines, briefClis, engineDef, episkoApis, episkoBackend, fleetDir, keyPrefs, looseDir, sessions, termEngine,
 } from "./state";
 import { activeBind, comboKeys, type KeyAction } from "./keys";
 
@@ -165,7 +165,10 @@ function fleetGroups(): PalGroup[] {
   const said = f ? lastAnswer(f.prompts, Date.now()) : null;
   const note = said ? `<div class="pal-said"><span class="when">${esc(said.when)} · </span>${esc(said.text)}</div>` : undefined;
   const mk = (label: string, sub: string, glyph: string, run: () => void): PalItem => ({ kind: "action", key: "", label, labelHtml: esc(label), sub, glyph, run });
-  const rows = [
+  // Nothing to run it on: a way on instead of a door that only toasts.
+  const none = !f && !fleetDormant() && !fleetCli(episkoBackend(), briefClis());
+  const rows = none ? [mk(FLEET_NEEDS, "Install one of them; Settings › Model shows what Episko can use", "⚙",
+    () => host.openSettings(MODEL_SETTING.tab, MODEL_SETTING.row))] : [
     mk("Open the Fleet agent", f ? `${phaseText(f)} · in Episko's own folder` : "Starts in Episko's own folder and sees every project", "◈", () => host.openFleetAgent()),
     ...FLEET_ASKS.map((q) => mk(q, "typed into its prompt, you send it", "❯", () => host.openFleetAgent(q))),
   ];

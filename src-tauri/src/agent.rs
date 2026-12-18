@@ -197,8 +197,8 @@ fn set_read_timeout(socket: &mut Socket) -> Result<(), String> {
     }
 }
 
-fn emit_provider_event(
-    app: &AppHandle,
+fn emit_provider_event<R: Runtime>(
+    app: &AppHandle<R>,
     session_id: &str,
     method: &str,
     params: Value,
@@ -392,11 +392,12 @@ fn method_not_found(value: &Value) -> bool {
             .is_some_and(|s| s.to_ascii_lowercase().contains("method not found"))
 }
 
-fn observer_loop(
-    app: AppHandle,
+fn observer_loop<R: Runtime>(
+    app: AppHandle<R>,
     session_id: String,
     mut socket: Socket,
     control: Receiver<Control>,
+    mut brief: Option<Brief>,
 ) {
     let mut thread_id: Option<String> = None;
     let mut routed_threads: HashSet<String> = HashSet::new();
@@ -416,6 +417,7 @@ fn observer_loop(
     let mut approval_serial = 0u64;
     let mut pending: HashMap<String, PendingApproval> = HashMap::new();
     let mut stopped = false;
+    let mut brief_request: Option<(u64, Brief)> = None;
 
     loop {
         loop {
@@ -606,6 +608,30 @@ fn observer_loop(
             } else if let Some(error) = value.get("error") {
                 log::warn!("Codex observer subscribe failed · {session_id}: {error}");
             }
+            // Subscribed (or refused, which turn/start then says): the session starts on its brief.
+            // A resume is only ever sent once a thread is bound, so the brief is never dropped here.
+            if let (Some(thread), Some(b)) = (thread_id.as_deref(), brief.take()) {
+                let id_num = next_id;
+                next_id += 1;
+                match send(&mut socket, brief_turn(id_num, thread, &b.text)) {
+                    Ok(()) => brief_request = Some((id_num, b)),
+                    Err(e) => log::warn!("Codex brief not sent · {session_id}: {e}"),
+                }
+            }
+            continue;
+        }
+
+        if let Some((_, b)) = brief_request.take_if(|(id, _)| value.get("id") == Some(&json!(*id))) {
+            if let Some(error) = value.get("error") {
+                let message = error.get("message").and_then(Value::as_str).unwrap_or_default();
+                let why = if crate::headless_codex::unknown_method(error.get("code").and_then(Value::as_i64), message) {
+                    crate::headless_codex::too_old(crate::headless_codex::version(&b.bin).as_deref())
+                } else {
+                    format!("Codex refused the session's brief: {message}")
+                };
+                log::warn!("Codex brief refused · {session_id}: {error}");
+                emit_provider_event(&app, &session_id, "error", json!({ "message": why }), None);
+            }
             continue;
         }
 
@@ -791,6 +817,8 @@ pub(crate) struct ProviderLaunch<'a> {
     bin: &'a str,
     resume: Option<&'a str>,
     mode: Option<&'a str>,
+    tools: Option<crate::mcp::Grant>,
+    brief: Option<&'a str>,
 }
 
 impl<'a> ProviderLaunch<'a> {
@@ -807,8 +835,32 @@ impl<'a> ProviderLaunch<'a> {
             bin,
             resume,
             mode,
+            tools: None,
+            brief: None,
         }
     }
+
+    /// Episko's MCP server with this grant, and the first turn: honoured only by `takes_brief` providers.
+    pub(crate) fn with_tools(mut self, tools: Option<crate::mcp::Grant>, brief: Option<&'a str>) -> Self {
+        self.tools = tools;
+        self.brief = brief;
+        self
+    }
+}
+
+/// Whether a provider takes Episko's MCP server and a first turn at spawn (manifest `episko-tools`).
+pub(crate) fn takes_brief(provider: &str) -> bool {
+    provider == "codex"
+}
+
+/// What a session started on a brief is told first, and the binary to name a too-old version of.
+struct Brief {
+    text: String,
+    bin: String,
+}
+
+fn brief_turn(id: u64, thread: &str, text: &str) -> Value {
+    json!({ "method": "turn/start", "id": id, "params": { "threadId": thread, "input": [{ "type": "text", "text": text }] } })
 }
 
 /// The arguments and extra environment a provider's TUI starts with.
@@ -828,7 +880,11 @@ pub(crate) fn start_provider(
 ) -> Result<ProviderStart, String> {
     match provider {
         "codex" => {
-            let endpoint = start_codex(app, state, launch.session_id, launch.workdir, launch.bin)?;
+            let port = state.port.load(Ordering::Relaxed);
+            let mcp = launch.tools.map(|g| crate::mcp::codex_mcp(state, port, launch.session_id, g)).transpose()?;
+            let brief = launch.brief.map(|text| Brief { text: text.to_string(), bin: launch.bin.to_string() });
+            let endpoint = start_codex(app, state, launch.session_id, launch.workdir, launch.bin, mcp.as_ref(), brief)
+                .inspect_err(|_| crate::mcp::forget_session(state, launch.session_id))?;
             Ok(ProviderStart {
                 args: codex_launch_args(&endpoint, launch.workdir, launch.resume, launch.mode),
                 env: Vec::new(),
@@ -1317,6 +1373,47 @@ fn codex_launch_args(
     args
 }
 
+/// The App Server runs the agent, so it, not the TUI, is the MCP client: the overrides go on it,
+/// and the token in its environment.
+fn app_server_command(bin: &str, workdir: &str, endpoint: &str, mcp: Option<&crate::mcp::CodexMcp>) -> Command {
+    let mut command = process_command(bin);
+    command.args(["app-server", "--listen", endpoint]);
+    if let Some(m) = mcp {
+        command.args(&m.args).env(crate::mcp::CODEX_TOKEN_ENV, &m.token);
+    }
+    command.current_dir(workdir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    command
+}
+
+/// The first 8 KB of the App Server's stderr, read to the end so a chatty server never blocks on it.
+fn stderr_head(pipe: Option<std::process::ChildStderr>) -> Arc<Mutex<String>> {
+    let head = Arc::new(Mutex::new(String::new()));
+    let keep = head.clone();
+    if let Some(mut pipe) = pipe {
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            while let Ok(n @ 1..) = pipe.read(&mut buf) {
+                let mut h = keep.lock().unwrap();
+                if h.len() < 8192 {
+                    h.push_str(&String::from_utf8_lossy(&buf[..n]));
+                }
+            }
+        });
+    }
+    head
+}
+
+/// An App Server that would not start: one refusing a flag Episko sends is a Codex too old, by name.
+fn startup_failure(status: &str, stderr: &str, bin: &str) -> String {
+    if crate::headless_codex::refused_flag(stderr) {
+        return crate::headless_codex::too_old(crate::headless_codex::version(bin).as_deref());
+    }
+    match stderr.lines().rev().map(str::trim).find(|l| !l.is_empty()) {
+        Some(last) => format!("Codex App Server exited during startup ({status}): {last}"),
+        None => format!("Codex App Server exited during startup ({status})"),
+    }
+}
+
 /// Start the loopback App Server and Episko observer. The returned endpoint is passed
 /// to the real Codex TUI; both clients then share the same thread and approvals.
 fn start_codex(
@@ -1325,6 +1422,8 @@ fn start_codex(
     session_id: &str,
     workdir: &str,
     codex_bin: &str,
+    mcp: Option<&crate::mcp::CodexMcp>,
+    brief: Option<Brief>,
 ) -> Result<String, String> {
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .map_err(|e| format!("reserve Codex App Server port: {e}"))?;
@@ -1332,16 +1431,11 @@ fn start_codex(
     drop(listener);
     let endpoint = format!("ws://127.0.0.1:{port}");
 
-    let mut command = process_command(codex_bin);
-    command
-        .args(["app-server", "--listen", &endpoint])
-        .current_dir(workdir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    let mut command = app_server_command(codex_bin, workdir, &endpoint, mcp);
     let mut child = command
         .spawn()
         .map_err(|e| format!("start Codex App Server: {e}"))?;
+    let said = stderr_head(child.stderr.take());
     // The app server, not the TUI, runs the agent's commands, so it is what must yield.
     state.pane_priority.adopt(session_id, Some(child.id()));
 
@@ -1349,7 +1443,8 @@ fn start_codex(
     let mut socket = None;
     for _ in 0..60 {
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-            return Err(format!("Codex App Server exited during startup ({status})"));
+            std::thread::sleep(PIPE_GRACE / 4); // its last words, still on their way through the pipe
+            return Err(startup_failure(&status.to_string(), &said.lock().unwrap(), codex_bin));
         }
         match connect(endpoint.as_str()) {
             Ok((connected, _)) => {
@@ -1385,7 +1480,7 @@ fn start_codex(
         },
     );
     let sid = session_id.to_string();
-    std::thread::spawn(move || observer_loop(app, sid, socket, control_rx));
+    std::thread::spawn(move || observer_loop(app, sid, socket, control_rx, brief));
     log::info!("codex app-server · {session_id} · {endpoint}");
     Ok(endpoint)
 }
@@ -1711,6 +1806,98 @@ mod tests {
     }
 
     /// In the home folder no mode reaches Codex's argv but the asking one; a project keeps its own.
+    #[test]
+    fn the_app_server_gets_episkos_mcp_server_and_the_token_only_in_its_env() {
+        let mcp = crate::mcp::CodexMcp { args: vec!["-c".into(), "mcp_servers.episko.url='http://x'".into()], token: "f00d".repeat(8) };
+        let cmd = app_server_command("codex.exe", ".", "ws://127.0.0.1:9", Some(&mcp));
+        let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert_eq!(args, ["app-server", "--listen", "ws://127.0.0.1:9", "-c", "mcp_servers.episko.url='http://x'"]);
+        assert!(!args.iter().any(|a| a.contains(&mcp.token)));
+        let env: Vec<_> = cmd.get_envs().filter_map(|(k, v)| Some((k.to_string_lossy().into_owned(), v?.to_string_lossy().into_owned()))).collect();
+        assert_eq!(env, [(crate::mcp::CODEX_TOKEN_ENV.to_string(), mcp.token.clone())]);
+        let bare = app_server_command("codex.exe", ".", "ws://127.0.0.1:9", None);
+        assert_eq!(bare.get_args().count(), 3, "tools off: no server, no token");
+        assert_eq!(bare.get_envs().count(), 0);
+        assert!(takes_brief("codex") && !takes_brief("antigravity") && !takes_brief("opencode"));
+    }
+
+    #[test]
+    fn an_app_server_refusing_a_flag_names_a_codex_too_old() {
+        let old = startup_failure("exit code: 2", "error: unexpected argument '--listen' found\n\nUsage: codex app-server", "episko-no-such-codex");
+        assert_eq!(old, crate::headless_codex::too_old(None));
+        let other = startup_failure("exit code: 1", "\nError: not logged in\n\n", "episko-no-such-codex");
+        assert_eq!(other, "Codex App Server exited during startup (exit code: 1): Error: not logged in");
+        assert_eq!(startup_failure("exit code: 1", "", "x"), "Codex App Server exited during startup (exit code: 1)");
+    }
+
+    /// A scripted App Server on the observer's websocket: it starts the pane's root thread, answers
+    /// the subscription and the turn with `turn_reply`. Every request it saw, and what was emitted.
+    fn run_brief(brief: Option<&str>, turn_reply: Value) -> (Vec<Value>, Vec<Value>) {
+        use tauri::Listener;
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let endpoint = format!("ws://{}", listener.local_addr().unwrap());
+        let peer = std::thread::spawn(move || {
+            let (tcp, _) = listener.accept().unwrap();
+            tcp.set_read_timeout(Some(Duration::from_millis(800))).unwrap();
+            let mut ws = tungstenite::accept(tcp).unwrap();
+            let say = |ws: &mut WebSocket<TcpStream>, v: Value| ws.send(Message::Text(v.to_string().into())).unwrap();
+            let mut seen = vec![];
+            while let Ok(m) = ws.read() {
+                let Some(v) = message_value(m) else { continue };
+                let id = v["id"].clone();
+                match v["method"].as_str().unwrap_or_default() {
+                    "initialize" => say(&mut ws, json!({ "id": id, "result": {} })),
+                    "initialized" => say(&mut ws, json!({ "method": "thread/started", "params": { "thread": { "id": "t-1", "parentThreadId": null } } })),
+                    "thread/resume" => say(&mut ws, json!({ "id": id, "result": { "thread": { "id": "t-1" } } })),
+                    "turn/start" => { let mut r = turn_reply.clone(); r["id"] = id; say(&mut ws, r) }
+                    _ => {}
+                }
+                seen.push(v);
+            }
+            seen
+        });
+        let app = tauri::test::mock_app();
+        let emitted = Arc::new(Mutex::new(vec![]));
+        let sink = emitted.clone();
+        app.listen("agent-event", move |e| sink.lock().unwrap().push(serde_json::from_str::<Value>(e.payload()).unwrap()));
+        let (mut socket, _) = connect(endpoint.as_str()).unwrap();
+        initialize(&mut socket).and_then(|()| set_read_timeout(&mut socket)).unwrap();
+        let (_tx, rx) = mpsc::channel();
+        let brief = brief.map(|t| Brief { text: t.into(), bin: "episko-no-such-codex".into() });
+        let h = app.handle().clone();
+        let observer = std::thread::spawn(move || observer_loop(h, "pane-1".into(), socket, rx, brief));
+        let seen = peer.join().unwrap();
+        observer.join().unwrap();
+        let out = emitted.lock().unwrap().clone();
+        (seen, out)
+    }
+
+    #[test]
+    fn a_brief_is_the_bound_threads_first_turn_once_subscribed() {
+        let text = "Fix the flaky test in sync.rs and commit it.";
+        let (seen, emitted) = run_brief(Some(text), json!({ "result": { "turn": { "id": "u-1", "status": "inProgress" } } }));
+        let methods: Vec<_> = seen.iter().filter_map(|v| v["method"].as_str()).collect();
+        assert_eq!(methods, ["initialize", "initialized", "thread/resume", "turn/start"], "the brief follows the subscription");
+        let turn = &seen[3]["params"];
+        assert_eq!(turn, &json!({ "threadId": "t-1", "input": [{ "type": "text", "text": text }] }));
+        assert!(!emitted.iter().any(|e| e["method"] == "error"), "{emitted:?}");
+
+        let (seen, _) = run_brief(None, json!({}));
+        assert!(!seen.iter().any(|v| v["method"] == "turn/start"), "no brief, no turn: {seen:?}");
+    }
+
+    #[test]
+    fn a_codex_without_turn_start_is_named_too_old_on_the_pane() {
+        let (_, emitted) = run_brief(Some("Review the open branch please."), json!({ "error": { "code": -32601, "message": "Method not found" } }));
+        let err = emitted.iter().find(|e| e["method"] == "error").expect("an error event");
+        assert_eq!(err["params"]["message"], crate::headless_codex::too_old(None));
+        assert_eq!(err["sessionId"], "pane-1");
+
+        let (_, emitted) = run_brief(Some("Review the open branch please."), json!({ "error": { "code": -32600, "message": "thread is busy" } }));
+        let err = emitted.iter().find(|e| e["method"] == "error").expect("an error event");
+        assert_eq!(err["params"]["message"], "Codex refused the session's brief: thread is busy");
+    }
+
     #[test]
     fn codex_in_the_home_folder_always_asks() {
         let home = crate::platform::home_dir();

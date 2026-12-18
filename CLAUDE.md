@@ -63,7 +63,7 @@ On every launch `write_instrument_settings` writes a throwaway `--settings` file
   - `tickRevive` (`actions.ts`, rules in `revive.ts`) brings back a turn the API killed.
   - The Dependencies **dispatch**, whose sheet holds the whole editable brief. Its `\r` is a separate `write_pty`, a beat later.
 
-  Everything else that puts text in a terminal prefills and stops, because a human reads it first. Paging keys, headless briefs, `start_session` (argv at spawn) and `ask_session` (a headless fork) type nothing into a pane, so they are no exception.
+  Everything else that puts text in a terminal prefills and stops, because a human reads it first. Paging keys, headless briefs, `start_session` (argv at spawn, or a Codex child's first `turn/start`) and `ask_session` (a headless fork) type nothing into a pane, so they are no exception.
 - **Every yes/no question goes through `ask` in `confirm.ts`**, never a native dialog (`test/confirm.test.ts`). `kind` picks the button colour (`warning`/`error` red). The message is plain text read by `dialogBody`. A second question queues. The OS file picker (`open`) is the one native dialog left.
 - **A `[data-*]` branch is only reachable if its attribute is also in the dispatcher's `closest()` selector.** `tsc` and every unit test stay green when it is not; `test/dispatch.test.ts` checks both directions.
 - **No tooltip is drawn by the browser.** `wireTips` (./dom) moves `title` into `data-tip` on hover, so write `title=` but never read it back from the DOM (docs/native-ui.md).

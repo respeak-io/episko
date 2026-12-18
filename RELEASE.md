@@ -123,6 +123,10 @@ Seven checks against Claude Code's real state, in one pass:
   archives the fork. Set `EPISKO_CODEX_THREAD` to a thread id (Codex's History in Episko shows
   them) and `EPISKO_CODEX_CWD` to its folder; afterwards Codex's History has no new thread.
   **It spends tokens.**
+- `codex_cli_reaches_our_mcp_tools` is Codex's twin of `claude_cli_reaches_our_mcp_tools`:
+  `codex exec` with the same `-c mcp_servers.episko.*` overrides and `EPISKO_MCP_TOKEN` a Codex
+  pane's App Server gets, asked to call `list_runnables`. It asserts the call reached Episko as
+  that pane. Needs a current Codex signed in. **It spends tokens.**
 
 A failure here is the highest-signal failure in this document: it means a Claude Code
 release changed something under us, and the app would otherwise have gone quiet
@@ -637,6 +641,32 @@ in CI runs a real Codex. These need Codex installed and signed in.
       the server is never started (Task Manager / `ps`).
 - [ ] **Stop ends it.** Ask a long question on Codex and press Esc while it is still asking: the
       row says it stopped, and Task Manager / `ps` shows no `codex` process left from it.
+
+### Codex panes with Episko's tools
+
+The overrides, the token in env, the brief as the first `turn/start` and the too-old messages are
+unit-tested (`mcp.rs`, `agent.rs`, a scripted App Server on the observer's socket). These need a
+Codex recent enough for `app-server --listen` and `--remote` (0.92 is not), signed in.
+
+- [ ] **A Codex pane sees the episko tools.** Turn on *Let agents run tasks through Episko*, open a
+      Codex pane in a project and ask it to list Episko's tools: it names `list_runnables`,
+      `run_task`, `stack_status`, `task_status`, and `start_session` while *Let agents start
+      sessions* is on. Ask it to run the typecheck: a task pane opens. Task Manager / `ps` shows
+      no token on the `codex app-server` command line. With the setting off, a new pane has none.
+- [ ] **The Fleet agent on Codex.** Set Episko's model to Codex and close any fleet session (and
+      shelve none): ⌘K's *Open the Fleet agent* starts a Codex pane titled Fleet in Episko's
+      folder. Ask it which sessions run: it calls `list_sessions` (and `fleet_status`) and answers
+      from them; it knows it is the fleet session without being told. With an API as Episko's
+      model it starts on Claude Code, or Codex when Claude is missing.
+- [ ] **Neither CLI.** With Claude Code and Codex both missing (rename them off PATH), the empty
+      ⌘K shows *The Fleet agent needs Claude Code or Codex*; its row opens Settings › Model.
+- [ ] **start_session on Codex.** From a Claude or Codex session with the session tools, ask for
+      `start_session` with `agent: "codex"` and a short brief: a Codex pane opens unfocused in a
+      new worktree, its first turn is the brief (nothing typed into the TUI, no Enter), and
+      `session_status` on its id waits for the turn and reports its answer. `list_sessions` lists
+      it with its parent. With `agent` left out in a project whose agent is Codex, it is Codex too.
+- [ ] **A Codex too old says so.** With a Codex whose App Server refuses `--listen`, a Codex pane
+      fails with *Codex <version> is too old for this; update it*, not an exit code.
 
 ### Ask Episko
 
