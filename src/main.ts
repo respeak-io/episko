@@ -797,7 +797,9 @@ listen<ProviderEvent>("agent-event", (e) => {
     dlog("info", `${s.provider} session ${s.id.slice(0, 8)} thread → ${s.resumeId.slice(0, 8)}`);
     flushRoster();
   } else queueRosterSave();
-  const sound = hookSound(before, soundSnap(s));
+  // A failed call need not change the phase (an adapter with no start hook), but it still rings.
+  const toolFail = s.phase !== "error" && events.some((ev) => ev.type === "activity-completed" && ev.failed);
+  const sound = hookSound(before, soundSnap(s)) ?? (toolFail ? "toolFail" : null);
   if (sound) playSound(sound);
   if (s.rateLimits.some((w) => limitCrossed(
     limitsBefore.find((b) => b.windowMins === w.windowMins)?.usedPercent ?? null,

@@ -161,8 +161,9 @@ root or an installed plugin:
    The statusLine and the hooks are separate POSTs, so the adapter takes either order: a
    turn opens on the first `PreInvocation` or `working`, ends on an `idle` statusLine only
    after a `working` one or a `Stop`, and a tool or a failed `Stop` reported after that
-   `idle` changes no phase it cannot close again. If that `idle` came before either, the
-   `Stop` ends the turn itself.
+   `idle` changes no phase it cannot close again. If that `idle` came before either and
+   nothing followed it, the `Stop` ends the turn itself. A `Stop` with `fullyIdle: false` ends
+   nothing.
 
 `agent_state` says `tool_use` while an approval is on screen and `working` while a tool runs
 (measured on 1.5.20; auto mode never shows `tool_use`), so `tool_use` raises the pane's

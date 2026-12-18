@@ -87,6 +87,7 @@ describe("Antigravity provider adapter", () => {
 
     // Unknown agent_state leaves state unchanged (no turn-completed or turn-started).
     const bogus = antigravityEvents(raw("status", { ...STATUS_WORKING, agent_state: "compacting_v2" }));
+    expect(antigravityEvents(raw("status", { ...STATUS_WORKING, agent_state: "constructor" })).map((e) => e.type)).not.toContain("blocked");
     expect(bogus.map((e) => e.type)).not.toContain("turn-completed");
     expect(bogus.map((e) => e.type)).not.toContain("turn-started");
 
@@ -235,6 +236,45 @@ describe("Antigravity provider adapter", () => {
     feed(s, "status", idle);
     expect(s.phase).toBe("thinking");
     expect(s.apiErr).toBeNull();
+  });
+
+  it("leaves a turn that did report `working` to its closing idle, whatever came before", () => {
+    const s = sess();
+    const seen: string[] = [];
+    const go = (method: "status" | "hook", p: object) => {
+      for (const ev of antigravityEvents(raw(method, p))) { seen.push(ev.type); applyAgentEvent(s, ev); }
+    };
+    const noCall = { total_input_tokens: 0, total_output_tokens: 0, context_window_size: 1048576, current_usage: null };
+    go("hook", { hookEventName: "PreInvocation", invocationNum: 0, lastUserInput: "one" });
+    go("status", { ...idle, context_window: noCall }); // measured: idle again right after the submit
+    go("status", { ...STATUS_WORKING, context_window: noCall });
+    go("hook", { hookEventName: "Stop", terminationReason: "NO_TOOL_CALL", error: "", fullyIdle: true });
+    go("status", { ...STATUS_WORKING, context_window: noCall }); // still in flight when Stop landed
+    go("status", idle); // carries the turn's only call
+    go("status", idle);
+    expect(seen.filter((t) => t.startsWith("turn-"))).toEqual(["turn-started", "turn-completed"]);
+    expect(s.phase).toBe("done");
+    expect(s.tokenUsage?.total.totalTokens).toBe(10713);
+  });
+
+  it("books a new conversation's first call even when no `working` was seen", () => {
+    const s = sess();
+    feed(s, "status", { ...idle, context_window: { total_input_tokens: 0, total_output_tokens: 0, context_window_size: 1048576, current_usage: null } });
+    feed(s, "hook", { hookEventName: "PreInvocation", invocationNum: 0, lastUserInput: "one" });
+    feed(s, "status", idle);
+    feed(s, "hook", { hookEventName: "Stop", terminationReason: "NO_TOOL_CALL", error: "", fullyIdle: true });
+    expect(s.phase).toBe("done");
+    expect(s.tokenUsage?.total.totalTokens).toBe(10713);
+  });
+
+  it("keeps a turn the agent continues after a Stop open, approval and all", () => {
+    const s = sess();
+    feed(s, "hook", { hookEventName: "PreInvocation", invocationNum: 0, lastUserInput: "one" });
+    feed(s, "status", { ...STATUS_WORKING, agent_state: "tool_use" });
+    feed(s, "hook", { hookEventName: "Stop", terminationReason: "NO_TOOL_CALL", error: "", fullyIdle: false, continuationActive: true });
+    feed(s, "hook", { hookEventName: "PreInvocation", invocationNum: 1 });
+    expect(s.attention).toMatch(/permission/);
+    expect(s.phase).toBe("thinking");
   });
 
   it("opens the next turn even if the last one's idle statusLine never arrived", () => {

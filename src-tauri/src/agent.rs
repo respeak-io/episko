@@ -1038,8 +1038,23 @@ fn parse_agy_plugin_list(raw: &str) -> Result<bool, String> {
 const AGY_PROBE: Duration = Duration::from_secs(3);
 const AGY_PLUGIN_OP: Duration = Duration::from_secs(60);
 
+/// How long the pipes may stay open after a clean exit: something it left running can hold them.
+const PIPE_GRACE: Duration = Duration::from_secs(2);
+
+/// Ends a child and what it started: `agy` may be a wrapper or a `.cmd` shim, whose real process
+/// would otherwise live on and hold the pipes.
+fn kill_tree(child: &mut std::process::Child) {
+    let pid = child.id();
+    #[cfg(unix)]
+    let _ = crate::platform::sys_command("kill").args(["-9", &format!("-{pid}")]).stderr(Stdio::null()).status();
+    #[cfg(windows)]
+    let _ = crate::platform::sys_command("taskkill").args(["/F", "/T", "/PID", &pid.to_string()]).output();
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// `Command::output` with a deadline. Both pipes drain on their own threads, or a full one would
-/// stall the child; a killed child's grandchildren may hold them open, so nothing joins on a timeout.
+/// stall the child.
 fn output_within(mut cmd: Command, what: &str, limit: Duration) -> Result<std::process::Output, String> {
     fn drain(pipe: Option<impl Read + Send + 'static>) -> std::sync::mpsc::Receiver<Vec<u8>> {
         let (tx, rx) = std::sync::mpsc::channel();
@@ -1052,7 +1067,8 @@ fn output_within(mut cmd: Command, what: &str, limit: Duration) -> Result<std::p
         });
         rx
     }
-    let late = || format!("`{what}` gave no answer within {}s", limit.as_secs_f32());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0); // so `kill_tree` reaches all of it
     let mut child = cmd
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1065,18 +1081,20 @@ fn output_within(mut cmd: Command, what: &str, limit: Duration) -> Result<std::p
             Ok(Some(status)) => break status,
             Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
             Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(late());
+                kill_tree(&mut child);
+                return Err(format!("`{what}` gave no answer within {}s", limit.as_secs_f32()));
             }
-            Err(e) => return Err(format!("wait for `{what}`: {e}")),
+            Err(e) => {
+                kill_tree(&mut child);
+                return Err(format!("wait for `{what}`: {e}"));
+            }
         }
     };
+    let until = std::time::Instant::now() + PIPE_GRACE;
     let rest = |rx: std::sync::mpsc::Receiver<Vec<u8>>| {
-        rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()).max(Duration::from_millis(200)))
-            .map_err(|_| late())
+        rx.recv_timeout(until.saturating_duration_since(std::time::Instant::now())).unwrap_or_default()
     };
-    Ok(std::process::Output { status, stdout: rest(out)?, stderr: rest(err)? })
+    Ok(std::process::Output { status, stdout: rest(out), stderr: rest(err) })
 }
 
 fn agy_plugin_installed(bin: &str) -> Result<bool, String> {
@@ -1805,10 +1823,26 @@ mod tests {
             c.args(["-c", script]);
             c
         };
+        // A wrapper's own child has to go too, so the script names it.
+        let dir = crate::testutil::scratch_dir();
+        let pid_file = dir.join("pid");
         let at = std::time::Instant::now();
-        let err = output_within(sh("exec sleep 30"), "agy", Duration::from_millis(200)).unwrap_err();
+        let script = format!("sleep 30 & echo $! > '{}'; wait", pid_file.display());
+        let err = output_within(sh(&script), "agy", Duration::from_secs(1)).unwrap_err();
         assert!(err.contains("no answer"), "{err}");
         assert!(at.elapsed() < Duration::from_secs(10), "the deadline did not hold");
+        let pid = std::fs::read_to_string(&pid_file).unwrap().trim().to_string();
+        let alive = || Command::new("/bin/kill").args(["-0", &pid]).stderr(Stdio::null()).status().unwrap().success();
+        let gone_by = std::time::Instant::now() + Duration::from_secs(5);
+        while alive() && std::time::Instant::now() < gone_by {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!alive(), "the wrapper's child outlived the deadline");
+        let _ = std::fs::remove_dir_all(&dir);
+        // A clean exit counts even while something it left running holds the pipes.
+        let at = std::time::Instant::now();
+        assert!(output_within(sh("sleep 8 & exit 0"), "agy", Duration::from_secs(60)).unwrap().status.success());
+        assert!(at.elapsed() < Duration::from_secs(7), "waited on a pipe nobody would close");
         // More than a pipe buffer on both streams: a child nobody drains would never exit.
         let out = output_within(
             sh("head -c 300000 /dev/zero; head -c 300000 /dev/zero >&2; exit 3"),

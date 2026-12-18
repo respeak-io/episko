@@ -609,7 +609,7 @@ export function shelveSession(id: string): boolean {
   if (!s) return false;
   if (!canShelve(s)) {
     toast(s.external ? "That session runs in your terminal — Episko can't stop it"
-      : isAgent(s) && !hasConversation(s) ? "Nothing to shelve yet: this conversation starts with your first message"
+      : hasAgentCapability(s, "resume") && !hasConversation(s) ? "Nothing to shelve yet: this conversation starts with your first message"
       : isAgent(s) ? `${s.provider ?? "This agent"} can't resume a conversation, so shelving it would lose it`
         : "Only agent sessions can be shelved");
     return false;

@@ -14,7 +14,7 @@ export const ANTIGRAVITY_PERMISSION_MODES: readonly AgentPermissionMode[] = [
 
 // `tool_use` is measured (1.5.20): shown exactly while an approval is on screen, never as a tool runs.
 type AgyState = "idle" | "working" | "blocked";
-const STATES: Readonly<Record<string, AgyState>> = { idle: "idle", working: "working", tool_use: "blocked", waiting: "blocked" };
+const STATES: ReadonlyMap<string, AgyState> = new Map([["idle", "idle"], ["working", "working"], ["tool_use", "blocked"], ["waiting", "blocked"]]);
 interface SessionMemory {
   state: AgyState;
   conversationId: string;
@@ -26,13 +26,14 @@ interface SessionMemory {
   skippedIdle: boolean; // an `idle` came in too early to tell; if it was the last one, Stop ends the turn
   // agy reports one call's usage at a time; the cumulative totals are summed here, per call.
   lastCall: string;
+  sawEmpty: boolean; // this conversation was seen before its first call, so that call is new work
   total: AgentTokenBreakdown;
 }
 
 const memory = new Map<string, SessionMemory>();
 const getMemory = (sid: string): SessionMemory => {
   let m = memory.get(sid);
-  if (!m) memory.set(sid, m = { state: "idle", conversationId: "", pendingFailure: null, sawWorking: false, stopped: false, skippedIdle: false, lastCall: "", total: { ...ZERO } });
+  if (!m) memory.set(sid, m = { state: "idle", conversationId: "", pendingFailure: null, sawWorking: false, stopped: false, skippedIdle: false, lastCall: "", sawEmpty: false, total: { ...ZERO } });
   return m;
 };
 
@@ -69,7 +70,7 @@ function mapUsage(mem: SessionMemory, raw: unknown, live: boolean): AgentTokenUs
   const ctx = count(cw.total_input_tokens);
   const curRaw = cw.current_usage;
   const hasCur = !!curRaw && typeof curRaw === "object" && !Array.isArray(curRaw);
-  if (!hasCur && ctx === 0) return null;
+  if (!hasCur && ctx === 0) { mem.sawEmpty = true; return null; }
 
   let last: AgentTokenBreakdown = { ...ZERO };
   if (hasCur) {
@@ -85,12 +86,13 @@ function mapUsage(mem: SessionMemory, raw: unknown, live: boolean): AgentTokenUs
       outputTokens: cOut, reasoningOutputTokens: 0,
     };
     // Every statusLine repeats the last call until the next one lands, so a call counts once. A
-    // conversation's first one counts only in a live turn: else it is a resumed pane's, already booked.
+    // conversation's first one counts in a live turn or after an empty reading: else it is a
+    // resumed pane's, already booked.
     const key = `${cIn}/${cOut}/${cRead}/${cWrite}`;
     if (key !== mem.lastCall) {
       const first = mem.lastCall === "";
       mem.lastCall = key;
-      if (live || !first) for (const k of Object.keys(ZERO) as (keyof AgentTokenBreakdown)[]) mem.total[k] += last[k];
+      if (live || !first || mem.sawEmpty) for (const k of Object.keys(ZERO) as (keyof AgentTokenBreakdown)[]) mem.total[k] += last[k];
     }
   }
   const winSize = count(cw.context_window_size);
@@ -191,6 +193,7 @@ function noteConversation(mem: SessionMemory, id: string): boolean {
   if (!id || id === mem.conversationId) return false;
   if (mem.conversationId) { mem.total = { ...ZERO }; mem.lastCall = ""; }
   mem.conversationId = id;
+  mem.sawEmpty = false; // an empty reading from before the id may be a resume still loading
   return true;
 }
 
@@ -204,7 +207,7 @@ function statusEvents(sid: string, p: Record<string, any>): AgentEvent[] {
 
   // The idle statusLine that ends a turn often carries its last call, so that one counts too.
   const wasLive = isLive(mem);
-  const next = STATES[text(p.agent_state)];
+  const next = STATES.get(text(p.agent_state));
   if (next === "idle") {
     if (wasLive) endTurn(mem, out);
     else if (mem.state !== "idle") mem.skippedIdle = true;
@@ -213,6 +216,7 @@ function statusEvents(sid: string, p: Record<string, any>): AgentEvent[] {
     if (next !== mem.state) out.push({ type: "blocked", on: next === "blocked" });
     mem.state = next;
     mem.sawWorking = true;
+    mem.skippedIdle = false; // so the idle that ends this turn is still to come
   }
 
   const u = mapUsage(mem, p.context_window, wasLive || isLive(mem));
@@ -270,8 +274,11 @@ function hookEvents(sid: string, p: Record<string, any>): AgentEvent[] {
       if (failure && mem.state === "idle") out.push({ type: "error", detail: failure });
       else if (failure) mem.pendingFailure = failure;
       else if (NORMAL_STOP.has(reason)) mem.pendingFailure = null;
-      if (mem.state !== "idle") mem.stopped = true;
-      if (mem.state !== "idle" && mem.skippedIdle && p.fullyIdle !== false) endTurn(mem, out);
+      // `fullyIdle: false` is a Stop the agent continues from, so it ends nothing.
+      if (mem.state !== "idle" && p.fullyIdle !== false) {
+        mem.stopped = true;
+        if (mem.skippedIdle) endTurn(mem, out);
+      }
       break;
     }
   }
