@@ -81,6 +81,39 @@ describe("maint_status", () => {
     expect(t).toContain("1 of the checked has areas that are unknown, not fine");
     expect(statusText([proj("acme", read(inp))], opts({ fleet: false })), "a project session cannot propose one").not.toContain("propose_check");
   });
+  it("never lets one source that read cleanly vouch for the ones that did not", () => {
+    const SCAN = "github-code-scanning", SECRET = "github-secret-scanning";
+    const gap = (...more: SourceReport[]) => input(ci("pass"), advs([]), ...more);
+    const of = (inp: MaintInput, o: Partial<StatusOpts> = {}) => statusText([proj("acme", read(inp))], opts(o));
+    const t = of(gap(not(PUB, { state: "notRun" }), not(SCAN, { state: "noAccess", reason: "403", fix: null }), not(SECRET, { state: "error", reason: "timed out" })));
+    expect(t).toMatch(/^Maintenance: 1 project, 1 checked \(1 quiet in what was read\)\./);
+    expect(t).toContain("1 of the checked has areas that are unknown, not fine");
+    expect(t).toContain("## acme (/w/acme) · quiet in what was read\n");
+    expect(t).toContain("Security: fine in what was read (3 sources not read)");
+    expect(t).toContain("CI: fine ·");
+    for (const c of [{ state: "notRun" }, { state: "noAccess", reason: "403", fix: null }, { state: "error", reason: "timed out" }] as Coverage[]) {
+      expect(of(gap(not(PUB, c))), c.state).toContain("Security: fine in what was read (1 source not read)");
+    }
+    expect(of(input(ci("pass"), advs([], { truncated: true, gaps: ["page 2 failed"] })))).toMatch(/· quiet in what was read\n[\s\S]*Security: fine in what was read \(1 source read in part\)/);
+    expect(of(input(advs([adv()]), not(PUB, { state: "notRun" }))), "a count beside a gap says so too").toMatch(/Security: 1 high[^·\n]* \(1 source not read\)/);
+    expect(of(gap()), "read in full").toMatch(/\(1 quiet\)\.[\s\S]*· quiet\n[\s\S]*Security: fine ·/);
+    expect(of(gap(not(PUB, { state: "notRun" })), { facet: "ci" }), "another facet's gap is not this one's").toMatch(/\(1 quiet\)\.[\s\S]*· quiet\n/);
+    const off = gap();
+    off.det!.config.readable = false;
+    expect(of(off)).toContain("· quiet in what was read\n");
+    const many = statusText([...Array.from({ length: 80 }, (_, i) => proj(`p${i}`, read(red()))), proj("calm", read(gap(not(PUB, { state: "notRun" }))))], opts());
+    expect(many).toContain("1 quiet in what was read");
+  });
+  it("words a left-out project as its card would", () => {
+    const part = input(advs([]), not(PUB, { state: "notRun" }), not("github-code-scanning", { state: "error", reason: "x".repeat(230) }));
+    const t = statusText(Array.from({ length: 90 }, (_, i) => proj(`p${i}`, read(part))), opts());
+    expect(t).toMatch(/Left out, \d+ projects \(p\d+, quiet in what was read, /);
+    expect(t).not.toMatch(/p\d+, quiet[,)]/);
+  });
+  it("gives a snapshot's fine as what was read then", () => {
+    const snap = takeSnap("/w/acme", input(ci("pass")), NOW - 2 * D * 1000, undefined, null);
+    expect(statusText([proj("acme", { is: "snap", snap })], opts())).toContain("CI: fine in what was read then");
+  });
   it("says a list was cut, and that a running or kept check is one", () => {
     expect(statusText([proj("acme", read(input(advs([adv()], { truncated: true, gaps: ["only open ones"] }))))], opts())).toMatch(/its list was cut[\s\S]*only open ones/);
     expect(statusText([proj("acme", read(red(), { checking: true }))], opts())).toContain("Being checked right now, so this is not complete");
@@ -302,6 +335,31 @@ describe("a sweep read back", () => {
     const t = statusText([{ root: "/w/a", name: "a", seen: read(red()) }], opts({ fleet: false, sweeps: [run()] }));
     expect(t).toContain("- a: affected");
     expect(t).not.toMatch(/- b: |not using it/);
+  });
+  it("leaves out a sweep of other projects, and says which listed ones one did not look at", () => {
+    const mine = { root: "/w/z", name: "z", seen: read(red()) };
+    expect(statusText([mine], opts({ fleet: false, sweeps: [run()] }))).not.toMatch(/Advisory sweep|no project was swept/);
+    expect(statusText([mine], opts({ sweeps: [run()] }))).not.toMatch(/Advisory sweep|no project was swept/);
+    const both = statusText([{ root: "/w/a", name: "a", seen: read(red()) }, mine], opts({ sweeps: [run()] }));
+    expect(both).toMatch(/- a: affected[^\n]*\n- not in this sweep, so unknown: z/);
+    expect(both).not.toContain("no project was swept");
+    expect(sweepText(run({ roots: [], facts: [] }), nameOf, NOW)).toContain("- no project was swept");
+  });
+  it("keeps room for the projects whatever the sweeps hit, and names every sweep held", () => {
+    const list = Array.from({ length: 40 }, (_, i) => proj(`p${i}`, read(red()))), roots = list.map((p) => p.root);
+    const copies = Array.from({ length: 9 }, (_, i) => ({ pkg: 0, version: "4.17.20", file: `packages/some-long-package-name-${i}/pnpm-lock.yaml` }));
+    const hits = roots.map((root, i) => ({ ...facts(root, null), found: i < 30 ? copies : [{ ...copies[0], version: "4.17.21" }] }));
+    const sweeps = Array.from({ length: 6 }, (_, i) => run({ query: `CVE-2026-${i}`, at: NOW - (i + 1) * H * 1000, roots, facts: hits }));
+    const t = statusText(list, opts({ sweeps }));
+    expect(t.length).toBeLessThan(26_000);
+    expect(t.match(/^## p\d+ /gm)!.length).toBeGreaterThan(5);
+    for (const s of sweeps) expect(t).toContain(`Advisory sweep for ${s.query}, `);
+    expect(t).toMatch(/- p0: affected · [\s\S]*\n- \d+ more affected, evidence left out: p\d+, /);
+    expect(t).toMatch(/Advisory sweep for CVE-2026-5, 6h ago: GHSA-1[^\n]* · 30 affected, 10 patched\n/);
+    expect(t).toContain("given as counts: pass `project`");
+    const alone = sweepText(sweeps[0], Object.fromEntries(list.map((p) => [p.root, p.name])), NOW);
+    expect(alone.length, "a check's own answer is bounded too").toBeLessThan(14_000);
+    expect(statusText([list[0]], opts({ sweeps })).match(/- p0: affected/g), "one project fits every sweep").toHaveLength(6);
   });
   it("says a failed or running sweep says nothing yet", () => {
     expect(sweepText(run({ state: "error", err: "offline", adv: null }), nameOf, NOW)).toContain("failed, so it says nothing about any project: offline");

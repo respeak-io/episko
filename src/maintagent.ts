@@ -6,7 +6,7 @@ import { pathKey } from "./fleetagent";
 import {
   clampMaint, coverRows, covText, coverSetups, facetCells, findings, fixBranch, pastCells, prodTip, projectBand, rankMaint, readsHost, sessionDest, sessionKind,
   span, SESSION_OVER, sweepRows, sweepSends, SWEEP_READS, sweepTitle, tabFindings, VERB, weekHead, weekNotCompared, weekSummary,
-  type Band, type Cell, type Finding, type MaintInput, type MaintSnap, type SessionLine, type SessionPlan, type SourceReport, type SweepAdvisory, type SweepAgent, type SweepFacts, type SweepState, type WeekDigest,
+  type Band, type Cell, type CoverRow, type Finding, type MaintInput, type MaintSnap, type SessionLine, type SessionPlan, type SourceReport, type SweepAdvisory, type SweepAgent, type SweepFacts, type SweepState, type WeekDigest,
 } from "./maint";
 import { SEND_GROUPS } from "./maintsetup";
 import { disclosure, facetDef, FACETS, findSource, permitted, SOURCES, type Facet, type MaintPrefs } from "./maintsources";
@@ -67,7 +67,9 @@ export interface StatusOpts {
   week: WeekDigest | null; sweeps: readonly SweepSeen[];
 }
 const TEXT_MAX = 24_000; // a tool answer past about 25k tokens is cut off by the client
-const WIDE = { finds: 10, gaps: 8 }, NARROW = { finds: 40, gaps: 40 }, WEEK_MAX = 12, SWEEPS_SAID = 3;
+const WIDE = { finds: 10, gaps: 8 }, NARROW = { finds: 40, gaps: 40 }, WEEK_MAX = 12;
+// Characters: one sweep's rows as a check's own answer, in maint_status, and all sweeps there, so cards keep a share.
+const SWEEP_ROOM = 12_000, SWEEP_SAID = 3_000, SWEEPS_SAID = 7_000;
 const BAND: Record<Band, string> = { needs: "needs you", drifting: "drifting", quiet: "quiet", unread: "not read in full" };
 const LEVEL: Record<Finding["level"], string> = { bad: "needs you", warn: "drifting", info: "info" };
 const OFF_WHERE = "the user switches it on in Settings › Maintenance or in the project's own settings";
@@ -76,15 +78,33 @@ const ago = (ms: number, now: number) => `${span((now - ms) / 1000)} ago`;
 const names = (xs: readonly string[], n = 12) => xs.slice(0, n).join(", ") + (xs.length > n ? ` and ${xs.length - n} more` : "");
 const capped = (lines: string[], n: number, what: string) => lines.length > n ? [...lines.slice(0, n), `- and ${lines.length - n} more ${what}`] : lines;
 
-// The card's words, and unknown said as unknown: a muted cell is no verdict.
-function cellWord(c: Cell): string {
+type Holes = Partial<Record<Facet, string>>;
+/** Per facet, what its answer leaves out: one source that read cleanly does not vouch for the ones that did not. */
+function holesOf(inp: MaintInput, rows: readonly CoverRow[]): Holes {
+  const out: Holes = {};
+  for (const facet of FACETS) {
+    if (!inp.det || inp.det.config.off.includes(facet)) continue;
+    const not = rows.filter((r) => r.facet === facet && !["ok", "none", "untracked"].includes(r.state)).length;
+    const part = rows.filter((r) => {
+      const rep = r.facet === facet && r.state === "ok" && r.source ? inp.reports[r.source] : undefined;
+      return rep && (rep.truncated || rep.gaps.length > 0);
+    }).length;
+    if (not || part) out[facet] = [not ? `${plural(not, "source")} not read` : "", part ? `${plural(part, "source")} read in part` : ""].filter(Boolean).join(", ");
+  }
+  return out;
+}
+
+// The card's words, and unknown said as unknown: a muted cell is no verdict, and a snapshot kept no record of its gaps.
+function cellWord(c: Cell, hole = ""): string {
   const text = clean(c.text, 80);
   if (c.state === "unread") return "not read yet";
   if (c.state === "cantCheck" || c.state === "markers") return `unknown (${text || "can't check"})`;
-  return text || (c.state === "read" && c.level === "ok" ? "fine" : "unknown");
+  if (c.state === "past" && text === "fine") return "fine in what was read then";
+  const said = text || (c.state === "read" && c.level === "ok" ? hole ? "fine in what was read" : "fine" : "unknown");
+  return hole ? `${said} (${hole})` : said;
 }
-const cellsLine = (cells: readonly Cell[], facet: Facet | null) =>
-  cells.filter((c) => !facet || c.facet === facet).map((c) => `${facetDef(c.facet).label}: ${cellWord(c)}`).join(" · ");
+const cellsLine = (cells: readonly Cell[], holes: Holes = {}) =>
+  cells.map((c) => `${facetDef(c.facet).label}: ${cellWord(c, holes[c.facet])}`).join(" · ");
 
 /** A finding's own words. A secret's are its count alone: a scanner's message may quote what it found. */
 const isSecret = (f: Pick<Finding, "key">) => f.key === "security:secret";
@@ -96,8 +116,8 @@ function answeredBy(f: Finding): string {
 }
 
 /** What was not read and why. Nothing detected is said too: no scanner is not the same as no finding. */
-function gapLines(inp: MaintInput, facet: Facet | null, fleet: boolean): string[] {
-  const rows = coverRows(inp).filter((r) => !facet || r.facet === facet), out: string[] = [];
+function gapLines(inp: MaintInput, cover: readonly CoverRow[], facet: Facet | null, fleet: boolean): string[] {
+  const rows = cover.filter((r) => !facet || r.facet === facet), out: string[] = [];
   if (inp.det && !inp.det.config.readable) out.push("- .episko/episko.toml could not be read, so its settings are not applied");
   for (const r of rows) {
     if (r.state === "none" || (r.state === "ok" && !r.cfg)) continue;
@@ -117,7 +137,7 @@ function gapLines(inp: MaintInput, facet: Facet | null, fleet: boolean): string[
   return out;
 }
 
-interface Card { path: string; name: string; band: Band; findings: Finding[]; blind: boolean; text: string }
+interface Card { path: string; name: string; band: Band; said: string; findings: Finding[]; blind: boolean; text: string }
 const past = (root: string, s: MaintSnap): Finding[] =>
   s.findings.map((f) => ({ root, facet: f.facet, key: f.key, level: f.level, text: f.text, detail: "", verb: "review", source: "", ref: null }));
 
@@ -127,21 +147,22 @@ function card(p: AgentProject, seen: Extract<Seen, { is: "read" | "snap" }>, o: 
   if (seen.is === "snap") {
     const cells = of(pastCells(seen.snap, o.now)), fs = of(past(p.root, seen.snap));
     const lines = fs.map((f) => `- ${f.key} · ${LEVEL[f.level]} · ${clean(f.text)}`);
-    return { path: p.root, name: p.name, band: projectBand(cells), findings: fs, blind: true, text: [
+    return { path: p.root, name: p.name, band: projectBand(cells), said: BAND.unread, findings: fs, blind: true, text: [
       head(BAND.unread, `As of a check ${ago(seen.snap.at, o.now)}; not read since Episko started, so it may have changed. Its findings need a fresh check before an agent can take them.`),
-      cellsLine(cells, null), ...(lines.length ? ["Findings then:", ...capped(lines, max.finds, "findings")] : ["No finding then."]),
+      cellsLine(cells), ...(lines.length ? ["Findings then:", ...capped(lines, max.finds, "findings")] : ["No finding then."]),
     ].join("\n") };
   }
   const { inp } = seen, th = clampMaint(inp.det?.config.thresholds);
   const cells = facetCells(inp, th, o.now), shown = of(cells), fs = of(findings(p.root, inp, th, o.now));
   const rows = of([...tabFindings(p.root, inp, th, o.now), ...coverSetups(p.root, inp)]);
   const lines = rows.map((f) => `- ${f.key} · ${LEVEL[f.level]} · ${findingWords(f)} · ${answeredBy(f)}`);
-  const gaps = gapLines(inp, o.facet, o.fleet), band = projectBand(shown);
-  const blind = shown.some((c) => ["unread", "cantCheck", "markers"].includes(c.state));
+  const cover = coverRows(inp), gaps = gapLines(inp, cover, o.facet, o.fleet), holes = holesOf(inp, cover), band = projectBand(shown);
+  const blind = !inp.det?.config.readable || shown.some((c) => holes[c.facet] || ["unread", "cantCheck", "markers"].includes(c.state));
+  const said = band === "quiet" && blind ? "quiet in what was read" : BAND[band];
   const when = [seen.at ? `Checked ${ago(seen.at, o.now)}${seen.kept ? ", before Episko last started" : ""}` : "", seen.checking ? "Being checked right now, so this is not complete" : ""].filter(Boolean);
-  return { path: p.root, name: p.name, band, findings: fs, blind, text: [
-    head(band === "quiet" && blind ? "quiet in what was read" : BAND[band], `${when.join(". ") || "Not checked in full yet"}.`),
-    cellsLine(cells, o.facet),
+  return { path: p.root, name: p.name, band, said, findings: fs, blind, text: [
+    head(said, `${when.join(". ") || "Not checked in full yet"}.`),
+    cellsLine(shown, holes),
     ...(lines.length ? ["Findings:", ...capped(lines, max.finds, "findings")] : ["No findings in what was read."]),
     ...(gaps.length ? ["Not checked:", ...capped(gaps, max.gaps, "not checked")] : []),
   ].join("\n") };
@@ -159,21 +180,46 @@ function weekLines(d: WeekDigest, nameOf: Record<string, string>, facet: Facet |
 }
 
 const AGENT_SAID = (a: SweepAgent | undefined): string => a?.state === "done" ? ` · a read-only agent says ${a.check.verdict}: ${clean(a.check.evidence.join("; "))}` : "";
-/** One advisory sweep: a verdict per project that uses it, with the copies it rests on. `only` narrows it to a project session's own. */
-export function sweepText(s: SweepSeen, nameOf: Record<string, string>, now: number, only: readonly string[] | null = null): string {
+/** One advisory sweep: a verdict per project that uses it, with the copies it rests on. `only` narrows it to the projects
+ *  asked about; rows past `room` characters are named by verdict, and with no room at all they are counted. */
+export function sweepText(s: SweepSeen, nameOf: Record<string, string>, now: number, only: readonly string[] | null = null, room = SWEEP_ROOM): string {
   const roots = only ? s.roots.filter((r) => only.includes(r)) : s.roots, head = `Advisory sweep for ${clean(s.query, 120)}, ${ago(s.at, now)}`;
   if (s.state === "error") return `${head}: failed, so it says nothing about any project: ${clean(s.err ?? "no reason given")}`;
   if (!s.adv || s.state !== "done") return `${head}: still running.`;
   const rows = sweepRows(s.adv, s.facts, roots), unused = rows.filter((r) => r.verdict === "unused");
-  const sev = s.adv.severity === "unknown" ? "" : ` · ${s.adv.severity}`;
+  const sev = s.adv.severity === "unknown" ? "" : ` · ${s.adv.severity}`, name = (r: string) => nameOf[r] ?? r;
+  const missed = s.roots.length ? (only ?? []).filter((r) => !s.roots.includes(r)) : [];
+  const byWord = (xs: typeof rows) => [...new Set(xs.map((r) => r.word))].map((w) => ({ w, of: xs.filter((r) => r.word === w) }));
+  if (room <= 0) {
+    const counts = [...byWord(rows).map(({ w, of }) => `${of.length} ${w}`), ...(missed.length ? [`${missed.length} not in this sweep, so unknown`] : [])];
+    return `${head}: ${clean(sweepTitle(s.adv), 120)}${sev} · ${counts.join(", ") || "no project was swept"}`;
+  }
+  const lines = rows.filter((r) => r.verdict !== "unused").map((r) => ({ r, text:
+    `- ${name(r.root)}: ${r.word}${r.evidence.length ? ` · ${clean(r.evidence.join("; "), 400)}` : ""}${r.fix ? ` · fix: ${clean(r.fix)}` : ""}${AGENT_SAID(s.agents[r.root])}` }));
+  let used = 0;
+  const fit = lines.filter((l, i) => { used += l.text.length + 1; return !i || used <= room; });
   return [
     `${head}: ${clean(sweepTitle(s.adv))}${sev}${s.adv.id && s.adv.summary ? ` · ${clean(s.adv.summary)}` : ""}`,
     ...s.adv.gaps.map((g) => `- not certain: ${clean(g)}`),
-    ...rows.filter((r) => r.verdict !== "unused").map((r) =>
-      `- ${nameOf[r.root] ?? r.root}: ${r.word}${r.evidence.length ? ` · ${clean(r.evidence.join("; "), 400)}` : ""}${r.fix ? ` · fix: ${clean(r.fix)}` : ""}${AGENT_SAID(s.agents[r.root])}`),
-    ...(unused.length ? [`- not using it: ${names(unused.map((r) => nameOf[r.root] ?? r.root))}`] : []),
-    ...(rows.length ? [] : ["- no project was swept"]),
+    ...fit.map((l) => l.text),
+    ...byWord(lines.slice(fit.length).map((l) => l.r)).map(({ w, of }) => `- ${of.length} more ${w}, evidence left out: ${names(of.map((r) => name(r.root)))}`),
+    ...(unused.length ? [`- not using it: ${names(unused.map((r) => name(r.root)))}`] : []),
+    ...(missed.length ? [`- not in this sweep, so unknown: ${names(missed.map(name))}`] : []),
+    ...(s.roots.length ? [] : ["- no project was swept"]),
   ].join("\n");
+}
+
+// Every sweep held that looked at one of these projects, newest first: in full while there is room, then as counts.
+function sweepsSaid(sweeps: readonly SweepSeen[], nameOf: Record<string, string>, o: StatusOpts): string[] {
+  const listed = Object.keys(nameOf), about = sweeps.filter((s) => s.roots.length ? s.roots.some((r) => listed.includes(r)) : o.fleet);
+  let left = SWEEPS_SAID, short = 0;
+  const out = about.map((s) => {
+    const full = sweepText(s, nameOf, o.now, listed, SWEEP_SAID);
+    if (s.state !== "done" || full.length <= left) { left -= full.length; return full; }
+    short++;
+    return sweepText(s, nameOf, o.now, listed, 0);
+  });
+  return short ? [...out, `${short === 1 ? "One sweep is" : `${short} sweeps are`} given as counts: pass \`project\` for one project's evidence.`] : out;
 }
 
 /** The whole answer: what is not known first, then each project worst first, as many as fit. */
@@ -187,10 +233,10 @@ export function statusText(projects: readonly AgentProject[], o: StatusOpts): st
   if (off.length === projects.length) {
     return `Maintenance is switched off ${o.on ? "here" : "in Episko"}, so nothing was checked in ${names(off)}. That is unknown, not fine; ${OFF_WHERE}.`;
   }
-  const n = (b: Band) => cards.filter((c) => c.band === b).length, blind = cards.filter((c) => c.blind).length;
+  const words = [...new Set(cards.map((c) => c.said))], blind = cards.filter((c) => c.blind).length;
   const top = [
     `Maintenance${o.facet ? `, ${facetDef(o.facet).label} only` : ""}: ${plural(projects.length, "project")}, ${cards.length} checked`
-      + (cards.length ? ` (${(["needs", "drifting", "quiet", "unread"] as const).filter(n).map((b) => `${n(b)} ${BAND[b]}`).join(", ")})` : "") + ".",
+      + (cards.length ? ` (${words.map((w) => `${cards.filter((c) => c.said === w).length} ${w}`).join(", ")})` : "") + ".",
     ...(never.length ? [`Never checked, so nothing is known: ${names(never)}.${projects.some((p) => p.seen.is === "never" && p.seen.checking) ? " A first check is running." : ""}`] : []),
     ...(off.length ? [`Maintenance switched off, so nothing is known: ${names(off)} (${OFF_WHERE}).`] : []),
     ...(broken.length ? [`Could not be checked, so nothing is known: ${names(broken, 6)}.`] : []),
@@ -199,13 +245,13 @@ export function statusText(projects: readonly AgentProject[], o: StatusOpts): st
   ];
   const tail = [
     ...(o.week ? [weekLines(o.week, nameOf, o.facet).join("\n")] : []),
-    ...(o.facet && o.facet !== "security" ? [] : o.sweeps.slice(0, SWEEPS_SAID).map((s) => sweepText(s, nameOf, o.now, projects.map((p) => p.root)))),
+    ...(o.facet && o.facet !== "security" ? [] : sweepsSaid(o.sweeps, nameOf, o)),
   ];
   const out = [top.join("\n"), ...tail];
   let used = out.join("\n\n").length;
   const fit = cards.filter((c) => { used += c.text.length + 2; return used <= TEXT_MAX; });
   const left = cards.filter((c) => !fit.includes(c));
-  return [out[0], ...fit.map((c) => c.text), ...(left.length ? [`Left out, ${plural(left.length, "project")} (${names(left.map((c) => `${c.name}, ${BAND[c.band]}`))}): pass \`project\` or \`facet\` to read them.`] : []), ...tail].join("\n\n");
+  return [out[0], ...fit.map((c) => c.text), ...(left.length ? [`Left out, ${plural(left.length, "project")} (${names(left.map((c) => `${c.name}, ${c.said}`))}): pass \`project\` or \`facet\` to read them.`] : []), ...tail].join("\n\n");
 }
 
 // ---------- propose_maint_session ----------
