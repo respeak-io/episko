@@ -62,13 +62,13 @@ import {
   projPrefs, setProjPrefs, permissionModeFor,
   claudeAccts, setClaudeAccts, acctChecks, foundTokens, setFoundTokens,
   maintTokens, setMaintTokens, maintTokenChecks, type MaintToken,
-  episkoModel, setEpiskoModel as setEpiskoModelState, episkoApis, episkoBackend, setEpiskoApis, episkoCodex, setEpiskoCodex as setEpiskoCodexState, apiKeys, setApiKeys, apiTests, setClaudeFound,
+  episkoModel, setEpiskoModel as setEpiskoModelState, episkoApis, episkoBackend, setEpiskoApis, episkoCodex, setEpiskoCodex as setEpiskoCodexState, apiKeys, setApiKeys, apiTests, setClaudeFound, type ApiTest,
   proposals, whereAnswering, whereQueued, looseDir,
   type SortMode, type WtGroup,
 } from "./state";
 import { inLoose } from "./loose";
 import { addStep, startProposing, stepOf, type ProposeKind } from "./proposing";
-import { API_PREFIX, backendLabel, entryProblem, MAX_APIS, NO_MODEL, sameServer, specOf, TEST_PROMPT, type ApiEntry, type CodexModels, type ModelChoice } from "./eskmodel";
+import { API_PREFIX, backendLabel, entryProblem, MAX_APIS, NO_MODEL, sameServer, specOf, TEST_PROMPT, type ApiEntry, type ApiWindow, type CodexModels, type ModelChoice } from "./eskmodel";
 import { addAcct, hitUntil, quotaHit, tokenFromLines, validLabel, type ClaudeAcct } from "./accounts";
 import { acctReading, applyAccountReadings, limitHits, loginAcct, rlAccts, saveAccts, showAccount, TOKEN_ID, tokenAccount } from "./rl";
 import { footPrefsJson, toggleFootSeg, type FootSeg } from "./footprefs";
@@ -1203,14 +1203,19 @@ export async function listApiKeys(): Promise<string[]> {
 export async function testEpiskoApi(id: string): Promise<void> {
   const entry = episkoApis.find((a) => a.id === id);
   if (!entry) return;
-  apiTests[id] = { ok: apiTests[id]?.ok ?? false, text: apiTests[id]?.text ?? "", at: apiTests[id]?.at ?? 0, busy: true };
+  const was = apiTests[id];
+  apiTests[id] = { ok: was?.ok ?? false, text: was?.text ?? "", at: was?.at ?? 0, busy: true, window: was?.window };
   renderSettings();
+  let test: ApiTest;
   try {
     const a = await invoke<{ text: string }>("episko_ask", { backend: specOf(entry), tier: "quick", prompt: TEST_PROMPT, schema: null });
-    apiTests[id] = { ok: true, text: a.text, at: Date.now() };
+    test = { ok: true, text: a.text, at: Date.now() };
   } catch (e) {
-    apiTests[id] = { ok: false, text: String(e), at: Date.now() };
+    test = { ok: false, text: String(e), at: Date.now() };
   }
+  // Asked after the question, which loads the model: Ollama and LM Studio then say what it runs with.
+  const window = await invoke<ApiWindow>("api_window", { backend: specOf(entry) }).catch(() => null);
+  apiTests[id] = { ...test, window };
   renderSettings();
 }
 

@@ -2282,6 +2282,7 @@ select.in-ctl { cursor: pointer; }
 .syncbox .acct-f { margin-top: 2px; font-size: 11px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .syncbox .acct-f b { font-weight: 650; }
 .syncbox .acct-bad { color: var(--st-error); }
+.syncbox .acct-warn { white-space: normal; color: var(--st-working); }
 .syncbox .acct-tag { font-size: 10px; font-weight: 600; padding: 0 6px; border-radius: 999px; color: var(--muted); border: 1px solid var(--hair); }
 .syncbox .acct-tag.next { color: var(--accent); border-color: var(--accent-line); }
 .syncbox .acct-tag.full { color: var(--st-error); border-color: color-mix(in srgb, var(--st-error) 40%, transparent); }

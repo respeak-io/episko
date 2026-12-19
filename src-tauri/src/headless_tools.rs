@@ -1,5 +1,6 @@
 //! `read_agent` on an API backend (docs/headless.md): Episko runs the tool loop itself, between
 //! turns of an OpenAI- or Anthropic-format API, with four read-only tools confined to one folder.
+//! A window under `LOOP_MIN` reads through ./headless_plan instead, which shares the jail.
 
 use std::io::{BufRead as _, Read as _, Seek as _};
 use std::path::{Component, Path, PathBuf};
@@ -9,7 +10,8 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::headless::{Answer, ApiFormat, BackendSpec, Tier, Watch, STOPPED};
-use crate::headless_api::{clip, json_in, schema_refused, with_instruction, Conn, Sent, MAX_TOKENS, TOOL};
+use crate::headless_api::{clip, json_in, schema_refused, wait, with_instruction, Conn, Sent, MAX_TOKENS, TOOL};
+use crate::headless_window::{detect, room, Window, LOOP_MIN};
 
 pub(crate) const MAX_TURNS: usize = 12;
 pub(crate) const BUDGET: usize = 512 * 1024; // bytes of tool output one run may read
@@ -27,7 +29,7 @@ const SKIP_DIRS: [&str; 3] = ["node_modules", "target", ".git"];
 const DEVICES: [&str; 4] = ["con", "prn", "aux", "nul"];
 
 /// True once the person pressed Stop or the read's time ran out: a walk checks it at every entry.
-type Halt<'a> = &'a dyn Fn() -> bool;
+pub(crate) type Halt<'a> = &'a dyn Fn() -> bool;
 
 // ---------- the jail ----------
 
@@ -181,7 +183,9 @@ impl Jail {
         Ok(if names.is_empty() { format!("{rel} is empty") } else { names.join("\n") })
     }
 
-    fn read_file(&self, path: &str, offset: Option<usize>, limit: Option<usize>) -> Result<String, String> {
+    /// Numbered lines from `from`, at most `limit` of them and about `cap` bytes; the line it
+    /// stopped before when the file goes on, and how many lines it saw.
+    fn lines(&self, path: &str, from: usize, limit: usize, cap: usize) -> Result<(String, String, Option<usize>, usize), String> {
         let (real, rel) = self.resolve(path)?;
         if !real.is_file() {
             return Err(format!("{rel} is not a file: list it with list_dir"));
@@ -196,8 +200,7 @@ impl Jail {
             return Err(format!("{rel} is a binary file"));
         }
         f.rewind().map_err(|e| format!("{rel}: {e}"))?;
-        let (from, limit) = (offset.unwrap_or(1).max(1), limit.unwrap_or(LINES).clamp(1, LINES_MAX));
-        let mut out = String::new();
+        let (mut out, mut more) = (String::new(), None);
         let (mut reader, mut buf, mut no) = (std::io::BufReader::new(f), Vec::new(), 0usize);
         loop {
             buf.clear();
@@ -208,8 +211,8 @@ impl Jail {
             if no < from {
                 continue;
             }
-            if no >= from + limit || out.len() >= READ_CAP {
-                out.push_str(&format!("[… more lines: read on with offset={no}]\n"));
+            if no >= from.saturating_add(limit) || out.len() >= cap {
+                more = Some(no);
                 break;
             }
             let line = String::from_utf8_lossy(&buf);
@@ -217,10 +220,39 @@ impl Jail {
             let cut: String = line.chars().take(LINE_MAX).collect();
             out.push_str(&format!("{no:>5}\t{cut}{}\n", if cut.len() < line.len() { "…" } else { "" }));
         }
+        Ok((rel, out, more, no))
+    }
+
+    fn read_file(&self, path: &str, offset: Option<usize>, limit: Option<usize>) -> Result<String, String> {
+        let (from, limit) = (offset.unwrap_or(1).max(1), limit.unwrap_or(LINES).clamp(1, LINES_MAX));
+        let (rel, mut out, more, no) = self.lines(path, from, limit, READ_CAP)?;
+        if let Some(no) = more {
+            out.push_str(&format!("[… more lines: read on with offset={no}]\n"));
+        }
         Ok(if out.is_empty() { format!("{rel} has no line {from}; it has {no}") } else { out })
     }
 
-    fn glob(&self, pattern: &str, halt: Halt) -> Result<String, String> {
+    /// A whole text file for ./headless_plan, numbered, up to `cap` bytes: its spelling and text.
+    pub(crate) fn numbered(&self, path: &str, cap: usize) -> Result<(String, String), String> {
+        let (rel, mut out, more, _) = self.lines(path, 1, usize::MAX, cap)?;
+        if let Some(no) = more {
+            out.push_str(&format!("[… the file goes on from line {no}, not read]\n"));
+        }
+        Ok((rel, if out.is_empty() { "(empty)\n".into() } else { out }))
+    }
+
+    /// Every file the walk reaches, with its size, for the tree a plan starts from, and whether
+    /// the walk saw everything.
+    pub(crate) fn files(&self, halt: Halt) -> (Vec<(String, u64)>, bool) {
+        let mut out = Vec::new();
+        let whole = self.walk(&self.root, halt, &mut |p, rel| {
+            out.push((rel.to_string(), std::fs::metadata(p).map_or(0, |m| m.len())));
+            true
+        });
+        (out, whole)
+    }
+
+    pub(crate) fn glob(&self, pattern: &str, halt: Halt) -> Result<String, String> {
         let pats = glob_parse(pattern)?;
         let mut hits = Vec::new();
         let whole = self.walk(&self.root, halt, &mut |_, rel| {
@@ -240,7 +272,7 @@ impl Jail {
         Ok(hits.join("\n"))
     }
 
-    fn grep(&self, pattern: &str, path: Option<&str>, halt: Halt) -> Result<String, String> {
+    pub(crate) fn grep(&self, pattern: &str, path: Option<&str>, halt: Halt) -> Result<String, String> {
         let re = regex::RegexBuilder::new(pattern).size_limit(1 << 20).build().map_err(|e| format!("not a regular expression: {e}"))?;
         let (real, rel) = self.resolve(path.unwrap_or("."))?;
         let (mut hits, mut scanned) = (Vec::new(), 0u64);
@@ -270,7 +302,7 @@ impl Jail {
     }
 
     /// One tool call as the model sent it; an `Err` goes back to it as the tool's error.
-    fn run(&self, name: &str, args: &Value, halt: Halt) -> Result<String, String> {
+    pub(crate) fn run(&self, name: &str, args: &Value, halt: Halt) -> Result<String, String> {
         let s = |k: &str| args.get(k).and_then(Value::as_str);
         let n = |k: &str| args.get(k).and_then(|v| v.as_u64().or_else(|| v.as_str()?.trim().parse().ok())).map(|v| v as usize);
         match name {
@@ -353,7 +385,7 @@ fn seg_match(pat: &str, s: &str) -> bool {
 // ---------- the conversation ----------
 
 /// The tool call as ./proposing draws it, in Claude's names, so a card shows the same trail.
-fn step(name: &str, args: &Value) -> Option<(String, Value)> {
+pub(crate) fn step(name: &str, args: &Value) -> Option<(String, Value)> {
     let a = |k: &str| args.get(k).cloned().unwrap_or(Value::Null);
     match name {
         "read_file" => Some(("Read".into(), json!({ "file_path": a("path") }))),
@@ -375,7 +407,9 @@ fn nudge(prompt: &str) -> String {
 }
 const FILL: &str = "Now give that answer as the JSON object the schema asks for.";
 
-fn specs() -> Vec<(&'static str, &'static str, Value)> {
+pub(crate) type Spec = (&'static str, &'static str, Value);
+
+pub(crate) fn specs() -> Vec<Spec> {
     let s = |d: &str| json!({ "type": "string", "description": d });
     let n = |d: &str| json!({ "type": "integer", "description": d });
     vec![
@@ -389,42 +423,57 @@ fn specs() -> Vec<(&'static str, &'static str, Value)> {
     ]
 }
 
-struct ToolCall {
-    id: String,
-    name: String,
-    args: Result<Value, String>,
+/// Each tool call's id with what it gave back, or its error.
+pub(crate) type Results = Vec<(String, Result<String, String>)>;
+
+pub(crate) struct ToolCall {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) args: Result<Value, String>,
 }
 
 /// What one turn said: prose, tool calls, an Anthropic `answer` call, and the message to keep.
-struct Reply {
-    text: String,
-    calls: Vec<ToolCall>,
-    answer: Option<Value>,
-    keep: Value,
+pub(crate) struct Reply {
+    pub(crate) text: String,
+    pub(crate) calls: Vec<ToolCall>,
+    pub(crate) answer: Option<Value>,
+    pub(crate) keep: Value,
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Turn {
+pub(crate) enum Turn {
     Explore,
     Final { typed: bool },
 }
 
-struct Talk {
-    format: ApiFormat,
-    messages: Vec<Value>,
+/// The object a last turn is made to give, and what its Anthropic tool says it is for.
+pub(crate) struct Fill<'a> {
+    pub(crate) schema: &'a Value,
+    pub(crate) about: &'a str,
+}
+
+pub(crate) struct Talk {
+    pub(crate) format: ApiFormat,
+    pub(crate) messages: Vec<Value>,
+    system: &'static str,
+    tools: Vec<Spec>,
 }
 
 impl Talk {
     fn new(format: ApiFormat, prompt: &str) -> Talk {
+        Talk::with(format, SYSTEM, specs(), prompt)
+    }
+
+    pub(crate) fn with(format: ApiFormat, system: &'static str, tools: Vec<Spec>, prompt: &str) -> Talk {
         let first = match format {
             ApiFormat::Openai => json!({ "role": "user", "content": prompt }),
             ApiFormat::Anthropic => json!({ "role": "user", "content": [{ "type": "text", "text": prompt }] }),
         };
-        Talk { format, messages: vec![first] }
+        Talk { format, messages: vec![first], system, tools }
     }
 
     /// A word from Episko. Anthropic wants turns to alternate, so it joins a user turn that is last.
-    fn say(&mut self, text: &str) {
+    pub(crate) fn say(&mut self, text: &str) {
         if self.format == ApiFormat::Anthropic {
             if let Some(last) = self.messages.last_mut().filter(|m| m["role"] == "user") {
                 if let Some(blocks) = last["content"].as_array_mut() {
@@ -436,7 +485,7 @@ impl Talk {
         self.messages.push(json!({ "role": "user", "content": text }));
     }
 
-    fn results(&mut self, done: Vec<(String, Result<String, String>)>) {
+    pub(crate) fn results(&mut self, done: Results) {
         match self.format {
             ApiFormat::Openai => self.messages.extend(done.into_iter().map(|(id, r)| {
                 let content = r.unwrap_or_else(|e| format!("Error: {e}"));
@@ -453,38 +502,45 @@ impl Talk {
     }
 
     /// The tools stay listed on the last turn: a conversation holding tool calls must declare them.
-    fn body(&self, model: &str, turn: Turn, schema: Option<&Value>) -> Value {
-        let typed = schema.filter(|_| turn == Turn::Final { typed: true });
+    pub(crate) fn body(&self, model: &str, turn: Turn, fill: Option<&Fill>) -> Value {
+        let typed = fill.filter(|_| turn == Turn::Final { typed: true });
         match self.format {
             ApiFormat::Openai => {
-                let tools: Vec<Value> = specs().into_iter()
+                let tools: Vec<Value> = self.tools.iter()
                     .map(|(name, d, p)| json!({ "type": "function", "function": { "name": name, "description": d, "parameters": p } }))
                     .collect();
-                let mut messages = vec![json!({ "role": "system", "content": SYSTEM })];
+                let mut messages = vec![json!({ "role": "system", "content": self.system })];
                 messages.extend(self.messages.iter().cloned());
-                let choice = if turn == Turn::Explore { "auto" } else { "none" };
-                let mut b = json!({ "model": model, "messages": messages, "tools": tools, "tool_choice": choice });
-                if let Some(s) = typed {
-                    b["response_format"] = json!({ "type": "json_schema", "json_schema": { "name": TOOL, "schema": s } });
+                let mut b = json!({ "model": model, "messages": messages });
+                if !tools.is_empty() {
+                    b["tool_choice"] = json!(if turn == Turn::Explore { "auto" } else { "none" });
+                    b["tools"] = json!(tools);
+                }
+                if let Some(f) = typed {
+                    b["response_format"] = json!({ "type": "json_schema", "json_schema": { "name": TOOL, "schema": f.schema } });
                 }
                 b
             }
             ApiFormat::Anthropic => {
-                let mut tools: Vec<Value> = specs().into_iter().map(|(name, d, p)| json!({ "name": name, "description": d, "input_schema": p })).collect();
-                if let Some(s) = schema {
-                    tools.push(json!({ "name": TOOL, "description": "Give the answer, once you have read enough.", "input_schema": s }));
+                let mut tools: Vec<Value> = self.tools.iter().map(|(name, d, p)| json!({ "name": name, "description": d, "input_schema": p })).collect();
+                if let Some(f) = fill {
+                    tools.push(json!({ "name": TOOL, "description": f.about, "input_schema": f.schema }));
                 }
                 let choice = match turn {
                     Turn::Explore => json!({ "type": "auto" }),
                     Turn::Final { .. } if typed.is_some() => json!({ "type": "tool", "name": TOOL }),
                     Turn::Final { .. } => json!({ "type": "none" }),
                 };
-                json!({ "model": model, "max_tokens": MAX_TOKENS, "system": SYSTEM, "messages": self.messages, "tools": tools, "tool_choice": choice })
+                let mut b = json!({ "model": model, "max_tokens": MAX_TOKENS, "system": self.system, "messages": self.messages });
+                if !tools.is_empty() {
+                    (b["tools"], b["tool_choice"]) = (json!(tools), choice);
+                }
+                b
             }
         }
     }
 
-    fn read(&self, v: &Value) -> Result<Reply, String> {
+    pub(crate) fn read(&self, v: &Value) -> Result<Reply, String> {
         match self.format {
             ApiFormat::Openai => {
                 let msg = v["choices"].get(0).map(|c| &c["message"]).filter(|m| m.is_object()).ok_or("the API answered with no message")?;
@@ -540,16 +596,41 @@ pub(crate) struct Limits {
     pub(crate) timeout: Duration,
 }
 
-/// Look around `dir` and answer `prompt`, in prose or, with `schema`, as the object it asks for.
-pub(crate) fn read(spec: &BackendSpec, dir: &str, prompt: &str, schema: Option<&Value>, stop: &AtomicBool, watch: Watch, lim: &Limits) -> Result<Answer, String> {
-    let jail = Jail::new(dir)?;
-    let conn = Conn::open(spec, Tier::Strong)?;
-    converse(&conn, &jail, prompt, schema, stop, watch, lim)
+/// One read and everything it runs against, for the loop here and ./headless_plan.
+#[derive(Clone, Copy)]
+pub(crate) struct Ctx<'a> {
+    pub(crate) conn: &'a Conn,
+    pub(crate) jail: &'a Jail,
+    pub(crate) prompt: &'a str,
+    pub(crate) schema: Option<&'a Value>,
+    pub(crate) stop: &'a AtomicBool,
+    pub(crate) watch: Watch<'a>,
+    pub(crate) deadline: Instant,
 }
 
-fn converse(conn: &Conn, jail: &Jail, prompt: &str, schema: Option<&Value>, stop: &AtomicBool, watch: Watch, lim: &Limits) -> Result<Answer, String> {
+/// Look around `dir` and answer `prompt`, in prose or, with `schema`, as the object it asks for.
+/// The window decides how: a large one keeps the whole conversation, a small one carries notes.
+pub(crate) fn read(spec: &BackendSpec, dir: &str, prompt: &str, schema: Option<&Value>, stop: &AtomicBool, watch: Watch, lim: &Limits) -> Result<Answer, String> {
     let deadline = Instant::now() + lim.timeout;
+    let jail = Jail::new(dir)?;
+    let conn = Conn::open(spec, Tier::Strong)?;
+    let (c, entry) = (conn.clone(), spec.context_window);
+    let window: Window = wait(async move { detect(&c, entry).await }, stop, deadline).map_err(|e| conn.fail(e))?;
+    let cx = Ctx { conn: &conn, jail: &jail, prompt, schema, stop, watch, deadline };
+    if window.tokens < LOOP_MIN {
+        return crate::headless_plan::run(&cx, lim, window);
+    }
+    // The whole conversation goes out on every turn, so what it reads must fit beside the rest.
+    let fixed = SYSTEM.len() + json!(specs().iter().map(|s| &s.2).collect::<Vec<_>>()).to_string().len() * 2 + prompt.len() * 2;
+    let budget = lim.budget.min(room(window.tokens).saturating_sub(fixed + 16 * 1024));
+    converse(&cx, &Limits { budget, ..*lim })
+}
+
+fn converse(cx: &Ctx, lim: &Limits) -> Result<Answer, String> {
+    let Ctx { conn, jail, prompt, schema, stop, watch, deadline } = *cx;
     let halt = || stop.load(Ordering::SeqCst) || Instant::now() >= deadline;
+    let fill = schema.map(|schema| Fill { schema, about: "Give the answer, once you have read enough." });
+    let schema = fill.as_ref();
     let mut talk = Talk::new(conn.format, prompt);
     let (mut spent, mut fill) = (0usize, false);
     for turn in 1..=lim.turns.max(1) {
@@ -562,7 +643,7 @@ fn converse(conn: &Conn, jail: &Jail, prompt: &str, schema: Option<&Value>, stop
         let mut got = conn.post(talk.body(&conn.model, kind, schema), stop, deadline);
         if let (Some(s), Err(Sent::Status(code, _))) = (schema, &got) {
             if last && schema_refused(*code) {
-                talk.say(&with_instruction(FILL, s));
+                talk.say(&with_instruction(FILL, s.schema));
                 got = conn.post(talk.body(&conn.model, Turn::Final { typed: false }, schema), stop, deadline);
             }
         }
@@ -779,6 +860,10 @@ mod tests {
         std::thread::spawn(move || {
             let mut replies = replies.into_iter();
             while let Ok(Some(mut req)) = server.recv_timeout(Duration::from_secs(20)) {
+                if !req.url().ends_with("/chat/completions") && !req.url().ends_with("/v1/messages") {
+                    let _ = req.respond(tiny_http::Response::from_string("{}").with_status_code(404)); // the window probes
+                    continue;
+                }
                 let mut body = String::new();
                 let _ = req.as_reader().read_to_string(&mut body);
                 log.lock().unwrap().push(serde_json::from_str::<Value>(&body).unwrap_or(Value::Null));
@@ -793,7 +878,7 @@ mod tests {
     }
 
     fn api(format: &str, base: &str) -> BackendSpec {
-        serde_json::from_str(&format!(r#"{{"kind":"api","entryId":"loop-test","format":"{format}","baseUrl":"{base}","strong":"m-big"}}"#)).unwrap()
+        serde_json::from_str(&format!(r#"{{"kind":"api","entryId":"loop-test","format":"{format}","baseUrl":"{base}","strong":"m-big","contextWindow":200000}}"#)).unwrap()
     }
 
     const LIM: Limits = Limits { turns: MAX_TURNS, budget: BUDGET, timeout: Duration::from_secs(20) };

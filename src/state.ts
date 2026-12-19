@@ -26,7 +26,7 @@ import { parseMotionPrefs, type MotionPrefs } from "./motion";
 import { clampAccts, type ClaudeAcct } from "./accounts";
 import { paneKillMode, type PaneKill } from "./closeplan";
 import { clampSpawnPrefs, type SpawnPrefs } from "./spawn";
-import { clampApis, clampChoice, clampCodex, resolveBackend, type ApiEntry, type BackendSpec, type CodexModels, type CodexState, type ModelChoice } from "./eskmodel";
+import { clampApis, clampChoice, clampCodex, resolveBackend, type ApiEntry, type ApiWindow, type BackendSpec, type CodexModels, type CodexState, type ModelChoice } from "./eskmodel";
 import { CODEX_ID } from "./providers/ids";
 import type { Proposing } from "./proposing";
 
@@ -160,7 +160,7 @@ export let episkoApis: ApiEntry[] = clampApis(safeParse(localStorage.getItem("cc
 export function setEpiskoApis(l: ApiEntry[]) { episkoApis = clampApis(l); }
 export let apiKeys: string[] | null = null;
 export function setApiKeys(l: string[] | null) { apiKeys = l; }
-export interface ApiTest { ok: boolean; text: string; at: number; busy?: boolean }
+export interface ApiTest { ok: boolean; text: string; at: number; busy?: boolean; window?: ApiWindow | null }
 export const apiTests: Record<string, ApiTest> = {};
 export let claudeFound: boolean | null = null;
 export function setClaudeFound(f: boolean | null) { claudeFound = f; }

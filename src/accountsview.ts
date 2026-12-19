@@ -7,7 +7,7 @@ import { icon } from "./svgicons";
 import type { AcctReading, ClaudeAcct } from "./accounts";
 import type { AcctCheck, MaintTokenCheck } from "./state";
 import type { TokenDef } from "./maintsources";
-import { FORMATS, formatOf, modelsOf, type ApiEntry, type ApiFormat, type CodexModels } from "./eskmodel";
+import { FORMATS, formatOf, modelsOf, windowText, windowWarning, type ApiEntry, type ApiFormat, type ApiWindow, type CodexModels } from "./eskmodel";
 
 /** `blocked`: why a launch skips it (no token in the keychain, or its last Check failed). */
 export interface AcctRow { acct: ClaudeAcct; reading: AcctReading | null; full: boolean; check?: AcctCheck; next: boolean; blocked?: string }
@@ -128,8 +128,8 @@ export function maintTokensHtml(p: TokPanel): string {
 }
 
 /** Settings › Model's APIs: each with its key's state and last Test, and the add or edit form. */
-export interface ApiRow { entry: ApiEntry; keyed: boolean; chosen: boolean; test?: { ok: boolean; text: string; at: number; busy?: boolean } }
-export interface ApiDraft { id: string; name: string; format: ApiFormat; baseUrl: string; quick: string; strong: string; key: string }
+export interface ApiRow { entry: ApiEntry; keyed: boolean; chosen: boolean; test?: { ok: boolean; text: string; at: number; busy?: boolean; window?: ApiWindow | null } }
+export interface ApiDraft { id: string; name: string; format: ApiFormat; baseUrl: string; quick: string; strong: string; context: string; key: string }
 export interface ApiPanel { rows: ApiRow[]; listed: boolean; draft: ApiDraft; now: number }
 
 function apiRow(r: ApiRow, now: number): string {
@@ -138,13 +138,15 @@ function apiRow(r: ApiRow, now: number): string {
     : t && !t.ok ? `<span class="acct-bad" title="${escAttr(t.text)}">${icon("x")}${esc(t.text)}</span>`
     : t ? `<span class="sync-dim">${icon("check")}answered “${esc(t.text.slice(0, 60))}” · ${ago(now - t.at)}</span>` : "";
   const key = r.keyed ? "key saved" : "no key";
+  const w = t && !t.busy ? t.window : null, small = w ? windowWarning(w) : null;
+  const win = w ? `<div class="acct-f${small ? " acct-warn" : ""}">${small ? icon("triangleAlert") : ""}${esc(windowText(w))}${small ? `. ${esc(small)}` : ""}</div>` : "";
   return `<div class="acct-row">
     <div class="acct-main"><div class="acct-l"><span>${esc(r.entry.name)}</span>${r.chosen ? `<span class="acct-tag next">in use</span>` : ""}</div>
       <div class="acct-f"><span class="sync-dim">${esc(formatOf(r.entry.format).label)} · <span class="mono">${esc(r.entry.baseUrl)}</span> · ${esc(key)}</span></div>
       <div class="acct-f"><span class="sync-dim mono">${esc(modelsOf(r.entry))}</span></div>
-      ${state ? `<div class="acct-f">${state}</div>` : ""}</div>
+      ${state ? `<div class="acct-f">${state}</div>` : ""}${win}</div>
     <div class="acct-btns">
-      <button class="set-freset" data-setesk="test|${id}"${t?.busy ? " disabled" : ""} title="Asks the quick model for one word: proves the address, the key and the model">Test</button>
+      <button class="set-freset" data-setesk="test|${id}"${t?.busy ? " disabled" : ""} title="Asks the quick model for one word: proves the address, the key and the model. Then asks how much the model for the rest can read at once">Test</button>
       <button class="set-fbtn" data-setesk="edit|${id}" title="Change it in the form below">${icon("pencil", "solo")}</button>
       <button class="set-fbtn" data-setesk="remove|${id}" title="Remove, and delete its key from this machine">${icon("x", "solo")}</button>
     </div>
@@ -166,6 +168,8 @@ export function apisPanelHtml(p: ApiPanel): string {
     ${field("esk-url", "baseUrl", "Base URL", formatOf(d.format).base)}
     ${field("esk-quick", "quick", "Model for quick jobs", "a model id")}
     ${field("esk-strong", "strong", "Model for the rest", "a model id, or the same one")}
+    ${field("esk-ctx", "context", "Context window (tokens)", "blank: what the server says, else 32,768")}
+    <div class="thint">How much the model for the rest reads at once. Ollama and LM Studio say it themselves, and their number wins; fill it in for a hosted API, such as 200000. A read of a project sends at most half of it per request.</div>
     ${field("esk-key", "key", "Key", keyPh, "password")}
     <div class="thint">The key is kept in this machine's keychain and sent only to this base URL; over plain http, only to a server on this machine. A base URL moved to another server deletes it.</div>
     <div class="trow-end">${editing ? `<button class="set-freset" data-setesk="cancel">Cancel</button>` : ""}<button class="set-abtn" data-setesk="save">Save and test</button></div>`);

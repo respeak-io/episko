@@ -27,7 +27,7 @@ The Fleet's tool agent is not a headless job. It is a PTY pane with Episko's MCP
 
 Every job takes a `BackendSpec`, the backend the frontend resolved, sent with the invoke:
 `{kind: "claude" | "codex" | "api", entryId?, format?: "openai" | "anthropic", baseUrl?, quick?,
-strong?}`. Rust keeps no static copy of the setting. It never carries a secret: an API entry's
+strong?, contextWindow?}`. Rust keeps no static copy of the setting. It never carries a secret: an API entry's
 key stays in the OS keychain under its entry id (docs/accounts.md § API keys).
 
 A job asks for a tier, `quick` or `strong`, and the backend maps it to a model. Claude uses
@@ -36,7 +36,8 @@ through `model_or`, so a value shaped like a flag falls back to the alias and ne
 argv. An API entry uses its own two ids; a blank one borrows the other.
 
 Claude and Codex (`headless_codex.rs`) run every job. An API entry runs `ask`
-(`headless_api.rs`) and `read_agent` (`headless_tools.rs`, Episko's own tool loop). `fork_ask`
+(`headless_api.rs`) and `read_agent` (`headless_tools.rs` and `headless_plan.rs`, Episko's own
+reading). `fork_ask`
 needs the session's own transcript, so it refuses an API by name. Codex has no fixed tiers: `quick` and `strong` are the ids in
 `cc-episko-codex`, and a blank one is Codex's own configured default.
 
@@ -122,11 +123,61 @@ needs the session's own transcript, so it refuses an API by name. Codex has no f
 - Errors say what to fix: a refused key (401, 403), a wrong address or model (404), a rate limit
   (429), a redirect, a server that is not running. The key is taken out of every error text.
 
-## The API read-agent (`headless_tools.rs`)
+## The API read-agent (`headless_tools.rs`, `headless_plan.rs`)
 
-An API has no tools of its own, so for `read_agent` Episko runs the loop: it sends the prompt
-with four tool definitions, runs each tool call the model makes, sends the results back, and
-repeats until the model answers in prose. The model is the entry's `strong` id.
+An API has no tools of its own, so for `read_agent` Episko reads the project itself, on the
+entry's `strong` model. How depends on the model's context window. From 128,000 tokens
+(`LOOP_MIN`) it runs a tool loop, and the whole conversation goes out on every turn. Below that
+it plans, reads and takes notes, so that no request grows with the project.
+
+### The window (`headless_window.rs`)
+
+- Asked of the server once, at the start of each read: on the base URL's own scheme, host and
+  port, with the entry's key, a 3 s timeout and no redirect, so the key goes nowhere else. A
+  server that answers neither question (a 404, anything that is not the shape below) is simply
+  one that does not say.
+- Ollama: `GET /api/ps` gives a loaded model's `context_length`, the window it runs with. For a
+  model not loaded, `POST /api/show`: a `num_ctx` in its parameters, else Ollama's default, read
+  as 4,096 and never more than the model's own `context_length`. Ollama picks 4k, 32k or 256k by
+  VRAM, and `OLLAMA_CONTEXT_LENGTH` overrides that; its API tells neither for a model not loaded.
+- LM Studio: `GET /api/v1/models`, the loaded instance's `config.context_length`, else the
+  model's `max_context_length`.
+- The entry's *Context window* field (Settings › Model) counts where the server says nothing, or
+  only a guess about a model not loaded; a running model's number and a Modelfile's `num_ctx` win
+  over it. With neither, a read plans for 32,768 tokens.
+- One request may carry half the window at 3.5 bytes a token (`room`): 7,168 bytes at 4k, 56 KiB
+  at 32k. The other half is the answer's. `api_window` answers the same question for *Test*.
+
+### Under 128k: plan, read, notes (`headless_plan.rs`)
+
+1. Plan. The model gets the request and the project's files, one `path (size)` per line from the
+   same walk the tools use. Folders open shallow first, and one that would not fit stays folded
+   as `dir/ (N files, size)`. The model names up to 12 files or globs and up to 4 regular
+   expressions, as JSON: in words, then on its last of 3 turns through `response_format` or a
+   forced tool. Paths named in prose count too. From 16k on it may look first with `list_dir`,
+   `glob` and `grep`; only the last turn's results go along, cut to a third of what is left.
+2. Read. Episko reads the chosen files through the jail, at most 256 KiB each and 512 KiB in
+   all, and runs the searches. When they fit beside the notes, the answer call gets them whole,
+   and may ask instead for more files with notes of what it learned (`{"more": […], "notes": …}`).
+   Otherwise each file goes to a note call, a large one in parts by line, asked for the facts the
+   request needs with their line numbers.
+3. At most two more rounds, each planned from the notes and never from earlier file text. Then
+   the answer, from the notes alone when there are any.
+
+Every body is measured before it goes out, and what does not fit is folded, cut or taken in
+parts. A window that cannot hold the request and the tree's top level fails at once with its size
+and what to change, and sends nothing. A refused path or a missing file becomes a note. A read
+sends at most 40 requests, and stops taking notes with a quarter of its 300 s left. A server that
+answers 400 to the tools gets a plan without them.
+
+Known windows: Ollama's 4k default reads in many small steps, and a large project may not fit at
+all; 16k or more reads comfortably. A hosted API reports nothing, so set the field (200000 for a
+200k model) to get the tool loop.
+
+### From 128k: the tool loop (`headless_tools.rs`)
+
+It sends the prompt with four tool definitions, runs each tool call the model makes, sends the
+results back, and repeats until the model answers in prose.
 
 - The tools: `list_dir(path)`, `read_file(path, offset?, limit?)` (numbered lines, 400 by default,
   at most 64 KiB a call, no file over 10 MiB), `glob(pattern)` (`*`, `?`, `**`, `{a,b}`; a
@@ -148,7 +199,8 @@ repeats until the model answers in prose. The model is the entry's `strong` id.
   `**` folded into one, so no pattern costs more than its length times the path's depth.
 - A refused path, a missing file or a bad pattern goes back to the model as the tool's error
   (`is_error` on Anthropic, `Error: …` on OpenAI), and the loop goes on.
-- Caps: 12 model turns, 512 KiB of tool output in all, and the read's 300 s. The last turn, or the
+- Caps: 12 model turns, 512 KiB of tool output in all (less where half the window, beside the
+  request, holds less), and the read's 300 s. The last turn, or the
   first after the budget is spent, sends `tool_choice: none`, asks for the answer now and repeats
   the request; a model that still calls a tool fails the read. A stop (`stop_propose`) or the deadline drops the HTTP
   request in flight: `Conn::post` runs it as a task and aborts it.
@@ -158,11 +210,6 @@ repeats until the model answers in prose. The model is the entry's `strong` id.
 - Each tool call becomes the Read, Glob or Grep step ./proposing already draws.
 - A model must support tool calls. One that does not usually answers 400, and the read shows the
   server's own words.
-- The whole conversation goes out on every turn, so a full read is about 130k tokens. A model
-  with a small window fails it: a hosted one answers 400 partway, and Ollama, whose default
-  `num_ctx` is a few thousand tokens, silently drops the oldest of the prompt. Repeating the
-  request with the last turn's nudge softens that; for a real read, raise `num_ctx` (or LM
-  Studio's context length) to 32k or more.
 - `read_agent` refuses the home folder on every backend before anything starts (`pty::is_loose`):
   sessions without a project run there, and it holds no project but every secret.
 
@@ -200,7 +247,11 @@ format's request and read canned answers and error bodies; none touches the netw
 unix, a junction on Windows, secret names, network and stream paths) and drive the whole loop
 against a local `tiny_http` server scripted per format: a tool call, a tool error, a refused path,
 the structured answer, the turn and byte caps, a typed answer refused then asked in words, a stop
-and a deadline mid-request. A real API
+and a deadline mid-request. `headless_plan.rs`'s run whole reads the same way: a 4k window over a
+project far larger than it (no request may exceed the room), files that fit, a follow-up round,
+a stop in the middle of note-taking, a window too small to plan, both formats, and the tree
+folding to fit. `headless_window.rs`'s stand in for Ollama and LM Studio, loaded and not, a 404
+and garbage, and check that a redirect never carries the key to another host. A real API
 is a RELEASE.md check (Settings › Model's *Test*). `claude_cli_answers_a_hardened_ask_from_stdin`
 runs the real CLI and spends a few tokens, so it is `#[ignore]`d and listed in RELEASE.md § 1.
 

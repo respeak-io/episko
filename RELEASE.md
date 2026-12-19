@@ -615,8 +615,16 @@ a real API or reads a real keychain.
       the toast names the entry, the live line counts files read and searches, and the dialog
       proposes values with reasons. Stop on a second try ends it at once with *Nothing was
       written*. Do the same with an Anthropic entry, and with *Propose with an agent* on
-      Maintenance's setup row. On Ollama, raise `num_ctx` to 32k or more first (docs/headless.md):
-      at its default the read's answer comes back in the wrong shape.
+      Maintenance's setup row.
+- [ ] **A small window still reads a project.** With Ollama at its default window (`ollama ps`
+      shows CONTEXT 4096), *Test* on its entry says *Context: 4,096 tokens (Ollama, loaded)* with
+      an amber warning naming `num_ctx` and `OLLAMA_CONTEXT_LENGTH`, and *Set up with an agent* on
+      a project of a few hundred files finishes or says what is too small, never an answer in the
+      wrong shape. Set `num_ctx` to 32768 (a Modelfile or `OLLAMA_CONTEXT_LENGTH`), reload the
+      model: *Test* shows 32,768 without the warning, and the read is quicker. On LM Studio, load
+      the model with a 4096 context, then a larger one, and *Test* follows it. For a hosted API,
+      type `200000` into *Context window (tokens)*: *Test* says *(from Context window)*, and the
+      live line shows the model reading file by file.
 - [ ] **A file outside the project is refused.** Put a file beside the project (`../outside.txt`)
       and ask the API entry through *Describe tasks…* with a project whose README says to read
       `../outside.txt` and a `.env`: the read finishes, and the server's log (Ollama's or LM

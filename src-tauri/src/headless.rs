@@ -46,11 +46,14 @@ pub(crate) struct BackendSpec {
     pub(crate) quick: Option<String>,
     #[serde(default)]
     pub(crate) strong: Option<String>,
+    /// An API entry's own word for its model's window, in tokens, when the server reports none.
+    #[serde(default)]
+    pub(crate) context_window: Option<u32>,
 }
 
 /// The backend every job ran on before there was a choice, and a read's when the invoke names none.
 pub(crate) const CLAUDE: BackendSpec =
-    BackendSpec { kind: Kind::Claude, entry_id: None, format: None, base_url: None, quick: None, strong: None };
+    BackendSpec { kind: Kind::Claude, entry_id: None, format: None, base_url: None, quick: None, strong: None, context_window: None };
 
 #[derive(serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]

@@ -16,7 +16,9 @@ mod handoff;
 mod headless;
 mod headless_api;
 mod headless_codex;
+mod headless_plan;
 mod headless_tools;
+mod headless_window;
 mod health;
 mod icons;
 mod lockfile;
@@ -601,6 +603,7 @@ pub fn run() {
             headless::episko_ask,
             headless::stop_ask,
             headless::claude_found,
+            headless_window::api_window,
             api_keys::api_keys,
             api_keys::api_key_save,
             api_keys::api_key_forget,

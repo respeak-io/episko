@@ -6,8 +6,9 @@ import { CODEX_ID } from "./providers/ids";
 
 export type Tier = "quick" | "strong";
 export type ApiFormat = "openai" | "anthropic";
-/** One API Episko may ask. Its key lives in the keychain under `id` (api_keys.rs), never here. */
-export interface ApiEntry { id: string; name: string; format: ApiFormat; baseUrl: string; quick: string; strong: string }
+/** One API Episko may ask. Its key lives in the keychain under `id` (api_keys.rs), never here.
+ *  `context` is its model's window in tokens, for a server that does not report one. */
+export interface ApiEntry { id: string; name: string; format: ApiFormat; baseUrl: string; quick: string; strong: string; context?: number }
 /** `auto`, `claude`, `codex` (CODEX_ID), or `api:<entry id>`. */
 export type ModelChoice = string;
 /** Codex's model ids per tier, as `cc-episko-codex`; blank is Codex's own configured default. */
@@ -19,7 +20,13 @@ export const NO_CODEX: CodexState = { found: false, quick: "", strong: "" };
 export type BackendSpec =
   | { kind: "claude" }
   | { kind: typeof CODEX_ID; quick: string; strong: string }
-  | { kind: "api"; entryId: string; format: ApiFormat; baseUrl: string; quick: string; strong: string };
+  | { kind: "api"; entryId: string; format: ApiFormat; baseUrl: string; quick: string; strong: string; contextWindow?: number };
+/** headless_window.rs's answer: the window a read plans for and where the number came from. */
+export interface ApiWindow {
+  tokens: number;
+  server: "ollama" | "lmstudio" | null;
+  basis: "running" | "numCtx" | "default" | "max" | "entry" | "assumed";
+}
 
 export const API_PREFIX = "api:";
 export const MAX_APIS = 12;
@@ -27,12 +34,18 @@ export const FORMATS: { value: ApiFormat; label: string; base: string; sub: stri
   { value: "openai", label: "OpenAI-compatible", base: "https://api.openai.com/v1", sub: "OpenAI, OpenRouter, Ollama, LM Studio, vLLM and others: /chat/completions" },
   { value: "anthropic", label: "Anthropic", base: "https://api.anthropic.com", sub: "Anthropic's Messages API: /v1/messages" },
 ];
+/** headless_window.rs's bounds for a window; a number outside them is no window. */
+export const CONTEXT_MIN = 1_024, CONTEXT_MAX = 10_000_000;
+/** Below this a read works in many small steps and may not fit a larger project at all. */
+export const READ_WINDOW = 8_192;
 export const TEST_PROMPT = "Reply with the one word: ready";
 export const NO_MODEL = "No model for Episko: install Claude Code or Codex, or add an API under Settings › Model.";
 
 // api_keys.rs's `valid_id`: the id is a keychain account and a file name.
 export const validEntryId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 const isFormat = (f: unknown): f is ApiFormat => f === "openai" || f === "anthropic";
+const context = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isInteger(v) && v >= CONTEXT_MIN && v <= CONTEXT_MAX ? v : undefined;
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
 export function clampApis(raw: unknown): ApiEntry[] {
@@ -40,7 +53,9 @@ export function clampApis(raw: unknown): ApiEntry[] {
   for (const e of Array.isArray(raw) ? raw : []) {
     const x = (e && typeof e === "object" ? e : {}) as Partial<Record<keyof ApiEntry, unknown>>;
     if (!validEntryId(x.id) || !isFormat(x.format) || out.some((o) => o.id === x.id)) continue;
-    const entry = { id: x.id, name: str(x.name, 60), format: x.format, baseUrl: str(x.baseUrl, 500), quick: str(x.quick, 200), strong: str(x.strong, 200) };
+    const entry: ApiEntry = { id: x.id, name: str(x.name, 60), format: x.format, baseUrl: str(x.baseUrl, 500), quick: str(x.quick, 200), strong: str(x.strong, 200) };
+    const win = context(x.context);
+    if (win) entry.context = win;
     if (!entry.name || urlProblem(entry.baseUrl)) continue;
     out.push(entry);
     if (out.length >= MAX_APIS) break;
@@ -82,6 +97,32 @@ export function clampCodex(raw: unknown): CodexModels {
 export function codexProblem(m: CodexModels): string | null {
   return [m.quick, m.strong].map((v) => v.trim()).some((v) => v && !MODEL_ID.test(v)) ? "A model id has no spaces or quotes in it" : null;
 }
+/** The Context window field as typed: blank is none, else a whole number of tokens or a problem. */
+export function contextOf(typed: string): { context?: number; problem: string | null } {
+  const t = typed.replace(/[\s,.'_]/g, "");
+  if (!t) return { problem: null };
+  const n = /^\d+$/.test(t) ? context(Number(t)) : undefined;
+  return n ? { context: n, problem: null } : { problem: `The context window is a whole number of tokens from ${fmtN(CONTEXT_MIN)} to ${fmtN(CONTEXT_MAX)}, or blank` };
+}
+const fmtN = (n: number) => n.toLocaleString("en-US");
+
+const SERVER = { ollama: "Ollama", lmstudio: "LM Studio" } as const;
+/** Test's line about the window: `Context: 4,096 tokens (Ollama, loaded)`. */
+export function windowText(w: ApiWindow): string {
+  const how = { running: "loaded", numCtx: "its num_ctx", default: "not loaded, so its default", max: "not loaded, so the model's maximum",
+    entry: "from Context window", assumed: "assumed: the server does not say" }[w.basis];
+  return `Context: ${fmtN(w.tokens)} tokens (${w.server ? `${SERVER[w.server]}, ` : ""}${how})`;
+}
+
+/** What a window too small for reading a project needs, or null. */
+export function windowWarning(w: ApiWindow): string | null {
+  if (w.tokens >= READ_WINDOW) return null;
+  const fix = w.server === "ollama" ? "Raise it with PARAMETER num_ctx 16384 in a Modelfile, or OLLAMA_CONTEXT_LENGTH=16384 where the Ollama server starts"
+    : w.server === "lmstudio" ? "Load the model in LM Studio with a context length of 16,384 or more"
+    : "Use a model with a larger window, or set its real size as Context window";
+  return `Small for reading a project: Describe and Propose take many small steps at ${fmtN(w.tokens)} tokens, and may not fit. ${fix}.`;
+}
+
 /** Why an entry cannot be saved, or null: a name, an address and at least one model id. */
 export function entryProblem(e: Pick<ApiEntry, "name" | "baseUrl" | "quick" | "strong">): string | null {
   if (!e.name.trim()) return "Name the API";
@@ -102,7 +143,7 @@ export function newEntryId(taken: string[], rand: () => number = Math.random): s
 }
 
 export const specOf = (e: ApiEntry): BackendSpec =>
-  ({ kind: "api", entryId: e.id, format: e.format, baseUrl: e.baseUrl, quick: e.quick, strong: e.strong });
+  ({ kind: "api", entryId: e.id, format: e.format, baseUrl: e.baseUrl, quick: e.quick, strong: e.strong, ...(e.context ? { contextWindow: e.context } : {}) });
 
 const codexSpec = (c: CodexModels): BackendSpec => ({ kind: CODEX_ID, quick: c.quick, strong: c.strong });
 

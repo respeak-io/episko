@@ -13,6 +13,7 @@ use crate::headless::{Answer, ApiFormat, BackendSpec, Tier, STOPPED};
 
 const CONNECT: Duration = Duration::from_secs(10);
 const TOTAL: Duration = Duration::from_secs(120);
+const PROBE: Duration = Duration::from_secs(3);
 pub(crate) const MAX_TOKENS: u32 = 4096;
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 pub(crate) const TOOL: &str = "answer";
@@ -237,6 +238,7 @@ fn scrub(s: String, key: Option<&str>) -> String {
 }
 
 /// One entry, ready to post to. No `Debug`: it holds the key.
+#[derive(Clone)]
 pub(crate) struct Conn {
     pub(crate) format: ApiFormat,
     url: url::Url,
@@ -274,23 +276,53 @@ impl Conn {
 
     /// One request from a blocking thread. `stop` or `deadline` drops it mid-flight.
     pub(crate) fn post(&self, body: Value, stop: &AtomicBool, deadline: Instant) -> Result<Value, Sent> {
-        let (tx, rx) = std::sync::mpsc::channel();
         let (call, host, local) = (self.call(body), self.host.clone(), self.local);
-        let task = tauri::async_runtime::spawn(async move { let _ = tx.send(send(&call, &host, local).await); });
-        loop {
-            match rx.recv_timeout(Duration::from_millis(50)) {
-                Ok(r) => return r,
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(Sent::Failed("the request ended without an answer".into())),
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-            }
-            if stop.load(Ordering::SeqCst) {
-                task.abort();
-                return Err(Sent::Stopped);
-            }
-            if Instant::now() >= deadline {
-                task.abort();
-                return Err(Sent::Late);
-            }
+        wait(async move { send(&call, &host, local).await }, stop, deadline)?
+    }
+
+    /// `path` on the base URL's own server (scheme, host and port), with the entry's headers and a
+    /// short timeout; None for anything but a 2xx JSON answer. A redirect is never followed.
+    pub(crate) async fn probe(&self, path: &str, body: Option<Value>) -> Option<Value> {
+        let mut u = self.url.clone();
+        u.set_path(path);
+        let c = client(self.local).ok()?;
+        let mut req = match body { Some(b) => c.post(u.as_str()).json(&b), None => c.get(u.as_str()) }.timeout(PROBE);
+        for (h, v) in headers(self.format, self.key.as_deref()) {
+            req = req.header(h, v);
+        }
+        let res = req.send().await.ok()?;
+        if !res.status().is_success() {
+            return None;
+        }
+        serde_json::from_str(&res.text().await.ok()?).ok()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn keyed(spec: &BackendSpec, key: Option<&str>) -> Conn {
+        let mut c = Conn::open(spec, Tier::Strong).unwrap();
+        let url = endpoint(c.format, spec.base_url.as_deref().unwrap_or_default(), key.is_some()).unwrap();
+        (c.url, c.key) = (url, key.map(String::from));
+        c
+    }
+}
+
+/// `fut` run as a task from a blocking thread, dropped when `stop` is set or `deadline` passes.
+pub(crate) fn wait<T: Send + 'static>(fut: impl std::future::Future<Output = T> + Send + 'static, stop: &AtomicBool, deadline: Instant) -> Result<T, Sent> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let task = tauri::async_runtime::spawn(async move { let _ = tx.send(fut.await); });
+    loop {
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(r) => return Ok(r),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(Sent::Failed("the request ended without an answer".into())),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        if stop.load(Ordering::SeqCst) {
+            task.abort();
+            return Err(Sent::Stopped);
+        }
+        if Instant::now() >= deadline {
+            task.abort();
+            return Err(Sent::Late);
         }
     }
 }

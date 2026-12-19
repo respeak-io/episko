@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  clampApis, clampChoice, clampCodex, codexModelsText, codexProblem, entryProblem, modelOptions, modelsOf, newEntryId, resolveBackend,
-  sameServer, specOf, urlProblem, validEntryId, type ApiEntry, type CodexState,
+  clampApis, clampChoice, clampCodex, codexModelsText, codexProblem, contextOf, entryProblem, modelOptions, modelsOf, newEntryId, resolveBackend,
+  sameServer, specOf, urlProblem, validEntryId, windowText, windowWarning, type ApiEntry, type ApiWindow, type CodexState,
 } from "../src/eskmodel";
 
 const api = (id: string, over: Partial<ApiEntry> = {}): ApiEntry =>
@@ -26,6 +26,29 @@ describe("Episko's model", () => {
     expect(clampApis("[]")).toEqual([]);
     expect(clampApis(null)).toEqual([]);
     expect(clampApis(Array.from({ length: 20 }, (_, i) => api(`k${i}`)))).toHaveLength(12);
+  });
+
+  it("narrows a context window and sends it only when the entry has one", () => {
+    const wins = [200_000, 4096.5, "8192", 10, 20_000_000, -4096, null].map((context, i) => ({ ...api(`w${i}`), context }));
+    expect(clampApis(wins).map((e) => e.context)).toEqual([200_000, undefined, undefined, undefined, undefined, undefined, undefined]);
+    expect(specOf(api("a", { context: 200_000 }))).toMatchObject({ contextWindow: 200_000 });
+    expect("contextWindow" in specOf(api("a"))).toBe(false);
+    expect(contextOf("")).toEqual({ problem: null });
+    expect(contextOf(" 200,000 ")).toEqual({ context: 200_000, problem: null });
+    expect(contextOf("200.000").context).toBe(200_000);
+    for (const bad of ["lots", "0", "512", "99999999999"]) expect(contextOf(bad).problem, bad).toMatch(/whole number/);
+  });
+
+  it("says what Test found about the window, and warns when a read would crawl", () => {
+    const w = (over: Partial<ApiWindow>): ApiWindow => ({ tokens: 4096, server: "ollama", basis: "running", ...over });
+    expect(windowText(w({}))).toBe("Context: 4,096 tokens (Ollama, loaded)");
+    expect(windowText(w({ basis: "default" }))).toBe("Context: 4,096 tokens (Ollama, not loaded, so its default)");
+    expect(windowText(w({ tokens: 262_144, server: "lmstudio", basis: "max" }))).toMatch(/LM Studio, not loaded, so the model's maximum/);
+    expect(windowText(w({ tokens: 32_768, server: null, basis: "assumed" }))).toBe("Context: 32,768 tokens (assumed: the server does not say)");
+    expect(windowWarning(w({}))).toMatch(/num_ctx.*OLLAMA_CONTEXT_LENGTH/);
+    expect(windowWarning(w({ server: "lmstudio" }))).toMatch(/LM Studio/);
+    expect(windowWarning(w({ server: null, basis: "entry" }))).toMatch(/Context window/);
+    expect(windowWarning(w({ tokens: 8192 }))).toBeNull();
   });
 
   it("resolves Auto to Claude when it is there, else the first API, else nothing", () => {

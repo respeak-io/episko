@@ -28,7 +28,7 @@ import {
 import { acctFull, acctReady, addAcct, moveAcct, pickAcct, toggleAcct, validLabel, type ClaudeAcct } from "./accounts";
 import { accountsPanelHtml, apisPanelHtml, codexPanelHtml, maintTokensHtml, type ApiDraft } from "./accountsview";
 import {
-  API_PREFIX, backendLabel, codexModelsText, codexProblem, entryProblem, formatOf, FORMATS, modelOptions, newEntryId,
+  API_PREFIX, backendLabel, codexModelsText, codexProblem, contextOf, entryProblem, formatOf, FORMATS, modelOptions, newEntryId,
   type ApiEntry, type ApiFormat, type CodexModels, type ModelChoice,
 } from "./eskmodel";
 import {
@@ -2102,7 +2102,7 @@ function applyTokSetting(verb: string) {
 }
 
 // Settings › Model's APIs: one form for adding and editing (`id` "" is a new one), its key write-only.
-const blankApi = (format: ApiFormat = "openai"): ApiDraft => ({ id: "", name: "", format, baseUrl: formatOf(format).base, quick: "", strong: "", key: "" });
+const blankApi = (format: ApiFormat = "openai"): ApiDraft => ({ id: "", name: "", format, baseUrl: formatOf(format).base, quick: "", strong: "", context: "", key: "" });
 let apiDraft: ApiDraft = blankApi();
 let cxDraft: CodexModels = { ...episkoCodex };
 // The stored choice, or Auto when it names an API since removed: that is what a job runs on.
@@ -2127,17 +2127,17 @@ function applyEskSetting(verb: string) {
   if (v === "cancel") apiDraft = blankApi();
   else if (v === "edit") {
     const e = episkoApis.find((a) => a.id === arg);
-    if (e) apiDraft = { ...e, key: "" };
+    if (e) apiDraft = { ...e, context: e.context ? String(e.context) : "", key: "" };
   } else if (v === "fmt") {
     const f = FORMATS.find((x) => x.value === arg);
     // An address still at the other format's default follows the format; one typed by hand stays.
     if (f && (!apiDraft.baseUrl.trim() || FORMATS.some((x) => x.base === apiDraft.baseUrl.trim()))) apiDraft.baseUrl = f.base;
     if (f) apiDraft.format = f.value;
   } else if (v === "save") {
-    const d = apiDraft;
+    const d = apiDraft, win = contextOf(d.context);
     const entry: ApiEntry = { id: d.id || newEntryId(episkoApis.map((a) => a.id)), name: d.name.trim(), format: d.format,
-      baseUrl: d.baseUrl.trim(), quick: d.quick.trim(), strong: d.strong.trim() };
-    const problem = entryProblem(entry);
+      baseUrl: d.baseUrl.trim(), quick: d.quick.trim(), strong: d.strong.trim(), ...(win.context ? { context: win.context } : {}) };
+    const problem = entryProblem(entry) ?? win.problem;
     if (problem) { toast(problem); return; }
     void host.saveEpiskoApi(entry, d.key.replace(/\s+/g, "")).then((ok) => { if (ok) { apiDraft = blankApi(); renderSettings(); } });
     return;
@@ -2517,7 +2517,7 @@ $("setBody").addEventListener("input", (e) => {
   if (tf && def) tokDraftOf(def)[tf.dataset.tokfield === "host" ? "host" : "token"] = tf.value;
   const ef = (e.target as HTMLElement).closest<HTMLInputElement>("[data-eskfield]");
   const en = ef?.dataset.eskfield;
-  if (ef && (en === "name" || en === "baseUrl" || en === "quick" || en === "strong" || en === "key")) apiDraft[en] = ef.value;
+  if (ef && (en === "name" || en === "baseUrl" || en === "quick" || en === "strong" || en === "context" || en === "key")) apiDraft[en] = ef.value;
   if (ef && (en === "cxquick" || en === "cxstrong")) cxDraft[en === "cxquick" ? "quick" : "strong"] = ef.value;
 });
 
