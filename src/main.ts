@@ -22,7 +22,7 @@ import {
   renderAttn, renderFoot, renderTelemetry, setEngine, setFooterCloseColorPop,
   setFooterSetActive,
 } from "./footer";
-import { closePalette, openPalette, renderKbar, setPaletteHost } from "./palui";
+import { closePalette, onAskText, openPalette, renderKbar, setPaletteHost } from "./palui";
 import { dropSheetOf, setSheetHook } from "./cleanupui";
 import {
   closeColorPop, closeCtxMenu, ctxMenuOpen, openAgentPicker, openColorPopover, openGhPicker, openNewGroup, setProjMenuHost,
@@ -828,6 +828,7 @@ listen<ProviderEvent>("agent-event", (e) => {
 listen<Parameters<typeof onMcpCall>[0]>("mcp-call", (e) => void onMcpCall(e.payload));
 listen<PaneEndedEv>("pane-ended", (e) => paneEnded(e.payload));
 listen<Parameters<typeof onProposeStep>[0]>("propose-step", (e) => onProposeStep(e.payload));
+listen<Parameters<typeof onAskText>[0]>("ask-text", (e) => onAskText(e.payload));
 listen<string>("tray-select", (e) => { const id = e.payload; if (sessions.has(id)) setActive(id); });
 // Blocking permission request: Claude waits until resolve_permission answers.
 listen<{ id: string; data: any }>("permission", (e) => {

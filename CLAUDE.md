@@ -71,7 +71,7 @@ On every launch `write_instrument_settings` writes a throwaway `--settings` file
 - **`Sess.kind` is product shape (`agent | shell | task`), not vendor**; use `isClaude` only where Claude's protocol matters (`.claude/rules/providers.md`).
 - **A path has ONE spelling, precomposed (NFC)**: `nfcPath` on everything entering from the OS. The macOS folder dialog hands back decomposed `ö`, and Claude files transcripts under the precomposed slug.
 - **Persistence is `cc-`-prefixed `localStorage`**; a new key needs `SYNC_KEYS` and a ./channel list, and every read narrows (`.claude/rules/storage.md`).
-- **Event wiring**: `listen("pty-output" | "pty-exit" | "telemetry" | "permission" | "agent-event" | "mcp-call" | "pane-ended" | "sync-event" | "propose-step" | "tray-select")` at the bottom of `main.ts`.
+- **Event wiring**: `listen("pty-output" | "pty-exit" | "telemetry" | "permission" | "agent-event" | "mcp-call" | "pane-ended" | "sync-event" | "propose-step" | "ask-text" | "tray-select")` at the bottom of `main.ts`.
 - **Debug**: 🐞 console (`dlog()`, `dbgSnapshot()`) for now, the rolling `episko.log` for history (`.claude/rules/perf.md`).
 
 ## Deep dives (`docs/`)

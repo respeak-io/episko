@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  allowedTargets, ASK_SCHEMA, askPrompt, CMD_WORDS, fleetPrefill, isView, MODEL_SETTING, POINTS, readAnswer, RUN_OK, targetLine, VIEWS,
+  allowedTargets, ASK_SCHEMA, askPrompt, CMD_WORDS, fleetPrefill, isView, MODEL_SETTING, partialAnswer, POINTS, readAnswer, RUN_OK, targetLine, VIEWS,
   type SetRow,
 } from "../src/askepisko";
 import type { Chunk, Hit } from "../src/askindex";
@@ -177,6 +177,46 @@ describe("ASK_SCHEMA", () => {
   it("requires every offer property, as OpenAI's strict mode does", () => {
     const item = ASK_SCHEMA.properties.offers.items;
     expect([...item.required].sort()).toEqual(Object.keys(item.properties).sort());
+  });
+});
+
+describe("partialAnswer: the answer in a reply still being written", () => {
+  it("only ever grows towards the finished text, wherever the reply is cut", () => {
+    const answer = 'Öffne "Settings" › Model.\n\nPfad: C:\\tmp 🚀 fertig';
+    const raw = JSON.stringify({ answer, offers: [{ kind: "open", target: "x", value: "", label: 'the "answer": "no"' }], sources: [] });
+    let last = "";
+    for (let i = 0; i <= raw.length; i++) {
+      const t = partialAnswer(raw.slice(0, i));
+      expect(t.startsWith(last), `cut at ${i}: ${t}`).toBe(true);
+      expect(answer.startsWith(t), `cut at ${i}: ${t}`).toBe(true);
+      last = t;
+    }
+    expect(last).toBe(answer);
+  });
+  it("waits for the other half of an escape", () => {
+    expect(partialAnswer('{"answer":"a\\')).toBe("a");
+    expect(partialAnswer('{"answer":"gr\\u00f')).toBe("gr");
+    expect(partialAnswer('{"answer":"gr\\u00fcn')).toBe("grün");
+    expect(partialAnswer('{"answer":"go \\ud83d')).toBe("go");
+    expect(partialAnswer('{"answer":"go \\ud83d\\ude80')).toBe("go 🚀");
+  });
+  it("reads past a fence, a sentence and fields written first, and shows nothing before the text", () => {
+    expect(partialAnswer('Sure:\n```json\n{ "answer" : "Hi')).toBe("Hi");
+    expect(partialAnswer('{"sources":["say \\"answer\\": \\"no\\""],"answer":"Yes')).toBe("Yes");
+    for (const r of ["", "{", '{"answer"', '{"answer":', '{"offers":[]', "Let me look."]) expect(partialAnswer(r), r).toBe("");
+  });
+  it("closes bold and code that are still open, and shows no lone mark", () => {
+    const at = (t: string) => partialAnswer(`{"answer":"${t}`);
+    expect(at("the **Fle")).toBe("the **Fle**");
+    expect(at("the **Fleet*")).toBe("the **Fleet**");
+    expect(at("the **Fleet** agent")).toBe("the **Fleet** agent");
+    expect(at("the **")).toBe("the ");
+    expect(at("the *")).toBe("the ");
+    expect(at("run `pnpm te")).toBe("run `pnpm te`");
+    expect(at("run `")).toBe("run ");
+  });
+  it("starts with the schema's first property, so the text is written before the rest", () => {
+    expect(Object.keys(ASK_SCHEMA.properties)[0]).toBe("answer");
   });
 });
 

@@ -361,7 +361,7 @@ a command of that name with none; the sidebar files these sessions under *No pro
   first statusLine with no 15 s cap (`freshReady(sid, true)`), and is dropped with a toast if
   the session ends first, because a digit typed into that dialog would answer it.
 - **The palette rows trail everything**: after the matches and the ask row, and `defaultSel`
-  never starts on them, so Enter opens the best match or *No matches* and a typo never starts a
+  never starts on them, so Enter opens the best match or asks Episko, and a typo never starts a
   session. *New session in <project>* starts one in the project on screen (its root, its own
   agent and mode) by the same text rule; the fleet's folder and home are never that project.
 - **Sidebar**: one *No project* group after the projects under every sort (`looseLast`), shown
