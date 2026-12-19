@@ -206,7 +206,7 @@ describe("the frontend never names a vendor", () => {
   it("knows the vendors it guards against", () => {
     expect([...vendors]).toEqual(expect.arrayContaining(["github", "gitlab", "bitbucket", "azure", "woodpecker", "snyk", "osv", "renovate", "npm", "crates", "io", "rdap", "sentry"]));
   });
-  for (const f of ["src/maintsources.ts", "src/maint.ts", "src/maintbrief.ts"]) {
+  for (const f of ["src/maintsources.ts", "src/maint.ts", "src/maintbrief.ts", "src/maintagent.ts"]) {
     it(f, () => {
       const src = read(f);
       expect([...vendors].filter((v) => new RegExp(`\\b${v}\\b`, "i").test(src))).toEqual([]);

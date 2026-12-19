@@ -384,6 +384,8 @@ export interface SweepRun {
   agents: Record<string, SweepAgent>; // per root: the read-only agent asked about an unsure project
 }
 const SWEEPS_KEPT = 6;
+/** The source whose service maint_sweep.rs asks about an id. */
+export const SWEEP_SOURCE = "osv";
 let sweepN = 0;
 export let sweeps: SweepRun[] = []; // newest first
 let sweepShown = 0; // the run the board draws

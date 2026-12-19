@@ -13,7 +13,7 @@ export interface PalItem {
   shortcut?: string[];         // right-aligned kbd hint, e.g. ["⌘","1"]
   on?: boolean;                // the current choice: a check where the hint would go
   session?: Sess;              // present on session rows → enables the ⌘K action panel
-  go?: string;                 // drawn as a card with this word as its button (the waiting cleanup, a setting to apply)
+  go?: string;                 // drawn as a card with this word as its button (a waiting proposal, a setting to apply)
   accent?: boolean;            // that card in the accent colour: something you chose to do, not something waiting
   score?: number;
   run: () => void;

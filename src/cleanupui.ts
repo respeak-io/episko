@@ -1,45 +1,90 @@
-// The cleanup sheet (#cuDlg): what the fleet session proposed to close, each with its reason,
-// ticked to go. Nothing is closed unless the user confirms here; a refused item is shown with why
-// and cannot be ticked. ./mcp builds the rows, ./fleetagent decides the words (docs/mcp.md § Fleet).
+// The proposal sheet (#cuDlg): what the fleet session proposed (a cleanup, agents for findings), each
+// with its reason, ticked to go. Nothing happens unless the user confirms here; a refused row is shown
+// with why and cannot be ticked. One sheet at a time, whichever kind (docs/mcp.md § Fleet).
 
 import { $ } from "./dom";
 import { dlog } from "./debug";
 import { esc } from "./format";
-import { ACTION_WORD, applyOrder, cleanupGoText, type CleanupOutcome, type CleanupRow } from "./fleetagent";
+import { ACTION_WORD, applyOrder, cleanupGoText, type CleanupAction, type CleanupOutcome, type CleanupRow } from "./fleetagent";
 
-export interface SheetRow extends CleanupRow { apply: () => Promise<{ ok: boolean; note: string }> }
-export interface SheetResult { outcomes: CleanupOutcome[] | null; kept: CleanupRow[] }
+export interface SheetItem { act: string; tone: "risk" | "quiet"; label: string; reason: string; where?: string; refused: string | null; warn?: string }
+/** One kind of proposal's words. `wait`: the palette's card once it was put aside. */
+export interface SheetKind {
+  title: string; hint: string; keep: string; busy: string; danger: boolean;
+  wait: { label: string; sub: (n: number) => string; glyph: string };
+  go: (rows: readonly SheetItem[], ticked: ReadonlySet<number>) => string; // "" when nothing is ticked
+}
+/** `owner` is the proposing session; `again` reads the rows anew, in the same order, after *Later*. */
+export interface SheetAsk<R, O> { kind: SheetKind; owner: string; again: () => Promise<R[]>; apply: (go: R[]) => Promise<O> }
+export interface SheetDone<R, O> { done: O | null; kept: R[] }
 
-let rows: SheetRow[] = [];
+let kind: SheetKind | null = null;
+let apply: (go: SheetItem[]) => Promise<unknown> = async () => null;
+let rows: SheetItem[] = [];
 let ticked = new Set<number>();
 let busy = false;
 let shown = false;
 let aside = false; // put aside since the rows were last read
 let reading = false;
 let owner = "";
-let reread: (() => Promise<SheetRow[]>) | null = null;
-let settle: ((r: SheetResult) => void) | null = null;
+let reread: (() => Promise<SheetItem[]>) | null = null;
+let settle: ((r: SheetDone<SheetItem, unknown>) => void) | null = null;
 let onChange: () => void = () => {};
 /** Called whenever a proposal starts, is put aside or settles: the header's dot reads it. */
-export function setCleanupHook(fn: () => void) { onChange = fn; }
+export function setSheetHook(fn: () => void) { onChange = fn; }
 
-export const cleanupOpen = (): boolean => settle !== null;
-/** A proposal put aside with *Later*: still undecided, back through the palette's Fleet group. */
-export const cleanupWaiting = (): boolean => settle !== null && !shown;
-export const cleanupCount = (): number => rows.filter((r) => !r.refused).length;
+export const sheetOpen = (): boolean => settle !== null;
+/** A proposal put aside with *Later*: still undecided, back through this card in the palette's Fleet group. */
+export function sheetWaiting(): { label: string; sub: string; glyph: string } | null {
+  if (!settle || shown || !kind) return null;
+  return { label: kind.wait.label, sub: kind.wait.sub(rows.filter((r) => !r.refused).length), glyph: kind.wait.glyph };
+}
 
-/** Shows the sheet; settles once the user cleans up (outcomes) or closes it (null). `owner` is the
- *  proposing session and `again` reads the rows anew, for a sheet brought back after *Later*. */
-export function openCleanup(by: string, list: SheetRow[], from: { owner: string; again: () => Promise<SheetRow[]> }): Promise<SheetResult> {
-  if (settle) return Promise.reject(new Error("a cleanup sheet is already open"));
+/** Shows the sheet; settles with what `apply` made of the ticked rows, or with null once it is closed. */
+export function openSheet<R extends SheetItem, O>(list: R[], ask: SheetAsk<R, O>): Promise<SheetDone<R, O>> {
+  if (settle) return Promise.reject(new Error("a proposal is already open"));
+  kind = ask.kind;
   rows = list;
   ticked = new Set(list.flatMap((r, i) => (r.refused ? [] : [i])));
   busy = false; aside = false;
-  owner = from.owner; reread = from.again;
-  $("cuTitle").textContent = `${by} proposes a cleanup`;
-  const p = new Promise<SheetResult>((res) => { settle = res; });
-  showCleanup();
-  return p;
+  owner = ask.owner; reread = ask.again;
+  apply = (go) => ask.apply(go as R[]);
+  $("cuIc").textContent = kind.danger ? "!" : "i"; // ./confirm's two glyphs
+  $("cuTitle").textContent = kind.title;
+  $("cuHint").textContent = kind.hint;
+  $("cuKeep").textContent = kind.keep;
+  $("cuGo").className = `cfm-btn ${kind.danger ? "danger" : "go"}`;
+  $("cuDlg").className = `cfm srv ${kind.danger ? "k-warning" : "k-info"}`;
+  const p = new Promise<SheetDone<SheetItem, unknown>>((res) => { settle = res; });
+  void showSheet();
+  return p as Promise<SheetDone<R, O>>;
+}
+
+export interface SheetRow extends CleanupRow, SheetItem { apply: () => Promise<{ ok: boolean; note: string }> }
+/** A cleanup, as ./mcp read its rows. */
+export const openCleanup = (by: string, list: SheetRow[], from: { owner: string; again: () => Promise<SheetRow[]> }): Promise<SheetDone<SheetRow, CleanupOutcome[]>> =>
+  openSheet(list, { ...from, apply: cleanUp, kind: {
+    title: `${by} proposes a cleanup`, hint: "Unticked ones stay as they are", keep: "Keep all", busy: "Cleaning up…", danger: true,
+    go: (rs, t) => cleanupGoText(rs as SheetRow[], t),
+    wait: { label: "Cleanup is waiting for you", sub: (n) => `${n} item${n === 1 ? "" : "s"} the Fleet agent proposed to close`, glyph: "⌫" },
+  } });
+/** How a cleanup's row is drawn, over what the agent asked for. */
+export const cleanupItem = (action: CleanupAction): Pick<SheetItem, "act" | "tone"> =>
+  ({ act: ACTION_WORD[action], tone: action === "close" || action === "remove_worktree" ? "risk" : "quiet" });
+
+// One at a time, sessions before the worktrees they may sit in. Each in its own try: one item
+// that throws must not leave the rest undone or the agent unanswered.
+async function cleanUp(go: SheetRow[]): Promise<CleanupOutcome[]> {
+  const out: CleanupOutcome[] = [];
+  for (const r of [...go].sort(applyOrder)) {
+    try {
+      const o = await r.apply();
+      out.push({ row: r, done: o.ok, note: o.note });
+    } catch (e) {
+      out.push({ row: r, done: false, note: String(e) });
+    }
+  }
+  return out;
 }
 
 function setShown(on: boolean) {
@@ -50,7 +95,7 @@ function setShown(on: boolean) {
 }
 /** Brings a proposal put aside back in front; nothing when none waits. Hours may have passed, so
  *  its rows are read again: a session gone is refused, one now working says so. */
-export async function showCleanup() {
+export async function showSheet() {
   if (!settle || shown || reading) return;
   if (aside && reread) {
     reading = true;
@@ -59,7 +104,7 @@ export async function showCleanup() {
       ticked = new Set(fresh.flatMap((r, i) => (r.refused || !ticked.has(i) ? [] : [i])));
       rows = fresh;
     } catch (e) {
-      dlog("warn", `cleanup rows could not be read again: ${e}`);
+      dlog("warn", `proposal rows could not be read again: ${e}`);
       ticked.clear(); // nothing goes on rows that could not be checked unless ticked anew
     } finally {
       reading = false;
@@ -70,9 +115,9 @@ export async function showCleanup() {
   paint();
   setShown(true);
 }
-/** The proposing session left: nobody is there to answer, so the proposal ends as *Keep all*. */
-export function dropCleanupOf(id: string) {
-  if (settle && owner === id && !busy) finish({ outcomes: null, kept: rows });
+/** The proposing session left: nobody is there to answer, so the proposal ends as declined. */
+export function dropSheetOf(id: string) {
+  if (settle && owner === id && !busy) finish({ done: null, kept: rows });
 }
 
 function paint() {
@@ -80,44 +125,33 @@ function paint() {
     const on = ticked.has(i) && !r.refused;
     return `<label class="srv-item cu-item${on ? "" : " off"}">`
       + `<span class="srv-h"><input type="checkbox" data-cu="${i}"${on ? " checked" : ""}${r.refused ? " disabled" : ""}>`
-      + `<span class="cu-act cu-${r.action}">${esc(ACTION_WORD[r.action])}</span><b>${esc(r.label)}</b></span>`
-      + `<span class="cu-why">${esc(r.reason)}</span>`
+      + `<span class="cu-act cu-${r.tone}">${esc(r.act)}</span><b>${esc(r.label)}</b></span>`
+      + `<span class="cu-why">${esc(r.reason)}</span>` + (r.where ? `<span class="cu-why mono">${esc(r.where)}</span>` : "")
       + (r.refused ? `<span class="cu-no">Can't: ${esc(r.refused)}</span>` : r.warn ? `<span class="cu-no">${esc(r.warn)}</span>` : "")
       + `</label>`;
   }).join("");
-  const go = cleanupGoText(rows, ticked);
+  const go = kind?.go(rows, ticked) ?? "";
   const btn = $("cuGo") as HTMLButtonElement;
-  btn.textContent = busy ? "Cleaning up…" : go || "Nothing ticked";
+  btn.textContent = busy ? kind?.busy ?? "" : go || "Nothing ticked";
   btn.disabled = busy || !go;
 }
 
-function finish(r: SheetResult) {
+function finish(r: SheetDone<SheetItem, unknown>) {
   const s = settle;
   settle = null;
   setShown(false);
   s?.(r);
 }
 
-// One at a time, sessions before the worktrees they may sit in. Each in its own try: one item
-// that throws must not leave the rest undone or the agent unanswered.
-async function apply() {
+async function confirm() {
   if (busy || !settle) return;
   busy = true;
   paint();
-  const go = rows.map((r, i) => ({ r, i })).filter(({ r, i }) => ticked.has(i) && !r.refused).sort((a, b) => applyOrder(a.r, b.r));
-  const outcomes: CleanupOutcome[] = [];
-  for (const { r } of go) {
-    try {
-      const o = await r.apply();
-      outcomes.push({ row: r, done: o.ok, note: o.note });
-    } catch (e) {
-      outcomes.push({ row: r, done: false, note: String(e) });
-    }
-  }
-  finish({ outcomes, kept: rows.filter((r, i) => r.refused || !ticked.has(i)) });
+  const done = await apply(rows.filter((r, i) => ticked.has(i) && !r.refused));
+  finish({ done, kept: rows.filter((r, i) => r.refused || !ticked.has(i)) });
 }
 
-const cancel = () => { if (!busy && settle) finish({ outcomes: null, kept: rows }); };
+const cancel = () => { if (!busy && settle) finish({ done: null, kept: rows }); };
 // Later decides nothing: the agent's call is left waiting as it would be on a slow answer.
 const later = () => { if (!busy && settle) { aside = true; setShown(false); } };
 
@@ -128,7 +162,7 @@ $("cuBody").addEventListener("change", (e) => {
   el.checked ? ticked.add(i) : ticked.delete(i);
   paint();
 });
-$("cuGo").addEventListener("click", () => { void apply(); });
+$("cuGo").addEventListener("click", () => { void confirm(); });
 $("cuKeep").addEventListener("click", cancel);
 $("cuLater").addEventListener("click", later);
 $("cuScrim").addEventListener("click", later);

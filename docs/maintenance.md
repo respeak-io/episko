@@ -372,6 +372,17 @@ Direction: `maintsources ← maint ← maintbrief`, `maintbadge` (logic) ← `ma
 - **Nothing persists.** `maintPicked` lives in memory like `maintAdv`, with no `cc-` key, and `Sess.group` never reaches the roster: after a quit the members come back as separate shelved rows, as splits and run groups do.
 - **The advisory sweep takes the same path** (`briefSweep`). *Brief N agents* and a row's *Patch* plan a `sweepLine` per project through `sessionPlan`, on `maint/<advisory id>` (or the package's name for a range with no id), so the cap, the reuse, the busy check and the note all hold. It has no ticks to untick, so `sweepGate` starts what it can and the closing toast names what it left out (`sessionLeft`: a project whose agent is already open), which also makes a second press after a partial launch pick up the rest. Past eight affected projects the button is disabled with the reason drawn beside it, and a row's *Patch* or a tab narrowed to one project still starts. With agents opening outside Episko there are no panes to tile, so each opens in its project's folder, as it did before this path.
 
+## Agents
+
+An agent with Episko's tools reads its own project's state with `maint_status`; the Fleet agent reads every
+project's, and may propose agents for findings (`propose_maint_session`) or a check (`propose_check`). The
+rules and where each lives are in docs/mcp.md § Maintenance. What they mean for this view:
+
+- Reading starts nothing, so *only a person starts a scan* holds: the Fleet agent's check is a question, and the yes is the ask.
+- A proposal adds no launch path, no brief and no verdict. `planLines` and `briefLines` in `maintui.ts` are the bar's own, and `launchTogether` reports what it started.
+- No argument widens a gate: which projects are read, the sources skipped here, the public services asked on every check and the allowed servers are changed in Settings or on the board only. `cc-maint-prefs` and `maint:*` stay on `set_setting`'s denylist (`test/setreg.test.ts`).
+- The sweep's verdicts are readable by agents; its *Patch* stays a click on the board, since a proposal takes findings by key.
+
 ## `[deploy]` and `[maintenance]`
 
 ```toml

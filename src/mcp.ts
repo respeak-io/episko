@@ -13,7 +13,9 @@ import { providerAdapter } from "./providers";
 import { inLoose } from "./loose";
 import { forgetDormant } from "./mirror";
 import { removeWorktreeAt } from "./worktree";
-import { cleanupOpen, openCleanup, type SheetRow } from "./cleanupui";
+import { cleanupItem, openCleanup, sheetOpen, type SheetRow } from "./cleanupui";
+import { askCheck, maintStatus, openMaintSheet, readCheck, readMaintRows, type Said } from "./maintmcp";
+import { maintItems } from "./maintagent";
 import { applySettingChange, settingRegistry } from "./settings";
 import { allowedText, checkSet, valueLabel } from "./setreg";
 import {
@@ -375,7 +377,7 @@ function listSessions(call: McpCall) {
 
 // ---------- the fleet session's tools (docs/mcp.md § Fleet) ----------
 
-const lateCleanup = new Map<string, string>(); // caller → what the user did with a sheet its call stopped waiting for
+const lateSaid = new Map<string, string[]>(); // caller → what came of a proposal its call stopped waiting for
 const lateSets = new Map<string, string[]>();   // caller → setting changes decided after its call stopped waiting
 
 function fleetSess(x: Sess): FleetSess {
@@ -426,12 +428,12 @@ async function fleetStatus(call: McpCall) {
   const repos = (await Promise.all(keys.map((k) => fleetRepo(k, call.sessionId))))
     .filter((r) => r.checkouts.length || r.loose.length)
     .sort((a, b) => a.name.localeCompare(b.name));
-  const note = lateCleanup.get(call.sessionId);
+  const notes = lateSaid.get(call.sessionId) ?? [];
   const sets = lateSets.get(call.sessionId) ?? [];
-  lateCleanup.delete(call.sessionId);
+  lateSaid.delete(call.sessionId);
   lateSets.delete(call.sessionId);
   answer(call.id, fleetText(repos, Date.now(), [
-    note ? `Your last cleanup, decided after your call stopped waiting:\n${note}` : "",
+    ...notes,
     sets.length ? `Setting changes the user decided after your call stopped waiting:\n${sets.join("\n")}` : "",
   ].filter(Boolean).join("\n\n")));
 }
@@ -475,7 +477,10 @@ async function askSession(call: McpCall) {
 
 // What an item is and how it is done, or why it cannot be; nothing here runs before the sheet's yes.
 async function sheetRow(it: CleanupItem, me: string): Promise<SheetRow> {
-  const no = (label: string, refused: string): SheetRow => ({ ...it, label, refused, apply: async () => ({ ok: false, note: refused }) });
+  return { ...cleanupItem(it.action), ...await readItem(it, me) };
+}
+async function readItem(it: CleanupItem, me: string): Promise<Omit<SheetRow, "act" | "tone">> {
+  const no = (label: string, refused: string): Omit<SheetRow, "act" | "tone"> => ({ ...it, label, refused, apply: async () => ({ ok: false, note: refused }) });
   if (it.action === "close" || it.action === "shelve") {
     const x = sessions.get(it.target);
     if (!x) return no(it.target, "no open session has this id");
@@ -517,21 +522,51 @@ let building = false; // claimed before the rows are read, or two parallel calls
 async function proposeCleanup(call: McpCall) {
   const items = cleanupArgs(call.args);
   if (typeof items === "string") return answer(call.id, items, true);
-  if (cleanupOpen() || building) return answer(call.id, "A cleanup is already waiting for the user's answer (fleet_status reports it once they decide).", true);
-  const me = sessions.get(call.sessionId)!;
+  const read = () => Promise.all(items.map((it) => sheetRow(it, call.sessionId)));
+  await propose(call, "cleanup", read, async (me, rows) => {
+    const r = await openCleanup(rowLabel(me), rows, { owner: me.id, again: read });
+    return { text: outcomeText(r.done, r.kept) };
+  });
+}
+
+// One sheet at a time across both kinds, since it is one question to one person.
+async function propose<R>(call: McpCall, what: string, read: () => Promise<R[]>, open: (me: Sess, rows: R[]) => Promise<Said>) {
+  if (sheetOpen() || building) return answer(call.id, "Another proposal is still waiting for the user's answer, and they see one at a time. fleet_status reports it once they decide; propose this after that.", true);
   building = true;
-  let sheet: ReturnType<typeof openCleanup>;
-  try {
-    const read = () => Promise.all(items.map((it) => sheetRow(it, me.id)));
-    sheet = openCleanup(rowLabel(me), await read(), { owner: me.id, again: read });
-  } finally {
-    building = false;
-  }
-  const wait = waitSeconds(call.args.wait_seconds) * 1000;
-  const got = await Promise.race([sheet, new Promise<null>((r) => setTimeout(() => r(null), wait))]);
-  if (got) return answer(call.id, outcomeText(got.outcomes, got.kept));
-  answer(call.id, "The sheet is in front of the user. fleet_status reports what they did once they have decided.");
-  void sheet.then((r) => { if (sessions.has(me.id)) lateCleanup.set(me.id, outcomeText(r.outcomes, r.kept)); });
+  let rows: R[];
+  try { rows = await read(); } finally { building = false; }
+  const me = sessions.get(call.sessionId);
+  if (!me) return answer(call.id, "This session closed before its proposal was shown.", true);
+  await hold(call, open(me, rows), waitSeconds(call.args.wait_seconds) * 1000, what,
+    () => "The sheet is in front of the user. fleet_status reports what they did once they have decided.");
+}
+
+// Answers when `work` does, or with `meanwhile` at the hold's end; what comes after waits for the next fleet_status.
+async function hold(call: McpCall, work: Promise<Said>, ms: number, what: string, meanwhile: () => string) {
+  const got = await Promise.race([work, new Promise<null>((r) => setTimeout(() => r(null), ms))]);
+  if (got) return answer(call.id, got.text, got.isError);
+  answer(call.id, meanwhile());
+  const said = await work.catch((e): Said => ({ text: `Episko failed: ${e}` }));
+  if (sessions.has(call.sessionId)) lateSaid.set(call.sessionId, [...(lateSaid.get(call.sessionId) ?? []), `Your last ${what}, settled after your call stopped waiting:\n${said.text}`]);
+}
+
+async function proposeMaintSession(call: McpCall) {
+  const items = maintItems(call.args);
+  if (typeof items === "string") return answer(call.id, items, true);
+  await propose(call, "maintenance proposal", () => readMaintRows(items), (me, rows) => openMaintSheet(rowLabel(me), me.id, items, rows));
+}
+
+const checking = new Set<string>(); // callers whose question stands: a dialog queues, so a second would pile up
+async function proposeCheck(call: McpCall) {
+  if (checking.has(call.sessionId)) return answer(call.id, "The user has not answered your last check yet. fleet_status reports it; do not ask again.", true);
+  const c = readCheck(call.args);
+  if (typeof c === "string") return answer(call.id, c, true);
+  checking.add(call.sessionId);
+  let running = false;
+  const work = askCheck(c, () => { running = true; checking.delete(call.sessionId); }).finally(() => checking.delete(call.sessionId));
+  await hold(call, work, ASK_HOLD_MS, "check", () => running
+    ? "The user said yes and it is still running. maint_status has the result when it is done, an advisory's verdicts included."
+    : "The user has not answered yet. fleet_status reports what became of it; do not ask again.");
 }
 
 // The user's yes applies it, through the path a click in Settings takes; a miss lists what may change.
@@ -588,6 +623,12 @@ export async function onMcpCall(call: McpCall) {
     if (call.tool === "ask_session") return await askSession(call);
     if (call.tool === "propose_cleanup") return await proposeCleanup(call);
     if (call.tool === "set_setting") return await setSetting(call);
+    if (call.tool === "maint_status") {
+      const r = maintStatus(call.args, isFleet(s) ? null : s.colorKey);
+      return answer(call.id, r.text, r.isError);
+    }
+    if (call.tool === "propose_maint_session") return await proposeMaintSession(call);
+    if (call.tool === "propose_check") return await proposeCheck(call);
     answer(call.id, `Unknown tool "${call.tool}".`, true);
   } catch (e) {
     dlog("error", `mcp ${call.tool} failed: ${e}`);

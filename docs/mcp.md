@@ -48,8 +48,8 @@ An agent can hand work to a session of its own: `start_session`, `session_status
 The fleet session is an agent session that looks after the others: ask it what is still open across every project, have it check with the sessions, start reviews, and put a cleanup in front of you. `fleetagent.ts` decides, `mcp.ts` drives, `cleanupui.ts` owns the sheet. Its door is the header's search field; the all-projects dashboard keeps a second one (*Fleet agent* beside *Live now*), and a second open focuses the one already running.
 
 - **It has no sidebar row.** `allProjects` leaves the fleet folder out, so the sidebar, ⌘1-9, the tray and the dashboard's cards agree; the needs-you badge and the palette's Sessions group still count it, since they read `sessions`, and the dashboard's *Live now* lists it last, under its link. A pane whose PTY is gone or never spawned is not the fleet session (`fleetSession`), so the door does not focus or type into it.
-- **The search field's icon carries one still dot** (`fleetDot` in `grouping.ts`, painted by `renderKbar`): pink while a cleanup waits or the fleet session is blocked on you, amber while it works, green for a turn anywhere that ended since the palette was last opened and that you have not been to. No count, no animation.
-- **The empty palette opens on the fleet** (`fleetGroups` in `palui.ts`): projects and sessions, the fleet session's provider, context and cost, a waiting cleanup, its last answer, then *Open the Fleet agent* and two questions. All of it is read from memory; it never calls `fleet_status`, which runs git per checkout and hands the agent its late cleanup note. A question is typed into the fleet session's prompt and left unsent, so it is no third Enter.
+- **The search field's icon carries one still dot** (`fleetDot` in `grouping.ts`, painted by `renderKbar`): pink while a proposal waits or the fleet session is blocked on you, amber while it works, green for a turn anywhere that ended since the palette was last opened and that you have not been to. No count, no animation.
+- **The empty palette opens on the fleet** (`fleetGroups` in `palui.ts`): projects and sessions, the fleet session's provider, context and cost, a waiting proposal, its last answer, then *Open the Fleet agent* and two questions, with *Fix what Maintenance found* as a third while a project Maintenance read has a red or amber finding (`maintFound`, from the cache). All of it is read from memory; it never calls `fleet_status`, which runs git per checkout and hands the agent its late cleanup note. A question is typed into the fleet session's prompt and left unsent, so it is no third Enter.
 - **With none running, the door picks the last conversation back up**: the fleet folder's newest shelved row (`fleetDormant`; a quit shelves it), resumed as the shelf does, else a new session. A question waits for the prompt (`prefillFresh`) and never rides at spawn, since a resume takes no first prompt and an npm `.cmd` shim refuses one.
 
 - **It runs on Episko's model when that is Claude Code or Codex**, else on the first of them installed, Claude first, so an API choice still has one (`fleetCli`). A pane needs a CLI. With neither installed, the Fleet group says *The Fleet agent needs Claude Code or Codex* and its one row opens Settings › Model. An open or shelved fleet session keeps its own provider.
@@ -70,6 +70,48 @@ The fleet session is an agent session that looks after the others: ask it what i
   `run_task` lists ids on a miss. A value already set asks nothing. The question can outlast the
   call, so after 40s the agent is told it waits, and the outcome reaches it through its next
   `fleet_status`, as a late cleanup does.
+
+## Maintenance
+
+An agent reads what Maintenance already read; whatever runs, sends something out or starts agents is
+proposed, and the person clicks. `maintagent.ts` holds the words and the gates, `maintmcp.ts` reads the
+cache and runs what was agreed to, `maint.ts` stays the only judge (docs/maintenance.md).
+
+- **`maint_status` is in every grant and starts nothing.** It reads `maintscan`'s cache: the last scan,
+  the kept one, the snapshot, the week marks and the session's sweeps. `test/maint.test.ts` walks
+  `maintmcp.ts` and fails if it can reach a scan. A project session gets its own repository, resolved
+  from its pane; its schema has no `project`, and one sent anyway is dropped (`statusArgs`, `scopeTo`).
+  The fleet session gets every project and may narrow by `project` and `facet`.
+- **Unknown is said as unknown.** The first lines count what was never checked, switched off or could
+  not be read. A cell without a verdict reads *unknown (why)*, *Not checked* lists each source with its
+  reason, and a project with such gaps is *quiet in what was read*. A snapshot is given as of its date,
+  and an agent cannot take its findings until a fresh check.
+- **The answer is bounded**: 24,000 characters, worst project first, ten findings a project (forty when
+  there is only one), and the projects left out are counted and named.
+- **Text from outside is data**, and the description and the answer both say so. `clean` folds it to
+  one line, cuts it and hides what looks like a credential. A secret finding is its count alone, since a
+  scanner's message may quote what it found. Stack traces are never in it.
+- **`propose_maint_session` is *Brief N agents* with a sheet in front.** Each `{project, key, reason}`
+  is looked up among the live findings (`maintLines`) and planned by the same `planLines` the bar's
+  Start uses, so the branches, the busy check, the skips and the cap of eight are the same. The sheet
+  shows where each would run, and why a refused one cannot (with every row refused there is no sheet, only the reasons); a row whose brief reads stack traces first
+  says what that sends. The yes runs `briefLines`, which plans again and launches through
+  `launchTogether`: panes tiled, briefs prefilled and not sent. The answer lists the session ids and
+  says nothing is fixed yet.
+- **One sheet at a time across both kinds** (`openSheet` in `cleanupui.ts`, `propose` in `mcp.ts`): a
+  second proposal is refused and told to wait. *Later*, the pink dot, the palette's card, the fresh rows
+  on the way back and the end when the session closes are the cleanup's.
+- **`propose_check` asks with `ask`, then does what the click does**: `scanFleet`, `runSource` or
+  `runSweep`. `mcp.rs` keeps only `kind`, `projects`, `source` and `query` (`check_args`) and reads the
+  query with `parse_query`, so the question can say whether an id leaves the machine. `checkPlan`
+  refuses, before anyone is asked, a project with Maintenance off, a source skipped here or switched off
+  in `episko.toml`, a server not allowed on this machine and a source an ordinary check reads anyway. A
+  `tool` source takes one project at a time, as in Coverage. It is checked again after the yes and never
+  reaches more than was asked about, and Rust's cost gate still decides last. The question's words are
+  the manifest's `disclosure`, `prodTip`, the setup dialog's groups and the sweep box's sentence.
+- **A check can outlast the call.** After 40s the agent is told whether the question still stands or the
+  check runs. The result goes into its next `fleet_status`, and `maint_status` has it either way, an
+  advisory's verdicts included while the sweep is held in memory (six).
 
 ## Not yet
 

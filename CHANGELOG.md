@@ -13,6 +13,14 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
++ The Fleet agent knows what *Maintenance* found. Ask it which projects have unreleased commits, what
+  got worse this week or whether an advisory affects you, and it answers from what Episko last read,
+  naming the projects and areas nobody has checked. Ask it to fix things and it proposes agents in a
+  sheet, one row per finding with its reason and where the agent would work. Untick what should wait;
+  the rest start as *Brief N agents* does, each with its brief typed and not sent. It can also propose
+  a check, and the question says what runs and what leaves your machine. A project's own agent can read
+  its project's state and no other's. The empty search field offers *Fix what Maintenance found* while
+  something needs you.
 + *Describe tasks…*, the deploy and maintenance proposals and the sweep's checks run on Episko's
   model, an API included. An API reads the project through Episko's own tools: list a folder, read
   a file, find files, search them. They see only the project's folder, never a file a link leads

@@ -20,12 +20,12 @@ import {
   addCoverCaps, cardsShown, clampMaint, comingUp, facetCells, findings, hostRead, hostRows, hostSummary, pastCells, prodChecks, projectBand, projectPicks, rankMaint, sweepRows, sweepTitle,
   sessionGate, sessionKey, sessionLines, sessionPlan, sessionText, sessionTip,
   tabExtras, tabFindings, tabModel, weekDigest,
-  type BoardId, type Cell, type Door, type Finding, type MaintInput, type MaintTab, type SessionLaunch, type TabProject, type WeekPairIn,
+  type BoardId, type Cell, type Door, type Finding, type MaintInput, type MaintTab, type SessionLaunch, type SessionsStarted, type TabProject, type WeekPairIn,
 } from "./maint";
 import { findSource, type Facet, type MaintCap } from "./maintsources";
 import {
   askingFor, fleetCheckedAt, fleetProgress, fleetScanning, maintAny, maintInput, maintOf, maintOn, maintPrefs, maintStale, maintSnap, maintWeek,
-  projectProgress, scanFleet, shownSweep, sweeps, thumbsFor, type SweepRun,
+  projectProgress, scanFleet, shownSweep, SWEEP_SOURCE, sweeps, thumbsFor, type SweepRun,
 } from "./maintscan";
 import { progressText, readingNow, readingSub } from "./maintbadge";
 import { maintClick, maintChip, maintEarlier, maintKey, maintAdv, maintPicked, quietOpen, type MaintHost, type PickRow } from "./maintui";
@@ -61,7 +61,7 @@ export interface FleetHost {
   openDashboard: (project: string, path: string, tab?: "today" | "maint", door?: Door) => void;
   // Launch an agent and type `text` into it with no newline: a person reads it and presses Enter.
   prefill: (project: string, path: string, text: string) => void;
-  session: (label: string, rows: SessionLaunch[], notes?: readonly string[]) => Promise<void>;
+  session: (label: string, rows: SessionLaunch[], notes?: readonly string[]) => Promise<SessionsStarted>;
   // A shell with `cmd` typed in and never sent, as the dashboard's.
   terminal: (project: string, path: string, cmd: string) => void;
   openSettings: (section: string, row?: string) => void; // Maintenance's doors to Settings › Maintenance
@@ -77,7 +77,7 @@ export interface FleetHost {
 }
 let host: FleetHost = {
   setActive: () => {}, closeSession: () => {}, openDashboard: () => {}, openFleetAgent: () => {},
-  prefill: () => {}, session: async () => {}, terminal: () => {}, openSettings: () => {}, pickAccount: () => {}, findDeploys: () => {},
+  prefill: () => {}, session: async () => ({ started: [], failed: [] }), terminal: () => {}, openSettings: () => {}, pickAccount: () => {}, findDeploys: () => {},
   openUsage: () => {}, openHistory: () => {}, refreshUsage: () => {}, renderAll: () => {},
 };
 export function setFleetHost(h: FleetHost) { host = h; }
@@ -454,7 +454,7 @@ function sweepView(projects: number): MaintSweepView {
       hit: rowsOf(s).filter((r) => r.verdict === "affected").length,
     })),
     cur: cur && { n: cur.n, query: cur.query, state: cur.state, err: cur.err, adv: cur.adv, rows: rowsOf(cur), agents: cur.agents },
-    projects, service: findSource("osv")?.label ?? "a public advisory database", // the one maint_sweep.rs asks
+    projects, service: findSource(SWEEP_SOURCE)?.label ?? "a public advisory database",
     tiled: termEngine === "embedded",
   };
 }

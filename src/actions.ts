@@ -24,7 +24,7 @@ import {
   checkDeploy, checkMaintCfg, deployPrompt, deployText, isEmptyDeploy, maintCfgLosses, maintCfgText, maintPrompt, narrowDeploy,
   isEmptyMaintCfg, narrowMaintCfg, NO_FILE, type DeployCfg, type DeployProposal, type MaintCfgProposal,
 } from "./deploy";
-import { coverRows, SESSION_EXTERNAL, sessionDone, type SessionLaunch } from "./maint";
+import { coverRows, SESSION_EXTERNAL, sessionDone, type SessionLaunch, type SessionsStarted } from "./maint";
 import { queueRosterSave } from "./mirror";
 import { filedAfterFollow, sameCheckout } from "./gitwatch";
 import {
@@ -112,10 +112,9 @@ export function setGhReload(fn: typeof ghReload) { ghReload = fn; }
 
 // One pane per row, tiled as one group, each prefilled and never sent: Enter stays the person's.
 // Roots run in parallel and one root's rows in turn, since git holds a repo's worktree lock.
-export async function launchTogether(label: string, rows: readonly SessionLaunch[], notes: readonly string[] = []): Promise<void> {
-  if (termEngine !== "embedded") { toast(SESSION_EXTERNAL); return; }
-  const id = crypto.randomUUID(), fails: string[] = [];
-  let started = 0;
+export async function launchTogether(label: string, rows: readonly SessionLaunch[], notes: readonly string[] = []): Promise<SessionsStarted> {
+  if (termEngine !== "embedded") { toast(SESSION_EXTERNAL); return { started: [], failed: rows.map((_, n) => ({ n, why: SESSION_EXTERNAL })) }; }
+  const id = crypto.randomUUID(), failed: SessionsStarted["failed"] = [], started: SessionsStarted["started"] = [];
   const one = async (row: SessionLaunch, n: number) => {
     const w = row.where;
     try {
@@ -125,18 +124,19 @@ export async function launchTogether(label: string, rows: readonly SessionLaunch
         colorKey: row.root, worktree: dir === row.root ? null : row.branch, branch: row.branch ?? undefined,
         group: { id, label, what: row.what, n },
       });
-      if (typeof sid !== "string") { fails.push(`${row.project}: it did not start`); return; }
-      started++;
+      if (typeof sid !== "string") { failed.push({ n, why: `${row.project}: it did not start` }); return; }
+      started.push({ n, sid });
       prefillFresh(sid, row.text);
-    } catch (e) { fails.push(`${row.project}: worktree: ${e}`); }
+    } catch (e) { failed.push({ n, why: `${row.project}: worktree: ${e}` }); }
   };
   const byRoot = new Map<string, number[]>();
   rows.forEach((r, n) => byRoot.set(r.root, [...(byRoot.get(r.root) ?? []), n]));
   await Promise.all([...byRoot.values()].map(async (ns) => { for (const n of ns) await one(rows[n], n); }));
   void refreshGitViews();
-  const said = sessionDone(started, rows.length, fails, notes);
+  const said = sessionDone(started.length, rows.length, failed.map((f) => f.why), notes);
   // What failed or was left out names somewhere to go and look, so it outlives the plain toast's two seconds.
-  if (started < rows.length || notes.length) actToast(said); else toast(said);
+  if (started.length < rows.length || notes.length) actToast(said); else toast(said);
+  return { started, failed };
 }
 
 export function openTerminalIn(project: string, dir: string) {
