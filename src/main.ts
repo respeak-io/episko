@@ -55,7 +55,7 @@ import {
   listMaintTokens, addMaintToken, checkMaintToken, removeMaintToken,
 } from "./actions";
 import { playSound, setSoundLogger } from "./chime";
-import { endBg, foldPages, liveServers } from "./servers";
+import { endBg, foldPages, joinWraps, liveServers } from "./servers";
 import {
   closeServersPop, killProc, paneClosing, paneEnded, type PaneEndedEv, pollServers, renderServers, setServersCloseMenus,
   setServersCloseSession, setServersConfirmEnds,
@@ -612,7 +612,7 @@ listen<{ sessionId: string; data: string; seq: number }>("pty-output", (e) => {
   s.term.write(bytes);
   // A task keeps a bounded tail so a failure can be handed to an agent: a hint, not a transcript.
   if (s.run) {
-    const raw = new TextDecoder().decode(bytes);
+    const raw = joinWraps(new TextDecoder().decode(bytes));
     mcpOutput(s.id, raw); // an agent's run_task gets the whole output, not this tail
     const text = raw.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "");
     for (const line of text.split(/\r?\n/)) {

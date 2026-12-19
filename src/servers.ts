@@ -75,6 +75,12 @@ export function logLines(text: string): string[] {
   });
 }
 
+// Once a pane scrolls, ConPTY ends a wrapped row with a real `\r\n`, then jumps back to its last
+// column and retypes that character. The retyped character is the proof; without the join a URL
+// is cut at the pane's width (`:8787` latched as `:87`).
+const CONPTY_WRAP = /([^\r\n])((?:\x1b\[[\d;]*m)*)\r\n((?:\x1b\[[\d;]*m)*)\x1b\[\d+;\d{2,}H\1/gu;
+export const joinWraps = (raw: string): string => raw.replace(CONPTY_WRAP, "$1$2$3");
+
 // A third ending exists (`[exited with code unknown]`), and it must not read as a kill.
 export type BgEndSignal = { kind: "exit"; code: number } | { kind: "killed" } | { kind: "unknown" };
 
