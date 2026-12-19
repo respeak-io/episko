@@ -728,6 +728,11 @@ real answers and the spotlight are not.
       it. Finished, it is a few sentences naming the Fleet agent, source chips and up to three offers
       plus *Continue with the Fleet agent*. A chip opens the reader on its section (no reload,
       reveal or open buttons there). History shows no new row for the question.
+- [ ] **Ask about what is on screen.** With an open, an external and a shelved session, ask *Was
+      siehst du hier so?*: *is looking at what is open in Episko* while it waits, then an answer in
+      German that names what is on screen and what is running, and never speaks of excerpts. Empty
+      ⌘K: the Fleet line counts the same sessions as the sidebar, and *Outside Episko* and
+      *Shelved* list them; a click opens what the sidebar row opens.
 - [ ] **A short search still finds the setting first.** ⌘K, type a setting's name: *Setting · …*
       is first and Enter lands on the row; the ask row trails the matches. `?` at the front leaves
       only the ask row, and Enter asks. Type gibberish (*qqxzv*): the ask row leads with the
@@ -799,6 +804,10 @@ unit-tested; the launch, the prefill, the trust dialog and the sidebar are not.
       header opens no dashboard, has no right-click menu and cannot be dragged; ＋ starts another
       one with no text. *New session in <project>* from ⌘K starts one in that project instead,
       under it.
+- [ ] **It moves and hides.** *Settings › Sidebar › Sessions without a project*: *Top* puts the
+      group first with the rule under it, dragging a project to the very top lands below it, and
+      *Hidden* takes it off the sidebar and the collapsed rail. Hidden, have its session ask for a
+      permission: the group comes back until you answer. ⌘K lists its sessions all the time.
 - [ ] **Nothing scans home.** With a session in the home folder on stage: ▶ Run lists no tasks
       and has no *Describe tasks…* strip, ⌘P says there are no project files, the inspector shows
       no git card, and the 🐞 console logs no `git_diffstat`/`worktree_heads`/`discover`/

@@ -19,8 +19,8 @@ import {
   keyPrefs, missingAgents,
   mdPrefs, outlinePrefs, peekPrefs, permissionModeFor, revivePrefs, rowPrefs, sessions, termScrollback, titlePrefs, vitalsPrefs,
   setTermFontSize, TERM_FONT_DEFAULT,
-  SORT_META, SORT_MODES, sortMode, soundPrefs, termEngine, termFontSize, termSplit, driftAuto, prLinksInApp, copyChord, closeAskIdle, paneLow, quitKills, paneKill, procWatch, cpuPerCore, closePreview, wtGroup, shelvedInTree,
-  type SortMode, type WtGroup,
+  SORT_META, SORT_MODES, sortMode, soundPrefs, termEngine, termFontSize, termSplit, driftAuto, prLinksInApp, copyChord, closeAskIdle, paneLow, quitKills, paneKill, procWatch, cpuPerCore, closePreview, wtGroup, shelvedInTree, loosePlace,
+  type LoosePlace, type SortMode, type WtGroup,
   FAVORITES, projOrder, shareModeOf, agentByProject, projPrefs, agentTools, spawnPrefs,
   claudeAccts, acctChecks, foundTokens, maintTokens, maintTokenChecks,
   episkoModel, episkoApis, apiKeys, apiTests, claudeFound, episkoBackend, episkoCodex, codexState,
@@ -109,6 +109,7 @@ export interface SettingsHost {
   setDriftAuto: (on: boolean) => void;
   setPrLinks: (on: boolean) => void;
   setShelvedTree: (on: boolean) => void;
+  setLoosePlace: (m: LoosePlace) => void;
   setCopyChord: (on: boolean) => void;
   setCloseAskIdle: (on: boolean) => void;
   setPaneLow: (on: boolean) => void;
@@ -227,7 +228,7 @@ function permissionControl(): SetControl {
 
 let host: SettingsHost = {
   startTour: () => {},
-  setSort: () => {}, setEngine: () => {}, setTermSplit: () => {}, setDriftAuto: () => {}, setPrLinks: () => {}, setShelvedTree: () => {}, setCopyChord: () => {}, setCloseAskIdle: () => {}, setPaneLow: () => {}, setQuitKills: () => {}, setPaneKill: () => {}, setProcWatch: () => {}, setCpuPerCore: () => {}, setClosePreview: () => {},
+  setSort: () => {}, setEngine: () => {}, setTermSplit: () => {}, setDriftAuto: () => {}, setPrLinks: () => {}, setShelvedTree: () => {}, setLoosePlace: () => {}, setCopyChord: () => {}, setCloseAskIdle: () => {}, setPaneLow: () => {}, setQuitKills: () => {}, setPaneKill: () => {}, setProcWatch: () => {}, setCpuPerCore: () => {}, setClosePreview: () => {},
   bumpFont: () => {}, applyFontSize: () => {},
   setWtGroup: () => {}, setPermMode: () => {}, setDefaultAgent: () => {}, setPeekPrefs: () => {}, setSoundPrefs: () => {},
   setTitlePrefs: () => {},
@@ -322,6 +323,12 @@ const WT_GROUP_SEGS: SetSeg[] = [
   { value: "subheader", label: "Subheader", glyph: "⑃", sub: "A branch header per worktree, sessions nested beneath" },
   { value: "toplevel",  label: "Top level", glyph: "⊞", sub: "Each worktree becomes its own top-level project group" },
   { value: "chip",      label: "Chip",      glyph: "◆", sub: "Flat rows; each worktree row carries a colour-coded chip" },
+];
+
+const LOOSE_SEGS: SetSeg[] = [
+  { value: "bottom", label: "Bottom", sub: "After every project" },
+  { value: "top",    label: "Top",    sub: "Before every project" },
+  { value: "hidden", label: "Hidden", sub: "Only while one of them asks you something" },
 ];
 
 // ---- Settings > Footer: what each switch controls, drawn ----
@@ -472,6 +479,12 @@ const SET_TABS: SetTab[] = [
         items: () => ROW_TAGS.map((t) => ({ value: t.id, label: t.label, sub: t.sub, on: t.kinds.some((k) => rowShown(rowPrefs, t.id, k)),
           chips: t.kinds.map((k) => ({ value: `${t.id}:${k}`, label: kindLabel(k), on: rowShown(rowPrefs, t.id, k), ic: KIND_IC[k] })) })),
         isDefault: () => isDefaultRows(rowPrefs), reset: () => host.setRowPrefs({ hidden: [...DEFAULT_ROWS.hidden] }) },
+      { kind: "seg", set: "looseplace", key: "cc-loose-place", label: "Sessions without a project",
+        hint: "Where the sidebar lists sessions that run in your home folder, under No project.",
+        more: "Hidden leaves the group out until one of its sessions asks you something. ⌘K, Needs you and the tray still list them.",
+        aliases: ["no project", "home", "loose", "hide", "top", "bottom"], since: "0.43.0",
+        active: () => loosePlace, isDefault: () => loosePlace === "bottom", reset: () => host.setLoosePlace("bottom"),
+        segs: () => LOOSE_SEGS },
       { kind: "peek", id: "peek", key: "cc-peek", label: "Reveal idle checkouts on hover", hint: "Idle checkouts stay hidden until you rest on the project.",
         more: "Off lists them all the time. The preview runs the real timings, so what you set is what you will feel.",
         aliases: ["hover", "idle", "peek", "slide", "collapse", "delay"],
@@ -2230,6 +2243,7 @@ function applySetting(set: string, val: string) {
   else if (set === "driftauto") host.setDriftAuto(val === "1");
   else if (set === "prlinks") host.setPrLinks(val === "1");
   else if (set === "shelvedtree") host.setShelvedTree(val === "1");
+  else if (set === "looseplace") host.setLoosePlace(val as LoosePlace);
   else if (set === "copychord") host.setCopyChord(val === "1");
   else if (set === "closeask") host.setCloseAskIdle(val === "1");
   else if (set === "panelow") host.setPaneLow(val === "1");

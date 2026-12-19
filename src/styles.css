@@ -275,6 +275,8 @@ html.win .wctl { display: flex; }
 .phead:hover { background: var(--surface); }
 .pdot { width: 8px; height: 8px; border-radius: 3px; flex: none; box-shadow: 0 0 7px -1px currentColor; cursor: pointer; }
 .pdot:hover, .rm-dot:hover { outline: 2px solid var(--hair-strong); outline-offset: 2px; }
+/* Centred over the rows' guide line (.psessions' border, 10px in), as the dot is. */
+.phead > .picon { margin-left: -4px; }
 /* repo favicon/logo shown in place of the colour dot when one was found */
 .picon { width: 15px; height: 15px; border-radius: 4px; object-fit: cover; flex: none; background: var(--surface); box-shadow: 0 0 0 1px var(--hair); }
 .phead.empty-p .picon { opacity: .55; }
@@ -2974,10 +2976,11 @@ select.in-ctl { cursor: pointer; }
 .pcount.ext { color: var(--accent-ink); background: var(--accent-wash); }
 .phead.ext-only { cursor: grab; }
 .phead.ext-only .pname { color: var(--muted); font-weight: 600; }
-/* "No project" (./loose): after the projects, under a rule, never dragged */
+/* "No project" (./loose): at one end of the projects behind a rule, never dragged */
 .pgroup.ploose { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--hair); }
+.pgroup.ploose.attop { margin: 0 0 8px; padding: 0 0 6px; border-top: 0; border-bottom: 1px solid var(--hair); }
 .phead.ploose-h { cursor: default; }
-.phead.ploose-h > .ic { --ic: 14px; color: var(--muted-2); flex: none; }
+.phead.ploose-h > .ic { --ic: 14px; margin-left: -3.5px; color: var(--muted-2); flex: none; }
 .phead.ploose-h .pname { color: var(--muted); font-weight: 600; }
 .rm-proj.ext .rm-dot, .rm-proj.ext .rm-icon { opacity: .7; outline: 1px dashed var(--hair-strong); outline-offset: 2px; border-radius: 5px; }
 

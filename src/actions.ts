@@ -55,6 +55,7 @@ import {
   outlinePrefs, setOutlinePrefs as setOutlinePrefsState,
   mdPrefs, setMdPrefs as setMdPrefsState,
   termScrollback, setTermScrollback as setTermScrollbackState,
+  setLoosePlace as setLoosePlaceState, type LoosePlace,
   sortMode, setWtGroup as setWtGroupState, wtGroup,
   cmpBase, setCmpBase as setCmpBaseState,
   motionPrefs, setMotionPrefs as setMotionPrefsState, winFocused, setWinFocused as setWinFocusedState,
@@ -468,6 +469,13 @@ export function setPrLinks(on: boolean) {
   setPrLinksInAppState(on);
   localStorage.setItem("cc-pr-links", on ? "1" : "0");
   renderSettings();
+}
+
+export function setLoosePlace(m: LoosePlace) {
+  setLoosePlaceState(m);
+  localStorage.setItem("cc-loose-place", m);
+  renderSettings();
+  renderAll();
 }
 
 export function setShelvedTree(on: boolean) {

@@ -361,6 +361,12 @@ export function setPrLinksInApp(on: boolean) { prLinksInApp = on; }
 // Settings › Sidebar: shelved rows under their checkout's ⑃ header rather than below the project.
 export let shelvedInTree: boolean = localStorage.getItem("cc-shelved-tree") === "1";
 export function setShelvedInTree(on: boolean) { shelvedInTree = on; }
+// Settings › Sidebar: where the "No project" group (./loose) sits, or that it is left out.
+export type LoosePlace = "bottom" | "top" | "hidden";
+const LOOSE_PLACES: LoosePlace[] = ["bottom", "top", "hidden"];
+export let loosePlace: LoosePlace = "bottom";
+export function setLoosePlace(m: string | null) { loosePlace = LOOSE_PLACES.find((x) => x === m) ?? "bottom"; }
+setLoosePlace(localStorage.getItem("cc-loose-place"));
 // ✕ on a live agent that is NOT mid-turn asks first (on) or closes at once; mid-turn always asks.
 export let closeAskIdle: boolean = localStorage.getItem("cc-close-ask") !== "0";
 export function setCloseAskIdle(on: boolean) { closeAskIdle = on; }

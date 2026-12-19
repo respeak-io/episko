@@ -11,7 +11,7 @@ import { statusKey } from "./types";
 import { attnFlash, attnFlashDeadline } from "./attn";
 import { iconFor, projGlyph } from "./icons";
 import { icon } from "./svgicons";
-import { dashHeads, groupedProjects, groupReviews, groupSummary, projectList, railRanks, type ProjGroup, type SidebarSlot } from "./grouping";
+import { dashHeads, groupedProjects, groupReviews, groupSummary, projectList, railProjects, railRanks, type ProjGroup, type SidebarSlot } from "./grouping";
 import {
   PEEK_IDLE, peekEnter, peekLeave, peekLeaveAll, peekNextDeadline, peekTick,
   type PeekState,
@@ -24,7 +24,7 @@ import { incomingByProject, rowText, type HandoffRec } from "./handoff";
 import { incomingRowHtml, incomingStripHtml } from "./handoffview";
 import { deviceLabel, pathsOfId } from "./synclink";
 import {
-  activeId, agentDef, attnPrefs, dashMirror, extMirrorId, FAVORITES, folderDirty, handoffs, keyPrefs, openReviews, peekPrefs,
+  activeId, agentDef, attnPrefs, dashMirror, extMirrorId, FAVORITES, folderDirty, handoffs, keyPrefs, loosePlace, openReviews, peekPrefs,
   projGroups, railHold,
   saveProjGroups, saveProjOrder, sessions, setProjGroups, setProjOrder, setRailHold, sortMode,
   type SortMode,
@@ -55,7 +55,7 @@ const incomingRows = (recs: HandoffRec[] | undefined) =>
 
 // An open review keeps its project on the rail, as an offer handed to this machine does.
 const railList = () =>
-  projectList([...[...incoming.keys()].filter((k): k is string => !!k), ...openReviews.map((r) => r.root)]);
+  railProjects(projectList([...[...incoming.keys()].filter((k): k is string => !!k), ...openReviews.map((r) => r.root)]));
 
 export function renderSidebar() {
   if (draggingProjects) return;
@@ -118,7 +118,7 @@ function looseHtml(p: ProjGroup): string {
   const count = live ? `<span class="pcount">${live}</span>` : `<span class="pcount ext">${p.dormants.length} shelved</span>`;
   const head = `<div class="phead ploose-h" title="Sessions in your home folder, ${esc(tilde(p.path))}">${icon("house", "solo")}<span class="pname">${esc(p.name)}<span class="pwt">~</span></span>${count}`
     + `<span class="padd" data-launch="${esc(p.path)}" data-proj="${esc(p.name)}" title="New session without project">${icon("plus", "solo")}</span></div>`;
-  return `<div class="pgroup ploose" data-path="${esc(p.path)}">${head}${rows ? `<div class="psessions">${rows}</div>` : ""}</div>`;
+  return `<div class="pgroup ploose${loosePlace === "top" ? " attop" : ""}" data-path="${esc(p.path)}">${head}${rows ? `<div class="psessions">${rows}</div>` : ""}</div>`;
 }
 
 function projectHtml(p: ProjGroup, dash: Set<string>): string {
@@ -347,7 +347,7 @@ export function initProjectDnD() {
   const atEnd = (top: boolean) => {
     setInto(null);
     armOpen(null);
-    const first = container.querySelector<HTMLElement>(":scope > .pgroup, :scope > .pfold");
+    const first = container.querySelector<HTMLElement>(":scope > .pgroup:not(.ploose), :scope > .pfold");
     if (top && first) container.insertBefore(marker, first); else container.appendChild(marker);
   };
 
@@ -370,7 +370,7 @@ export function initProjectDnD() {
     if (t.closest(".padd, .wtadd, .plaunch, .premove, .pdot, .pdirty")) return;
     // A group header drags the whole group; anything else drags its project (`closest` picks the nearer).
     const g = t.closest<HTMLElement>(".pgroup, .pfold");
-    if (!g || g.classList.contains("ploose")) return; // "No project" stays last, out of any group
+    if (!g || g.classList.contains("ploose")) return; // "No project" stays at its end, out of any group
     candidate = g;
     startX = e.clientX; startY = e.clientY; pointerId = e.pointerId;
   });
@@ -400,7 +400,7 @@ export function initProjectDnD() {
       return;
     }
     if (target === dragEl || dragEl.contains(target)) return; // over itself
-    if (target.classList.contains("ploose")) { atEnd(false); return; }
+    if (target.classList.contains("ploose")) { atEnd(loosePlace === "top"); return; }
     const parent = target.parentElement?.closest(".pfold") ?? null;
     const head = target.classList.contains("pfold") ? over.closest<HTMLElement>(".pfhead") : null;
     if (head && head.parentElement === target) {
@@ -517,7 +517,7 @@ function hint(id: KeyAction): string {
 let lastMiniHtml: string | null = null;
 export function renderMini() {
   const activeProj = activeId ? sessions.get(activeId)?.project : null;
-  const list = projectList();
+  const list = railProjects(projectList());
   // The collapsed rail is the only project surface on screen, so a dashboard marks its button here too.
   const dash = dashHeads(list, dashMirror()?.root ?? null);
   const html =
