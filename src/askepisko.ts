@@ -16,7 +16,7 @@ export const ASK_WORDS = 3;
 export const MAX_OFFERS = 3;
 export const PROMPT_BUDGET = 9000;   // characters of excerpts; the whole prompt stays far below argv's limits anyway
 const PER_HIT = 1800;
-const MAX_HITS = 6;
+export const MAX_HITS = 6;
 
 /** Palette commands an offer may run: they open or show something and change nothing. */
 export const RUN_OK = [
@@ -106,6 +106,7 @@ export const ASK_SCHEMA = {
   required: ["answer", "offers", "sources"], additionalProperties: false,
 };
 
+const ANSWER_MAX = 3000;
 export interface Turn { q: string; a: string }
 
 /** A target as the prompt lists it, and as an offer must copy it. */
@@ -143,13 +144,44 @@ export function askPrompt(question: string, hits: Hit[], targets: Target[], earl
   ].join("\n");
 }
 
+const ESCAPES: Record<string, string> = { n: "\n", t: "\t", r: "", b: "", f: "" };
+/**
+ * The `answer` text in a reply still being written: raw JSON, open at its end, maybe fenced or
+ * behind a sentence. "" until it starts. An escape cut in half waits for its other half.
+ */
+export function partialAnswer(raw: string): string {
+  const at = /"answer"\s*:\s*"/.exec(raw);
+  if (!at) return "";
+  let out = "";
+  for (let i = at.index + at[0].length; i < raw.length && raw[i] !== '"'; i++) {
+    if (raw[i] !== "\\") { out += raw[i]; continue; }
+    const c = raw[++i];
+    if (c === undefined) break;
+    if (c !== "u") { out += ESCAPES[c] ?? c; continue; }
+    const hex = raw.slice(i + 1, i + 5);
+    if (!/^[0-9a-f]{4}$/i.test(hex)) break;
+    out += String.fromCharCode(parseInt(hex, 16));
+    i += 4;
+  }
+  return closeMarks(out.replace(/[\ud800-\udbff]$/, "").trim().slice(0, ANSWER_MAX));
+}
+/** Bold or code still open is closed for now, so its marks never flash up as text. */
+function closeMarks(s: string): string {
+  let t = s.replace(/(^|[^*])\*$/, "$1");
+  for (const m of ["`", "**"]) {
+    const parts = t.split(m);
+    if (parts.length % 2 === 0) t = parts[parts.length - 1] ? t + m : t.slice(0, -m.length);
+  }
+  return t;
+}
+
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
 /** The model's answer, narrowed: an offer outside `targets` is dropped, a source must be a hit. */
 export function readAnswer(json: unknown, targets: Target[], hits: Hit[]): Answer | null {
   if (!json || typeof json !== "object") return null;
   const o = json as Record<string, unknown>;
-  const answer = str(o.answer, 3000);
+  const answer = str(o.answer, ANSWER_MAX);
   if (!answer) return null;
   const offers: Offer[] = [];
   for (const x of Array.isArray(o.offers) ? o.offers : []) {

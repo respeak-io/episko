@@ -48,8 +48,9 @@ Markers: `+` new · `~` changed · `!` fixed
   search: Episko looks through its guide, its design notes, the settings and the commands, asks
   the model chosen under *Settings › Model*, and answers in a few sentences with its sources and up
   to three next steps: open a setting or view, light up a control on screen, or run a command that
-  only opens something. Enter still opens the best match, and Esc stops a question still being
-  asked. With no model it lists what it found.
+  only opens something. Enter opens the best match, and asks when the search finds nothing. While
+  you wait you see which sources are being read, then the answer as it is written; Esc stops it.
+  With no model it lists what it found.
 + Ask Episko and the Fleet agent can propose a setting change, and nothing changes until you
   say so. Ask "turn off sounds" and the answer shows a card, *Sounds: On → Off*, with *Apply*; the
   Fleet agent asks you in a dialog first. Either way a toast offers *Undo*. What tools agents get,
@@ -61,8 +62,8 @@ Markers: `+` new · `~` changed · `!` fixed
   session always asks before it runs a command, whatever your permission settings or Codex's
   `config.toml` say, runs on Episko's model when that is Claude Code, stays on this machine, and
   sits in a *No project* group after your projects while it is open or shelved. *New session in
-  <project>* does the same in the project on screen. Enter still opens the best match, so a typo
-  never starts one.
+  <project>* does the same in the project on screen. Enter never starts one by itself:
+  it opens the best match, or asks Episko when there is none.
 ~ The search field in the header is the Fleet agent's door. A dot on its icon says the Fleet
   agent is working, something finished since you last looked, or something waits for you, and
   the palette opened empty shows the fleet on top: a waiting cleanup, the agent's last answer,

@@ -3,7 +3,7 @@
 //! and Codex (./headless_codex) run all three; an API entry `ask` (./headless_api) and
 //! `read_agent` (./headless_tools' own tool loop), never `fork_ask`.
 
-use std::io::{Read as _, Write as _};
+use std::io::{BufRead as _, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -107,7 +107,7 @@ fn claude_cmd(cwd: &Path, args: &[String], token: Option<&str>) -> Command {
 /// The exit status with whatever stdout said, on any exit: print mode reports a failed turn on
 /// stdout. `token` runs it on a setup-token account (docs/accounts.md) rather than the login.
 pub(crate) fn run_bounded(cwd: &Path, args: &[String], timeout: Duration, token: Option<&str>) -> Result<(ExitStatus, String), String> {
-    bounded(claude_cmd(cwd, args, token), None, timeout, None)
+    bounded(claude_cmd(cwd, args, token), None, timeout, None, None)
 }
 
 /// Trimmed stdout of a clean exit.
@@ -118,10 +118,12 @@ pub(crate) fn run_headless(cwd: &Path, args: &[String], timeout: Duration) -> Re
     }
 }
 
+type Tap = Box<dyn FnMut(&str) + Send>;
+
 /// Stdout is drained on a thread, since a `wait()` that only reads afterwards deadlocks; `input`
 /// is written on another and stdin closed after it, which is the EOF `claude -p` reads up to.
-/// `stop`, once set, ends the run as `STOPPED` (`stop_ask`).
-fn bounded(mut cmd: Command, input: Option<String>, timeout: Duration, stop: Option<&AtomicBool>) -> Result<(ExitStatus, String), String> {
+/// `stop`, once set, ends the run as `STOPPED` (`stop_ask`); `tap` sees each line as it comes.
+fn bounded(mut cmd: Command, input: Option<String>, timeout: Duration, stop: Option<&AtomicBool>, tap: Option<Tap>) -> Result<(ExitStatus, String), String> {
     let mut child = cmd
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
@@ -136,7 +138,12 @@ fn bounded(mut cmd: Command, input: Option<String>, timeout: Duration, stop: Opt
     let mut stdout = child.stdout.take().ok_or("no stdout")?;
     let reader = std::thread::spawn(move || {
         let mut s = String::new();
-        let _ = stdout.read_to_string(&mut s);
+        let Some(mut tap) = tap else { let _ = stdout.read_to_string(&mut s); return s };
+        for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
+            tap(&line);
+            s.push_str(&line);
+            s.push('\n');
+        }
         s
     });
 
@@ -175,14 +182,16 @@ fn plain_args(model: &str, prompt: &str) -> Vec<String> {
 
 /// The hardened one-shot: no tools, hooks, MCP or transcript, the prompt on stdin (cmd.exe caps
 /// a command line at 8,191 characters), and always the JSON envelope, whose `is_error` is the
-/// only failure signal print mode gives.
-fn ask_args(model: &str, schema: Option<&str>) -> Vec<String> {
+/// only failure signal print mode gives. `live` streams it, and the envelope is its `result` line.
+fn ask_args(model: &str, schema: Option<&str>, live: bool) -> Vec<String> {
     let mut a: Vec<String> = [
         "-p", "--model", model, "--tools", "", "--settings", HOOKS_OFF,
-        "--strict-mcp-config", "--mcp-config", NO_MCP, "--no-session-persistence", "--output-format", "json",
+        "--strict-mcp-config", "--mcp-config", NO_MCP, "--no-session-persistence", "--output-format",
     ]
     .map(String::from)
     .to_vec();
+    let format: &[&str] = if live { &["stream-json", "--verbose", "--include-partial-messages"] } else { &["json"] };
+    a.extend(format.iter().map(|s| s.to_string()));
     if let Some(s) = schema {
         a.extend(["--json-schema".to_string(), s.to_string()]);
     }
@@ -225,6 +234,7 @@ pub(crate) fn claude_model(spec: &BackendSpec, tier: Tier) -> String {
 // ---------- ask: one question, no tools, no session ----------
 
 const ASK_TIMEOUT: Duration = Duration::from_secs(120);
+const TEXT_EVERY: Duration = Duration::from_millis(50);
 const PROMPT_MAX: usize = 1_000_000;
 const SCHEMA_MAX: usize = 4_000; // a schema still rides in argv
 
@@ -236,17 +246,21 @@ pub(crate) struct Answer {
     pub(crate) json: Option<serde_json::Value>,
 }
 
+/// Told the whole answer so far, raw, each time it grows: with a schema, a JSON object still open
+/// at its end (./askepisko's `partialAnswer` reads it). It may start over, when a model retries.
+pub(crate) type Live = Option<Arc<dyn Fn(&str) + Send + Sync>>;
+
 /// One question to whichever backend the invoke named: an API over HTTP, a CLI on a blocking thread.
-pub(crate) async fn ask(backend: BackendSpec, tier: Tier, prompt: String, schema: Option<String>, stop: Option<Arc<AtomicBool>>) -> Result<Answer, String> {
+pub(crate) async fn ask(backend: BackendSpec, tier: Tier, prompt: String, schema: Option<String>, stop: Option<Arc<AtomicBool>>, live: Live) -> Result<Answer, String> {
     if backend.kind == Kind::Api {
-        return crate::headless_api::ask(&backend, tier, &prompt, schema.as_deref()).await;
+        return crate::headless_api::ask(&backend, tier, &prompt, schema.as_deref(), live.as_deref()).await;
     }
-    tauri::async_runtime::spawn_blocking(move || ask_cli(&backend, tier, &prompt, schema.as_deref(), stop.as_deref()))
+    tauri::async_runtime::spawn_blocking(move || ask_cli(&backend, tier, &prompt, schema.as_deref(), stop.as_deref(), live))
         .await
         .map_err(|e| e.to_string())?
 }
 
-fn ask_cli(backend: &BackendSpec, tier: Tier, prompt: &str, schema: Option<&str>, stop: Option<&AtomicBool>) -> Result<Answer, String> {
+fn ask_cli(backend: &BackendSpec, tier: Tier, prompt: &str, schema: Option<&str>, stop: Option<&AtomicBool>, live: Live) -> Result<Answer, String> {
     match backend.kind {
         Kind::Claude => {
             // The prompt rides stdin, but a schema rides argv, which an npm shim hands to cmd.exe (pty.rs).
@@ -255,15 +269,18 @@ fn ask_cli(backend: &BackendSpec, tier: Tier, prompt: &str, schema: Option<&str>
             }
             let cwd = scratch_cwd();
             let _ = std::fs::create_dir_all(&cwd); // `scratch_cwd` only names it
-            let args = ask_args(&claude_model(backend, tier), schema);
-            let (status, out) = bounded(claude_cmd(&cwd, &args, None), Some(prompt.to_string()), ASK_TIMEOUT, stop)?;
-            parse_ask(status.success(), out.trim(), schema.is_some())
+            let args = ask_args(&claude_model(backend, tier), schema, live.is_some());
+            let streamed = live.is_some();
+            let mut typing = Typing { schema: schema.is_some(), text: String::new() };
+            let tap = live.map(|l| -> Tap { Box::new(move |line| if typing.grew(line) { l(&typing.text) }) });
+            let (status, out) = bounded(claude_cmd(&cwd, &args, None), Some(prompt.to_string()), ASK_TIMEOUT, stop, tap)?;
+            parse_ask(status.success(), if streamed { envelope(&out) } else { out.trim() }, schema.is_some())
         }
         Kind::Codex => {
             let cwd = scratch_cwd();
             let _ = std::fs::create_dir_all(&cwd);
             let model = codex_model(backend, tier);
-            let job = Job { cwd: &cwd, origin: Origin::Fresh, model: model.as_deref(), prompt, schema, timeout: ASK_TIMEOUT, shell: false };
+            let job = Job { cwd: &cwd, origin: Origin::Fresh, model: model.as_deref(), prompt, schema, timeout: ASK_TIMEOUT, shell: false, live: live.as_deref() };
             crate::headless_codex::run(&job, stop, None)
         }
         k => Err(unbuilt(k)),
@@ -275,6 +292,38 @@ pub(crate) fn ask_plain(model: &str, prompt: &str, timeout: Duration) -> Result<
     let cwd = scratch_cwd();
     let _ = std::fs::create_dir_all(&cwd);
     run_headless(&cwd, &plain_args(model, prompt), timeout)
+}
+
+/// A streamed ask's answer so far: the text blocks, or with a schema the input of the tool call
+/// Claude Code fills it through.
+struct Typing {
+    schema: bool,
+    text: String,
+}
+
+impl Typing {
+    fn grew(&mut self, line: &str) -> bool {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { return false };
+        if v["type"] != "stream_event" { return false; }
+        let e = &v["event"];
+        match e["type"].as_str() {
+            // A second message, or a second call after a refused one, starts the answer over.
+            Some("message_start") => self.text.clear(),
+            Some("content_block_start") if e["content_block"]["type"] == "tool_use" => self.text.clear(),
+            Some("content_block_delta") => {
+                let piece = e["delta"][if self.schema { "partial_json" } else { "text" }].as_str().unwrap_or_default();
+                self.text.push_str(piece);
+                return !piece.is_empty();
+            }
+            _ => {}
+        }
+        false
+    }
+}
+
+/// The `result` line of a `stream-json` run, the same object `--output-format json` prints alone.
+fn envelope(out: &str) -> &str {
+    out.lines().rev().find(|l| serde_json::from_str::<serde_json::Value>(l).is_ok_and(|v| v["type"] == "result")).unwrap_or_default()
 }
 
 fn parse_ask(ok: bool, out: &str, schema: bool) -> Result<Answer, String> {
@@ -304,9 +353,10 @@ fn asking() -> &'static std::sync::Mutex<std::collections::HashMap<String, Stopp
 }
 
 /// Episko's one-shot question for new jobs. `schema`, a JSON Schema object, asks for a filled one;
-/// `ask_id` lets `stop_ask` end it, which kills a CLI run and drops an HTTP request.
+/// `ask_id` lets `stop_ask` end it, which kills a CLI run and drops an HTTP request, and streams
+/// the answer as `ask-text` events under that id.
 #[tauri::command]
-pub(crate) async fn episko_ask(backend: BackendSpec, tier: Tier, prompt: String, schema: Option<serde_json::Value>, ask_id: Option<String>) -> Result<Answer, String> {
+pub(crate) async fn episko_ask(app: tauri::AppHandle, backend: BackendSpec, tier: Tier, prompt: String, schema: Option<serde_json::Value>, ask_id: Option<String>) -> Result<Answer, String> {
     if prompt.trim().is_empty() || prompt.len() > PROMPT_MAX {
         return Err(format!("a prompt is one byte to {PROMPT_MAX} bytes"));
     }
@@ -315,14 +365,27 @@ pub(crate) async fn episko_ask(backend: BackendSpec, tier: Tier, prompt: String,
         Some(s) if s.is_object() && s.to_string().len() <= SCHEMA_MAX => Some(s.to_string()),
         Some(_) => return Err(format!("a schema is one JSON object of at most {SCHEMA_MAX} bytes")),
     };
-    let Some(id) = ask_id else { return ask(backend, tier, prompt, schema, None).await };
+    let Some(id) = ask_id else { return ask(backend, tier, prompt, schema, None, None).await };
     let stop = Arc::new(AtomicBool::new(false));
-    let task = tauri::async_runtime::spawn(ask(backend, tier, prompt, schema, Some(stop.clone())));
+    let task = tauri::async_runtime::spawn(ask(backend, tier, prompt, schema, Some(stop.clone()), Some(text_to(app, id.clone()))));
     let (abort, flag) = (task.inner().abort_handle(), stop.clone());
     asking().lock().unwrap().insert(id.clone(), Box::new(move || { flag.store(true, Ordering::SeqCst); abort.abort(); }));
     let out = task.await;
     asking().lock().unwrap().remove(&id);
     out.map_err(|e| if stop.load(Ordering::SeqCst) { STOPPED.to_string() } else { e.to_string() })?
+}
+
+/// The answer so far as `ask-text` events, at most one per `TEXT_EVERY`. A piece skipped is in the
+/// next one, and the finished answer is the invoke's own result.
+fn text_to(app: tauri::AppHandle, ask_id: String) -> Arc<dyn Fn(&str) + Send + Sync> {
+    use tauri::Emitter;
+    let last = std::sync::Mutex::new(None::<Instant>);
+    Arc::new(move |text| {
+        let mut last = last.lock().unwrap();
+        if last.is_some_and(|t| t.elapsed() < TEXT_EVERY) { return; }
+        *last = Some(Instant::now());
+        let _ = app.emit("ask-text", serde_json::json!({ "askId": ask_id, "text": text }));
+    })
 }
 
 /// End the ask `episko_ask` started under `ask_id`; `false` when it already finished.
@@ -361,7 +424,7 @@ pub(crate) fn fork_ask(on: Kind, cwd: &Path, resume_id: &str, model: &str, promp
         Kind::Claude => {}
         Kind::Codex => {
             let model = Some(model).filter(|m| !m.is_empty());
-            let job = Job { cwd, origin: Origin::Fork(resume_id), model, prompt, schema, timeout, shell: false };
+            let job = Job { cwd, origin: Origin::Fork(resume_id), model, prompt, schema, timeout, shell: false, live: None };
             let a = crate::headless_codex::run(&job, None, None)?;
             return Ok((true, serde_json::json!({ "result": a.text, "structured_output": a.json }).to_string()));
         }
@@ -417,7 +480,6 @@ pub(crate) fn read_agent(backend: &BackendSpec, dir: &str, prompt: &str, watch: 
     if !found(&bin) {
         return Err("reading a project on Claude Code needs it installed, and this machine does not have it: pick Codex or an API under Settings › Model".into());
     }
-    use std::io::BufRead;
     let mut cmd = sys_command(bin);
     cmd.env("PATH", augmented_path()).current_dir(dir).args(read_args(prompt));
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
@@ -469,7 +531,7 @@ fn flagged(dir: &str, watch: Watch, run: impl FnOnce(&AtomicBool) -> Result<Stri
 fn read_codex(backend: &BackendSpec, dir: &str, prompt: &str, stop: &AtomicBool, watch: Watch) -> Result<String, String> {
     let model = codex_model(backend, Tier::Strong);
     let job = Job { cwd: Path::new(dir), origin: Origin::Fresh, model: model.as_deref(), prompt, schema: None,
-        timeout: Duration::from_secs(PROPOSE_SECS), shell: true };
+        timeout: Duration::from_secs(PROPOSE_SECS), shell: true, live: None };
     crate::headless_codex::run(&job, Some(stop), watch).map(|a| a.text)
 }
 
@@ -589,14 +651,17 @@ mod tests {
 
     #[test]
     fn the_hardened_ask_carries_no_prompt_and_loads_nothing_of_the_users() {
-        let a = ask_args("haiku", None);
+        let a = ask_args("haiku", None, false);
         assert_eq!(
             a,
             ["-p", "--model", "haiku", "--tools", "", "--settings", r#"{"disableAllHooks":true}"#,
              "--strict-mcp-config", "--mcp-config", r#"{"mcpServers":{}}"#, "--no-session-persistence",
              "--output-format", "json"],
         );
-        let s = ask_args("sonnet", Some(SCHEMA));
+        let live = ask_args("haiku", None, true);
+        assert_eq!(live[..a.len() - 1], a[..a.len() - 1], "streaming changes the output format and nothing else");
+        assert_eq!(&live[a.len() - 1..], ["stream-json", "--verbose", "--include-partial-messages"]);
+        let s = ask_args("sonnet", Some(SCHEMA), false);
         assert_eq!(&s[s.len() - 2..], ["--json-schema", SCHEMA]);
         assert!(!s.iter().any(|x| x == "--bare"), "--bare breaks a subscription login");
     }
@@ -615,11 +680,35 @@ mod tests {
         assert_eq!(wire, serde_json::json!({ "text": "t" }));
     }
 
+    /// Lines as Claude Code 2.1.353 writes them, cut to the fields read here.
+    #[test]
+    fn a_streamed_ask_grows_and_ends_in_the_same_envelope() {
+        let ev = |e: serde_json::Value| serde_json::json!({ "type": "stream_event", "event": e, "session_id": "s" }).to_string();
+        let call = ev(serde_json::json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "tool_use", "name": "StructuredOutput", "input": {} } }));
+        let delta = |d: serde_json::Value| ev(serde_json::json!({ "type": "content_block_delta", "index": 0, "delta": d }));
+        let json = |p: &str| delta(serde_json::json!({ "type": "input_json_delta", "partial_json": p }));
+        let prose = |p: &str| delta(serde_json::json!({ "type": "text_delta", "text": p }));
+
+        let mut t = Typing { schema: true, text: String::new() };
+        assert!(!t.grew(&call) && !t.grew(&prose("Let me fill it in.")) && !t.grew(&json("")) && !t.grew("not json"));
+        assert!(t.grew(&json(r#"{"answer":"The Fl"#)) && t.grew(&json("eet")));
+        assert_eq!(t.text, r#"{"answer":"The Fleet"#);
+        assert!(!t.grew(&call) && t.text.is_empty(), "a second try starts over");
+
+        let mut t = Typing { schema: false, text: String::new() };
+        assert!(t.grew(&prose("Hel")) && t.grew(&prose("lo")) && !t.grew(&json("{")));
+        assert_eq!(t.text, "Hello");
+
+        let end = r#"{"duration_api_ms":9,"type":"result","is_error":false,"result":"","structured_output":{"a":1}}"#;
+        assert_eq!(parse_ask(true, envelope(&format!("{call}\n{end}\n")), true).unwrap().json, Some(serde_json::json!({ "a": 1 })));
+        assert!(parse_ask(false, envelope(&call), true).unwrap_err().contains("without an answer"));
+    }
+
     /// `git hash-object --stdin` stands in for claude: it answers only once stdin reaches EOF.
     fn hash(input: Option<String>) -> String {
         let mut cmd = Command::new("git");
         cmd.args(["hash-object", "--no-filters", "--stdin"]);
-        let (status, out) = bounded(cmd, input, Duration::from_secs(30), None).expect("git runs");
+        let (status, out) = bounded(cmd, input, Duration::from_secs(30), None, None).expect("git runs");
         assert!(status.success());
         out.trim().to_string()
     }
@@ -628,6 +717,13 @@ mod tests {
     fn a_prompt_on_stdin_arrives_whole_and_closed() {
         assert_eq!(hash(None), "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391", "no input is an empty, closed stdin");
         assert_eq!(hash(Some("hello\n".into())), "ce013625030ba8dba906f756967f9e9ca394464a");
+        let seen = Arc::new(std::sync::Mutex::new(vec![]));
+        let log = seen.clone();
+        let mut cmd = Command::new("git");
+        cmd.args(["hash-object", "--no-filters", "--stdin"]);
+        let tap: Tap = Box::new(move |l| log.lock().unwrap().push(l.to_string()));
+        let (_, out) = bounded(cmd, None, Duration::from_secs(30), None, Some(tap)).unwrap();
+        assert_eq!(*seen.lock().unwrap(), [out.trim()], "a tap sees each line, and the whole comes back too");
         // Larger than any pipe buffer, so a writer on the waiting thread would deadlock.
         let dir = crate::testutil::scratch_dir();
         let big: String = (0..40_000).map(|i| format!("line {i}\n")).collect();
@@ -641,7 +737,7 @@ mod tests {
         let mut cmd = Command::new("git");
         cmd.args(["hash-object", "--stdin"]);
         let stop = AtomicBool::new(true);
-        assert_eq!(bounded(cmd, Some("x".into()), Duration::from_secs(30), Some(&stop)).unwrap_err(), STOPPED);
+        assert_eq!(bounded(cmd, Some("x".into()), Duration::from_secs(30), Some(&stop), None).unwrap_err(), STOPPED);
         assert!(!stop_ask("never-asked".into()));
     }
 
@@ -675,7 +771,11 @@ mod tests {
     fn claude_cli_answers_a_hardened_ask_from_stdin() {
         let schema = r#"{"type":"object","additionalProperties":false,"required":["word"],"properties":{"word":{"type":"string"}}}"#;
         let prompt = format!("Answer with the word heron in the field `word`.\n{}", "Padding past cmd.exe's limit. ".repeat(400));
-        let a = ask_cli(&CLAUDE, Tier::Quick, &prompt, Some(schema), None).expect("the hardened ask was refused");
+        let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let log = seen.clone();
+        let live: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(move |t| log.lock().unwrap().push(t.to_string()));
+        let a = ask_cli(&CLAUDE, Tier::Quick, &prompt, Some(schema), None, Some(live)).expect("the hardened ask was refused");
+        assert!(seen.lock().unwrap().iter().any(|t| t.contains("\"word\"")), "the answer did not stream");
         assert_eq!(a.json.as_ref().and_then(|j| j["word"].as_str()).map(str::to_lowercase).as_deref(), Some("heron"), "{a:?}");
     }
 }

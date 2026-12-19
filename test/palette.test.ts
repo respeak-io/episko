@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { store } from "./localstorage"; // must precede the subject import
 import {
-  askLeads, bumpFrec, defaultSel, forgetFrec, frecency, frecScore, fuzzy, goodMatch, parsePal, scoreItem, startRows, type PalItem,
+  askLeads, askOnEnter, bumpFrec, defaultSel, forgetFrec, frecency, frecScore, fuzzy, goodMatch, parsePal, scoreItem, startRows, type PalItem,
 } from "../src/palette";
 import { ASK_WORDS } from "../src/askepisko";
 
@@ -200,6 +200,25 @@ describe("askLeads — where the Ask Episko row goes", () => {
   });
 });
 
+describe("askOnEnter: whether Enter asks", () => {
+  const best = (label: string, term: string) => fuzzy(label, term)?.score ?? null;
+  it("does when nothing matched, one word or many", () => {
+    expect(askOnEnter("qqxzv", null, ASK_WORDS)).toBe(true);
+    expect(askOnEnter("wie räume ich auf", null, ASK_WORDS)).toBe(true);
+  });
+  it("does for a sentence that matched only as scattered letters", () => {
+    const t = "is it on", weak = best("fish with salmon", t);
+    expect(weak).not.toBeNull();
+    expect(askOnEnter(t, weak, ASK_WORDS)).toBe(true);
+  });
+  it("leaves Enter on a match: a name typed out, or an abbreviation", () => {
+    const label = "Let agents start sessions of their own";
+    expect(askOnEnter("let agents start", best(label, "let agents start"), ASK_WORDS)).toBe(false);
+    expect(goodMatch(best("Reveal the current folder", "ure")!, "ure")).toBe(false);
+    expect(askOnEnter("ure", best("Reveal the current folder", "ure"), ASK_WORDS)).toBe(false);
+  });
+});
+
 describe("frecency — recency × frequency, with a 30-day half-life", () => {
   it("scores an unknown key zero", () => {
     expect(frecScore("never-used")).toBe(0);
@@ -316,9 +335,10 @@ describe("defaultSel: where Enter lands before you move", () => {
     expect(defaultSel([ask, item({ label: "Setting" }), fresh, fresh])).toBe(1);
     expect(defaultSel([item(), ask, fresh])).toBe(0);
   });
-  it("is the No matches row on a typo, so Enter never starts a session", () => {
+  it("is the ask row when it holds the lead, over a weak match or Add a project", () => {
     const none = item({ kind: "fallback", label: "Add a project folder…" });
-    expect(defaultSel([ask, none, ask, fresh, fresh])).toBe(1);
+    expect(defaultSel([{ ...ask, lead: true }, none, fresh, fresh])).toBe(0);
+    expect(defaultSel([{ ...ask, lead: false }, item({ label: "Setting" }), fresh])).toBe(1);
   });
   it("skips a change waiting for Apply", () => {
     expect(defaultSel([item({ accent: true }), item({ label: "Open" })])).toBe(1);

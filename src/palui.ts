@@ -9,11 +9,11 @@ import { iconFor } from "./icons";
 import { setEngine } from "./footer";
 import { activeProjectCtx, launchLoose, launchWithText, runGit } from "./panes";
 import { verbFor } from "./inspectorview";
-import { askLeads, bumpFrec, defaultSel, frecScore, parsePal, scoreItem, startRows, type PalItem } from "./palette";
+import { askLeads, askOnEnter, bumpFrec, defaultSel, frecScore, parsePal, scoreItem, startRows, type PalItem } from "./palette";
 import { inLoose } from "./loose";
 import { askIndex, commandChunks, search, settingChunks, type Chunk, type Hit } from "./askindex";
 import {
-  allowedTargets, ASK_SCHEMA, ASK_WORDS, askPrompt, CMD_WORDS, fleetPrefill, isView, MODEL_SETTING, POINTS, readAnswer, RUN_OK,
+  allowedTargets, ASK_SCHEMA, ASK_WORDS, askPrompt, CMD_WORDS, fleetPrefill, isView, MAX_HITS, MODEL_SETTING, partialAnswer, POINTS, readAnswer, RUN_OK,
   type Answer, type Offer, type SetRow, type Target, type Turn, type ViewId,
 } from "./askepisko";
 import { valueLabel, type SetEntry } from "./setreg";
@@ -246,11 +246,11 @@ function buildPalGroups(raw: string): PalGroup[] {
   if (mode === "all" || mode === "cmd") { const c = cmds.filter((i) => !recentKeys.has(i.key)).sort(emptyTerm ? byFrec : byScore); if (c.length) groups.push({ name: "Commands", items: c }); }
   // Settings only once there is a term: forty rows would swamp an empty palette.
   if (sets.length) groups.push({ name: "Settings", items: sets });
-  // Before the ask row goes in: with no match, Enter lands here rather than on a paid question.
-  if (!groups.length) groups.push({ name: "No matches", items: [{ kind: "fallback", key: "", label: "Add a project folder…", labelHtml: esc("Add a project folder…"), glyph: "＋", run: () => host.addProject() }] });
+  // Only under free text, where the ask row goes above it: after a prefix, Enter on nothing is nothing.
+  if (!groups.length && mode === "all") groups.push({ name: "No matches", items: [{ kind: "fallback", key: "", label: "Add a project folder…", labelHtml: esc("Add a project folder…"), glyph: "＋", run: () => host.addProject() }] });
   if (mode === "all" && !emptyTerm) {
     const best = [...sess, ...launch, ...cmds, ...tsk, ...sets].reduce<number | null>((m, i) => Math.max(m ?? -Infinity, i.score ?? 0), null);
-    if (askLeads(term, best, ASK_WORDS)) groups.unshift({ name: "", items: [askItem(term)] });
+    if (askLeads(term, best, ASK_WORDS)) groups.unshift({ name: "", items: [{ ...askItem(term), lead: askOnEnter(term, best, ASK_WORDS) }] });
     else groups.push({ name: "Ask", items: [askItem(term)] });
   }
   const here = hereProject();
@@ -310,8 +310,8 @@ function renderPal() {
 function refreshPal() {
   palGroups = buildPalGroups(($("palInput") as HTMLInputElement).value);
   palFlat = palGroups.flatMap((g) => g.items);
-  // Enter opens the best match even when the ask row leads; with nothing else, it asks. It never
-  // starts on a setting change or a new session, which wait for a choice of their own.
+  // Enter opens the best match, and asks when there is none. It never starts on a setting change
+  // or a new session, which wait for a choice of their own.
   palSel = defaultSel(palFlat);
   renderPal();
 }
@@ -352,6 +352,7 @@ interface AskView {
   by: string;          // the backend's name
   hits: Hit[];
   earlier?: Turn;
+  typed?: string;      // the answer so far, while it is still being written
   answer?: Answer;
   targets?: Target[];
   note?: string;       // why there is no answer
@@ -444,9 +445,11 @@ const paras = (t: string) => t.split(/\n\s*\n/).map((p) => p.trim()).filter(Bool
 
 function answerGroups(v: AskView): PalGroup[] {
   if (v.phase === "index" || v.phase === "asking") {
-    const n = v.hits.length;
-    const what = v.phase === "index" ? "Looking through the docs, settings and commands…" : `Asking ${v.by} with ${n} source${n === 1 ? "" : "s"}…`;
-    return [{ name: "Episko", items: [], note: `<div class="ask-wait">${esc(what)}</div>` }];
+    if (v.typed) return [{ name: `Episko · ${v.by}`, items: [], note: `<div class="ask-ans ask-live">${paras(v.typed)}</div>` }];
+    const read = v.phase === "asking" ? v.hits.slice(0, MAX_HITS) : [];
+    const what = v.phase === "index" ? "Looking through the docs, settings and commands" : `${v.by} is reading ${read.length} source${read.length === 1 ? "" : "s"}`;
+    const rows = read.map((h) => `<li><b>${esc(h.chunk.title)}</b> ${esc(h.chunk.where)}</li>`).join("");
+    return [{ name: "Episko", items: [], note: `<div class="ask-wait"><span class="ask-dots"><i></i><i></i><i></i></span>${esc(what)}</div>${rows ? `<ul class="ask-read">${rows}</ul>` : ""}` }];
   }
   if (v.phase === "answer" && v.answer) {
     const a = v.answer;
@@ -481,6 +484,17 @@ function showAsk() {
   askChrome(true);
   refreshPal();
 }
+/** headless.rs's `ask-text`: the raw answer so far of the ask still out. */
+export function onAskText(ev: { askId: string; text: string }) {
+  const v = askView, t = ev.askId === askLive ? partialAnswer(ev.text) : "";
+  if (!v || !t || t === v.typed) return;
+  v.typed = t;
+  const list = $("palList"), el = list.querySelector<HTMLElement>(".ask-live");
+  if (!el) { showAsk(); return; }
+  const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 30;
+  el.innerHTML = paras(t);
+  if (atEnd) list.scrollTop = list.scrollHeight; // someone who scrolled up is reading
+}
 function leaveAsk() { stopAsk(); palPage = "root"; askView = null; askChrome(false); }
 
 async function startAsk(q: string, earlier?: Turn) {
@@ -501,7 +515,7 @@ async function startAsk(q: string, earlier?: Turn) {
   const sets: SetRow[] = host.setEntries().map((e) => ({ key: e.key, tab: e.tab, row: e.row, label: e.label, tabLabel: e.tabLabel, values: e.values, current: e.read() }));
   const targets = allowedTargets(v.hits, PAL_CMDS, live, sets);
   const prompt = askPrompt(question, v.hits, targets, earlier);
-  const askId = `ask-${my}`;
+  const askId = crypto.randomUUID(); // a counter would repeat after a reload, with the old run still talking
   askLive = askId;
   try {
     const r = await invoke<{ text: string; json?: unknown }>("episko_ask", { backend, tier: "quick", prompt, schema: ASK_SCHEMA, askId });
