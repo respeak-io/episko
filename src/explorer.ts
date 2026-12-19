@@ -3,10 +3,11 @@
 // read on open and cached for CACHE_MS. The rules and tests are ./explore's (docs/explorer.md).
 
 import { invoke } from "@tauri-apps/api/core";
-import { $, dropScrim, FILE_MANAGER } from "./dom";
+import { $, dropScrim, FILE_MANAGER, toast } from "./dom";
 import { basename, esc, escAttr } from "./format";
 import { glyphIcon, icon, keyCap } from "./svgicons";
-import { sessions } from "./state";
+import { looseDir, sessions } from "./state";
+import { inLoose } from "./loose";
 import { copyPath, openTouchedFile, revealTouchedFile } from "./actions";
 import { openDiff } from "./diffview";
 import {
@@ -45,6 +46,7 @@ const TOUCH_GLYPH: Record<TouchKind, string> = { created: "✦", edited: "◆", 
 
 export async function openExplorer(dir: string, label?: string) {
   if (!dir) return;
+  if (inLoose(dir, looseDir)) { toast("A session without a project has no project files to search"); return; }
   closeFootMenus();
   // Reopening on a different project resets where you were; on the same one it keeps it.
   if (dir !== root) { cwd = ""; scope = "all"; }

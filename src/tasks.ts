@@ -7,7 +7,8 @@ import { dlog } from "./debug";
 import type { Runnable, Sess } from "./types";
 import { applyRunInfo, type RunInfo } from "./runinfo";
 import { readList, readObj } from "./store";
-import { FAVORITES } from "./state";
+import { FAVORITES, looseDir } from "./state";
+import { inLoose } from "./loose";
 
 // `discoveredIn` is where discovery ran, which tells a declared cwd from an inherited one.
 export interface TaskLaunchOpts {
@@ -349,6 +350,7 @@ export function toggleHidden(key: string, id: string) {
 // ---------- discovery ----------
 // `trusted` lets the backend run `just --dump`, which evaluates the justfile; all three switches gate it.
 export async function discoverTasks(workdir: string, colorKey = workdir, includeHidden = false): Promise<Runnable[]> {
+  if (inLoose(workdir, looseDir)) return []; // home is no project, and its manifests nobody's tasks
   // Any introspecting provider opens the gate, not `just` alone: the backend takes one bool
   // for all three, and gating on `just` left `task`/`mise` reporting withheld rows (docs/tasks.md).
   const wantsIntrospection = INTROSPECTING.some((p) => taskPrefs.providers.includes(p));

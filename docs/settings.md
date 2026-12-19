@@ -25,9 +25,10 @@ own*), never for the feature that shipped it: the old rail read as a changelog.
 - A click sets the tab and scrolls, and `spyHold` keeps the spy out of the smooth scroll it
   started. The tour reads `.set-tab.on` as `settingsTab`, so `goToTab` marks the tab itself
   rather than leaving it to a scroll that may never happen.
-- `openSettingsOn(tab, row?)`: the quick opens, the ⑃ dialog, ⌘K and the tour land on a row
+- `openSettingsOn(tab, row?)`: the quick opens, the ⑃ dialog, ⌘K, Ask Episko and the tour land on a row
   lit for three seconds (`.set-lit`). `row` is the control's `id`, else its `set` verb, else
-  its kind (`rowId`). Keep those stable: they are addresses. With no `row`, a row that shares
+  its kind (`rowId`). Keep those stable: they are addresses, and Ask Episko's answers name them
+  (`settingsIndex` hands it each row's hint, more and aliases to search; docs/ask.md). With no `row`, a row that shares
   the section's id is taken (`keys`), so a one-row section lights its row. Opening Settings
   lists the account and token stores, and each answer repaints the page: `renderSettings`
   puts the light back mid-animation (`landed`) and resumes the scroll, and hands a text field
@@ -57,6 +58,23 @@ own*), never for the feature that shipped it: the old rail read as a changelog.
   has none. `summary` is the fold button's text and the search's `value`.
 - **Accounts** is *Claude accounts* (docs/accounts.md), a row that is its own panel and has
   no reset: a credential is not a preference.
+- **Model** is Episko's own model (docs/headless.md). The tab label is one plain word, since a tour
+  card cannot name a label with an apostrophe; the row is *Episko's model*. That row is a seg over
+  Auto, Claude Code, Codex while it is installed, and one option per API, each option's sub saying
+  what it runs on now (Auto's names what it falls to). Its *why* says that asking a running session
+  always uses that session's own agent, Claude Code or Codex. *Codex models* (`eskCodex`, row id
+  `eskcodex`, `cc-episko-codex`) shows only while Codex is installed: two model ids behind a fold,
+  blank for Codex's own default, saved by its *Save* (`data-setesk="cxsave"`, fields
+  `data-eskfield="cxquick"`/`"cxstrong"`). *Model APIs* (`eskApis`, row id `eskapis`) is its own panel with
+  no reset, like the accounts: each API with its format, address, models, key state and its last
+  *Test*, and one form for adding and editing (format, name, base URL, the quick and strong model
+  ids, the context window in tokens, and a write-only key field). The window may stay blank: a read
+  asks the server for it, and the field counts only where the server says nothing (docs/headless.md
+  § The window). *Test* asks the quick model for one word and then `api_window`, which loads the
+  strong model on Ollama or LM Studio if it has to and says what a read of it plans for, shown as
+  *Context: 4,096 tokens (Ollama, loaded)*, with an amber warning
+  and its fix below 8,192 tokens (`windowText`, `windowWarning` in `eskmodel.ts`). `data-setesk`
+  carries its clicks and `data-eskfield` its fields, both on `#setBody`. Opening Settings lists the saved keys again, as it lists the tokens.
 - **Maintenance** is this machine's half of the Maintenance view, all of it local
   (docs/maintenance.md § Surfaces). A note says what is the team's instead (`[maintenance]`
   and its thresholds, per project); then *Sources to read*, a `multi` over every manifest
@@ -118,6 +136,36 @@ One project's own settings, in a dialog of its own. It opens from the dashboard'
   the panel.
 - The committed `.episko/episko.toml` tables (branch locks, `[claim]`, `[health]`) are
   mentioned here but not yet edited from here. They stay where they take effect.
+
+## Agents (`setreg.ts`, pure)
+
+Ask Episko and the Fleet agent can propose a change to a setting; only the user's click or yes
+applies it (docs/ask.md § Offers, docs/mcp.md § Fleet).
+
+- **The registry is generated, never listed by hand.** `settingRegistry()` runs `registryOf` over
+  the tabs on screen: one entry per seg, toggle, toggle cadence and Worktree grouping, plus each
+  panel's own switch (`PANEL_SWITCH`: peek, attention, title, revive, sound, keys). An entry is
+  `{key, tab, tabLabel, row, label, store, kind: switch | choice, values: [{value, label}], read}`.
+  `key` is the row's `set` verb, a cadence's own verb, or the panel's id; `row` is the row a
+  search hit names. A switch takes `on` or `off`. Text fields, steppers, lists of items (`multi`,
+  `switches`), actions, credentials and a switch disabled right now have no entry.
+- **The denylist** (`DENY_KEYS`, `DENY_KEY_PATTERN`, `DENY_SETS`) is applied when the registry is
+  built and again by `checkSet` on every change: `cc-agent-tools`, `cc-agent-spawn` (with its
+  `spawn:ask`, the ask-before-start switch), the permission modes (`permmode:*`, `cc-perm-modes`,
+  `cc-perm-mode`, `cc-proj-prefs`), every `cc-sync-*` key and `cc-memory-sync`, the accounts
+  (`cc-claude-accounts`), the APIs (`cc-episko-apis`), plus what runs a project's code or leaves the
+  machine (`introspect`, `plugin:*`, `maint:*` and `cc-maint-prefs`, `md:remote`, the update
+  `channel`). Verbs are denied besides keys because one key can hold a harmless row next to a
+  denied one (`cc-task-prefs`). `cc-episko-model` is allowed: it is a plain choice.
+  `test/setreg.test.ts` holds every denied name to a key or verb the source still has.
+- **A change goes through the row's own setter** (`changeSetting`): `applySetting` with `1`/`0`
+  for a switch, the panel's own verb for a panel, and only when the value differs, since several
+  setters toggle. Persistence, the Rust pushes, sync's stamping and the repaint are therefore what a
+  click does. A value that did not take is reported, never assumed. `applySettingChange` then
+  shows *Label: A → B* with *Undo*, which goes back through the same path.
+- `checkSet` takes a switch as on/off/true/false/1/0 and a choice by its value or by a label naming
+  one option. A miss (an unknown key, a bad value) is worth the whole list (`allowedText`); a
+  denied key gets the reason only.
 
 ## Contracts
 

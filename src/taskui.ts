@@ -9,7 +9,8 @@ import { dlog } from "./debug";
 import { basename, elidePath, esc, tilde } from "./format";
 import { icon } from "./svgicons";
 import { paneDir, type Runnable } from "./types";
-import { activeId, dashMirror, externals, extMirrorId, keyPrefs, sessions } from "./state";
+import { activeId, dashMirror, externals, extMirrorId, keyPrefs, looseDir, sessions } from "./state";
+import { inLoose } from "./loose";
 import { activeBind, comboMatches } from "./keys";
 import { bumpFrec, forgetFrec, frecScore } from "./palette";
 import { stackSummary, type StackCfg } from "./stack";
@@ -278,7 +279,7 @@ export async function openRunPicker() {
   runStackCfg = {};
   renderRunStack();
   const asked = c.workdir;
-  void invoke<StackCfg>("stack_config", { dir: asked }).then((cfg) => {
+  if (!inLoose(asked, looseDir)) void invoke<StackCfg>("stack_config", { dir: asked }).then((cfg) => {
     if (runCtx?.workdir !== asked) return; // the picker closed or moved on
     runStackCfg = cfg;
     renderRunStack();
@@ -461,7 +462,8 @@ function renderRunPicker(term: string) {
 // Where you start a dev environment is where you learn Episko can describe it (docs/stack.md).
 function renderRunStack() {
   const el = $("runStack");
-  if (!runCtx) { el.hidden = true; return; }
+  // Home is no project: "Describe tasks…" would have Claude read all of it and write ~/.episko.
+  if (!runCtx || inLoose(runCtx.workdir, looseDir)) { el.hidden = true; return; }
   const sum = stackSummary(runStackCfg);
   const up = runStackCfg.up ? runList.find((r) => r.id === runStackCfg.up && !r.blocked) : undefined;
   const start = up ? `<button class="run-stack-go" type="button" data-stackgo title="${esc(execCmd(up))}">${icon("playSolid")}Start stack</button>` : "";

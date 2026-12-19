@@ -27,14 +27,15 @@ import {
   providerAdapter, readProviderAsked, readProviderFacts, readProviderHistory, reconcileProviderRestorables,
   type ConversationFacts, type ProviderMessage,
 } from "./providers";
-import { allProjects, dormantBusy } from "./grouping";
+import { dormantBusy, realProjects } from "./grouping";
+import { inLoose } from "./loose";
 import {
   filedAt, hasAgentCapability, hasConversation, isAgent, isClaudeRow, providerSessionKey,
   type DiffStat, type ExtSession, type LiveSess, type Prompt, type Restorable, type Sess,
 } from "./types";
 import {
   accentFor, dashMirror, dirtyByFolder, dirtyStale, dormants, externals, extMirrorId, extMirrorPid, fleetMirror, ghAccountFor, handoffs,
-  isDirty, mirror, pastMirrorId, sessions, setActiveId, setBackendLive, setDormants,
+  isDirty, looseDir, mirror, pastMirrorId, sessions, setActiveId, setBackendLive, setDormants,
   setExternals, setMirror, worktreesByRepo,
 } from "./state";
 
@@ -42,7 +43,7 @@ let setActive: (id: string) => void = () => {};
 export function setMirrorSetActive(fn: typeof setActive) { setActive = fn; }
 let launch: (project: string, workdir: string, opts: {
   colorKey?: string; worktree?: string | null; branch?: string; resume?: string; resumeProvider?: string;
-}) => void = () => {};
+}) => Promise<string | null> = async () => null;
 export function setMirrorLaunch(fn: typeof launch) { launch = fn; }
 let renderAll: () => void = () => {};
 export function setMirrorRenderAll(fn: typeof renderAll) { renderAll = fn; }
@@ -141,9 +142,13 @@ export async function refreshDirtyStates(force = false) {
   // must not spawn a git per project every 15s for a column nobody is watching change.
   const onlyFleet = new Set<string>();
   if (fleetMirror()) {
-    for (const p of allProjects()) if (!folders.has(p.path)) { onlyFleet.add(p.path); folders.add(p.path); }
+    for (const p of realProjects()) if (!folders.has(p.path)) { onlyFleet.add(p.path); folders.add(p.path); }
   }
-  for (const f of [...dirtyByFolder.keys()]) if (!folders.has(f)) dirtyByFolder.delete(f);
+  // Home is never read, and reads as no repo: were it a dotfiles repo, this would be a
+  // `git status` over every file under it. Null also ends the inspector's skeleton for it.
+  const home = [...folders].filter((f) => inLoose(f, looseDir));
+  for (const f of home) { folders.delete(f); dirtyByFolder.set(f, null); }
+  for (const f of [...dirtyByFolder.keys()]) if (!folders.has(f) && !home.includes(f)) dirtyByFolder.delete(f);
   const sweep = force || Date.now() - dirtySweptAt >= DIRTY_SWEEP_MS;
   if (sweep) dirtySweptAt = Date.now();
   // A folder never read is read now, or a new session shows no dot until the next sweep.
@@ -361,15 +366,16 @@ export function renderPastInspector(d: Restorable) {
 }
 let pastPainted = "";
 let pastGen = -1;
-export async function resumeDormant(id: string) {
+/** The resumed pane's id, or null when nothing was launched. */
+export async function resumeDormant(id: string): Promise<string | null> {
   const d = dormants.find((x) => x.id === id);
-  if (!d) return;
+  if (!d) return null;
   const sent = handoffBusy(handoffs, d.resumeId);
-  if (sent) { toast(`Can't resume: ${sent}`); return; }
-  if (dormantBusy(d)) { toast("That session is already running"); return; }
-  if (!await confirmReturned(d.resumeId) || !dormants.some((x) => x.id === id)) return;
+  if (sent) { toast(`Can't resume: ${sent}`); return null; }
+  if (dormantBusy(d)) { toast("That session is already running"); return null; }
+  if (!await confirmReturned(d.resumeId) || !dormants.some((x) => x.id === id)) return null;
   leaveMirror();   // the launch takes the stage a beat later; this is what it takes it from
-  launch(d.project, d.workdir, { colorKey: d.colorKey, worktree: d.worktree, branch: d.branch, resume: d.resumeId, resumeProvider: d.provider || "claude" });
+  return launch(d.project, d.workdir, { colorKey: d.colorKey, worktree: d.worktree, branch: d.branch, resume: d.resumeId, resumeProvider: d.provider || "claude" });
 }
 export function forgetDormant(id: string) {
   setDormants(dormants.filter((x) => x.id !== id));

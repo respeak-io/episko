@@ -1,16 +1,15 @@
-//! The Trail's one generated sentence: `summarize_day` (Haiku via `claude -p`) and the
+//! The Trail's one generated sentence: `summarize_day` (Episko's model, quick tier) and the
 //! committed `.episko/digest.md`. Ask once per closed day, run in a scratch cwd (never a
 //! real project), and let it fail: no summary is a fine state. See docs/dashboard.md.
-//! Also the handoff brief, the one headless run inside a real project (docs/handoff.md).
+//! Also the handoff brief and `ask_fork`. Every run goes through ./headless (docs/headless.md).
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{ExitStatus, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
 
-use crate::platform::{augmented_path, physical_cwd, resolve_claude, sys_command};
+use crate::headless::{fork_ask, model_or, BackendSpec, Kind, Tier};
+use crate::platform::resolve_claude;
 
 /// Long enough for a slow link, short enough that a wedged CLI does not leak a blocked thread.
 const TIMEOUT: Duration = Duration::from_secs(45);
@@ -44,17 +43,6 @@ fn write_cache(app: &AppHandle, map: &serde_json::Map<String, serde_json::Value>
     {
         let _ = std::fs::rename(&tmp, &path);
     }
-}
-
-/// Scratch cwd for the summariser's own transcripts. `scan_history_in` skips it by name,
-/// so it must not create anything (`run_claude` does) and must resolve through
-/// `physical_cwd` at the temp dir: Claude encodes the child's resolved `getcwd()`, and the
-/// leaf may not exist yet, which `physical_cwd` would pass through unresolved.
-pub(crate) fn scratch_cwd() -> PathBuf {
-    let mut d = PathBuf::from(physical_cwd(&std::env::temp_dir().to_string_lossy()));
-    d.push("cc-launcher");
-    d.push("trail-summary");
-    d
 }
 
 /// Which of a day's two sentences is asked for. The two get different prompts: told it
@@ -102,64 +90,6 @@ fn cache_key(root: &str, day: &str, scope: Scope) -> String {
     match scope {
         Scope::Me => format!("{root}\u{0}{day}\u{0}me"),
         Scope::Project => format!("{root}\u{0}{day}\u{0}project"),
-    }
-}
-
-/// The Trail's sentence: one bounded `claude -p` in the scratch cwd.
-fn run_claude(model: &str, prompt: &str) -> Result<String, String> {
-    let cwd = scratch_cwd();
-    let _ = std::fs::create_dir_all(&cwd); // `scratch_cwd` only names it
-    let args = ["-p", prompt, "--model", model].map(String::from);
-    run_headless(&cwd, &args, TIMEOUT)
-}
-
-/// Run `claude` with `args` in `cwd`, bounded; returns the trimmed stdout of a clean exit.
-fn run_headless(cwd: &Path, args: &[String], timeout: Duration) -> Result<String, String> {
-    match run_bounded(cwd, args, timeout, None)? {
-        (status, _) if !status.success() => Err(format!("claude exited {status}")),
-        (_, text) => Ok(text.trim().to_string()),
-    }
-}
-
-/// The exit status with whatever stdout said, on any exit: print mode reports a failed turn on
-/// stdout. A reader thread drains it, since a `wait()` that only reads afterwards deadlocks.
-/// `token` runs it on a setup-token account (docs/accounts.md) rather than the login.
-pub(crate) fn run_bounded(cwd: &Path, args: &[String], timeout: Duration, token: Option<&str>) -> Result<(ExitStatus, String), String> {
-    let mut cmd = sys_command(resolve_claude());
-    if let Some(t) = token {
-        cmd.env("CLAUDE_CODE_OAUTH_TOKEN", t).env_remove("ANTHROPIC_API_KEY").env_remove("ANTHROPIC_AUTH_TOKEN");
-    }
-    let mut child = cmd
-        .env("PATH", augmented_path())
-        .current_dir(cwd)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("could not start claude: {e}"))?;
-
-    let mut stdout = child.stdout.take().ok_or("no stdout")?;
-    let reader = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = stdout.read_to_string(&mut s);
-        s
-    });
-
-    let deadline = Instant::now() + timeout;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Ok((status, reader.join().unwrap_or_default())),
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err("claude timed out".into());
-                }
-                std::thread::sleep(Duration::from_millis(120));
-            }
-            Err(e) => return Err(e.to_string()),
-        }
     }
 }
 
@@ -211,27 +141,6 @@ impl Brief {
     }
 }
 
-/// A model alias or id, never something the CLI could read as a flag.
-fn model_or(model: Option<&str>, fallback: &str) -> String {
-    match model.map(str::trim) {
-        Some(m) if !m.is_empty() && !m.starts_with('-')
-            && m.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '[' | ']')) => m.to_string(),
-        _ => fallback.to_string(),
-    }
-}
-
-/// The prompt sits right after `-p`: `--tools` and `--mcp-config` take lists and would swallow it.
-fn brief_args(resume_id: &str, model: &str, prompt: &str) -> Vec<String> {
-    [
-        "-p", prompt, "--resume", resume_id, "--fork-session", "--no-session-persistence",
-        "--model", model, "--tools", "", "--settings", r#"{"disableAllHooks":true}"#,
-        "--strict-mcp-config", "--mcp-config", r#"{"mcpServers":{}}"#,
-        "--output-format", "json", "--json-schema", BRIEF_SCHEMA,
-    ]
-    .map(String::from)
-    .to_vec()
-}
-
 /// `--output-format json`'s envelope: the brief from `structured_output`, else `result` read as JSON.
 fn parse_brief(stdout: &str) -> Result<Brief, String> {
     let v: serde_json::Value = serde_json::from_str(stdout).map_err(|e| format!("not a JSON answer: {e}"))?;
@@ -251,12 +160,6 @@ fn parse_brief(stdout: &str) -> Result<Brief, String> {
     Ok(brief.clamped())
 }
 
-/// Read off any answer, failed ones included; a run killed at its timeout leaves none to read.
-fn fork_id(stdout: &str) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_str(stdout).ok()?;
-    v.get("session_id").and_then(|s| s.as_str()).map(String::from)
-}
-
 /// `Retry` is an answer that came back unusable; `Stop` is one another model cannot fix.
 #[derive(Debug, PartialEq)]
 enum BriefErr {
@@ -265,13 +168,8 @@ enum BriefErr {
 }
 
 fn brief_once(cwd: &Path, resume_id: &str, model: &str) -> Result<Brief, BriefErr> {
-    let (status, out) = run_bounded(cwd, &brief_args(resume_id, model, BRIEF_PROMPT), BRIEF_TIMEOUT, None).map_err(BriefErr::Stop)?;
-    if let Some(fork) = fork_id(&out) {
-        if let Err(e) = crate::usage::discard_fork(&cwd.to_string_lossy(), resume_id, &fork) {
-            log::warn!("handoff brief: {e}");
-        }
-    }
-    judge(status.success(), out.trim())
+    let (ok, out) = fork_ask(Kind::Claude, cwd, resume_id, model, BRIEF_PROMPT, Some(BRIEF_SCHEMA), BRIEF_TIMEOUT).map_err(BriefErr::Stop)?;
+    judge(ok, out.trim())
 }
 
 /// A non-zero exit with no JSON envelope is a refused invocation (a missing transcript, say).
@@ -324,17 +222,6 @@ this about the conversation above. You cannot use tools now; answer from what is
 plain sentences, and say so when you do not know.\n\nQuestion: {question}")
 }
 
-/// The brief's flags without its schema: the answer is prose.
-fn ask_args(resume_id: &str, model: &str, prompt: &str) -> Vec<String> {
-    [
-        "-p", prompt, "--resume", resume_id, "--fork-session", "--no-session-persistence",
-        "--model", model, "--tools", "", "--settings", r#"{"disableAllHooks":true}"#,
-        "--strict-mcp-config", "--mcp-config", r#"{"mcpServers":{}}"#, "--output-format", "json",
-    ]
-    .map(String::from)
-    .to_vec()
-}
-
 fn parse_answer(ok: bool, out: &str) -> Result<String, BriefErr> {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(out) else {
         return Err(BriefErr::Stop(if ok { "not a JSON answer".into() } else { "claude exited without an answer".into() }));
@@ -348,25 +235,28 @@ fn parse_answer(ok: bool, out: &str) -> Result<String, BriefErr> {
     if text.is_empty() { Err(BriefErr::Stop("the answer was empty".into())) } else { Ok(text) }
 }
 
+/// The brief's fork without its schema: the answer is prose.
 fn ask_once(cwd: &Path, resume_id: &str, model: &str, prompt: &str) -> Result<String, BriefErr> {
-    let (status, out) = run_bounded(cwd, &ask_args(resume_id, model, prompt), BRIEF_TIMEOUT, None).map_err(BriefErr::Stop)?;
-    if let Some(fork) = fork_id(&out) {
-        if let Err(e) = crate::usage::discard_fork(&cwd.to_string_lossy(), resume_id, &fork) {
-            log::warn!("ask_session: {e}");
-        }
-    }
-    parse_answer(status.success(), out.trim())
+    let (ok, out) = fork_ask(Kind::Claude, cwd, resume_id, model, prompt, None, BRIEF_TIMEOUT).map_err(BriefErr::Stop)?;
+    parse_answer(ok, out.trim())
 }
 
-/// Ask `resume_id`, filed under `workdir`, one question. Haiku unless told otherwise, Sonnet on overflow.
+/// Ask `resume_id`, filed under `workdir`, one question on the session's own `provider` (Claude
+/// when absent). Claude: Haiku unless told otherwise, Sonnet on overflow. Codex: `model` is its
+/// own id, none its configured default, and no retry.
 #[tauri::command]
-pub(crate) async fn ask_fork(workdir: String, resume_id: String, question: String, model: Option<String>) -> Result<String, String> {
+pub(crate) async fn ask_fork(workdir: String, resume_id: String, question: String, model: Option<String>, provider: Option<Kind>) -> Result<String, String> {
     if !crate::usage::uuid_shaped(&resume_id) {
         return Err(format!("not a session id: {resume_id}"));
     }
     let q = question.trim().to_string();
     if q.is_empty() || q.contains('\0') || q.chars().count() > ASK_MAX {
         return Err(format!("a question is one to {ASK_MAX} characters of plain text"));
+    }
+    match provider.unwrap_or(Kind::Claude) {
+        Kind::Claude => {}
+        Kind::Codex => return ask_codex_fork(workdir, resume_id, q, model).await,
+        k => return Err(crate::headless::unbuilt(k)),
     }
     // An npm shim runs through cmd.exe, where an agent's question would be shell text (pty.rs).
     if !crate::pty::prompt_arg_safe(&resolve_claude()) {
@@ -387,6 +277,22 @@ pub(crate) async fn ask_fork(workdir: String, resume_id: String, question: Strin
             r => r,
         }
         .map_err(|(BriefErr::Retry(e) | BriefErr::Stop(e))| e)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The question to a fork of a Codex thread; the prompt rides JSON-RPC, so no shim check applies.
+async fn ask_codex_fork(workdir: String, thread: String, q: String, model: Option<String>) -> Result<String, String> {
+    let cwd = PathBuf::from(&workdir);
+    if !cwd.is_dir() {
+        return Err(format!("{workdir} is not a folder"));
+    }
+    let spec = BackendSpec { quick: model, ..crate::headless::CLAUDE };
+    let model = crate::headless::codex_model(&spec, Tier::Quick).unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (ok, out) = fork_ask(Kind::Codex, &cwd, &thread, &model, &ask_prompt(&q), None, BRIEF_TIMEOUT)?;
+        parse_answer(ok, out.trim()).map_err(|(BriefErr::Retry(e) | BriefErr::Stop(e))| e)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -516,20 +422,23 @@ pub(crate) fn commit_digest_removal(root: String) -> Result<bool, String> {
 /// One day's sentence, cached per `root` and `key` (`YYYY-MM-DD`). `facts` is titles and
 /// commit subjects only, never transcript bodies; the caller hands over the record that
 /// matches `scope`, since this end cannot tell a private fact from a shared one. `force`
-/// re-asks for today; every other day is answered from disk. Runs on a blocking thread.
+/// re-asks for today; every other day is answered from disk. `backend` is Episko's model as the
+/// frontend resolved it; with none, a cached sentence is still answered and nothing is asked.
+#[allow(clippy::too_many_arguments)] // Tauri command parameters are the frontend wire format.
 #[tauri::command]
 pub(crate) async fn summarize_day(
     app: AppHandle,
     root: String,
     key: String,
     facts: String,
-    model: String,
+    backend: Option<BackendSpec>,
+    tier: Tier,
     scope: String,
     force: bool,
 ) -> Result<String, String> {
     let scope = Scope::parse(&scope);
     let cache_key = cache_key(&root, &key, scope);
-    if !force {
+    if !force || backend.is_none() {
         if let Some(hit) = read_cache(&app).get(&cache_key).and_then(|v| v.as_str()) {
             if !hit.is_empty() {
                 return Ok(hit.to_string());
@@ -546,12 +455,19 @@ pub(crate) async fn summarize_day(
         }
         return Err("nothing to summarise".into());
     }
+    let Some(backend) = backend else { return Err("no model to write it with".into()) };
 
-    let model = if model.trim().is_empty() { "haiku".to_string() } else { model };
     let prompt = prompt_for(scope, &facts);
-    let text = tauri::async_runtime::spawn_blocking(move || run_claude(&model, &prompt))
-        .await
-        .map_err(|e| e.to_string())??;
+    let text = match backend.kind {
+        // Claude keeps the argv the sentence always had (`headless::ask_plain`).
+        Kind::Claude => {
+            let model = crate::headless::claude_model(&backend, tier);
+            tauri::async_runtime::spawn_blocking(move || crate::headless::ask_plain(&model, &prompt, TIMEOUT))
+                .await
+                .map_err(|e| e.to_string())??
+        }
+        Kind::Codex | Kind::Api => crate::headless::ask(backend, tier, prompt, None, None).await?.text,
+    };
 
     // An empty answer is a failure, never cached: "" would make the day permanently unsummarisable.
     let line = first_sentence(&text);
@@ -600,12 +516,21 @@ fn first_sentence(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{cache_key, commit_digest_removal, first_sentence, parse_digest, prompt_for, remove_digest, render_digest, write_digest, Scope};
-    use super::{brief_args, fork_id, judge, model_or, parse_brief, Brief, BriefErr, BRIEF_SCHEMA};
-    use super::{ask_args, ask_prompt, parse_answer};
+    use super::{judge, model_or, parse_brief, Brief, BriefErr, BRIEF_SCHEMA};
+    use super::{ask_prompt, parse_answer};
+    use crate::headless::{fork_args, fork_id, run_headless};
     use crate::usage::uuid_shaped;
     use crate::testutil::scratch_dir;
 
     const SRC: &str = "11111111-2222-3333-4444-555555555555";
+
+    /// The two forks this module asks for, in the Claude adapter's argv.
+    fn brief_args(resume_id: &str, model: &str, prompt: &str) -> Vec<String> {
+        fork_args(resume_id, model, prompt, Some(BRIEF_SCHEMA))
+    }
+    fn ask_args(resume_id: &str, model: &str, prompt: &str) -> Vec<String> {
+        fork_args(resume_id, model, prompt, None)
+    }
 
     #[test]
     fn only_an_unusable_answer_earns_the_sonnet_retry() {
@@ -716,7 +641,7 @@ mod tests {
         let cwd = scratch_dir();
         let id = "0e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b";
         let seed = ["-p", "Remember the word heron. Reply with ok.", "--session-id", id, "--model", "haiku"].map(String::from);
-        super::run_headless(&cwd, &seed, super::TIMEOUT).expect("seeding a session needs an authenticated claude");
+        run_headless(&cwd, &seed, super::TIMEOUT).expect("seeding a session needs an authenticated claude");
         let dir = crate::usage::project_transcript_dir(&crate::usage::claude_dir().unwrap(), &cwd.to_string_lossy());
         let listing = || {
             let mut v: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
@@ -726,7 +651,7 @@ mod tests {
         let before = listing();
         assert!(before.contains(&format!("{id}.jsonl")), "{before:?}");
         // The raw run, not `brief_blocking`: its cleanup would hide the leak this checks for.
-        let out = super::run_headless(&cwd, &brief_args(id, "haiku", super::BRIEF_PROMPT), super::BRIEF_TIMEOUT);
+        let out = run_headless(&cwd, &brief_args(id, "haiku", super::BRIEF_PROMPT), super::BRIEF_TIMEOUT);
         let after = listing();
         let _ = crate::platform::remove_tree(&dir);
         let brief = parse_brief(&out.expect("the brief's flag combination was refused")).expect("no brief in the answer");

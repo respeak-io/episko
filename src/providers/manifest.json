@@ -9,7 +9,8 @@
       "launch-permissions",
       "resume",
       "history",
-      "external-terminal"
+      "external-terminal",
+      "episko-tools"
     ]
   },
   "codex": {
@@ -21,7 +22,8 @@
       "permissions",
       "launch-permissions",
       "resume",
-      "history"
+      "history",
+      "episko-tools"
     ]
   },
   "antigravity": {

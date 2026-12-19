@@ -28,6 +28,8 @@ import { clampAccts, type ClaudeAcct } from "./accounts";
 import { paneKillMode, type PaneKill } from "./closeplan";
 import { procWatchMode, type ProcWatch } from "./servers";
 import { clampSpawnPrefs, type SpawnPrefs } from "./spawn";
+import { clampApis, clampChoice, clampCodex, resolveBackend, type ApiEntry, type ApiWindow, type BackendSpec, type CodexModels, type CodexState, type ModelChoice } from "./eskmodel";
+import { CODEX_ID } from "./providers/ids";
 import type { Proposing } from "./proposing";
 
 export interface Favorite { name: string; path: string }
@@ -128,6 +130,15 @@ export function setFleetDir(d: string) {
   finishFleetDir?.();
   finishFleetDir = null;
 }
+// The home folder (loose_dir), where sessions without a project run (./loose); launches wait for it like fleetDir.
+export let looseDir = "";
+let finishLooseDir: (() => void) | null = null;
+export const looseDirReady = new Promise<void>((resolve) => { finishLooseDir = resolve; });
+export function setLooseDir(d: string) {
+  looseDir = d;
+  finishLooseDir?.();
+  finishLooseDir = null;
+}
 export function setSpawnPrefs(p: SpawnPrefs) { spawnPrefs = clampSpawnPrefs(p); }
 // Settings › Accounts: setup-token accounts in priority order; empty launches on the login (./accounts).
 export let claudeAccts: ClaudeAcct[] = clampAccts(safeParse(localStorage.getItem("cc-claude-accounts")));
@@ -143,6 +154,21 @@ export interface MaintTokenCheck { ok: boolean; who: string | null; missing: str
 export let maintTokens: MaintToken[] | null = null;
 export function setMaintTokens(l: MaintToken[] | null) { maintTokens = l; }
 export const maintTokenChecks: Record<string, MaintTokenCheck> = {};
+// Episko's model (./eskmodel): the choice, the APIs, and in memory which have a key, the last Test
+// per entry, and whether a claude was found (null until the probe answers).
+export let episkoModel: ModelChoice = clampChoice(localStorage.getItem("cc-episko-model"));
+export function setEpiskoModel(c: ModelChoice) { episkoModel = clampChoice(c); }
+export let episkoApis: ApiEntry[] = clampApis(safeParse(localStorage.getItem("cc-episko-apis")));
+export function setEpiskoApis(l: ApiEntry[]) { episkoApis = clampApis(l); }
+export let apiKeys: string[] | null = null;
+export function setApiKeys(l: string[] | null) { apiKeys = l; }
+export interface ApiTest { ok: boolean; text: string; at: number; busy?: boolean; window?: ApiWindow | null }
+export const apiTests: Record<string, ApiTest> = {};
+export let claudeFound: boolean | null = null;
+export function setClaudeFound(f: boolean | null) { claudeFound = f; }
+export let episkoCodex: CodexModels = clampCodex(safeParse(localStorage.getItem("cc-episko-codex")));
+export function setEpiskoCodex(m: CodexModels) { episkoCodex = clampCodex(m); }
+export const episkoBackend = (): BackendSpec | null => resolveBackend(episkoModel, episkoApis, claudeFound, codexState());
 // Keyed by repo, not by checkout: one fetch moves every worktree's behind count at once.
 export const fetchedByRepo = new Map<string, FetchState>();
 
@@ -265,16 +291,24 @@ export let availAgents: AgentCli[] = [];
 let finishAgentDiscovery: (() => void) | null = null;
 /** Launches wait for the startup probe, or a persisted non-Claude choice would fall back to Claude. */
 export const agentDiscoveryReady = new Promise<void>((resolve) => { finishAgentDiscovery = resolve; });
+let agentsListed = false;
 export function setAvailAgents(l: AgentCli[]) {
   availAgents = l;
+  agentsListed = true;
   finishAgentDiscovery?.();
   finishAgentDiscovery = null;
 }
 export function installedAgents(): AgentCli[] { return availAgents.filter(agentInstalled); }
+/** Codex for Episko's model: installed per the agent list, null until that list answers. */
+export const codexState = (): CodexState =>
+  ({ ...episkoCodex, found: agentsListed ? installedAgents().some((a) => a.id === CODEX_ID) : null });
 export function agentDef(id: string): AgentCli | undefined {
   return id === CLAUDE_CLI.id ? CLAUDE_CLI : availAgents.find((a) => a.id === id);
 }
 export function allAgents(): AgentCli[] { return [CLAUDE_CLI, ...installedAgents()]; }
+/** What a started session or the Fleet agent can run on: installed and taking Episko's tools, Claude first. */
+export const briefClis = (): AgentCli[] =>
+  [...(claudeFound === false ? [] : [CLAUDE_CLI]), ...installedAgents()].filter((a) => a.capabilities.includes("episko-tools"));
 export function missingAgents(): AgentCli[] { return availAgents.filter((a) => !agentInstalled(a)); }
 // --- which agent a new session runs -------------------------------------------
 // Resolution order and the uninstalled fallback: `pickAgent` in ./types.

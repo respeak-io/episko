@@ -5,7 +5,7 @@
 
 import { $, rewriteMoving } from "./dom";
 import { basename, esc, escAttr, relTime } from "./format";
-import { allProjects } from "./grouping";
+import { realProjects } from "./grouping";
 import {
   clampMaint, facetCells, FACET_TAB, findings, findingTarget, pastCells, projectBand,
   type Band, type BoardId, type Cell, type Finding, type Level, type MaintInput,
@@ -51,7 +51,7 @@ function stageProject(): { root: string; name: string } | null {
   const ext = externals.find((x) => x.session_id === extMirrorId());
   const key = s?.colorKey ?? dormants.find((x) => x.id === pastMirrorId())?.colorKey ?? (ext ? ext.repo_root || ext.cwd : undefined);
   if (!key) return null;
-  const p = allProjects().find((x) => x.path === key), root = p?.repoRoot ?? key;
+  const p = realProjects().find((x) => x.path === key), root = p?.repoRoot ?? key;
   return maintOn(root) ? { root, name: p?.name ?? s?.project ?? basename(key) } : null;
 }
 
@@ -81,7 +81,7 @@ interface Model {
 let memo: { key: string; m: Model } | null = null;
 function current(now: number): Model | null {
   if (!maintAny()) return null;
-  const at = stageProject(), projects = allProjects().filter((p) => maintOn(p.repoRoot ?? p.path));
+  const at = stageProject(), projects = realProjects().filter((p) => maintOn(p.repoRoot ?? p.path));
   if (!projects.length && !at) return null;
   const key = [maintGen, at?.root ?? "", projects.map((p) => p.path).join("\t"), fleetCheckedAt, Math.floor(now / 60_000)].join("\n");
   if (memo?.key === key) return memo.m;

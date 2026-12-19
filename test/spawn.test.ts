@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
-  SPAWN_DEFAULTS, childDepth, clampSpawnPrefs, freeBranch, mayStart, sessionsText, settled, slugBranch, startArgs,
-  startedText, statusText, type SessFacts,
+  SPAWN_DEFAULTS, childAgent, childDepth, clampSpawnPrefs, freeBranch, mayStart, sessionsText, settled, slugBranch, startArgs,
+  startedText, statusText, takesBrief, type SessFacts,
 } from "../src/spawn";
+import { CODEX_ID } from "../src/providers/ids";
+import type { AgentCli } from "../src/types";
 
 const facts = (o: Partial<SessFacts> = {}): SessFacts => ({
   id: "c1", title: "Fix login", branch: "agent/fix-login", folder: "/w/.cc-worktrees/epi/agent-fix-login",
@@ -53,7 +55,7 @@ describe("slugBranch / freeBranch", () => {
 describe("startArgs", () => {
   it("defaults to a new worktree on a branch named from the title", () => {
     expect(startArgs({ prompt: "Fix the flaky login test", title: "Login test" }))
-      .toEqual({ prompt: "Fix the flaky login test", title: "Login test", where: "new", branch: "agent/login-test", named: false, base: "" });
+      .toEqual({ prompt: "Fix the flaky login test", title: "Login test", where: "new", branch: "agent/login-test", named: false, base: "", agent: "" });
   });
   it("titles from the prompt's first words when no title is given", () => {
     const a = startArgs({ prompt: "Add a dark mode toggle to the settings page please" });
@@ -76,6 +78,33 @@ describe("startArgs", () => {
     expect(typeof startArgs({ prompt: "Do the thing now", where: "here", branch: "x" })).toBe("string");
     const here = startArgs({ prompt: "Do the thing now", where: "here" });
     expect(typeof here !== "string" && here.branch).toBe("");
+  });
+});
+
+describe("start_session's agent", () => {
+  const cli = (id: string, label: string, tools = true): AgentCli =>
+    ({ id, label, mark: "", bin: id, path: "", capabilities: tools ? ["session-state", "episko-tools"] : ["session-state"] });
+  const claude = cli("claude", "Claude Code"), codex = cli(CODEX_ID, "Codex"), agy = cli("agy", "Antigravity", false);
+  it("reads claude or codex, in any case, and refuses anything else", () => {
+    const a = startArgs({ prompt: "Do the thing now", agent: " Codex " });
+    expect(typeof a !== "string" && a.agent).toBe(CODEX_ID);
+    for (const agent of ["opencode", "constructor", "gpt"]) expect(typeof startArgs({ prompt: "Do the thing now", agent })).toBe("string");
+    const none = startArgs({ prompt: "Do the thing now", agent: 3 });
+    expect(typeof none !== "string" && none.agent).toBe("");
+  });
+  it("runs the one asked for, else the project's own, else the first installed", () => {
+    expect(childAgent(CODEX_ID, claude, [claude, codex])).toBe(codex);
+    expect(childAgent("", codex, [claude, codex])).toBe(codex);
+    expect(childAgent("", claude, [codex])).toBe(codex);       // the project's own is not installed
+    expect(childAgent("", agy, [claude, codex])).toBe(claude); // the project's own takes no brief
+  });
+  it("says why when the one asked for, or any, is missing", () => {
+    expect(childAgent(CODEX_ID, claude, [claude])).toBe("Codex is not installed on this machine. Leave out `agent` to use Claude Code.");
+    expect(childAgent("claude", claude, [])).toBe("Claude Code is not installed on this machine.");
+    expect(typeof childAgent("", claude, [])).toBe("string");
+  });
+  it("is the episko-tools capability", () => {
+    expect([claude, codex, agy].map(takesBrief)).toEqual([true, true, false]);
   });
 });
 

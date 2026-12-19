@@ -16,7 +16,7 @@ const OWN = [
   "cc-perm-modes", "cc-perm-mode", "cc-trusted", "cc-autofetch", "cc-proj-prefs", "cc-agent-tools",
   "cc-agent-spawn", "cc-task-prefs", "cc-task-onstop", "cc-task-runner", "cc-task-pins", "cc-task-hidden", "cc-revive", "cc-attn",
   "cc-caffeinate", "cc-caf-timer", "cc-caf-await", "cc-memory-sync", "cc-vitals", "cc-pane-priority",
-  "cc-quit-kills", "cc-pane-kill", "cc-close-preview", "cc-proc-watch", "cc-cpu-core",
+  "cc-quit-kills", "cc-pane-kill", "cc-close-preview", "cc-proc-watch", "cc-cpu-core", "cc-episko-model", "cc-episko-codex",
   // A preview's version is not stable's, so What's new keeps a separate tally for each.
   "cc-seen-versions", "cc-seen-version",
 ];
@@ -25,6 +25,8 @@ const OWN = [
 const SHARED = [
   "cc-usage", "cc-usage-detail", "cc-io", "cc-usage-tokens", "cc-agent-usage-tokens", "cc-usage-tokens-at",
   "cc-cost-base", "cc-agent-token-base", "cc-cmp-base", "cc-forecast-log", "cc-rl-accounts", "cc-claude-accounts",
+  // Like the accounts: the keychain is not split by channel, so the list naming its keys is not either.
+  "cc-episko-apis",
   "cc-favorites", "cc-proj-order", "cc-proj-groups", "cc-custom-icons", "cc-colors", "cc-agent-by-project",
   "cc-gh-account", "cc-episko-share", "cc-proj-ids", "cc-icons", "cc-icons-v",
   "cc-restore", "cc-handoff", "cc-notes", "cc-team-notes", "cc-claims", "cc-team-claims", "cc-review-drafts",

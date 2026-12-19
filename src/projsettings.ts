@@ -144,7 +144,7 @@ function toolsRow(k: string): PsRow {
   const opts: PsSeg[] = [{ value: "", label: "Settings", sub: `Follow Settings › Launching (${agentTools ? "on" : "off"})` },
     { value: "on", label: "On" }, { value: "off", label: "Off" }];
   return {
-    id: "tools", label: "Let agents run tasks through Episko", hint: "A new Claude session here can run this project's tasks in their own panes.",
+    id: "tools", label: "Let agents run tasks through Episko", hint: "A new Claude Code or Codex session here can run this project's tasks in their own panes.",
     cur: own !== undefined ? `${on ? "On" : "Off"} here; Settings says ${agentTools ? "on" : "off"}` : `${on ? "On" : "Off"}, from Settings`,
     overridden: own !== undefined, ctl: segCtl("tools", "Agent tools", opts, own === undefined ? "" : own ? "on" : "off"),
   };

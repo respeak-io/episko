@@ -10,6 +10,7 @@ import { icon } from "./svgicons";
 import { isImagePath, isMarkdownPath, renderMarkdown, type MdHeading } from "./markdown";
 import { openImage } from "./imgviewer";
 import { mdPrefs, sessions } from "./state";
+import { bundledDoc } from "./askindex";
 import { dlog } from "./debug";
 import { openWebLink } from "./weblink";
 
@@ -67,12 +68,16 @@ async function load() {
   const page = stack[stack.length - 1];
   if (!page) return;
   const my = ++gen;
+  // Ask Episko's sources: bundled with the app, so there is no file to read, reveal or open.
+  const bundled = bundledDoc(page.path);
   $("mdTitle").textContent = basename(page.path);
-  $("mdSub").textContent = tilde(page.path);
-  let got: MdText | null = null;
+  $("mdSub").textContent = bundled != null ? "Episko's documentation" : tilde(page.path);
+  let got: MdText | null = bundled != null ? { path: page.path, text: bundled, truncated: false } : null;
   let err = "";
-  try { got = await invoke<MdText>("read_markdown", { path: page.path }); }
-  catch (e) { err = String(e); }
+  if (!got) {
+    try { got = await invoke<MdText>("read_markdown", { path: page.path }); }
+    catch (e) { err = String(e); }
+  }
   if (my !== gen) return;
   doc = got;
   if (!got) {
@@ -113,12 +118,13 @@ function paintHead() {
   ($("mdBack") as HTMLButtonElement).disabled = stack.length < 2;
   const tool = (id: string, label: string, tip: string, on = false) =>
     `<button class="mdr-tool${on ? " on" : ""}" type="button" data-mdtool="${id}" title="${escAttr(tip)}">${label}</button>`;
+  const own = doc != null && bundledDoc(doc.path) != null;
   $("mdTools").innerHTML = (doc ? tool("source", "Source", "Show the file as written", source)
       + tool("copymd", "Copy markdown", "Copy the whole document as markdown") : "")
-    + tool("reload", icon("rotateCw", "solo"), "Read the file again")
+    + (own ? "" : tool("reload", icon("rotateCw", "solo"), "Read the file again")
     + tool("copy", icon("copy", "solo"), "Copy the path")
     + tool("reveal", icon("folderOpen", "solo"), "Show it in its folder")
-    + tool("open", icon("externalLink", "solo"), "Open it in its default app");
+    + tool("open", icon("externalLink", "solo"), "Open it in its default app"));
 }
 
 function paint(page: Page) {
@@ -129,7 +135,8 @@ function paint(page: Page) {
     $("mdToc").innerHTML = "";
     $("mdDoc").innerHTML = note + `<pre class="mdr-src">${esc(doc.text)}</pre>`;
   } else {
-    const r = renderMarkdown(doc.text, { docPath: doc.path, root: rootOf(doc.path), images: mdPrefs.images, remote: mdPrefs.remote });
+    const own = bundledDoc(doc.path) != null;
+    const r = renderMarkdown(doc.text, { docPath: doc.path, root: rootOf(doc.path), images: mdPrefs.images && !own, remote: mdPrefs.remote });
     $("mdToc").innerHTML = tocHtml(r.headings);
     $("mdDoc").innerHTML = note + (r.html.trim() || `<p class="mdr-empty">This file is empty.</p>`);
     void fillImages(gen);

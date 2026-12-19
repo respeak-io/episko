@@ -68,12 +68,37 @@ fn permission_mode_arg(mode: Option<&str>) -> Option<&'static str> {
         "auto" => Some("auto"),
         "dontAsk" => Some("dontAsk"),
         "bypassPermissions" => Some("bypassPermissions"),
+        // Asking, said out loud: "default" alone defers to the user's settings.json defaultMode.
+        "ask" => Some("default"),
         "" | "default" | "manual" => None,
         other => {
             log::warn!("ignoring unknown permission mode {other:?} — launching standard");
             None
         }
     }
+}
+
+/// Whether `workdir` is the home folder exactly, where sessions without a project run
+/// (docs/sessions.md). Never a prefix test: every project under it would match.
+pub(crate) fn is_loose(workdir: &str) -> bool {
+    let home = crate::platform::home_dir();
+    !home.is_empty() && crate::mcp::same_folder(workdir, &home)
+}
+
+/// The `--permission-mode` a launch gets. Without a project it always asks, whatever was sent:
+/// the frontend sends "ask" too, and this holds should it ever send a project's bypass.
+fn launch_mode(workdir: &str, mode: Option<&str>) -> Option<&'static str> {
+    if is_loose(workdir) {
+        return permission_mode_arg(Some("ask"));
+    }
+    permission_mode_arg(mode)
+}
+
+/// Whether `spawn_claude` would take this first prompt in argv, so the frontend can type it
+/// into the prompt instead (an npm shim, a single word) without a launch failing first.
+#[tauri::command(async)]
+pub(crate) fn claude_takes_prompt(prompt: String) -> bool {
+    first_prompt_ok(&prompt, prompt_arg_safe(&resolve_claude())).is_ok()
 }
 
 // The parameter list is the frontend's wire format; a struct would change it on both sides.
@@ -149,7 +174,7 @@ pub(crate) fn spawn_claude(
         cmd.arg("--mcp-config");
         cmd.arg(p);
     }
-    let perm = permission_mode_arg(mode.as_deref());
+    let perm = launch_mode(&workdir, mode.as_deref());
     if let Some(m) = perm {
         cmd.arg("--permission-mode");
         cmd.arg(m);
@@ -189,7 +214,10 @@ pub(crate) fn spawn_claude(
     if prompt.is_some() {
         log::info!("spawn claude · {session_id} · started with a prompt");
     }
-    let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
+    let child = pair.slave.spawn_command(cmd).map_err(|e| {
+        crate::mcp::forget_session(&state, &session_id);
+        e.to_string()
+    })?;
     drop(pair.slave);
 
     let reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
@@ -417,6 +445,7 @@ fn stream_pty_session(
             drop(live);
             agent::stop_runtime(&st, &session_id);
             crate::protocol::forget_session(&st, &session_id);
+            crate::mcp::forget_session(&st, &session_id);
             if let Some(p) = child_pid {
                 st.owned_pids.lock().unwrap().remove(&p);
             }
@@ -964,6 +993,26 @@ pub(crate) fn list_agents() -> Vec<AgentInfo> {
         .collect()
 }
 
+/// The grant and first turn a provider pane starts with: refused, not dropped, by a provider that
+/// takes neither, so a started session never comes up without its brief.
+fn agent_tools(
+    provider: &str,
+    tools: bool,
+    spawn: bool,
+    fleet: bool,
+    prompt: Option<String>,
+) -> Result<(Option<crate::mcp::Grant>, Option<String>), String> {
+    let wanted = tools || prompt.is_some();
+    if wanted && !agent::takes_brief(provider) {
+        return Err(format!("{provider} takes no Episko tools and no first prompt"));
+    }
+    if let Some(p) = &prompt {
+        // Over JSON-RPC, not argv, so no shim to refuse; the rest is start_session's own rule.
+        first_prompt_ok(p, true)?;
+    }
+    Ok((tools.then_some(crate::mcp::Grant { spawn, fleet }), prompt))
+}
+
 /// Run a coding-agent provider in an embedded PTY. Codex starts a loopback App Server
 /// beside the TUI; providers without an adapter are terminal-only. The TUI pid stays out
 /// of `owned_pids`, which exists only to filter Claude's external-session registry.
@@ -979,10 +1028,19 @@ pub(crate) fn spawn_agent(
     cols: u16,
     resume: Option<String>,
     mode: Option<String>,
+    tools: bool,
+    spawn: bool,
+    fleet: bool,
+    prompt: Option<String>,
 ) -> Result<(), String> {
     let spec = agent_spec(&agent).ok_or_else(|| format!("unknown agent: {agent}"))?;
     if resume.is_some() && !std::path::Path::new(&workdir).is_dir() {
         return Err(format!("can't resume: {workdir} no longer exists"));
+    }
+    let (grant, prompt) = agent_tools(spec.id, tools, spawn, fleet, prompt.filter(|_| resume.is_none()))?;
+    // As spawn_claude's: the fleet tools reach every project, so only the fleet folder gets them.
+    if grant.is_some_and(|g| g.fleet) && !crate::mcp::same_folder(&workdir, &crate::mcp::fleet_dir(app.clone())?) {
+        return Err("the fleet tools are only for a session in Episko's fleet folder".into());
     }
     // Resolve here so a miss names the agent rather than opening a pane onto "not recognized".
     let bin = resolve_cli(spec.bin).ok_or_else(|| {
@@ -1013,8 +1071,9 @@ pub(crate) fn spawn_agent(
             &workdir,
             &bin,
             resume.as_deref(),
-            mode.as_deref(),
-        ),
+            agent::agent_launch_mode(spec.id, &workdir, mode.as_deref()),
+        )
+        .with_tools(grant, prompt.as_deref()),
     )?;
     let mut cmd = argv_command(&bin, start.args);
     cmd.cwd(&workdir);
@@ -1040,6 +1099,7 @@ pub(crate) fn spawn_agent(
         Err(e) => {
             agent::stop_runtime(&state, &session_id);
             crate::protocol::forget_session(&state, &session_id);
+            crate::mcp::forget_session(&state, &session_id);
             return Err(e.to_string());
         }
     };
@@ -1139,7 +1199,7 @@ pub(crate) fn spawn_ghostty(
     }
     cmd.arg("--settings");
     cmd.arg(&settings_path);
-    if let Some(m) = permission_mode_arg(mode.as_deref()) {
+    if let Some(m) = launch_mode(&workdir, mode.as_deref()) {
         cmd.arg("--permission-mode");
         cmd.arg(m);
     }
@@ -1226,7 +1286,7 @@ pub(crate) fn spawn_external_terminal(
         None => format!("--session-id {}", sh_quote(&session_id)),
     };
     // Interpolated into a shell script: safe only because `permission_mode_arg` is a whitelist.
-    let mode_args = permission_mode_arg(mode.as_deref())
+    let mode_args = launch_mode(&workdir, mode.as_deref())
         .map(|m| format!(" --permission-mode {m}"))
         .unwrap_or_default();
     let body = format!(
@@ -3011,6 +3071,8 @@ mod tests {
                 "{m} should reach the command line"
             );
         }
+        // Asking always is spelled out, since silence defers to the user's own defaultMode.
+        assert_eq!(permission_mode_arg(Some("ask")), Some("default"));
         // The standard mode is spelled by silence, whichever name it arrives under.
         assert_eq!(permission_mode_arg(None), None);
         assert_eq!(permission_mode_arg(Some("default")), None);
@@ -3033,6 +3095,23 @@ mod tests {
                 "{hostile:?} must not reach a command line"
             );
         }
+    }
+
+    /// A session without a project runs in the home folder and asks, whatever mode arrives;
+    /// a project under home keeps its own. Exact match only, so `~/x` is never loose.
+    #[test]
+    fn a_session_in_the_home_folder_always_asks() {
+        let home = crate::platform::home_dir();
+        assert!(!home.is_empty(), "the test needs HOME / USERPROFILE");
+        for m in [Some("bypassPermissions"), Some("auto"), Some("dontAsk"), Some("default"), None] {
+            assert_eq!(launch_mode(&home, m), Some("default"), "{m:?} in the home folder");
+            assert_eq!(launch_mode(&format!("{home}/"), m), Some("default"), "{m:?} with a slash");
+        }
+        let project = format!("{home}/code/app");
+        assert!(!is_loose(&project));
+        assert_eq!(launch_mode(&project, Some("bypassPermissions")), Some("bypassPermissions"));
+        assert_eq!(launch_mode(&project, None), None);
+        assert!(!is_loose(""));
     }
 
     /// The mode names are an external contract validated by Claude Code itself. `--version`
@@ -3058,6 +3137,7 @@ mod tests {
         };
 
         for m in [
+            "default",
             "plan",
             "acceptEdits",
             "auto",
@@ -3933,6 +4013,7 @@ mod tests {
             "history",
             "external-terminal",
             "launch-permissions",
+            "episko-tools",
         ];
         let providers = provider_manifest();
         for (id, provider) in &providers {
@@ -3951,6 +4032,24 @@ mod tests {
                     "provider {id:?} advertises unknown capability {capability:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_provider_pane_gets_tools_and_a_brief_only_where_it_takes_them() {
+        let brief = || Some("Fix the flaky test and commit it.".to_string());
+        let (g, p) = agent_tools("codex", true, true, false, brief()).unwrap();
+        assert_eq!(g.map(|g| (g.spawn, g.fleet)), Some((true, false)));
+        assert_eq!(p, brief());
+        let (g, p) = agent_tools("codex", false, true, true, None).unwrap();
+        assert!(g.is_none() && p.is_none(), "tools off: no grant, whatever else was sent");
+        assert!(agent_tools("codex", true, false, true, None).unwrap().0.is_some_and(|g| g.fleet && !g.spawn));
+        // Anything else would come up without the brief it was started for.
+        assert!(agent_tools("antigravity", false, false, false, brief()).is_err());
+        assert!(agent_tools("antigravity", true, false, false, None).is_err());
+        assert!(matches!(agent_tools("antigravity", false, false, false, None), Ok((None, None))));
+        for bad in ["", "   ", "--yolo now", "word", "nul\0 inside"] {
+            assert!(agent_tools("codex", true, true, false, Some(bad.to_string())).is_err(), "{bad:?}");
         }
     }
 

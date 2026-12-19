@@ -4,13 +4,15 @@
 import { basename } from "./format";
 import { checkoutDir, sameCheckout, sameDir } from "./gitwatch";
 import {
-  bgWaiting, hasSessionState, isAgent, isExited, paneDir, providerSessionKey,
+  bgWaiting, hasSessionState, isAgent, isExited, paneDir, providerSessionKey, ptyGone, statusKey,
   type ExtSession, type LiveSess, type Phase, type Restorable, type Sess, type WtHead,
 } from "./types";
 import { attnCleared, attnOrder } from "./attn";
+import { inFleet } from "./fleetagent";
+import { inLoose, LOOSE_LABEL } from "./loose";
 import { groupOf, groupToken, type GroupDef } from "./projgroups";
 import {
-  accentFor, activeId, attnPrefs, backendLive, dormants, externals, FAVORITES, folderDirty, handoffs,
+  accentFor, activeId, attnPrefs, backendLive, dormants, externals, FAVORITES, fleetDir, folderDirty, handoffs, looseDir,
   openReviews, projGroups, projOrder, railHold, removingWt, sessions, sortMode, wtGroup, worktreesByRepo,
 } from "./state";
 import type { OpenReview } from "./review";
@@ -19,7 +21,8 @@ import { handoffBusy } from "./handoff";
 
 // Dormants hang off the group, not a cluster: no live checkout to cluster by. `repoRoot` is set
 // only on the groups `splitByWorktree` mints; the project is `repoRoot ?? path`, the folder `path`.
-export interface ProjGroup { name: string; path: string; accent: string; sessions: Sess[]; externals: ExtSession[]; dormants: Restorable[]; wtBranch?: string; repoRoot?: string }
+// `loose`: the "No project" group (./loose), which has no dashboard, menu, git or tasks.
+export interface ProjGroup { name: string; path: string; accent: string; sessions: Sess[]; externals: ExtSession[]; dormants: Restorable[]; wtBranch?: string; repoRoot?: string; loose?: boolean }
 // One project's sessions sharing a checkout dir, in first-appearance order of the sorted list.
 export interface WtCluster { key: string; branch: string; isMain: boolean; sessions: Sess[]; externals: ExtSession[] }
 // The checkout a pane belongs to. A shell inherits the stage's cwd, so any dir inside a known
@@ -143,22 +146,34 @@ export function splitByWorktree(list: ProjGroup[], keep: readonly string[] = [])
   return out;
 }
 // Every project known, unsorted and unsplit; the sidebar and the launch palette must both use it.
+// The fleet session is no project: the header's search field is its door (docs/mcp.md § Fleet).
+// Sessions in the home folder go to one "No project" group, last, while it holds any (./loose).
+// It is matched by folder before name, so neither a project called that nor home's basename joins it.
 export function allProjects(): ProjGroup[] {
-  const list: ProjGroup[] = FAVORITES.map((f) => ({ name: f.name, path: f.path, accent: accentFor(f.path), sessions: [], externals: [], dormants: [] }));
+  const isLoose = (dir: string) => inLoose(dir, looseDir);
+  const list: ProjGroup[] = FAVORITES.filter((f) => !isLoose(f.path)).map((f) => ({ name: f.name, path: f.path, accent: accentFor(f.path), sessions: [], externals: [], dormants: [] }));
   const byName = new Map(list.map((p) => [p.name, p]));
   const byPath = new Map(list.map((p) => [p.path, p]));
+  const fleet = (dir: string) => inFleet(dir, fleetDir);
+  const loose: ProjGroup = { name: LOOSE_LABEL, path: looseDir, accent: accentFor(looseDir), sessions: [], externals: [], dormants: [], loose: true };
   for (const s of sessions.values()) {
+    if (fleet(s.colorKey)) continue;
+    if (isLoose(s.workdir)) { loose.sessions.push(s); continue; }
     let p = byName.get(s.project) || byPath.get(s.colorKey);
     if (!p) { p = { name: s.project, path: s.colorKey, accent: accentFor(s.colorKey), sessions: [], externals: [], dormants: [] }; list.push(p); byName.set(s.project, p); byPath.set(s.colorKey, p); }
     p.sessions.push(s);
   }
   for (const e of externals) {
     const key = e.repo_root || e.cwd; // main worktree first, so all of a repo's worktrees land under it
+    if (fleet(key)) continue;
+    if (isLoose(e.cwd)) { loose.externals.push(e); continue; }
     let p = byPath.get(key);
     if (!p) { p = { name: basename(key), path: key, accent: accentFor(key), sessions: [], externals: [], dormants: [] }; list.push(p); byPath.set(key, p); byName.set(p.name, p); }
     p.externals.push(e);
   }
   for (const d of dormants) {
+    if (fleet(d.colorKey)) continue;
+    if (isLoose(d.workdir)) { loose.dormants.push(d); continue; }
     let p = byName.get(d.project) || byPath.get(d.colorKey);
     if (!p) { p = { name: d.project, path: d.colorKey, accent: accentFor(d.colorKey), sessions: [], externals: [], dormants: [] }; list.push(p); byName.set(d.project, p); byPath.set(d.colorKey, p); }
     p.dormants.push(d);
@@ -170,8 +185,14 @@ export function allProjects(): ProjGroup[] {
     const p = { name: basename(repo), path: repo, accent: accentFor(repo), sessions: [], externals: [], dormants: [] };
     list.push(p); byPath.set(repo, p); byName.set(p.name, p);
   }
-  return list;
+  const out = list.filter((p) => !fleet(p.path));
+  if (loose.sessions.length + loose.externals.length + loose.dormants.length) out.push(loose);
+  return out;
 }
+/** The projects proper: what the fleet dashboard, Maintenance and the palette's Launch rows list. */
+export const realProjects = (): ProjGroup[] => allProjects().filter((p) => !p.loose);
+// After the projects whatever the sort: it is no project to rank, and ⌘1–9 number it last.
+const looseLast = <T>(list: T[], isLoose: (t: T) => boolean): T[] => [...list.filter((t) => !isLoose(t)), ...list.filter(isLoose)];
 // A live session must not be offered for restore: a second resume interleaves into its transcript.
 // Three sources: our panes, `backendLive` (PTYs the backend held across a webview reload, #47,
 // invisible as externals), and the externals.
@@ -220,7 +241,8 @@ export function projectList(keep: readonly string[] = []): ProjGroup[] {
   const list = allProjects();
   const extra = [...handoffs.filter((r) => r.colorKey && handedFrom(r.colorKey)).map((r) => r.colorKey!), ...keep];
   for (const key of extra) {
-    if (list.some((p) => p.path === key)) continue;
+    // Home is the No project group or nothing: never a project row of its own.
+    if (inLoose(key, looseDir) || list.some((p) => p.path === key)) continue;
     list.push({ name: basename(key), path: key, accent: accentFor(key), sessions: [], externals: [], dormants: [] });
   }
   // Sort sessions first so each split group inherits the order, then order the groups.
@@ -238,7 +260,7 @@ export function projectList(keep: readonly string[] = []): ProjGroup[] {
     const rank = (path: string) => { const i = projOrder.indexOf(path); return i === -1 ? Number.MAX_SAFE_INTEGER : i; };
     groups.sort((a, b) => rank(a.path) - rank(b.path));
   }
-  return holdOrder(groups, (p) => `p:${p.path}`);
+  return looseLast(holdOrder(groups, (p) => `p:${p.path}`), (p) => !!p.loose);
 }
 
 // While the pointer is on the rail, every row keeps the rank it was painted at: a re-sort there
@@ -283,6 +305,7 @@ type GroupSlot = Extract<SidebarSlot, { kind: "group" }>;
 
 // `repoRoot` fallback: the user filed the repo, so every checkout of it answers with its group.
 function foldIdOf(p: ProjGroup): string | null {
+  if (p.loose) return null;
   return groupOf(projGroups, p.path) ?? (p.repoRoot ? groupOf(projGroups, p.repoRoot) : null);
 }
 
@@ -314,7 +337,7 @@ export function groupedProjects(list: ProjGroup[] = projectList()): SidebarSlot[
     (slot.projects = slot.slots.flatMap((s) => (s.kind === "project" ? [s.project] : fill(s))));
   for (const s of top) if (s.kind === "group") fill(s);
   if (sortMode === "manual") placeByHand(top);
-  return top;
+  return looseLast(top, (s) => s.kind === "project" && !!s.project.loose);
 }
 
 // Manual sort only: a group dragged into place (its token in `projOrder`) stays there. The
@@ -528,6 +551,25 @@ export function attnPending(s: Sess): boolean {
 export function needsYouSessions(): Sess[] {
   const wait = attnOrder(attnPrefs);
   return [...sessions.values()].filter(attnPending).sort((a, b) => urgencyRank(a) - urgencyRank(b) || wait(a, b));
+}
+
+// ---------- the fleet session's dot on the header's search field ----------
+
+// A pane whose PTY is gone (or never spawned) is no fleet session to focus or type into.
+export const fleetSession = (): Sess | undefined => [...sessions.values()].find((x) => x.kind === "agent" && !ptyGone(x) && inFleet(x.workdir, fleetDir));
+/** The fleet's newest shelved conversation (a quit shelves it), which the door picks back up before starting anew. */
+export const fleetDormant = (): Restorable | undefined =>
+  dormants.filter((d) => inFleet(d.workdir, fleetDir) && !dormantBusy(d)).sort((a, b) => b.lastActivity - a.lastActivity)[0];
+export type FleetDot = "" | "done" | "working" | "waiting";
+/** Most urgent first: a cleanup or the fleet session waiting on you, the fleet session at work, then
+ *  a turn anywhere that ended after `since` (the palette's last open) and that you have not been to. */
+export function fleetDot(cleanup: boolean, since: number, now = Date.now()): FleetDot {
+  const f = fleetSession();
+  if (cleanup || (f && (f.attention || (f.phase === "error" && attnPending(f))))) return "waiting";
+  const k = f ? statusKey(f, now) : "";
+  if (k === "working" || k === "thinking" || k === "background") return "working";
+  for (const s of sessions.values()) if (s.attnAt > since && attnPending(s) && reactorState(s) === "done") return "done";
+  return "";
 }
 export function reactorState(s: Sess): "attention" | "error" | "done" { return s.attention ? "attention" : s.phase === "error" ? "error" : "done"; }
 export function reactorLabel(dom: "attention" | "error" | "done", n: number): string {

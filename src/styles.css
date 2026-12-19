@@ -91,6 +91,13 @@ body { overflow: hidden; font-family: var(--font-ui); color: var(--text); backgr
 .kbd { margin-left: auto; display: flex; gap: 3px; }
 .kbd kbd, .shortpop kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; line-height: 1; font-family: var(--font-mono); font-size: 9.5px; border-radius: 5px; background: var(--bg-2); border: 1px solid var(--hair); color: var(--muted-2); }
 .kbar > span:first-child { display: inline-flex; align-items: center; justify-content: center; width: 14px; }
+/* The fleet session's door (./grouping fleetDot): one still dot, never a pulse or a count. */
+.kbar-ic { position: relative; color: var(--muted); }
+.kbar.f-done .kbar-ic, .kbar.f-working .kbar-ic, .kbar.f-waiting .kbar-ic { color: var(--accent-ink); }
+.kbar .kdot { display: none; position: absolute; right: -3px; top: 2px; width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 0 2px var(--surface); }
+.kbar.f-done .kdot { display: block; background: var(--st-done); }
+.kbar.f-working .kdot { display: block; background: var(--st-working); }
+.kbar.f-waiting .kdot { display: block; background: var(--st-attention); }
 /* Back/forward (./nav): a pair, so it sits tighter than the verbs and matches the ⌘K bar's height. */
 .top-nav { flex: none; display: flex; gap: 3px; }
 .top-nav .act.icon { width: 24px; height: 26px; }
@@ -1527,6 +1534,31 @@ html.win .wctl { display: flex; }
 .pal-sh .k { font: 9px var(--font-mono); color: var(--muted); border: 1px solid var(--hair-strong); border-radius: 4px; padding: 2px 5px; min-width: 14px; text-align: center; }
 .pal-sh.actions { opacity: 0; transition: opacity .1s; }
 .pal-item.on .pal-sh.actions { opacity: 1; }
+/* The empty palette's Fleet group: the head's right-hand figures, the waiting cleanup, the last answer */
+.pal-gh .gm { margin-left: auto; font-size: 9.5px; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.pal-item.pal-card { margin: 4px 0 2px; border: 1px solid color-mix(in srgb, var(--st-attention) 45%, transparent); background: color-mix(in srgb, var(--st-attention) 8%, transparent); }
+.pal-item.pal-card.on { box-shadow: inset 0 0 0 1px var(--st-attention); }
+.pal-card .pal-go { margin-left: auto; flex: none; padding: 3px 10px; border-radius: 6px; font: 650 11px var(--font-ui); color: var(--bg); background: var(--st-attention); }
+.pal-card .pal-go + .pal-sh { margin-left: 8px; }
+.pal-item.pal-card.pal-accent { border-color: var(--accent-line); background: var(--accent-wash); }
+.pal-item.pal-card.pal-accent.on { box-shadow: inset 0 0 0 1px var(--accent); }
+.pal-card.pal-accent .pal-go { background: var(--accent); }
+.pal-said { margin: 4px 10px 6px; padding: 1px 0 1px 10px; border-left: 2px solid var(--accent-line); font-size: 11.5px; line-height: 1.5; color: var(--text); }
+.pal-said .when { color: var(--muted-2); }
+/* Ask Episko's answer page (docs/ask.md): wider, prose first, the offers as ordinary rows. */
+.palette.asking { width: min(680px, 92vw); }
+.palette.asking .pal-list { max-height: 56vh; }
+.ask-ans { padding: 4px 10px 8px; font-size: 13px; line-height: 1.6; color: var(--text); }
+.ask-ans p { margin: 0 0 8px; }
+.ask-ans code { font: 11.5px var(--font-mono); background: var(--surface-2); border: 1px solid var(--hair); border-radius: 4px; padding: 0 4px; }
+.ask-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.ask-chip { font: 11px var(--font-ui); color: var(--accent-ink); background: var(--accent-wash); border: 1px solid var(--accent-line); border-radius: 999px; padding: 2px 9px; cursor: pointer; }
+.ask-chip:hover { color: var(--text); }
+.ask-wait, .ask-note { margin: 2px 10px 8px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.pal-follow { display: none; margin: 0 12px 10px; border: 1px solid var(--hair-strong); border-radius: var(--radius-sm); background: var(--surface); }
+.pal-follow.show { display: block; }
+#palFollowIn { width: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font: 13px var(--font-ui); padding: 8px 10px; }
+#palFollowIn::placeholder { color: var(--muted-2); }
 .pal-foot { display: flex; gap: 14px; align-items: center; padding: 7px 13px; border-top: 1px solid var(--hair); font: 9.5px var(--font-mono); color: var(--muted-2); }
 .pal-foot .sp { flex: 1; }
 .pal-foot .pf-mode { color: var(--st-done); }
@@ -2315,6 +2347,7 @@ select.in-ctl { cursor: pointer; }
 .syncbox .acct-f { margin-top: 2px; font-size: 11px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .syncbox .acct-f b { font-weight: 650; }
 .syncbox .acct-bad { color: var(--st-error); }
+.syncbox .acct-warn { white-space: normal; color: var(--st-working); }
 .syncbox .acct-tag { font-size: 10px; font-weight: 600; padding: 0 6px; border-radius: 999px; color: var(--muted); border: 1px solid var(--hair); }
 .syncbox .acct-tag.next { color: var(--accent); border-color: var(--accent-line); }
 .syncbox .acct-tag.full { color: var(--st-error); border-color: color-mix(in srgb, var(--st-error) 40%, transparent); }
@@ -2929,6 +2962,11 @@ select.in-ctl { cursor: pointer; }
 .pcount.ext { color: var(--accent-ink); background: var(--accent-wash); }
 .phead.ext-only { cursor: grab; }
 .phead.ext-only .pname { color: var(--muted); font-weight: 600; }
+/* "No project" (./loose): after the projects, under a rule, never dragged */
+.pgroup.ploose { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--hair); }
+.phead.ploose-h { cursor: default; }
+.phead.ploose-h > .ic { --ic: 14px; color: var(--muted-2); flex: none; }
+.phead.ploose-h .pname { color: var(--muted); font-weight: 600; }
 .rm-proj.ext .rm-dot, .rm-proj.ext .rm-icon { opacity: .7; outline: 1px dashed var(--hair-strong); outline-offset: 2px; border-radius: 5px; }
 
 /* header chip for an external session */

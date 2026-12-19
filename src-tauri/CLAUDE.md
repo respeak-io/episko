@@ -15,7 +15,7 @@ Loaded once you touch a file under `src-tauri/`. Area rules live in `.claude/rul
 
 `AppState` holds the telemetry `port` (`AtomicU16`), `sync`, `sessions` (PTY master + writer + child killer per id), `agent_runtimes`, `owned_pids` (docs/sessions.md), `io_samples`/`io_retired` (subtle: read docs/architecture.md first), the held-open permission requests `pending`, and `caffeinate`.
 
-**Launch path.** `spawn_claude` opens a PTY, spawns Claude and starts the reader/reaper pair via `stream_pty_session`; `write_pty`/`resize_pty`/`kill_session` work by session id. `spawn_shell` runs a login shell, `spawn_task` a discovered task, `spawn_agent` a non-Claude provider: Codex first gets a loopback App Server (`agent.rs`) and the TUI is pointed at it with `--remote`; an agent-protocol provider gets its extension and token from `protocol.rs`; terminal-only providers go through `argv_command`. The reaper stops a provider runtime before emitting `pty-exit`.
+**Launch path.** `spawn_claude` opens a PTY, spawns Claude and starts the reader/reaper pair via `stream_pty_session`; `write_pty`/`resize_pty`/`kill_session` work by session id. `spawn_shell` runs a login shell, `spawn_task` a discovered task, `spawn_agent` a non-Claude provider: Codex first gets a loopback App Server (`agent.rs`), with Episko's tools and a brief when asked, and the TUI is pointed at it with `--remote`; an agent-protocol provider gets its extension and token from `protocol.rs`; terminal-only providers go through `argv_command`. The reaper stops a provider runtime before emitting `pty-exit`.
 
 ## Modules
 
@@ -25,14 +25,14 @@ Loaded once you touch a file under `src-tauri/`. Area rules live in `.claude/rul
 | `git.rs` | worktrees, branches (local and remote-only), the working-set diff, the paged commit graph, fetch/pull/push, commit/stash/discard, branch sweeps, Maintenance's readers (`hygiene`, `release_facts`, `deploy_lag`, tags) |
 | `tasks.rs` | runnable discovery (docs/tasks.md) |
 | `usage.rs` | everything read from `~/.claude`: transcripts, History's scan, the token ledger, `transcript_facts`, the memory handoff and stream (`memory_scan`/`memory_write`: replace only the copy last agreed, `if_sha`; only ever append to `MEMORY.md`), `current_account`, `claude_usage_limits` |
-| `pty.rs` | the four launch engines, Claude's permission-mode whitelist, app-wide disk I/O, background-shell logs (`bg_log_roots`, `read_bg_log`), `stream_pty_session`, the PTY lifecycle, `write_pty` |
-| `agent.rs` | provider control planes beside a PTY: Codex App Server observer, Antigravity statusLine + `/agy` route + hooks plugin, launch-policy/approval routing, history calls |
+| `pty.rs` | the four launch engines, Claude's permission-mode whitelist (`launch_mode`: home always asks), app-wide disk I/O, background-shell logs (`bg_log_roots`, `read_bg_log`), `stream_pty_session`, the PTY lifecycle, `write_pty` |
+| `agent.rs` | provider control planes beside a PTY: Codex App Server observer (Episko's MCP server as `-c` overrides on it, a brief as the bound thread's first `turn/start`), Antigravity statusLine + `/agy` route + hooks plugin, launch-policy/approval routing, history calls |
 | `priority.rs` | panes run below the desktop: one Windows job object, `setpriority` on macOS, each pane's nested job, `cc-pane-kill`'s mode (docs/sessions.md § Priority, § Closing a pane) |
 | `telemetry.rs` | `write_instrument_settings`, `run_telemetry_server` (`/hook`, `/statusline`, `/permission`, `/agent`, `/agy`, `/mcp`), the `serve_telemetry` supervisor, `resolve_permission` |
 | `accounts.rs` | setup-token accounts sealed via `platform::seal_secret`; `token_for` is only `spawn_claude`'s; no command returns a token (docs/accounts.md) |
-| `mcp.rs` | the Episko MCP server a Claude pane launches with: `--mcp-config`, a bearer token per launch and its `McpGrant`, `fleet_dir`, JSON-RPC on `/mcp`, `resolve_mcp` (docs/mcp.md) |
+| `mcp.rs` | the Episko MCP server a Claude pane (`--mcp-config`) or Codex pane (`codex_mcp`: `-c` overrides, the token in env) launches with: a bearer token per launch and its `McpGrant`, `fleet_dir`, JSON-RPC on `/mcp`, `resolve_mcp`; the fleet-only `set_setting` reads its own args (docs/mcp.md) |
 | `protocol.rs` | the agent protocol: a bundled extension per launch with a token in env, token minting shared with `agent.rs`, the `/agent` route; launch shape from vendored `src/providers/integrations.json`, never a vendor branch (docs/agent-protocol.md) |
-| `platform.rs` | OS leaves (top half: `norm_path`, `physical_cwd`, `path_holders`, `remove_tree`) + OS integrations (bottom: `seal_secret`/`open_secret`, `resolve_link_path`) |
+| `platform.rs` | OS leaves (top half: `norm_path`, `loose_dir`, `physical_cwd`, `path_holders`, `remove_tree`) + OS integrations (bottom: `seal_secret`/`open_secret`, `resolve_link_path`) |
 | `external.rs` | the `~/.claude/sessions` registry, `ProcTable`, terminal focus, `session_ports`, `process_poll`, `kill_proc_tree`, `kill_plan`/`carry_out` (docs/stack.md, docs/sessions.md § Closing a pane) |
 | `github.rs` | `gh`: issues/PRs, one thread in full, claim writes, closing, the keep list, merged-PR evidence; `gh()`/`classify()` are shared with `deps.rs` |
 | `review.rs` | one PR under review: one GraphQL read, its diff against the merge base (missing commits fetched by oid, no ref written), a file at an oid, review writes, a merge pinned to the head you saw (docs/review.md) |
@@ -52,13 +52,20 @@ Loaded once you touch a file under `src-tauri/`. Area rules live in `.claude/rul
 | `maint_repo.rs` | forge records: `dependabot-prs`/`renovate-prs`, `github-releases`, `github-deployments` (`norm_deploy`), `github-work`/`gitlab-work` |
 | `maint_git.rs` | local sources `git-local`, `git-tags`, `changelog`, `deploy-tags`; `measure` (`behind: None` is a gap, never 0, never a lazy fetch), `env_tier` |
 | `notes.rs` | shared notes (`.episko/notes.toml`) |
-| `summarize.rs` | `summarize_day` (Haiku via `claude -p`) + `.episko/digest.md`, `handoff_brief`, `ask_fork` (docs/handoff.md, docs/mcp.md § Fleet) |
+| `headless.rs` | Episko's own LLM jobs, one adapter per backend (`BackendSpec` per invoke, `Tier`): `ask`/`episko_ask`/`stop_ask` (Claude: prompt on stdin, nothing of the user's loaded; Codex: `headless_codex`; an API: `headless_api`), `fork_ask` (the session's own provider), `read_agent`/`stop_propose` (any backend, never in the home folder), `claude_found`; `run_bounded`, `scratch_cwd`, `model_or`, `codex_model` (docs/headless.md) |
+| `headless_codex.rs` | Codex's jobs over one `codex app-server` (stdio) each: ephemeral read-only threads with no tools that never ask, a fork or kept thread archived on every way out, requests answered no, a too-old Codex named by version (docs/headless.md § Codex) |
+| `headless_api.rs` | `ask` over an OpenAI-style or Anthropic HTTP API (`reqwest`, rustls + ring): request building, schema typed then in words, answers and errors read; no redirect, the key scrubbed from every error; `Conn` for the tool loop |
+| `headless_tools.rs` | `read_agent` on an API: `Jail` (list_dir, read_file, glob, grep confined to the folder after every link, secrets and `.git` refused), `Talk` per format, and from a 128k window Episko's own tool loop with turn/byte/time caps; a stop drops the request in flight (docs/headless.md § The API read-agent) |
+| `headless_plan.rs` | the same read below 128k: plan from a folded file tree, read through the jail, notes (merged when they outgrow the answer), answer; no request over half the window, calls kept back for the answer |
+| `headless_window.rs` | an API model's context window: Ollama and LM Studio asked (`settle` loads the model first), else the entry's field, else 32k; `room`, `api_window` (*Test*) |
+| `api_keys.rs` | API keys sealed per entry id (`episko-api-key`); `open` is `headless_api`'s alone; no command returns a key (docs/accounts.md) |
+| `summarize.rs` | `summarize_day` (Episko's model, quick tier; Claude keeps `headless::ask_plain`'s argv) + `.episko/digest.md`, `handoff_brief`, `ask_fork` (on the session's `provider`, Claude or Codex): prompts and answer parsing over `headless::fork_ask` (docs/handoff.md, docs/mcp.md § Fleet) |
 | `imaging.rs` | pictures: `way_of` (what is one and how it reaches the webview), `read_image`/`read_md_image`, `list_images`, `image_thumb`, animation frames held for the viewer (`anim_open`/`anim_frame`) (docs/markdown.md § Images) |
 | `icons.rs` | project favicon/logo probing; the tray's status glyphs (`glyph_rgba`, `shape_sdf`) |
 | `files.rs` | the explorer's index (`git ls-files`, else a bounded walk); `index_of` is what `health.rs` measures |
 | `health.rs` | code-shape facts (lines, spans, nesting, complexity, duplicates); thresholds are `health.ts`'s. `is_code_file` is held to `isSourcePath` by `test/health.test.ts` |
 | `stack.rs` | Compose containers, `compose_stop` (stop, never down), `[stack]` read/write, `propose_stack` (docs/stack.md) |
-| `deploy.rs` | `[deploy]` parse/write (an unsafe value refused), `edit_toml` (the shared read-modify-write), `propose_toml`/`fenced` (the one headless read-only `claude -p`), `http_probe` (remote, click only), `og_image` |
+| `deploy.rs` | `[deploy]` parse/write (an unsafe value refused), `edit_toml` (the shared read-modify-write), `propose_toml` (`headless::read_agent` on the invoke's backend, else Claude)/`fenced`, `http_probe` (remote, click only), `og_image` |
 | `sync.rs` | the sync WebSocket, pairing, the sealed token, the cursor, `sync-event`; decides nothing about what syncs (docs/sync.md) |
 | `handoff.rs` | the `EPKH` container, staging, `Transfers`, pack/send/claim/install/settle; installs nothing before the server's `done` (docs/handoff.md) |
 | `updates.rs` | the update check per channel (docs/releases.md § Preview builds) |
