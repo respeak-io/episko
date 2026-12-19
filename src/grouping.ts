@@ -561,11 +561,11 @@ export const fleetSession = (): Sess | undefined => [...sessions.values()].find(
 export const fleetDormant = (): Restorable | undefined =>
   dormants.filter((d) => inFleet(d.workdir, fleetDir) && !dormantBusy(d)).sort((a, b) => b.lastActivity - a.lastActivity)[0];
 export type FleetDot = "" | "done" | "working" | "waiting";
-/** Most urgent first: a cleanup or the fleet session waiting on you, the fleet session at work, then
+/** Most urgent first: a proposal or the fleet session waiting on you, the fleet session at work, then
  *  a turn anywhere that ended after `since` (the palette's last open) and that you have not been to. */
-export function fleetDot(cleanup: boolean, since: number, now = Date.now()): FleetDot {
+export function fleetDot(proposal: boolean, since: number, now = Date.now()): FleetDot {
   const f = fleetSession();
-  if (cleanup || (f && (f.attention || (f.phase === "error" && attnPending(f))))) return "waiting";
+  if (proposal || (f && (f.attention || (f.phase === "error" && attnPending(f))))) return "waiting";
   const k = f ? statusKey(f, now) : "";
   if (k === "working" || k === "thinking" || k === "background") return "working";
   for (const s of sessions.values()) if (s.attnAt > since && attnPending(s) && reactorState(s) === "done") return "done";

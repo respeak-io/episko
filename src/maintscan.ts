@@ -272,10 +272,12 @@ async function scanOne(root: string, force: boolean, save = true): Promise<void>
 /** One project, as the dashboard's tab and a finding's Fetch ask for it. */
 export const scanProject = (root: string, force: boolean): Promise<void> => scanOne(root, force);
 
-/** Every project; at most six reads in flight across all of them. */
+/** Every project, or the ones named; at most six reads in flight across all of them. */
 export async function scanFleet(roots: readonly string[], force: boolean): Promise<void> {
-  const seq = ++maintSeq;
+  const seq = ++maintSeq, from = Date.now();
   fleetRoots = [...new Set(roots)].filter(maintOn);
+  // The stamp speaks for every project, so a sweep of some leaves it alone unless the others were read just now.
+  const whole = maintProjectList().every(({ root }) => !maintOn(root) || fleetRoots.includes(root) || !maintStale(root, from));
   // The band compares finished sweeps: marks landing one project at a time would count it up mid-check.
   weeksHeld ??= weeks;
   fleetScanning = true;
@@ -285,7 +287,7 @@ export async function scanFleet(roots: readonly string[], force: boolean): Promi
   saveSnaps();
   fleetScanning = false;
   weeksHeld = null;
-  fleetCheckedAt = Date.now();
+  if (whole) fleetCheckedAt = Date.now();
   paint();
 }
 
@@ -384,6 +386,8 @@ export interface SweepRun {
   agents: Record<string, SweepAgent>; // per root: the read-only agent asked about an unsure project
 }
 const SWEEPS_KEPT = 6;
+/** The source whose service maint_sweep.rs asks about an id. */
+export const SWEEP_SOURCE = "osv";
 let sweepN = 0;
 export let sweeps: SweepRun[] = []; // newest first
 let sweepShown = 0; // the run the board draws

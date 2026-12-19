@@ -1174,6 +1174,24 @@ Nothing here has automated cover: the frame is drawn by the OS on one side and b
       the dot turns pink and the palette's *Cleanup is waiting for you* reopens the same
       sheet. Close one of the sessions it names before you reopen it: that row now says why
       it can't. *Keep all* answers it and the dot clears; so does closing the Fleet agent.
+- [ ] **The Fleet agent says what it does not know.** With Maintenance on and one project never
+      checked, ask it *which projects have security issues?*: it answers from `maint_status`, names the
+      project never checked as unknown, and no check starts (the board's times stay).
+- [ ] **It proposes agents, you start them.** Ask it to fix what Maintenance found: the sheet lists each
+      finding with its reason and branch, a finding whose branch has an agent at work cannot be ticked
+      and says why. Untick one and start: the rest tile with their briefs typed and nothing sent, and its
+      answer lists the session ids without calling anything fixed. Propose again and press *Later*: the
+      dot turns pink, the palette's *Agents for Maintenance are waiting for you* brings it back, and a
+      cleanup proposed meanwhile is refused. An errors row says its stack traces are read first.
+- [ ] **It proposes a check, you decide.** Ask it to check every project, then decline: nothing runs and
+      it says so. Ask about a CVE and say yes: the question names the id and who receives it, and the
+      answer gives each project's verdict. Ask for a project with Maintenance switched off: it is refused
+      without a question. Ask for the npm audit of one project: the question says it runs in its folder.
+- [ ] **A project's agent sees its own project.** In a project's session (with *Let agents run tasks
+      through Episko* on), ask for the Maintenance state of another project: it gets only its own.
+- [ ] **The palette offers it only when there is something.** With Maintenance on and a red or amber
+      finding, the empty palette has *Fix what Maintenance found*, typed and not sent. With Maintenance
+      off, or nothing found, the row is gone.
 - [ ] **The Fleet agent asks before it changes a setting.** Tell it *sort the sidebar by
       attention*: a dialog asks *The Fleet agent wants to change Sort: Manual → Attention*.
       *Keep it*: nothing changes and it reports that you declined. Ask again and *Change it*: the

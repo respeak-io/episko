@@ -70,7 +70,7 @@ The model never acts: it names targets from lists Episko keeps, and Episko runs 
 
 | Kind | Targets | What runs |
 | --- | --- | --- |
-| `open` | `setting:<tab>/<row>` from this question's hits, `view:<id>` (`VIEWS`), `session:<id>` of a live agent pane | `openSettingsOn`, the view's opener, `setActive` |
+| `open` | `setting:<tab>/<row>` from this question's hits, `view:<id>` (`VIEWS`; the Maintenance ones open Settings › Maintenance while it is switched off), `session:<id>` of a live agent pane | `openSettingsOn`, the view's opener, `setActive` |
 | `point` | `POINTS`: always-mounted controls (`#kbar`, `#btnNew`, `#setBtn`, …) with Episko's own copy | `spotlight` in `tourui.ts` |
 | `run` | `RUN_OK`: palette commands that open or show something | the `PAL_CMDS` row's `run` |
 | `set` | a registry entry (docs/settings.md § Agents) whose row is one of this question's hits, with a value other than the current one | `applySettingChange`, on Apply |

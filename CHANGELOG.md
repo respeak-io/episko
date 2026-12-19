@@ -96,6 +96,14 @@ Markers: `+` new · `~` changed · `!` fixed
   sits in a *No project* group after your projects while it is open or shelved. *New session in
   <project>* does the same in the project on screen. Enter still opens the best match, so a typo
   never starts one.
++ The Fleet agent knows what *Maintenance* found. Ask it which projects have unreleased commits, what
+  got worse this week or whether an advisory affects you, and it answers from what Episko last read,
+  naming the projects and areas nobody has checked. Ask it to fix things and it proposes agents in a
+  sheet, one row per finding with its reason and where the agent would work. Untick what should wait;
+  the rest start as *Brief N agents* does, each with its brief typed and not sent. It can also propose
+  a check, and the question says what runs and what leaves your machine. A project's own agent can read
+  its project's state and no other's. The empty search field offers *Fix what Maintenance found* while
+  something needs you.
 ~ A session row no longer shows CPU by default, and an agent's row no longer shows its processes
   either, so the name has the room. The chips under *What a session row shows beside its name* bring
   them back.

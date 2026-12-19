@@ -25,7 +25,9 @@ import type { Spot } from "./tourui";
 import { canShelve, hasSessionState, isAgent, isClaude, phaseText, taskStateText, type Runnable, type Sess } from "./types";
 import { openSend } from "./handoffui";
 import { attnPending, fleetDormant, fleetDot, fleetSession, orderedSessions, realProjects, urgencyRank, type FleetDot } from "./grouping";
-import { cleanupCount, cleanupOpen, cleanupWaiting, showCleanup } from "./cleanupui";
+import { sheetOpen, sheetWaiting, showSheet } from "./cleanupui";
+import { clampMaint, findings, needsCount } from "./maint";
+import { maintAny, maintInput, maintOn, maintProjectList } from "./maintscan";
 import { FLEET_NEEDS, fleetCli, fleetHead, fleetMeta, inFleet, lastAnswer } from "./fleetagent";
 import { openWt, removeWorktreeSession } from "./worktree";
 import { openHistory } from "./historyui";
@@ -55,6 +57,7 @@ let host: {
   openProjectFiles: () => void;
   openUsage: () => void;
   openFleet: () => void;
+  openMaint: (sub: "overview" | "security") => void; // Settings › Maintenance while it is switched off
   openFleetAgent: (prompt?: string) => void;
   /** `key` is `<tab>/<row>`; `hint` is the row's hint, more and aliases, for Ask Episko's index. */
   settingsItems: () => { key: string; label: string; sub: string; tabLabel: string; hint: string; run: () => void }[];
@@ -70,7 +73,7 @@ let host: {
   cycleSort: () => {}, toggleInsp: () => {}, toggleRail: () => {},
   requestLaunch: () => {},
   revealActiveFolder: () => {}, openProjectFolder: () => {}, openProjectFiles: () => {},
-  openUsage: () => {}, openFleet: () => {}, openFleetAgent: () => {}, settingsItems: () => [],
+  openUsage: () => {}, openFleet: () => {}, openMaint: () => {}, openFleetAgent: () => {}, settingsItems: () => [],
   openSettings: () => {}, setEntries: () => [], applySetting: () => {}, spotlight: () => false,
 };
 export function setPaletteHost(h: typeof host) { host = h; }
@@ -152,16 +155,20 @@ function palDigitShortcut(n: number): string[] | undefined {
 }
 // Typed into the fleet session's prompt and left for you to send, a resumed or new one included.
 const FLEET_ASKS = ["What is still open?", "Start reviews for finished branches"];
+const MAINT_ASK = "Fix what Maintenance found";
+// From the cache alone: opening the palette checks nothing.
+const maintFound = (): boolean => maintAny() && maintProjectList().some(({ root }) => {
+  const inp = maintOn(root) ? maintInput(root) : null;
+  return !!inp && needsCount(findings(root, inp, clampMaint(inp.det?.config.thresholds))) > 0;
+});
 // The empty palette's top, from what the frontend already holds: no fleet_status, no agent call.
 function fleetGroups(): PalGroup[] {
   const f = fleetSession();
   const others = [...sessions.values()].filter((s) => s.kind === "agent" && s !== f).length;
   const meta = f ? fleetMeta(agentDef(f.provider ?? "")?.label ?? f.provider ?? "", f.ctxPct, f.cost) : "";
   const top: PalItem[] = [];
-  if (cleanupWaiting()) {
-    const n = cleanupCount();
-    top.push({ kind: "action", key: "", label: "Cleanup is waiting for you", labelHtml: esc("Cleanup is waiting for you"), sub: `${n} item${n === 1 ? "" : "s"} the Fleet agent proposed to close`, glyph: "⌫", go: "Review", run: () => { void showCleanup(); } });
-  }
+  const waits = sheetWaiting();
+  if (waits) top.push({ kind: "action", key: "", ...waits, labelHtml: esc(waits.label), go: "Review", run: () => { void showSheet(); } });
   const said = f ? lastAnswer(f.prompts, Date.now()) : null;
   const note = said ? `<div class="pal-said"><span class="when">${esc(said.when)} · </span>${esc(said.text)}</div>` : undefined;
   const mk = (label: string, sub: string, glyph: string, run: () => void): PalItem => ({ kind: "action", key: "", label, labelHtml: esc(label), sub, glyph, run });
@@ -170,7 +177,7 @@ function fleetGroups(): PalGroup[] {
   const rows = none ? [mk(FLEET_NEEDS, "Install one of them; Settings › Model shows what Episko can use", "⚙",
     () => host.openSettings(MODEL_SETTING.tab, MODEL_SETTING.row))] : [
     mk("Open the Fleet agent", f ? `${phaseText(f)} · in Episko's own folder` : "Starts in Episko's own folder and sees every project", "◈", () => host.openFleetAgent()),
-    ...FLEET_ASKS.map((q) => mk(q, "typed into its prompt, you send it", "❯", () => host.openFleetAgent(q))),
+    ...[...FLEET_ASKS, ...(maintFound() ? [MAINT_ASK] : [])].map((q) => mk(q, "typed into its prompt, you send it", "❯", () => host.openFleetAgent(q))),
   ];
   return [{ name: fleetHead(realProjects().length, others), meta, note, items: top }, { name: "", items: rows }];
 }
@@ -276,7 +283,7 @@ function popPalPage() { palPage = "root"; palActionSess = null; const inp = $("p
 // Glyphs this table means differently from ./svgicons' shared map, or that it has no entry for.
 const PAL_IC: Record<string, IconName> = {
   "→": "arrowRight", "↑": "arrowUp", "↓": "arrowDown", "▤": "squareTerminal", "⧉": "appWindow",
-  "⃠": "ban", "▥": "chartColumn", "¶": "fileText",
+  "⃠": "ban", "▥": "chartColumn", "¶": "fileText", "🔧": "wrench",
 };
 const palIcon = (g?: string) => (!g ? icon("chevronRight", "solo") : PAL_IC[g] ? icon(PAL_IC[g], "solo") : glyphIcon(g));
 const capsHtml = (keys: string[]) => keys.map((k) => `<span class="k">${keyCap(esc(k))}</span>`).join("");
@@ -320,7 +327,7 @@ let palOpenedAt = Date.now(); // the header dot's green is "finished since you l
 let kbarDot: FleetDot | null = null;
 /** The fleet session's dot on the header's search field; called from renderAll, class set only on change. */
 export function renderKbar() {
-  const d = fleetDot(cleanupOpen(), palOpenedAt);
+  const d = fleetDot(sheetOpen(), palOpenedAt);
   if (d === kbarDot) return;
   kbarDot = d;
   $("kbar").className = d ? `kbar f-${d}` : "kbar";
@@ -389,6 +396,8 @@ function openChunk(c: Chunk) {
 
 const VIEW_RUN: Record<ViewId, () => void> = {
   "view:fleet": () => host.openFleet(),
+  "view:maint": () => host.openMaint("overview"),
+  "view:maint-security": () => host.openMaint("security"),
   "view:usage": () => host.openUsage(),
   "view:history": () => { void openHistory(false); },
   "view:settings": () => host.openSettings(),

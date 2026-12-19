@@ -4443,7 +4443,7 @@ describe("nothing scans until a person asks", () => {
   // thumbsFor reads a preview Check prod stored off disk; it never connects, so it is no scan.
   const fleet = callGraph("fleetui.ts",
     ["maintOf", "maintInput", "maintSnap", "maintWeek", "maintPrefs", "maintOn", "maintAny", "fleetCheckedAt", "fleetScanning", "fleetProgress", "projectProgress", "askingFor", "maintStale", "maintChip", "maintEarlier", "maintPicked", "maintAdv", "quietOpen",
-      "MaintHost", "sweeps", "shownSweep", "SweepRun", "thumbsFor"],
+      "MaintHost", "sweeps", "SWEEP_SOURCE", "shownSweep", "SweepRun", "thumbsFor"],
     ["maint_read", "maint_detect"]);
   const dash = callGraph("dashboard.ts", ["maintOf", "maintInput", "maintSnap", "maintOn", "maintStale", "projectProgress", "askingFor", "maintAdv", "MaintHost", "thumbsFor"], ["loadMaint", "maint_read", "maint_detect"]);
 
@@ -4489,6 +4489,30 @@ describe("nothing scans until a person asks", () => {
       expect(pop.reaches(f), f).toEqual([]);
     }
     expect(pop.reaches("popClick")).toEqual(["scanProject"]);
+  });
+
+  // An agent's question is no ask of a person's: maint_status and a proposal's rows read what is held.
+  const agents = callGraph("maintmcp.ts", ["askingFor", "fleetScanning", "maintInput", "maintOf", "maintOn", "maintPrefs", "maintProjectList", "maintSnap", "maintWeek", "SWEEP_SOURCE", "sweeps",
+    "lineOf", "planLines"], []);
+  it("never reaches a scan from maint_status, nor from reading what an agent proposes", () => {
+    for (const f of ["maintStatus", "statusOf", "agentProjects", "weekOf", "readMaintRows", "readCheck"]) {
+      expect(agents.bodies.has(f), f).toBe(true);
+      expect(agents.reaches(f), f).toEqual([]);
+    }
+    expect(readFileSync(new URL("../src/maintmcp.ts", import.meta.url), "utf8")).not.toMatch(/\binvoke\b/);
+  });
+  it("runs an agent's check and its sessions only behind the person's yes", () => {
+    expect(agents.reaches("askCheck").sort()).toEqual(["runSource", "runSweep", "scanFleet"]);
+    const body = agents.bodies.get("askCheck")!, asked = body.indexOf("if (!await ask(");
+    expect(asked).toBeGreaterThan(0);
+    for (const f of ["runSource(", "runSweep(", "scanFleet("]) expect(body.indexOf(f), f).toBeGreaterThan(asked);
+    expect(agents.reaches("openMaintSheet")).toEqual(["briefLines"]);
+    expect(agents.bodies.get("openMaintSheet")).toMatch(/apply: async \(go\) => \{[\s\S]*briefLines\(/);
+  });
+  it("never reaches a scan from the palette", () => {
+    const pal = callGraph("palui.ts", ["maintAny", "maintInput", "maintOn", "maintProjectList"], []);
+    expect(pal.scans).toEqual([]);
+    expect(pal.bodies.has("maintFound")).toBe(true);
   });
 });
 

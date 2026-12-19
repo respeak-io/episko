@@ -598,7 +598,7 @@ const SET_TABS: SetTab[] = [
       permissionControl(),
       { kind: "toggle", set: "agenttools", key: "cc-agent-tools", label: "Let agents run tasks through Episko",
         hint: "A new Claude Code or Codex session can list this project's tasks and run one in its own pane, rather than in Bash.",
-        more: "It starts with a small tool server of Episko's: the run gets a pane you can watch, your PATH, overrides and remembered inputs, and the agent gets its exit code and output back. Each run still asks through the usual permission prompt. A session already running keeps what it started with. Claude Code in an embedded pane and Codex only, and only one-shot tasks; a dev server is still yours to start.",
+        more: "It starts with a small tool server of Episko's: the run gets a pane you can watch, your PATH, overrides and remembered inputs, and the agent gets its exit code and output back. It can also read what Maintenance last found in its own project, and in no other. Each run still asks through the usual permission prompt. A session already running keeps what it started with. Claude Code in an embedded pane and Codex only, and only one-shot tasks; a dev server is still yours to start.",
         aliases: ["mcp", "tools", "run_task", "tasks", "runnables", "agent", "scripts", "tool server"], since: "0.35.0",
         dim: toolsInert,
         on: () => agentTools, elsewhere: () => overriders(projPrefs, "tools"),

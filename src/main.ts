@@ -23,7 +23,7 @@ import {
   setFooterSetActive,
 } from "./footer";
 import { closePalette, openPalette, renderKbar, setPaletteHost } from "./palui";
-import { dropCleanupOf, setCleanupHook } from "./cleanupui";
+import { dropSheetOf, setSheetHook } from "./cleanupui";
 import {
   closeColorPop, closeCtxMenu, ctxMenuOpen, openAgentPicker, openColorPopover, openGhPicker, openNewGroup, setProjMenuHost,
 } from "./projmenu";
@@ -122,7 +122,7 @@ import {
   setFleetHost, showFleetMaint, wireFleet,
 } from "./fleetui";
 import { MAINT_SUBS, tabName, type MaintSub } from "./maintview";
-import { setMaintRender } from "./maintscan";
+import { maintAny, setMaintRender } from "./maintscan";
 import { closeMaintPop, maintPopOpen, renderMaintBadge, setMaintPopHost, wireMaintPop } from "./maintpop";
 import { closeMaintGuide, maintGuideOpen } from "./maintui";
 import { closeMaintSetup, maintSetupOpen, openMaintSetup, setMaintSetupHost } from "./maintsetupui";
@@ -258,6 +258,7 @@ setPaletteHost({
   setActive, resolvePermission, openPlainTerminal, closeSession: closeSessionAsked, shelveSession: shelveSessionAsked, addProject,
   cycleSort, toggleInsp, toggleRail, requestLaunch,
   revealActiveFolder, openProjectFolder, openProjectFiles, openUsage, openFleet, openFleetAgent: (prompt) => { void openFleetAgent(prompt); },
+  openMaint: (sub) => { if (!maintAny()) { openSettingsOn("maint"); return; } showFleetMaint(sub); if (!fleetMirror()) openFleet(); },
   settingsItems: () => settingsIndex().map((s) => ({ key: `${s.tab}/${s.row}`, label: s.label, sub: s.sub, tabLabel: s.tabLabel, hint: s.hint, run: () => openSettingsOn(s.tab, s.row) })),
   openSettings: (tab, row) => { if (tab) openSettingsOn(tab, row); else openSettings(); },
   setEntries: settingRegistry,
@@ -287,8 +288,8 @@ setTaskRunSetActive(setActive);
 setTaskRunCloseSession(closeSession);
 setTaskRunLaunchTask(launchTask);
 setPanesRenderAll(renderAll);
-setCleanupHook(renderAll); // the header's dot turns pink while a cleanup waits
-setPanesOnClose((id) => { paneClosing(id); dropCleanupOf(id); }); // a cleanup outlives no proposer
+setSheetHook(renderAll); // the header's dot turns pink while a proposal waits
+setPanesOnClose((id) => { paneClosing(id); dropSheetOf(id); }); // a proposal outlives no proposer
 setActionsRenderAll(renderAll);
 setMirrorSetActive(setActive);
 setMirrorLaunch(launch);
