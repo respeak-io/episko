@@ -22,6 +22,8 @@ Markers: `+` new · `~` changed · `!` fixed
   has no preview instead of showing an error.
 ! Antigravity CLI: turns that stayed open, tokens counted twice after a resume, limits shown on
   another account's pane, and a plugin switch stuck on *Checking…*.
+! On Windows, a file path at the end of a sentence opens again. The full stop no longer becomes part
+  of the link, which had sent `GESAMT.md.` to the system opener instead of the reader.
 
 ## 0.42.0 — 2026-12-13
 Maintenance shows what is going stale while nobody looks: CI, advisories, dependencies, releases,
