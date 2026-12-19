@@ -26,6 +26,8 @@ Markers: `+` new · `~` changed · `!` fixed
   of the link, which had sent `GESAMT.md.` to the system opener instead of the reader.
 ! A pull request link in the Questions sheet, a shelved session or the markdown reader now opens on
   the review stage, as one in a pane already did. They all went straight to the browser.
+! The outline jumps to a short question again. Claude's fullscreen view marks a sent question with
+  `❯`, and a question under twelve characters was never found behind it, so the jump paged to the end.
 
 ## 0.42.0 — 2026-12-13
 Maintenance shows what is going stale while nobody looks: CI, advisories, dependencies, releases,
