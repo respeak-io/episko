@@ -244,7 +244,8 @@ results back, and repeats until the model answers in prose.
 - The hardened `ask` loads nothing of the user's: `--tools "" --settings
   {"disableAllHooks":true} --strict-mcp-config --mcp-config {"mcpServers":{}}
   --no-session-persistence`, plus `--output-format json` always (its `is_error` is the only
-  failure print mode reports) and `--json-schema` when a schema is given.
+  failure print mode reports; streamed, the same object is the `result` line) and
+  `--json-schema` when a schema is given.
 - `ask` and `ask_plain` run in `scratch_cwd()`, which History skips by path
   (`scan_history_in`). Any other folder would put Episko's own questions into History.
 - `fork_ask` runs on the session's own provider, never on the setting, since only that
@@ -255,6 +256,23 @@ results back, and repeats until the model answers in prose.
   process tree (`kill_hard`, or `kill_tree` for Codex's App Server), an API call's task is
   aborted, and the invoke answers `stopped`.
 - A job is a child of Episko, so the external-session list never shows it.
+
+## Streaming
+
+An `episko_ask` with an `askId` also streams: `ask-text` events `{askId, text}`, the whole raw
+reply so far, at most one every 50 ms (`text_to`). Whole rather than a delta, so a piece skipped
+is in the next one and a reply that starts over replaces itself. The invoke still answers with the
+finished, parsed reply, and a caller that shows nothing while it waits streams nothing.
+
+- Claude: `--output-format stream-json --verbose --include-partial-messages` in place of `json`.
+  With a schema, Claude Code fills it through its `StructuredOutput` tool, so the reply is that
+  call's `input_json_delta` pieces (`Typing`); prose and thinking beside it are skipped.
+- Codex: `item/agentMessage/delta` notifications of the job's own thread, one text per item.
+- An API: `stream: true`, the `data:` lines put back together (`Pieces`) into the body the same
+  request would have had in one piece, so `read_answer` reads both. A stream that ends without
+  `[DONE]`, a `finish_reason` or `message_stop` is an error, never half an answer. A server that
+  ignores `stream` and answers in one JSON body is read as before. A 400 or 422 that names
+  `stream` (OpenAI's answer to an organisation it has not verified) goes again unstreamed.
 
 ## Tests
 

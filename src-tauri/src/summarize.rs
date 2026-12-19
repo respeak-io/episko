@@ -466,7 +466,7 @@ pub(crate) async fn summarize_day(
                 .await
                 .map_err(|e| e.to_string())??
         }
-        Kind::Codex | Kind::Api => crate::headless::ask(backend, tier, prompt, None, None).await?.text,
+        Kind::Codex | Kind::Api => crate::headless::ask(backend, tier, prompt, None, None, None).await?.text,
     };
 
     // An empty answer is a failure, never cached: "" would make the day permanently unsummarisable.

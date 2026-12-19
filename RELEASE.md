@@ -112,7 +112,8 @@ Seven checks against Claude Code's real state, in one pass:
 - `claude_cli_answers_a_hardened_ask_from_stdin` asks one Haiku question the way Episko's new
   jobs do: the prompt on stdin, longer than `cmd.exe`'s 8,191 characters, with no tools, no
   hooks, no MCP servers, no transcript and a `--json-schema`. It asserts the CLI still reads a
-  prompt from stdin with that flag set and fills the schema (docs/headless.md). **It spends
+  prompt from stdin with that flag set, fills the schema and streams it on the way
+  (docs/headless.md). **It spends
   tokens** (one short Haiku turn) and needs auth.
 - `codex_cli_answers_an_ephemeral_ask` asks the installed `codex` one question through its
   `app-server` on stdio: an ephemeral, read-only thread with no tools and an `outputSchema` it must
@@ -697,17 +698,19 @@ real answers and the spotlight are not.
 
 - [ ] **Ask with Claude.** Auto with Claude Code installed (native, not an npm shim): ⌘K, type
       *main agent for worktrees*. The *Ask Episko* row leads, but the selection sits on the first
-      match and Enter opens that. Again, Tab: *Looking through…*, then *Asking Claude Code with N
-      sources…*, then a few sentences naming the Fleet agent, source chips and up to three offers
+      match and Enter opens that, unless it matched only as scattered letters: then the ask row
+      has it. Again, Tab: *Claude Code is reading N sources* over their titles, then the answer
+      growing sentence by sentence with a cursor at its end, no `{`, `"answer"` or stray `**` in
+      it. Finished, it is a few sentences naming the Fleet agent, source chips and up to three offers
       plus *Continue with the Fleet agent*. A chip opens the reader on its section (no reload,
       reveal or open buttons there). History shows no new row for the question.
 - [ ] **A short search still finds the setting first.** ⌘K, type a setting's name: *Setting · …*
       is first and Enter lands on the row; the ask row trails the matches. `?` at the front leaves
-      only the ask row, and Enter asks. Type gibberish (*qqxzv*): the ask row leads, *No matches ·
-      Add a project folder…* sits under it with the selection, and Enter opens the folder picker,
-      never a model call.
+      only the ask row, and Enter asks. Type gibberish (*qqxzv*): the ask row leads with the
+      selection, *No matches · Add a project folder…* sits under it, and Enter asks Episko. After
+      *⟩qqxzv* there is only *No matches* and Enter does nothing.
 - [ ] **Ask with an API entry.** Pick an API under *Episko's model* and ask again: the head names
-      it and the offers work. Break its key: the page says it could not answer and why, offers
+      it, its answer grows on screen too, and the offers work. Break its key: the page says it could not answer and why, offers
       *Open Settings › Model*, and lists the closest docs, settings and commands, each opening.
 - [ ] **Ask with no model.** No Claude Code, no API (or a Claude choice on a machine without it):
       the page says there is no model, offers *Open Settings › Model*, and lists the matches.
@@ -744,7 +747,7 @@ real answers and the spotlight are not.
 unit-tested; the launch, the prefill, the trust dialog and the sidebar are not.
 
 - [ ] **Start one from ⌘K with text.** On a project's session, ⌘K, type *how do I free up space on
-      C:*. The selection sits on the best match or *No matches*, never on the new-session rows; ↓
+      C:*. The selection sits on the best match or the ask row, never on the new-session rows; ↓
       to *New session without project* and Enter. A Claude pane opens focused in the stage, in the
       home folder, and the text is its first prompt (native `claude`/`claude.exe`). History shows
       the conversation under *No project*.

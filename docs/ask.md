@@ -17,11 +17,14 @@ The model never acts: it names targets from lists Episko keeps, and Episko runs 
   more, or when nothing matched well (`askLeads`, `goodMatch`: about three points of fuzzy score
   per character). Otherwise it trails the matches, so a setting's name still offers *Setting · …*
   first.
-- Enter always opens the best match, even with the ask row on top (`defaultSel` skips the ask
-  row, a change waiting for Apply and the new-session rows). With no match at all, *No matches ·
-  Add a project folder…* stays under the ask row and holds the selection, so a typo and Enter
-  never start a paid call. Only Tab, a click on the ask row, or Enter after `?` (where it is the
-  only row) asks.
+- Enter opens the best match, even with the ask row on top (`defaultSel` skips the ask row, a
+  change waiting for Apply and the new-session rows). **When the search found nothing, Enter
+  asks** (`askOnEnter` sets the ask row's `lead`): with no match at all, or when three words or
+  more matched only as scattered letters. A shorter term keeps Enter on its weak match, since
+  that is how an abbreviation matches. So a typo and Enter do cost one `quick` question; Esc
+  stops it. *No matches · Add a project folder…* sits under the ask row. Tab, a click on the ask
+  row and Enter after `?` always ask.
+- After `⟩`, `@` or `/` there is no ask row, and Enter on no match does nothing.
 - After the ask row come *New session without project* and *New session in <project>*, which
   start a session on the typed text (docs/sessions.md § Sessions without a project).
 
@@ -54,6 +57,14 @@ The model never acts: it names targets from lists Episko keeps, and Episko runs 
 - `readAnswer` keeps an offer only when its kind and target (and a `set` offer's value) are on
   this question's list, drops repeats past three, and keeps only sources that were hits. An empty or malformed answer is an
   error.
+- **The page shows the wait.** First *<backend> is reading N sources* over their titles (the hits
+  the prompt holds, `MAX_HITS`), then the answer as it is written. `episko_ask` sends the raw
+  reply so far as `ask-text` events (docs/headless.md § Streaming); `onAskText` drops any but the
+  ask still out, `partialAnswer` reads the `answer` string from JSON still open at its end and
+  closes bold or code marks for now, and only the text's own element is repainted. Offers and
+  sources come with the finished answer, which `readAnswer` checks as ever: nothing in a partial
+  reply can be clicked. `answer` is the schema's first property, so it is written first; a model
+  that fills the form in another order only shows its text later.
 - The answer is plain text through `inlineMd` (code, bold, italic; `&` and `<` escaped first).
   The palette is never painted from `renderAll`, so its `innerHTML` needs no guard.
 - With no model (`resolveBackend` null), or when the ask fails, the page says why, offers
@@ -104,6 +115,6 @@ The model never acts: it names targets from lists Episko keeps, and Episko runs 
 
 ## Not yet
 
-The answer is not streamed, and there is no cost line under it. The design notes are English
+There is no cost line under the answer. The design notes are English
 developer prose; a German question finds them through the glossary only. Settings rows can be
 changed only through the registry: a panel's insides, lists and text fields are opened, never set.

@@ -31,6 +31,8 @@ pub(crate) struct Job<'a> {
     pub(crate) timeout: Duration,
     /// Keeps the shell (read-only) for `read_agent`; every other job gets no tool at all.
     pub(crate) shell: bool,
+    /// Told the answer so far as Codex writes it (`headless::Live`).
+    pub(crate) live: Option<&'a (dyn Fn(&str) + Send + Sync)>,
 }
 
 const ARCHIVE_GRACE: Duration = Duration::from_secs(10);
@@ -196,12 +198,18 @@ fn converse(p: &mut Peer, job: &Job, until: Instant, stop: Option<&AtomicBool>, 
     }
     p.request("turn/start", turn, until, stop)?;
     let (mut said, mut error) = (None, None);
+    let (mut item, mut typing) = (Value::Null, String::new());
     loop {
         let v = p.notification(until, stop)?;
         let params = &v["params"];
         if params["threadId"].as_str().is_some_and(|t| t != id) { continue; }
         match v["method"].as_str().unwrap_or_default() {
             "item/started" => if let Some(w) = watch { steps(&params["item"]).iter().for_each(|(t, i)| w(t, i)); },
+            "item/agentMessage/delta" => if let (Some(l), Some(d)) = (job.live, params["delta"].as_str()) {
+                if item != params["itemId"] { item = params["itemId"].clone(); typing.clear(); } // each message is its own text
+                typing.push_str(d);
+                l(&typing);
+            },
             "item/completed" if params["item"]["type"] == "agentMessage" => said = params["item"]["text"].as_str().map(String::from),
             "error" if params["willRetry"] != true => error = params.pointer("/error/message").and_then(Value::as_str).map(String::from),
             "turn/completed" => {
@@ -386,7 +394,7 @@ mod tests {
     }
 
     fn job<'a>(cwd: &'a Path, origin: Origin<'a>, schema: Option<&'a str>, timeout: Duration) -> Job<'a> {
-        Job { cwd, origin, model: None, prompt: "Which word? ".repeat(50).leak(), schema, timeout, shell: false }
+        Job { cwd, origin, model: None, prompt: "Which word? ".repeat(50).leak(), schema, timeout, shell: false, live: None }
     }
 
     /// Runs one scenario; the answer as `run` reports it, and every line the fake was sent.
@@ -452,6 +460,9 @@ mod tests {
                             }
                             out(json!({ "method": "item/completed", "params": { "threadId": "other", "item": { "type": "agentMessage", "text": "not mine" } } }));
                             let text = if v["params"]["outputSchema"].is_object() { r#"{"word":"heron"}"# } else { "Hello there." };
+                            for (thread, item, d) in [(json!("other"), "m9", "not mine"), (tid.clone(), "m1", "Reading."), (tid.clone(), "m2", &text[..4]), (tid.clone(), "m2", &text[4..])] {
+                                out(json!({ "method": "item/agentMessage/delta", "params": { "threadId": thread, "turnId": "u-1", "itemId": item, "delta": d } }));
+                            }
                             out(json!({ "method": "item/completed", "params": { "threadId": tid, "item": { "type": "agentMessage", "text": text } } }));
                             out(json!({ "method": "turn/completed", "params": { "threadId": tid, "turn": { "id": "u-1", "status": "completed", "items": [] } } }));
                         }
@@ -522,7 +533,12 @@ mod tests {
     #[test]
     fn a_plain_ask_is_its_prose_on_codexs_own_model() {
         let dir = crate::testutil::scratch_dir();
-        let (out, log) = go("ask", &job(&dir, Origin::Fresh, None, Duration::from_secs(60)), None, None);
+        let typed = std::sync::Mutex::new(vec![]);
+        let live = |t: &str| typed.lock().unwrap().push(t.to_string());
+        let mut j = job(&dir, Origin::Fresh, None, Duration::from_secs(60));
+        j.live = Some(&live);
+        let (out, log) = go("ask", &j, None, None);
+        assert_eq!(*typed.lock().unwrap(), ["Reading.", "Hell", "Hello there."], "each message streams from its own start");
         assert_eq!(out.unwrap(), Answer { text: "Hello there.".into(), json: None }, "another thread's message is not the answer");
         assert!(sent(&log, "thread/start")[0]["params"].get("model").is_none());
         assert!(sent(&log, "turn/start")[0]["params"].get("outputSchema").is_none());
@@ -610,7 +626,7 @@ mod tests {
     fn codex_cli_answers_an_ephemeral_ask() {
         let dir = crate::testutil::scratch_dir();
         let j = Job { cwd: &dir, origin: Origin::Fresh, model: None, prompt: "Answer with the word heron in the field `word`.",
-            schema: Some(SCHEMA), timeout: Duration::from_secs(120), shell: false };
+            schema: Some(SCHEMA), timeout: Duration::from_secs(120), shell: false, live: None };
         let a = run(&j, None, None).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(a.json.as_ref().and_then(|v| v["word"].as_str()).map(str::to_lowercase).as_deref(), Some("heron"), "{a:?}");
     }
@@ -623,7 +639,7 @@ mod tests {
         let thread = std::env::var("EPISKO_CODEX_THREAD").expect("set EPISKO_CODEX_THREAD");
         let cwd = PathBuf::from(std::env::var("EPISKO_CODEX_CWD").expect("set EPISKO_CODEX_CWD"));
         let j = Job { cwd: &cwd, origin: Origin::Fork(&thread), model: None, prompt: "In one sentence, what were we working on?",
-            schema: None, timeout: Duration::from_secs(180), shell: false };
+            schema: None, timeout: Duration::from_secs(180), shell: false, live: None };
         let a = run(&j, None, None).unwrap_or_else(|e| panic!("{e}"));
         assert!(!a.text.is_empty());
     }
