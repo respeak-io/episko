@@ -2,3 +2,6 @@
 protect = [
   "dev"
 ]
+
+[deploy]
+urls = { site = "https://episko.dev" }

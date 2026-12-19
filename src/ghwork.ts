@@ -220,21 +220,27 @@ export interface Holder {
   who: string;
   mine: boolean;  // yours: the row offers to jump to the pane rather than start a second agent
   stale: boolean; // older than CLAIM_STALE_MS
+  via: "ledger" | "lease" | "assignee" | "label"; // an assignment is no agent, so yours is no warning
 }
 
 // Our local ledger wins (it knows a dispatch not yet pushed), then an assignee, then the
-// `agent:` label, which cannot say whose machine.
+// `agent:` label, which cannot say whose machine. "You" is the viewer or any account gh has
+// logged in here: one person with a work and a personal login is still one person.
 export function holderOf(
   t: GhThread, viewer: string | null, claims: ClaimRecord[], now: number, lease?: Lease | null,
+  logins: readonly string[] = [],
 ): Holder | null {
+  const me = new Set([viewer, ...logins].filter((l): l is string => !!l).map((l) => l.toLowerCase()));
+  const isMe = (who: string) => me.has(who.toLowerCase());
   const mineRec = claims.find((c) => c.number === t.number && c.kind === (t.kind === "pr" ? "pr" : "issue"));
-  if (mineRec) return { who: viewer || "you", mine: true, stale: claimIsStale(mineRec.at, now) };
+  if (mineRec) return { who: viewer || "you", mine: true, stale: claimIsStale(mineRec.at, now), via: "ledger" };
   // A live lease beats an assignee: it says an agent is on it now, which an assignment never did.
-  if (leaseLive(lease, now)) return { who: lease.who, mine: !!viewer && lease.who === viewer, stale: false };
-  const who = t.assignees[0];
-  if (who) return { who, mine: !!viewer && who === viewer, stale: false };
+  if (leaseLive(lease, now)) return { who: lease.who, mine: isMe(lease.who), stale: false, via: "lease" };
+  // A colleague among the assignees is the one worth naming, even when you are listed first.
+  const who = t.assignees.find((a) => !isMe(a)) ?? t.assignees[0];
+  if (who) return { who, mine: isMe(who), stale: false, via: "assignee" };
   if (t.labels.some((l) => l.toLowerCase().startsWith("agent:"))) {
-    return { who: "an agent", mine: false, stale: false };
+    return { who: "an agent", mine: false, stale: false, via: "label" };
   }
   return null;
 }

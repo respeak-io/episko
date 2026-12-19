@@ -28,6 +28,8 @@ Markers: `+` new · `~` changed · `!` fixed
   the review stage, as one in a pane already did. They all went straight to the browser.
 ! The outline jumps to a short question again. Claude's fullscreen view marks a sent question with
   `❯`, and a question under twelve characters was never found behind it, so the jump paged to the end.
+! Starting an agent on an issue assigned to you no longer warns that you are already on it. Every
+  account `gh` has logged in on this machine counts as you, so a work and a personal login are one person.
 
 ## 0.42.0 — 2026-12-13
 Maintenance shows what is going stale while nobody looks: CI, advisories, dependencies, releases,
