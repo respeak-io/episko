@@ -473,6 +473,32 @@
       </div>
     </div>
 
+    <!-- The image viewer: one picture, zoomed and panned in place, ←/→ through its folder (./imgviewer).
+         z 43: it opens over the markdown reader that held the picture. -->
+    <div class="imgdlg" id="imgDlg" role="dialog" aria-modal="true" aria-label="Image" tabindex="-1">
+      <div class="diff-head">
+        <div class="diff-title-wrap"><b id="imgTitle"></b><span class="diff-sub" id="imgSub"></span></div>
+        <div class="mdr-tools img-tools" id="imgTools"></div>
+        <button class="diff-x" id="imgClose" title="Close (Esc)"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="img-stage" id="imgStage" data-bg="checker">
+        <img class="img-pic" id="imgPic" alt="" draggable="false">
+        <canvas class="img-pic img-cv" id="imgCv"></canvas>
+        <div class="img-msg" id="imgMsg"></div>
+        <button class="img-nav prev" id="imgPrev" type="button" title="Previous (←)" hidden></button>
+        <button class="img-nav next" id="imgNext" type="button" title="Next (→)" hidden></button>
+      </div>
+      <div class="img-anim" id="imgAnim" hidden>
+        <input class="img-scrub" id="imgScrub" type="range" min="0" max="1" step="1" value="0" aria-label="Frame">
+        <span class="img-ftime" id="imgFrame"></span>
+      </div>
+      <div class="img-strip" id="imgStrip"></div>
+      <div class="img-foot" id="imgFoot">
+        <button class="mdr-tool img-stripbtn" id="imgStripBtn" type="button" data-imgtool="strip" title="Thumbnails (T)" hidden></button>
+        <span class="img-info" id="imgInfo"></span>
+      </div>
+    </div>
+
     <!-- One page: the rail is a table of contents that follows the scroll and, while the box
          has text, a match count per section (./settings, docs/settings.md). -->
     <div class="setdlg" id="setDlg" role="dialog" aria-modal="true" aria-label="Settings">

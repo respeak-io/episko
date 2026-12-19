@@ -738,9 +738,8 @@ pub(crate) fn resolve_link_path(bases: Vec<String>, cands: Vec<String>) -> Optio
 /// A second list rather than trust in the caller: this is a read of any path the UI names.
 const MD_EXTS: &[&str] = &["md", "markdown", "mdown", "mkd", "mkdn", "mdx"];
 const MD_READ_CAP: u64 = 4 * 1024 * 1024;
-const MD_IMAGE_CAP: u64 = 12 * 1024 * 1024;
 
-fn ext_of(p: &std::path::Path) -> String {
+pub(crate) fn ext_of(p: &std::path::Path) -> String {
     p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase()
 }
 
@@ -765,35 +764,6 @@ pub(crate) fn read_markdown(path: String) -> Result<MdText, String> {
     let truncated = buf.len() as u64 > MD_READ_CAP;
     buf.truncate(MD_READ_CAP as usize);
     Ok(MdText { path: norm_path(&path), text: String::from_utf8_lossy(&buf).into_owned(), truncated })
-}
-
-fn image_mime(ext: &str) -> Option<&'static str> {
-    Some(match ext {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "svg" => "image/svg+xml",
-        "bmp" => "image/bmp",
-        "ico" => "image/x-icon",
-        "avif" => "image/avif",
-        _ => return None,
-    })
-}
-
-/// An image a markdown document shows, as a data URI: the webview has no asset protocol,
-/// and an `<img>` never runs an SVG's scripts, so a data URI is the whole trust story.
-#[tauri::command(async)]
-pub(crate) fn read_md_image(path: String) -> Result<String, String> {
-    use base64::Engine as _;
-    let p = std::path::Path::new(&path);
-    let mime = image_mime(&ext_of(p)).ok_or_else(|| format!("not an image: {path}"))?;
-    let len = std::fs::metadata(p).map_err(|e| format!("{path}: {e}"))?.len();
-    if len > MD_IMAGE_CAP {
-        return Err(format!("{path}: {} MiB is more than the reader draws", len / (1024 * 1024)));
-    }
-    let bytes = std::fs::read(p).map_err(|e| format!("{path}: {e}"))?;
-    Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
 /// Open a file with the OS handler (primary click on a Context row). Separate from
@@ -1850,16 +1820,6 @@ C:\Users\a\.local\bin\claude.exe";
         assert!(!md.truncated);
         assert!(read_markdown(root.join("secret.env").to_string_lossy().to_string()).is_err());
         assert!(read_markdown(root.join("gone.md").to_string_lossy().to_string()).is_err());
-    }
-
-    #[test]
-    fn read_md_image_answers_a_data_uri_for_images_only() {
-        let root = crate::testutil::scratch_dir();
-        std::fs::write(root.join("a.png"), [0x89, b'P', b'N', b'G']).unwrap();
-        std::fs::write(root.join("a.md"), "x").unwrap();
-        let uri = read_md_image(root.join("a.png").to_string_lossy().to_string()).unwrap();
-        assert!(uri.starts_with("data:image/png;base64,"), "{uri}");
-        assert!(read_md_image(root.join("a.md").to_string_lossy().to_string()).is_err());
     }
 
     // Real `log show` output: the shape this parser is a join with.

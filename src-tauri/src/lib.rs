@@ -14,6 +14,7 @@ mod github;
 mod handoff;
 mod health;
 mod icons;
+mod imaging;
 mod lockfile;
 mod maint;
 mod maint_ci;
@@ -685,7 +686,13 @@ pub fn run() {
             platform::reveal_file,
             platform::resolve_link_path,
             platform::read_markdown,
-            platform::read_md_image,
+            imaging::read_md_image,
+            imaging::read_image,
+            imaging::list_images,
+            imaging::image_thumb,
+            imaging::anim_open,
+            imaging::anim_frame,
+            imaging::anim_close,
             pty::session_cwd,
             write_debug_file,
             log_frontend,

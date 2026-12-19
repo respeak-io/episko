@@ -30,6 +30,22 @@ Markers: `+` new · `~` changed · `!` fixed
   stops reading the CPU and drops the figures from the sidebar, the inspector and the home
   screen; *Off* stops reading processes at all, which also turns off finding servers nobody
   announced and warning about what a closed session left running.
++ Images open in a viewer inside Episko, the way markdown files do. That covers a picture's path in
+  a pane, the Context card, ⌘P, a link in a document, or a screenshot in a README. The wheel or a
+  pinch zooms at the pointer, you drag to move, double-click switches between actual size and fit,
+  and you can turn and mirror the picture. ← and → step through the other images in its folder, or
+  through the document's pictures. The footer shows the pixel size, the file size and the pixel
+  under the pointer. Settings › Reader can turn it off, and picks what shows behind a transparent
+  image.
++ The image viewer has a row of thumbnails along the bottom for the folder or the document. Click
+  one to jump to it; T or the button in the footer folds the row away, and Episko remembers that.
++ An animated GIF, APNG or WebP can be paused, stepped frame by frame, scrubbed and slowed down or
+  sped up in the image viewer. Space plays and pauses, `,` and `.` step a frame, `[` and `]`
+  change the speed.
++ The image viewer opens TIFF, TGA, QOI and PPM/PGM/PBM files too, and on macOS HEIC and JPEG XL.
+  Where a picture can't be shown, it offers to open it in its default app.
++ The markdown reader has a *Copy markdown* button that puts the whole document on the clipboard as
+  written, ready to paste into a prompt or an issue.
 ~ A session row no longer shows CPU by default, and an agent's row no longer shows its processes
   either, so the name has the room. The chips under *What a session row shows beside its name* bring
   them back.

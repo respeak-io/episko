@@ -35,6 +35,7 @@ import {
 } from "./callsheet";
 import { closeQuestions, openQuestions, questionsOpen, renderQuestions } from "./questions";
 import { closeMdReader, mdReaderOpen, openFileOrRead } from "./mdreader";
+import { closeImgViewer, imgViewerOpen, setImgPrefsSaver } from "./imgviewer";
 import { applyFontSize, bumpFont, isCopyChord, markPrompt, refit, trimScrollback } from "./terminal";
 import { setPrLinkOpener } from "./weblink";
 import {
@@ -408,6 +409,7 @@ setMaintSetupHost({
   after: () => { showFleetMaint("overview"); if (!fleetMirror()) openFleet(); },
 });
 // The review stage's host: the same one-object seam, so ./reviewui imports neither main.ts nor ./panes.
+setImgPrefsSaver(setMdPrefs);
 setPrLinkOpener(openPrLink);
 setReviewHost({
   launch: (project, workdir, opts) => launch(project, workdir, opts),
@@ -998,7 +1000,7 @@ $("btnClose").addEventListener("click", () => {
   if (activeId) void closeSessionAsked(activeId);
 });
 
-$("scrim").addEventListener("click", () => { closePalette(); closeWt(); closeDiff(); closeExplorer(); closeGraph(); closeSettings(); closeUsage(); closeRunPicker(); closeInputPrompt(); closeTaskManager(); closeHistory(); closeChangelog(); closeCallSheet(); closeQuestions(); closeMdReader(); closeProjectSettings(); closeHandoff(); closeMaintSetup(); });
+$("scrim").addEventListener("click", () => { closePalette(); closeWt(); closeDiff(); closeExplorer(); closeGraph(); closeSettings(); closeUsage(); closeRunPicker(); closeInputPrompt(); closeTaskManager(); closeHistory(); closeChangelog(); closeCallSheet(); closeQuestions(); closeImgViewer(); closeMdReader(); closeProjectSettings(); closeHandoff(); closeMaintSetup(); });
 // The verb behind each bindable action; the chords live in keyPrefs (./keys). One entry
 // per KeyAction, so an action without a body is a compile error, not a dead shortcut.
 const KEY_ACTIONS_RUN: Record<KeyAction, (e: KeyboardEvent) => void> = {
@@ -1030,8 +1032,9 @@ window.addEventListener("keydown", (e) => {
   // A dialog's own listener already spent this Esc on itself; falling through would also
   // close the pane under it (the dashboard, a mirror).
   if (e.key === "Escape" && e.defaultPrevented) return;
-  // First: the reader opens over whichever dialog held the link (⌘P, the call sheet).
-  if (e.key === "Escape" && mdReaderOpen()) { e.preventDefault(); closeMdReader(); }
+  // First: the image viewer opens over the reader, and the reader over whichever dialog held the link.
+  if (e.key === "Escape" && imgViewerOpen()) { e.preventDefault(); closeImgViewer(); }
+  else if (e.key === "Escape" && mdReaderOpen()) { e.preventDefault(); closeMdReader(); }
   // A popover over the stage goes before the stage does: Esc on the fleet would otherwise leave it.
   // The guide first, since the chip's opens over the chip's popover.
   else if (e.key === "Escape" && maintGuideOpen()) { e.preventDefault(); closeMaintGuide(); }

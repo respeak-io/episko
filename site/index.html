@@ -279,8 +279,8 @@
 .bento{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px;margin-top:32px}
 .tile{background:var(--paper);border:1px solid var(--rule);border-radius:14px;padding:22px 22px 18px;display:flex;flex-direction:column;gap:18px;min-width:0;grid-column:span 2}
 .t-perm{grid-column:1/5;grid-row:span 2}
-.t-health,.t-srv{grid-column:span 3}
-@media (max-width:980px){.bento{grid-template-columns:repeat(2,minmax(0,1fr))}.tile,.t-health,.t-srv{grid-column:span 1}.t-perm{grid-column:1/-1;grid-row:auto}}
+.t-health,.t-srv,.t-hand,.t-pr,.t-rdv,.t-ag{grid-column:span 3}
+@media (max-width:980px){.bento{grid-template-columns:repeat(2,minmax(0,1fr))}.tile,.t-health,.t-srv,.t-hand,.t-pr,.t-rdv,.t-ag{grid-column:span 1}.t-perm{grid-column:1/-1;grid-row:auto}}
 @media (max-width:640px){.bento{grid-template-columns:minmax(0,1fr)}.tile,.t-perm{grid-column:auto}}
 .kick{display:flex;align-items:baseline;gap:10px;margin:0;font:12px var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .kick .gk{font-size:16px;letter-spacing:0;text-transform:none;color:var(--accent)}
@@ -408,6 +408,21 @@
 
 /* agents */
 .ag{display:flex;flex-wrap:wrap;gap:6px}
+/* reader and viewer: a document with its rail, a picture in it */
+.rdv{display:grid;grid-template-columns:auto minmax(0,1fr);padding:0;overflow:hidden}
+.rdv-h{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--a-ln);color:var(--a-mu);font-size:12px;white-space:nowrap;overflow:hidden}
+.rdv-h b{color:var(--a-tx);font-weight:600}
+@media (max-width:640px){.rdv-h .pth{display:none}}
+.rdv-h .k{margin-left:auto}
+.rdv-h .k,.rdv-h .k2{border:1px solid var(--a-ln);border-radius:5px;padding:1px 7px;font-size:11px}
+.rdv-rail{display:flex;flex-direction:column;gap:5px;padding:12px 14px;border-right:1px solid var(--a-ln);font:12px var(--f-body);color:var(--a-mu)}
+.rdv-rail span{padding-left:7px;border-left:2px solid transparent}.rdv-rail .on{color:var(--a-tx);border-left-color:#a78bfa}
+.rdv-doc{display:flex;flex-direction:column;gap:8px;padding:12px 14px;font:13px/1.45 var(--f-body);min-width:0}
+.rdv-doc b{font-size:14px}
+.rdv-pic{display:flex;align-items:center;justify-content:center;height:86px;border-radius:6px;position:relative;
+  background:repeating-conic-gradient(#25212e 0 25%,#1b1822 0 50%) 0 0/14px 14px}
+.rdv-pic span{display:block;width:40px}.rdv-pic svg{display:block;width:100%;height:auto}
+.rdv-pic small{position:absolute;right:6px;bottom:4px;font:11px var(--f-mono);color:var(--a-mu)}
 .ag span{padding:4px 9px;border-radius:5px;border:1px solid var(--a-ln);color:var(--a-mu);font-size:12px}
 .ag span.on{color:var(--a-tx);border-color:rgba(167,139,250,.6);background:rgba(167,139,250,.12)}
 .ag span.co{color:var(--a-tx);border-color:rgba(167,139,250,.6);border-style:dashed}
@@ -1133,6 +1148,15 @@
           </div>
         </article>
 
+        <article class="tile t-rdv">
+          <header><h3>Plans and screenshots</h3><p class="sub">Read an agent's markdown as a document, open its pictures in a viewer.</p><a class="more" href="/reader">More about the reader and viewer<span aria-hidden="true">→</span></a></header>
+          <div class="app rdv" aria-hidden="true">
+            <p class="rdv-h"><b>PLAN.md</b><span class="pth">~/code/acme-web</span><span class="k">Source</span><span class="k2">Copy markdown</span></p>
+            <p class="rdv-rail"><span>Goal</span><span>Steps</span><span class="on">Screens</span><span>Risks</span></p>
+            <div class="rdv-doc"><b>Screens</b><p>The badge shows while drafts wait.</p><div class="rdv-pic"><span data-sp="agent"></span><small>100% · 5 / 7</small></div></div>
+          </div>
+        </article>
+
         <article class="tile t-ag">
           <header><h3>20+ coding agents</h3><p class="sub">Claude Code and Codex built in, dashed ones through a community integration, the rest in a terminal.</p></header>
           <div class="app ag">
@@ -1254,11 +1278,10 @@
     <p>Episko is an open-source project by Respeak GmbH. Not affiliated with Anthropic or OpenAI. Claude and Claude Code are trademarks of Anthropic, PBC.</p>
     <nav class="fnav" aria-label="More pages">
       <div class="links">
-        <b>Features</b>
-        <a href="/maintenance">Maintenance</a>
-        <a href="/review">Pull request review</a>
-        <a href="/servers">Dev servers</a>
-        <a href="/sync">Sync and handoff</a>
+        <b>Episko</b>
+        <a href="/#features">Features</a>
+        <a href="/#faq">FAQ</a>
+        <a href="/#gather">Download</a>
       </div>
       <div class="links">
         <b>Project</b>
