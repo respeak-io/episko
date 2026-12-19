@@ -3,7 +3,6 @@
 // and nothing in the rendered document navigates the webview (docs/markdown.md).
 
 import { invoke } from "@tauri-apps/api/core";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { $, dropScrim, toast } from "./dom";
 import { basename, esc, escAttr, tilde } from "./format";
@@ -11,6 +10,7 @@ import { icon } from "./svgicons";
 import { isMarkdownPath, renderMarkdown, type MdHeading } from "./markdown";
 import { mdPrefs, sessions } from "./state";
 import { dlog } from "./debug";
+import { openWebLink } from "./weblink";
 
 interface MdText { path: string; text: string; truncated: boolean }
 interface Page { path: string; slug: string; top: number }
@@ -217,7 +217,7 @@ $("mdDlg").addEventListener("click", (ev) => {
   const d = el.dataset;
   if (d.mdtool) void tool(d.mdtool);
   else if (d.mdanchor) jump(d.mdanchor);
-  else if (d.mdurl) openUrl(d.mdurl).catch((e) => toast("Couldn't open the link: " + e));
+  else if (d.mdurl) void openWebLink(d.mdurl).then((staged) => { if (staged) closeMdReader(); });
   else if (d.mdfile) {
     if (isMarkdownPath(d.mdfile)) void openMarkdown(d.mdfile, d.mdslug || "");
     else invoke("open_file", { path: d.mdfile }).catch((e) => toast(String(e)));

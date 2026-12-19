@@ -24,6 +24,8 @@ Markers: `+` new · `~` changed · `!` fixed
   another account's pane, and a plugin switch stuck on *Checking…*.
 ! On Windows, a file path at the end of a sentence opens again. The full stop no longer becomes part
   of the link, which had sent `GESAMT.md.` to the system opener instead of the reader.
+! A pull request link in the Questions sheet, a shelved session or the markdown reader now opens on
+  the review stage, as one in a pane already did. They all went straight to the browser.
 
 ## 0.42.0 — 2026-12-13
 Maintenance shows what is going stale while nobody looks: CI, advisories, dependencies, releases,

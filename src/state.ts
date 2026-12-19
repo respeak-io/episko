@@ -319,7 +319,7 @@ export function setTermEngine(e: Engine) { termEngine = e; }
 // ⌘T beside the session on stage (on) or in a pane of its own (off); only ever read as "0" or not.
 export let termSplit: boolean = localStorage.getItem("cc-term-split") !== "0";
 export function setTermSplit(on: boolean) { termSplit = on; }
-// A github.com PR link in a pane opens the review stage when a project here is that repo.
+// A github.com PR link clicked anywhere (./weblink) opens the review stage when a project here is that repo.
 export let prLinksInApp: boolean = localStorage.getItem("cc-pr-links") !== "0";
 export function setPrLinksInApp(on: boolean) { prLinksInApp = on; }
 // Settings › Sidebar: shelved rows under their checkout's ⑃ header rather than below the project.

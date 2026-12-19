@@ -4,7 +4,6 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { $, clearStageBadges, setHeadPath, stageGen, takeStage, toast } from "./dom";
 import { handoffBusy } from "./handoff";
 import { confirmReturned, recallable, sendGateFor } from "./handoffui";
@@ -18,6 +17,7 @@ import {
   pastFactRows, pastFilesHtml, pastPrsHtml, recapHtml, tvMsgHtml, wpeekHtml, type PrState,
 } from "./inspectorview";
 import type { GhIssueRead } from "./issue";
+import { openWebLink } from "./weblink";
 import { openFileOrRead } from "./mdreader";
 import { seedPrompts } from "./outline";
 import { answerMd, copiedWhat, qClipText, qEntries, qThreadHtml } from "./questionsview";
@@ -304,7 +304,7 @@ $("extPane").addEventListener("click", (ev) => {
     writeText(qClipText(entries))
       .then(() => toast(v.qcopy ? copiedWhat(entries) : `${entries.length} questions copied`))
       .catch(() => toast("copy failed"));
-  } else if (v.mdurl) openUrl(v.mdurl).catch((e) => toast("Couldn't open the link: " + e));
+  } else if (v.mdurl) void openWebLink(v.mdurl, { project: d.project, root: d.colorKey });
   else if (v.mdfile) void openFileOrRead(v.mdfile);
 });
 export function renderPastHeader(d: Restorable) {
