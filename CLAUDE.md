@@ -63,7 +63,7 @@ On every launch `write_instrument_settings` writes a throwaway `--settings` file
   - `tickRevive` (`actions.ts`, rules in `revive.ts`) brings back a turn the API killed.
   - The Dependencies **dispatch**, whose sheet holds the whole editable brief. Its `\r` is a separate `write_pty`, a beat later.
 
-  Everything else that puts text in a terminal prefills and stops, because a human reads it first. Paging keys, headless briefs, `start_session` (argv at spawn) and `ask_session` (a headless fork) type nothing into a pane, so they are no exception.
+  Everything else that puts text in a terminal prefills and stops, because a human reads it first. Paging keys, headless briefs, `start_session` (argv at spawn, or a Codex child's first `turn/start`) and `ask_session` (a headless fork) type nothing into a pane, so they are no exception.
 - **Every yes/no question goes through `ask` in `confirm.ts`**, never a native dialog (`test/confirm.test.ts`). `kind` picks the button colour (`warning`/`error` red). The message is plain text read by `dialogBody`. A second question queues. The OS file picker (`open`) is the one native dialog left.
 - **A `[data-*]` branch is only reachable if its attribute is also in the dispatcher's `closest()` selector.** `tsc` and every unit test stay green when it is not; `test/dispatch.test.ts` checks both directions.
 - **No tooltip is drawn by the browser.** `wireTips` (./dom) moves `title` into `data-tip` on hover, so write `title=` but never read it back from the DOM (docs/native-ui.md).
@@ -71,7 +71,7 @@ On every launch `write_instrument_settings` writes a throwaway `--settings` file
 - **`Sess.kind` is product shape (`agent | shell | task`), not vendor**; use `isClaude` only where Claude's protocol matters (`.claude/rules/providers.md`).
 - **A path has ONE spelling, precomposed (NFC)**: `nfcPath` on everything entering from the OS. The macOS folder dialog hands back decomposed `ö`, and Claude files transcripts under the precomposed slug.
 - **Persistence is `cc-`-prefixed `localStorage`**; a new key needs `SYNC_KEYS` and a ./channel list, and every read narrows (`.claude/rules/storage.md`).
-- **Event wiring**: `listen("pty-output" | "pty-exit" | "telemetry" | "permission" | "agent-event" | "mcp-call" | "pane-ended" | "sync-event" | "propose-step" | "tray-select")` at the bottom of `main.ts`.
+- **Event wiring**: `listen("pty-output" | "pty-exit" | "telemetry" | "permission" | "agent-event" | "mcp-call" | "pane-ended" | "sync-event" | "propose-step" | "ask-text" | "tray-select")` at the bottom of `main.ts`.
 - **Debug**: 🐞 console (`dlog()`, `dbgSnapshot()`) for now, the rolling `episko.log` for history (`.claude/rules/perf.md`).
 
 ## Deep dives (`docs/`)
@@ -86,6 +86,8 @@ On every launch `write_instrument_settings` writes a throwaway `--settings` file
 - `dependencies.md`, `maintenance.md`: dependency work and the Maintenance view.
 - `stack.md`: dev stacks, servers, process trees.
 - `mcp.md`: the Episko MCP server in a Claude pane, sessions an agent starts, the fleet session.
+- `headless.md`: Episko's own LLM jobs (ask, fork-ask, read agent), their backends and invariants.
+- `ask.md`: Ask Episko in the palette: the bundled docs index, the answer, the offers and their allowlists.
 - `handoff.md`, `sync.md`, `accounts.md`: moving sessions between machines, the sync server, setup-token accounts.
 - `native-ui.md`, `tour.md`, `settings.md`, `markdown.md`, `sounds.md`, `macos-access.md`: UI chrome and smaller features.
 - `releases.md`: CHANGELOG's three consumers, preview builds.

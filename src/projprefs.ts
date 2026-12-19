@@ -9,7 +9,7 @@ export interface ProjPref {
   perm?: Record<string, string>;   // provider → permission mode id
   fetch?: boolean;
   fetchEvery?: number;
-  tools?: boolean;                 // the Episko MCP tools in a new Claude session (docs/mcp.md)
+  tools?: boolean;                 // the Episko MCP tools in a new Claude or Codex session (docs/mcp.md)
   maint?: boolean;                 // whether Maintenance reads this project (docs/maintenance.md § Switching it on)
 }
 export type ProjPrefStore = Record<string, ProjPref>;

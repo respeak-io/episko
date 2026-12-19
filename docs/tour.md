@@ -243,3 +243,10 @@ Four things to get right:
   there. Open the chapter from Settings › Guide and press through it.
 - An anchor inside the rail or the inspector needs `needs`, and a step that only makes
   sense in some states needs `when` — not a body that hedges about it.
+
+## One spotlight without a chapter
+
+Ask Episko's *point* offers reuse the veil, hole and card through `spotlight` in `tourui.ts`.
+It has its own close (`data-tour="spotend"`) and never calls `seed`, so it never writes
+`cc-tour` or uses up the first-run picker. It does nothing while a chapter runs, and like the
+tour it never takes Escape. Details in docs/ask.md.

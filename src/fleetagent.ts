@@ -1,4 +1,4 @@
-// The fleet session (docs/mcp.md § Fleet): a Claude session in Episko's own folder whose tools see
+// The fleet session (docs/mcp.md § Fleet): an agent session in Episko's own folder whose tools see
 // every project. What fleet_status says, what ask_session may ask, and what a cleanup it proposes
 // may hold. ./mcp gathers the facts and ./cleanupui shows the sheet; nothing here decides alone.
 
@@ -63,6 +63,34 @@ export const pathKey = (p: string): string => p.replace(/\\/g, "/").replace(/\/+
 /** Whether a session in `workdir` is the fleet session; `fleetDir` is empty until the backend named it. */
 export const inFleet = (workdir: string, fleetDir: string): boolean => !!fleetDir && pathKey(workdir) === pathKey(fleetDir);
 
+// ---------- the palette's Fleet group (docs/mcp.md § Fleet) ----------
+
+export const FLEET_NEEDS = "The Fleet agent needs Claude Code or Codex";
+/**
+ * The CLI a new Fleet agent starts on: Episko's model when it is one of `clis` (installed and
+ * taking Episko's tools, Claude first), else the first of them, so an API choice still has one.
+ */
+export function fleetCli<A extends { id: string }>(backend: { kind: string } | null, clis: readonly A[]): A | null {
+  const kind = backend && backend.kind !== "api" ? backend.kind : "";
+  return clis.find((a) => a.id === kind) ?? clis[0] ?? null;
+}
+
+/** Counts every session the sidebar shows, whoever started it; the fleet's own is not one of them. */
+export function fleetHead(projects: number, n: { open: number; external: number; shelved: number }): string {
+  const parts = [n.open ? `${n.open} open` : "", n.external ? `${n.external} outside Episko` : "", n.shelved ? `${n.shelved} shelved` : ""].filter(Boolean);
+  return `Fleet · ${projects} project${projects === 1 ? "" : "s"} · ${parts.join(", ") || "no sessions"}`;
+}
+/** The running fleet session's provider, context and cost; a figure nobody reported is left out. */
+export function fleetMeta(provider: string, ctxPct: number | null, cost: number | null): string {
+  return [provider, ctxPct != null ? `${Math.round(ctxPct)}% ctx` : "", cost != null ? `$${cost.toFixed(2)}` : ""].filter(Boolean).join(" · ");
+}
+/** The fleet session's last answer as one line, from what the pane already holds; `when` is its question's time. */
+export function lastAnswer(prompts: readonly { at: number; answer?: string; compact?: boolean }[], now: number): { when: string; text: string } | null {
+  const said = prompts.filter((x) => !x.compact && x.answer), p = said[said.length - 1];
+  const line = p?.answer?.split("\n").map((l) => l.trim()).find(Boolean);
+  return p && line ? { when: ago(now, p.at), text: oneLine(line, 180) } : null;
+}
+
 /** Whether `q` (a project name or path fragment) picks this repo; empty picks all. */
 export const repoMatches = (r: { name: string; path: string }, q: string): boolean =>
   !q.trim() || `${r.name}\n${r.path}`.toLowerCase().includes(q.trim().toLowerCase());
@@ -109,6 +137,8 @@ export function cleanupArgs(a: Record<string, unknown>): CleanupItem[] | string 
 /** An item as the sheet shows it: refused ones are listed, unticked, with why. */
 export interface CleanupRow extends CleanupItem { label: string; refused: string | null; warn?: string }
 
+/** A close or shelve row whose session is mid-turn; the sheet's yes asks nothing more. */
+export const STOPS_TURN = "Still working: this stops its turn";
 /** What removing a checkout closes with it, since the sheet is the only question asked. */
 export function closesText(open: number, working: number): string | undefined {
   if (!open) return undefined;

@@ -34,7 +34,7 @@ import {
   MAINT_SUBS, maintBodyHtml, maintTilesHtml, maintWhenHtml, type MaintCard, type MaintSession, type MaintSub, type MaintSweepView, type MaintView, type ProdAsks,
 } from "./maintview";
 import {
-  allProjects, attnPending, checkoutBusy, needsYouSessions, orderedSessions, reactorState, urgencyRank, type ProjGroup,
+  realProjects, attnPending, checkoutBusy, fleetSession, needsYouSessions, orderedSessions, reactorState, urgencyRank, type ProjGroup,
 } from "./grouping";
 import { iconFor } from "./icons";
 import { ghReadsAs } from "./ghwork";
@@ -134,7 +134,7 @@ export function setFleetView(v: FleetViewKind) {
   renderFleet();
   host.renderAll();   // the pass is what records the switch for back/forward
 }
-const maintRoots = () => [...new Set(allProjects().map((p) => p.repoRoot ?? p.path))].filter(maintOn);
+const maintRoots = () => [...new Set(realProjects().map((p) => p.repoRoot ?? p.path))].filter(maintOn);
 
 /** main.ts, once, after the boot picked its stage: Maintenance on screen re-reads what is older than the window.
  *  Not from `openFleet`, which every exit from the stage runs too. */
@@ -209,7 +209,7 @@ let loadSeq = 0;
 
 async function loadFleet(): Promise<void> {
   const seq = ++loadSeq;
-  const roots = [...new Set(allProjects().map((p) => p.repoRoot ?? p.path))];
+  const roots = [...new Set(realProjects().map((p) => p.repoRoot ?? p.path))];
   const days = fleetRange;
   loading = true;
   renderFleet();
@@ -341,9 +341,9 @@ function fleetUsage(cards: FleetCard[], win: UDay[], days: number): FleetUsage {
 }
 
 function buildView(now: number): FleetView {
-  // `allProjects`, not `projectList`: the fleet is one card per project, and the toplevel
+  // `realProjects`, not `projectList`: the fleet is one card per project, and the toplevel
   // grouping splits a repo per worktree while `git_log_days` dedupes it back to one root.
-  const projects = allProjects();
+  const projects = realProjects();
   const days = fleetRange;
   const win = usageWindow(days);
   const cost = new Map<string, number>();
@@ -402,7 +402,8 @@ function buildView(now: number): FleetView {
     needsNote: needsSplit(waiting.map((s) => reactorState(s) as NeedKind)),
     needs: waiting.map((s) => rowOf(s, s.attention || phaseText(s), s.attnAt)),
     live: [
-      ...orderedSessions().map((s) => rowOf(s, liveNote(s), s.phaseSince)),
+      // The fleet session has no sidebar row, so orderedSessions leaves it out; its link heads this list.
+      ...[...orderedSessions(), ...[fleetSession()].filter((f) => !!f)].map((s) => rowOf(s, liveNote(s), s.phaseSince)),
       // Ours first: a pane you can drive outranks a terminal you can only look into.
       ...externals.map((e) => extRowOf(e, projectOf.get(e.repo_root || e.cwd) ?? basename(e.cwd))),
     ],
@@ -428,7 +429,7 @@ const busyFacets = (live?: ReadonlySet<string>): Facet[] =>
 // One card per repo: worktrees collapse to their root, the first project of it naming the card.
 function maintProjects(): Map<string, ProjGroup> {
   const byRoot = new Map<string, ProjGroup>();
-  for (const p of allProjects()) if (!byRoot.has(p.repoRoot ?? p.path) && maintOn(p.repoRoot ?? p.path)) byRoot.set(p.repoRoot ?? p.path, p);
+  for (const p of realProjects()) if (!byRoot.has(p.repoRoot ?? p.path) && maintOn(p.repoRoot ?? p.path)) byRoot.set(p.repoRoot ?? p.path, p);
   return byRoot;
 }
 
@@ -676,7 +677,7 @@ export function closeFleet(): void {
 // ---------- events ----------
 const maintHost: MaintHost = {
   scan: (force) => checkFleet(force),
-  nameOf: (root) => allProjects().find((p) => (p.repoRoot ?? p.path) === root)?.name ?? basename(root),
+  nameOf: (root) => realProjects().find((p) => (p.repoRoot ?? p.path) === root)?.name ?? basename(root),
   prefill: (project, path, text) => host.prefill(project, path, text),
   terminal: (project, path, cmd) => host.terminal(project, path, cmd),
   openDashboard: (name, path, tab, door) => host.openDashboard(name, path, tab, door),

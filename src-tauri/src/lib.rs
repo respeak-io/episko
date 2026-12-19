@@ -4,6 +4,7 @@
 
 mod accounts;
 mod agent;
+mod api_keys;
 mod deploy;
 mod deps;
 mod external;
@@ -12,6 +13,12 @@ mod forge;
 mod git;
 mod github;
 mod handoff;
+mod headless;
+mod headless_api;
+mod headless_codex;
+mod headless_plan;
+mod headless_tools;
+mod headless_window;
 mod health;
 mod icons;
 mod lockfile;
@@ -321,6 +328,7 @@ pub fn run() {
             platform::warm_shell_path();
             // Maintenance's sealed tokens: maint_read has no AppHandle, so the folder is named once.
             maint_tokens::init(app.path().app_config_dir().unwrap_or_default().join("maint-tokens"));
+            api_keys::init(app.path().app_config_dir().unwrap_or_default().join("api-keys"));
             if let Ok(dir) = app.path().app_cache_dir() {
                 deploy::set_thumb_dir(dir);
             }
@@ -536,6 +544,8 @@ pub fn run() {
             telemetry::resolve_permission,
             mcp::resolve_mcp,
             mcp::fleet_dir,
+            platform::loose_dir,
+            pty::claude_takes_prompt,
             summarize::ask_fork,
             agent::resolve_agent_request,
             agent::refresh_agent_state,
@@ -589,7 +599,14 @@ pub fn run() {
             deploy::episko_toml_path,
             deploy::maint_thumb,
             deploy::propose_deploy,
-            deploy::stop_propose,
+            headless::stop_propose,
+            headless::episko_ask,
+            headless::stop_ask,
+            headless::claude_found,
+            headless_window::api_window,
+            api_keys::api_keys,
+            api_keys::api_key_save,
+            api_keys::api_key_forget,
             deploy::write_deploy,
             github::gh_threads,
             github::gh_issue,

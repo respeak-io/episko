@@ -13,6 +13,69 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
++ *Describe tasks…*, the deploy and maintenance proposals and the sweep's checks run on Episko's
+  model, an API included. An API reads the project through Episko's own tools: list a folder, read
+  a file, find files, search them. They see only the project's folder, never a file a link leads
+  out of it, never `.git`, `.env` or key files, and stop after 512 KiB read. A small local model
+  works too: Episko has Ollama or LM Studio load the model, asks how much it reads at once and
+  never sends more than half of it. The model picks files from the project's file list, Episko
+  reads them, and only short notes go on from one request to the next. A model that reads 128,000 tokens or more at once
+  looks around by itself instead. *Settings › Model* has a *Context window* field for an API whose
+  server does not say, and *Test* shows what it found and how to raise a window too small. With no
+  model at all the button says so.
++ Codex sessions get Episko's tools, and the Fleet agent and the sessions agents start can run on
+  Codex. With *Let agents run tasks through Episko* on, a Codex pane can run tasks and start
+  sessions like a Claude one; its token reaches Codex in an environment variable, never on the
+  command line. The Fleet agent starts on Episko's model when that is Claude Code or Codex, else
+  on whichever of them is installed; with neither, the empty ⌘K says so and opens *Settings ›
+  Model*. `start_session` takes `agent` (`claude` or `codex`), else the project's own agent, and a
+  Codex session starts on its brief as its first turn, nothing typed. A Codex too old for any of
+  it says so by version.
++ Codex can be Episko's model. *Settings › Model* offers it while Codex is installed, with a model
+  for quick jobs and one for the rest (blank uses Codex's own default), and Auto takes it when
+  Claude Code is missing. Each question runs through Codex's App Server in a thread Codex does not
+  keep, read-only, never asking, and with no shell, web search or MCP server of yours. The Fleet
+  agent's `ask_session` can now ask a Codex session too: a fork of its thread answers and is
+  archived afterwards. A Codex missing something this needs says *Codex <version> is too old for
+  this; update it* instead of failing quietly.
++ *Settings › Model* picks what answers when Episko asks a model something of its own, such as the
+  Trail's sentence about a day: Claude Code, or an API you add there, OpenAI-compatible (OpenAI,
+  OpenRouter, Ollama, LM Studio) or Anthropic, with a model for quick jobs and one for the rest. A
+  key is kept in this machine's keychain and never shown again; *Test* asks the API for one word.
+  Auto uses Claude Code when it is installed. Asking a running session still uses that session's
+  own agent.
++ *Ask Episko* in ⌘K answers questions about Episko itself. Start with `?`, or press Tab on any
+  search: Episko looks through its guide, its design notes, the settings and the commands, asks
+  the model chosen under *Settings › Model*, and answers in a few sentences with its sources and up
+  to three next steps: open a setting or view, light up a control on screen, or run a command that
+  only opens something. Enter opens the best match, and asks when the search finds nothing. While
+  you wait you see which sources are being read, then the answer as it is written; Esc stops it.
+  It also knows what is on screen and which sessions are open, running outside Episko or shelved,
+  so "what is running?" has an answer; their titles go to the model with the question.
+  With no model it lists what it found.
++ Ask Episko and the Fleet agent can propose a setting change, and nothing changes until you
+  say so. Ask "turn off sounds" and the answer shows a card, *Sounds: On → Off*, with *Apply*; the
+  Fleet agent asks you in a dialog first. Either way a toast offers *Undo*. What tools agents get,
+  what they may start, permission modes, sync, accounts and API keys are never changed this way.
++ Sessions without a project, for things that belong to no repository, like clearing up a disk.
+  Type anything in ⌘K and, under the matches and the ask row, *New session without project* starts
+  one in your home folder with your text as its first prompt (or typed into its prompt, for you to
+  send, where it cannot go in at launch, once Claude's folder-trust question is answered). Such a
+  session always asks before it runs a command, whatever your permission settings or Codex's
+  `config.toml` say, runs on Episko's model when that is Claude Code, stays on this machine, and
+  sits in a *No project* group after your projects while it is open or shelved; *Settings ›
+  Sidebar › Sessions without a project* moves it to the top or hides it. *New session in
+  <project>* does the same in the project on screen. Enter never starts one by itself:
+  it opens the best match, or asks Episko when there is none.
+~ ⌘K lists the sessions running outside Episko and the shelved ones too, and finds them by name.
+~ The search field in the header is the Fleet agent's door. A dot on its icon says the Fleet
+  agent is working, something finished since you last looked, or something waits for you, and
+  the palette opened empty shows the fleet on top: a waiting cleanup, the agent's last answer,
+  and questions it types into its prompt for you to send. The Fleet agent has no sidebar row
+  any more; opening it after a restart picks its last conversation back up. *Later* on a
+  proposed cleanup puts it aside undecided and checks it again when you come back; *Keep all*
+  declines it.
+! Project icons in the sidebar sit centred over the line their sessions hang from.
 ! An Antigravity CLI pane waiting for your approval says so, with the badge and the sound; it used to
   look busy.
 ! *Move session here* on an Antigravity CLI pane ended it and opened Claude instead. It now offers

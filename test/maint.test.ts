@@ -4649,7 +4649,7 @@ describe("a maintenance session", () => {
     const panes = lf("panes.ts");
     const at = panes.indexOf("export function prefillFresh");
     const fresh = panes.slice(at, panes.indexOf("\n}\n", at));
-    expect(fresh).toContain("freshReady(sid)");
+    expect(fresh).toContain("freshReady(sid, untilReady)");
     expect(fresh).toContain("typeInto(sid, text)");
     expect(fresh).not.toContain("\\r");
   });

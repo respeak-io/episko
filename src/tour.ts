@@ -197,7 +197,11 @@ export const CHAPTERS: Chapter[] = [
         anchor: "#kbar",
         title: "Everything else is behind ⌘K",
         body: "Jump to a session, launch a project, run a task, reopen a conversation from three weeks ago.<br>"
-          + "Three prefixes: <code>⟩</code> commands, <code>@</code> sessions, <code>/</code> filter.",
+          + "Prefixes: <code>⟩</code> commands, <code>@</code> sessions, <code>/</code> filter, <code>?</code> asks Episko. "
+          + "Any search can become a question: Tab asks Episko, Enter opens the best match and asks when there is none. From three words on, the ask row leads. "
+          + "Under it, the same text can start a new session, in this project or in no project at all.<br>"
+          + "It is also the Fleet agent's door: opened empty it shows the fleet on top, and a dot on its icon "
+          + "says the Fleet agent is working, something finished, or something waits for you.",
       },
     ],
   },

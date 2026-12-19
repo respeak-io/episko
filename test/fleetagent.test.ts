@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
-  applyOrder, askArgs, askKey, cleanupArgs, cleanupGoText, closesText, fleetText, gitFacts, inFleet, outcomeText, pathKey, repoMatches,
+  applyOrder, askArgs, askKey, cleanupArgs, cleanupGoText, closesText, fleetCli, fleetHead, fleetMeta, fleetText, gitFacts, inFleet, lastAnswer,
+  outcomeText, pathKey, repoMatches,
   type CleanupRow, type FleetCheckout, type FleetRepo,
 } from "../src/fleetagent";
+import { CODEX_ID } from "../src/providers/ids";
 
 const NOW = Date.UTC(2026, 11, 12, 12);
 const co = (o: Partial<FleetCheckout> = {}): FleetCheckout => ({
@@ -119,5 +121,47 @@ describe("the sheet", () => {
     expect(t).toContain("(refused: cannot be resumed)");
     expect(t).toContain("- Forget epi · Fix (unticked)");
     expect(outcomeText(null, rows)).toBe("The user closed the sheet without cleaning anything up.");
+  });
+});
+
+describe("fleetCli", () => {
+  const claude = { id: "claude" }, codex = { id: CODEX_ID };
+  const api = { kind: "api" }, onClaude = { kind: "claude" }, onCodex = { kind: CODEX_ID };
+  it("starts on Episko's model when it is a CLI, else the first installed, else nothing", () => {
+    const table: [{ kind: string } | null, { id: string }[], string | null][] = [
+      [onClaude, [claude, codex], "claude"],
+      [onCodex, [claude, codex], CODEX_ID],
+      [onCodex, [claude], "claude"],            // chosen but gone: the other one, never a dead end
+      [onClaude, [codex], CODEX_ID],
+      [api, [claude, codex], "claude"],         // an API cannot run a pane: the first CLI
+      [api, [codex], CODEX_ID],
+      [null, [claude, codex], "claude"],
+      [api, [], null],
+      [null, [], null],
+      [onCodex, [], null],
+    ];
+    for (const [backend, clis, want] of table) expect(fleetCli(backend, clis)?.id ?? null, JSON.stringify([backend, clis])).toBe(want);
+  });
+});
+
+describe("the palette's Fleet group", () => {
+  it("counts projects and sessions in plain words", () => {
+    expect(fleetHead(4, { open: 7, external: 2, shelved: 9 })).toBe("Fleet · 4 projects · 7 open, 2 outside Episko, 9 shelved");
+    expect(fleetHead(22, { open: 0, external: 3, shelved: 0 })).toBe("Fleet · 22 projects · 3 outside Episko");
+    expect(fleetHead(1, { open: 0, external: 0, shelved: 0 })).toBe("Fleet · 1 project · no sessions");
+  });
+  it("leaves out a figure nobody reported", () => {
+    expect(fleetMeta("Claude Code", 18.4, 0.8412)).toBe("Claude Code · 18% ctx · $0.84");
+    expect(fleetMeta("Codex", null, null)).toBe("Codex");
+  });
+  it("takes the last answer's first line, skipping a compaction and a question still open", () => {
+    const at = NOW - 12 * 60_000;
+    expect(lastAnswer([
+      { at, answer: "\n  billing-api is done, PR #41 waits.\nMore below." },
+      { at: NOW - 60_000, answer: "summary", compact: true },
+      { at: NOW - 30_000 },
+    ], NOW)).toEqual({ when: "12m ago", text: "billing-api is done, PR #41 waits." });
+    expect(lastAnswer([{ at, answer: "   " }], NOW)).toBeNull();
+    expect(lastAnswer([], NOW)).toBeNull();
   });
 });

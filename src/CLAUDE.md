@@ -30,6 +30,7 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `providers/antigravity.ts` | Antigravity statusLine + hooks → normalized events; launch permission modes |
 | `providers/protocol.ts` | the agent protocol → normalized events: schema-checked, a malformed event dropped whole (docs/agent-protocol.md) |
 | `providers/logos.ts` | provider marks for the agent selectors; vendor ids stop here |
+| `providers/ids.ts` | the vendor ids shared code must name (`CODEX_ID` for Episko's model) |
 | `emoji.ts` | the emoji picker's matching, order and virtualised rows; data in generated `emojidata.ts` (`scripts/gen-emoji.mjs`) |
 | `format.ts` | durations, paths, escaping, money, tokens; `dialogBody`, `cleanTitle` + `TitlePrefs`, `nfcPath`, emoji icons as data URIs |
 | `gitops.ts` | the review overlay's write verbs: paths per tick, discardable hunks, stashes (docs/worktrees.md) |
@@ -37,6 +38,7 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `diff.ts` | the unified-diff parser; which deletion became which addition (by similarity) and the word marks inside a pair |
 | `rl.ts` | account-wide rate limits: merging, burn rate, forecast, per-model weekly windows (a level) |
 | `accounts.ts` | setup-token accounts in priority order (`cc-claude-accounts`), `acctFull`, `pickAcct`, `tokenFromLines` (docs/accounts.md) |
+| `eskmodel.ts` | Episko's model: `cc-episko-model`, the APIs in `cc-episko-apis`, Codex's ids in `cc-episko-codex`, `resolveBackend` (the `BackendSpec` an invoke carries; null is "no model"; Auto: Claude, Codex, an API) (docs/headless.md) |
 | `usage.ts` | the `cc-usage` rollup, buckets, `daySpend`, `modelName`/`modelSeries`, the `cc-io` rollup |
 | `phase.ts` | `applyHook`/`applyStatusline`: telemetry → session state, the heart of the display |
 | `permissions.ts` | the pending-approval queue; `Sess`'s scalar fields project its head; `releaseAnswered` |
@@ -44,12 +46,16 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `health.ts` | which of `health.rs`'s measurements earn a chip, and what it says |
 | `toolio.ts` | a tool call's input/response rendered, capped at capture, and what Copy hands over |
 | `termlinks.ts` | what in pane output is worth a click: URL ends, path readings (proposals only; disk decides) |
-| `palette.ts` | ⌘K ranking: fuzzy match, scoring, prefixes, frecency |
+| `palette.ts` | ⌘K ranking: fuzzy match, scoring, prefixes (`?` asks), frecency, the ask row (`askLeads`), new-session rows, `defaultSel` |
+| `askindex.ts` | Ask Episko's corpus: bundled docs cut at headings (notes lazy), settings rows, commands; BM25 `search` (docs/ask.md) |
+| `askepisko.ts` | Ask Episko's prompt, schema, the app state in it (`nowText`) and allowlists (`POINTS`, `RUN_OK`, `VIEWS`, the `set` rows); `readAnswer` drops an offer off them |
+| `setreg.ts` | what an agent may propose to change: `registryOf` over Settings' table, the denylist, `checkSet`, `allowedText` (docs/settings.md § Agents) |
 | `setsearch.ts` | Settings search: matching, order, the `@` words, highlights |
-| `grouping.ts` | sidebar contents and order (+ the hover hold), `urgencyRank`, `needsYou`/`attnPending`/`syncAttn`, run groups, stage groups, split shells, review rows |
+| `grouping.ts` | sidebar contents and order (+ the hover hold), `urgencyRank`, `needsYou`/`attnPending`/`syncAttn`, the fleet's `fleetDot` (no sidebar row), run groups, stage groups, split shells, review rows |
 | `tasks.ts` | Runnables' frontend half: stop rules, `launchWithDeps` (memoised), cycles, runners, inputs, `replacedRuns` |
-| `spawn.ts` | sessions an agent starts (`start_session`): settings, depth, args, branch, `settled` (docs/mcp.md § Sessions) |
-| `fleetagent.ts` | the fleet session: `fleet_status`, `ask_session` args, cleanup proposals (docs/mcp.md § Fleet) |
+| `spawn.ts` | sessions an agent starts (`start_session`): settings, depth, args, the child's agent (`childAgent`, `takesBrief`), branch, `settled` (docs/mcp.md § Sessions) |
+| `fleetagent.ts` | the fleet session: the CLI it starts on (`fleetCli`), `fleet_status`, `ask_session` args, cleanup proposals, the empty palette's Fleet lines (docs/mcp.md § Fleet) |
+| `loose.ts` | sessions without a project: `inLoose` (home, exact), `looseAgent`, `startMode` (always asks) (docs/sessions.md) |
 | `mcptools.ts` | what MCP tools tell an agent: `refuseRun`, input values, output folded like a terminal |
 | `history.ts` | History: `histProject`, `histBusy`, scope/search, day buckets |
 | `servers.ts` | dev servers behind the header pill: bg shells, task URLs, kernel ports, process trees, left-behind trees, pane load |
@@ -107,6 +113,6 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 
 **Markup-only views** (untested by design): `questionsview`, `stackview`, `usageview`, `inspectorview`, `sidebarview`, `issueview`, `dashview`, `depsview`, `patchview` (also the one status-letter table and dirty-file row), `landedview`, `reviewview` (`data-rv*` only), `fleetview` (`data-fl*` only), `maintsetupview`, `maintview` (`data-mt*` only), `maintguide`, `syncview`, `projsetview`, `handoffview` (the privacy warning, verbatim), `accountsview`, `footerview` (`popGoHtml`).
 
-**DOM-owning / render** (untested by design): `sidebar`, `footer`, `tray`, `inspector`, `compositorresetui`, `confirm` (every yes/no question), `menu` (popover menus; separators only between groups), `callsheet`, `questions`, `debug`, `worktree` (new-session dialog and worktree removal; the biggest module), `settings`, `usagedlg`, `projsettings`, `taskui`, `palui`, `projmenu`, `caffeinate`, `signoff`, `cleanupui`, `changelogui`, `dashboard`, `diffview`, `graphview`, `mirror`, `historyui`, `update`, `serversui`, `explorer`, `reviewui`, `fleetui`, `tourui`, `syncui`, `syncreview`, `mdreader` (`openFileOrRead`), `handoffui`, `chime` (the only Web Audio).
+**DOM-owning / render** (untested by design): `sidebar`, `footer`, `tray`, `inspector`, `compositorresetui`, `confirm` (every yes/no question), `menu` (popover menus; separators only between groups), `callsheet`, `questions`, `debug`, `worktree` (new-session dialog and worktree removal; the biggest module), `settings` (also `settingRegistry`, `applySettingChange`: a proposed change, with Undo), `usagedlg`, `projsettings`, `taskui`, `palui`, `projmenu`, `caffeinate`, `signoff`, `cleanupui`, `changelogui`, `dashboard`, `diffview`, `graphview`, `mirror`, `historyui`, `update`, `serversui`, `explorer`, `reviewui`, `fleetui`, `tourui` (also `spotlight`, a chapterless veil for Ask Episko), `syncui`, `syncreview`, `mdreader` (`openFileOrRead`; bundled docs by `/episko/` path), `handoffui`, `chime` (the only Web Audio).
 
-**Behaviour** (IPC and DOM, untested, the thinnest ice): `panes` (the spawners, a pane's lifecycle, `splitBeside`), `terminal` (xterm plumbing), `taskrun`, `actions` (app-level verbs, persistence), `icons`, `rlprobe`, `mcp` (answers `mcp-call` through the ▶ Run path), `channelhook` (main.ts's first import), `closepreview`, `synclink` (the one `setItem` hook, outbox, memory stream), `maintscan` (Maintenance's one cache and only caller of `maint_detect`/`maint_read`; a scan starts only on a person's ask, held by `test/maint.test.ts`), `maintsetupui`, `maintpop`, `maintui` (`maintClick`, the one prober of `data-mt*`).
+**Behaviour** (IPC and DOM, untested, the thinnest ice): `panes` (the spawners, a pane's lifecycle, `splitBeside`), `terminal` (xterm plumbing), `taskrun`, `actions` (app-level verbs, persistence), `icons`, `rlprobe`, `mcp` (answers `mcp-call` through the ▶ Run path; `set_setting` asks first), `channelhook` (main.ts's first import), `closepreview`, `synclink` (the one `setItem` hook, outbox, memory stream), `maintscan` (Maintenance's one cache and only caller of `maint_detect`/`maint_read`; a scan starts only on a person's ask, held by `test/maint.test.ts`), `maintsetupui`, `maintpop`, `maintui` (`maintClick`, the one prober of `data-mt*`).

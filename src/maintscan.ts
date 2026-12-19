@@ -12,9 +12,9 @@ import {
 } from "./maint";
 import { DETECT, scanProgress, scanStale, type ScanProgress } from "./maintbadge";
 import { findSource, MAINT_PREFS_DEFAULT, SOURCES, type MaintPrefs, type Mode } from "./maintsources";
-import { allProjects } from "./grouping";
+import { realProjects } from "./grouping";
 import { maintAnyOn, maintOnFor, type SetupProject } from "./maintsetup";
-import { ghAccountFor, projPrefs } from "./state";
+import { episkoBackend, ghAccountFor, projPrefs } from "./state";
 import { readObj } from "./store";
 
 /** One project's answers so far, keyed by `repoRoot ?? path`. */
@@ -99,7 +99,7 @@ export function setMaintPrefs(p: MaintPrefs): void {
 /** Every key a project setting for this repo may sit under: the root first, then each checkout of it. */
 export function maintKeys(root: string): string[] {
   const keys = new Set([root]);
-  for (const p of allProjects()) if (p.path === root || p.repoRoot === root) { keys.add(p.repoRoot ?? p.path); keys.add(p.path); }
+  for (const p of realProjects()) if (p.path === root || p.repoRoot === root) { keys.add(p.repoRoot ?? p.path); keys.add(p.path); }
   return [...keys];
 }
 /** Whether Maintenance reads this repo at all. Nothing below asks Rust for one it does not. */
@@ -109,7 +109,7 @@ export const maintAny = (): boolean => maintAnyOn(maintPrefs, projPrefs);
 /** One row per repo, as the setup dialog lists them. */
 export function maintProjectList(): SetupProject[] {
   const by = new Map<string, SetupProject>();
-  for (const p of allProjects()) {
+  for (const p of realProjects()) {
     const root = p.repoRoot ?? p.path, row = by.get(root);
     if (row) { if (!row.keys.includes(p.path)) row.keys.push(p.path); }
     else by.set(root, { root, name: p.name, keys: [...new Set([root, p.path])] });
@@ -421,7 +421,7 @@ export async function checkSweep(n: number, root: string, prompt: string): Promi
   s.agents[root] = { state: "running" };
   paint();
   try {
-    const check = narrowSweepCheck(await invoke<unknown>("sweep_check", { dir: root, prompt }));
+    const check = narrowSweepCheck(await invoke<unknown>("sweep_check", { dir: root, prompt, backend: episkoBackend() }));
     s.agents[root] = check ? { state: "done", check } : { state: "error", err: "the answer came back in the wrong shape" };
   } catch (e) {
     s.agents[root] = { state: "error", err: String(e) };

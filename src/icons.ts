@@ -7,6 +7,8 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { toast } from "./dom";
 import { readObj } from "./store";
 import { basename, emojiDataUri, esc, nfcKeys, normEmoji } from "./format";
+import { looseDir, looseDirReady } from "./state";
+import { inLoose } from "./loose";
 
 // Wired by main.ts at startup; until then (and in a test) an icon change paints nothing. One
 // hook rather than one per surface: every surface that draws an icon repaints on the same beat.
@@ -35,9 +37,18 @@ export function emojiFor(key: string): string | null {
 export function iconFor(key: string): string | null {
   const v = customIcons[key];
   if (v) return v.startsWith("data:") ? v : emojiDataUri(v);
-  return icons[key] || null;
+  return (!inLoose(key, looseDir) && icons[key]) || null;
 }
 export async function probeIcon(key: string) {
+  await looseDirReady;
+  // Home is no project, and reading its first-level folders raises macOS's access prompts
+  // (docs/macos-access.md). A logo found there before is dropped, or No project wears it.
+  if (inLoose(key, looseDir)) {
+    const stale = !!icons[key];
+    icons[key] = "";
+    if (stale) { saveIcons(); repaint(); }
+    return;
+  }
   if (key in icons) return;
   icons[key] = ""; // mark in-flight so we don't double-probe
   try {

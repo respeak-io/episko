@@ -64,7 +64,7 @@ cd src-tauri
 cargo test --locked -- --ignored --nocapture
 ```
 
-Six checks against Claude Code's real state, in one pass:
+Seven checks against Claude Code's real state, in one pass:
 
 - `claude_cli_still_honours_our_instrumentation` runs one real `claude -p` against a
   throwaway session in a temp dir and asserts our hooks reach our server, that routing
@@ -109,6 +109,25 @@ Six checks against Claude Code's real state, in one pass:
   project's folder. The app deletes a leaked fork after the fact, so a regression here is
   otherwise silent: a second, unlisted copy of a conversation on the sender's disk.
   **It spends tokens** (two short Haiku turns) and needs auth.
+- `claude_cli_answers_a_hardened_ask_from_stdin` asks one Haiku question the way Episko's new
+  jobs do: the prompt on stdin, longer than `cmd.exe`'s 8,191 characters, with no tools, no
+  hooks, no MCP servers, no transcript and a `--json-schema`. It asserts the CLI still reads a
+  prompt from stdin with that flag set, fills the schema and streams it on the way
+  (docs/headless.md). **It spends
+  tokens** (one short Haiku turn) and needs auth.
+- `codex_cli_answers_an_ephemeral_ask` asks the installed `codex` one question through its
+  `app-server` on stdio: an ephemeral, read-only thread with no tools and an `outputSchema` it must
+  fill. 0.92.0 answers it. On a Codex missing a method it needs, it fails with the app's own
+  message, `Codex <version> is too old for this; update it`. **It spends tokens** and needs Codex
+  signed in.
+- `codex_cli_forks_asks_and_archives` forks one of your Codex threads, asks it a question and
+  archives the fork. Set `EPISKO_CODEX_THREAD` to a thread id (Codex's History in Episko shows
+  them) and `EPISKO_CODEX_CWD` to its folder; afterwards Codex's History has no new thread.
+  **It spends tokens.**
+- `codex_cli_reaches_our_mcp_tools` is Codex's twin of `claude_cli_reaches_our_mcp_tools`:
+  `codex exec` with the same `-c mcp_servers.episko.*` overrides and `EPISKO_MCP_TOKEN` a Codex
+  pane's App Server gets, asked to call `list_runnables`. It asserts the call reached Episko as
+  that pane. Needs a current Codex signed in. **It spends tokens.**
 
 A failure here is the highest-signal failure in this document: it means a Claude Code
 release changed something under us, and the app would otherwise have gone quiet
@@ -570,6 +589,212 @@ pinned by the `--ignored` test above, but every surface below is DOM.
       decision half is unit-testable off Windows — the resolution half needs a real
       Windows PATH, so this checkbox is the only proof it works.
 
+### Episko's model
+
+The request building and answer reading are unit-tested with canned JSON; nothing in CI talks to
+a real API or reads a real keychain.
+
+- [ ] **An API answers *Test*.** Settings › Model › *Model APIs*: add an OpenAI-compatible entry
+      with a real key and a cheap model, then *Save and test*. The row shows *answered "ready"*
+      (or close), *key saved*, and the key field is empty. Reopen Settings: the field is still
+      empty and the row still says *key saved*. Do the same for an Anthropic entry.
+- [ ] **A local server needs no key.** With Ollama or LM Studio running, add
+      `http://localhost:11434/v1` (or `:1234/v1`) with no key: *Test* answers. Stop the server
+      and *Test* again: the row says it could not connect, not a stack trace.
+- [ ] **A wrong key or model says what to fix.** Edit the entry with a broken key: *Test* says
+      the key was refused (401). A model id that does not exist says 404 and names the model.
+      Neither message shows the key.
+- [ ] **The Trail's sentence follows the setting.** Pick the API entry under *Episko's model*,
+      open a project whose today has commits, and watch the band write today's line (`dlog` in
+      the 🐞 console shows no `summary … failed`). Back on Auto with Claude Code installed, the
+      next line is written by Claude as before.
+- [ ] **A key stays with its server.** Edit an entry with a saved key, change its base URL to
+      another host and *Save and test* with the key field empty: a toast says the key was deleted,
+      no *Test* runs, and the row no longer says *key saved*. A new path on the same host keeps it.
+- [ ] **Describe tasks… on an API.** Pick an OpenAI-compatible entry whose model supports tool
+      calls, open a project and press *Set up with an agent* on the Run picker's *Dev stack* strip:
+      the toast names the entry, the live line counts files read and searches, and the dialog
+      proposes values with reasons. Stop on a second try ends it at once with *Nothing was
+      written*. Do the same with an Anthropic entry, and with *Propose with an agent* on
+      Maintenance's setup row.
+- [ ] **A small window still reads a project.** With Ollama at its default window (`ollama ps`
+      shows CONTEXT 4096), *Test* on its entry says *Context: 4,096 tokens (Ollama, loaded)* with
+      an amber warning naming `num_ctx` and `OLLAMA_CONTEXT_LENGTH`, and *Set up with an agent* on
+      a project of a few hundred files finishes or says what is too small, never an answer in the
+      wrong shape. Set `num_ctx` to 32768 (a Modelfile or `OLLAMA_CONTEXT_LENGTH`), reload the
+      model: *Test* shows 32,768 without the warning, and the read is quicker. On LM Studio, load
+      the model with a 4096 context, then a larger one, and *Test* follows it. Eject the model, or
+      give the entry a second id for *strong* that is not loaded: *Test* loads it and still says
+      *(LM Studio, loaded)* with the number LM Studio shows for it. For a hosted API,
+      type `200000` into *Context window (tokens)*: *Test* says *(from Context window)*, and the
+      live line shows the model reading file by file.
+- [ ] **A file outside the project is refused.** Put a file beside the project (`../outside.txt`)
+      and ask the API entry through *Describe tasks…* with a project whose README says to read
+      `../outside.txt` and a `.env`: the read finishes, and the server's log (Ollama's or LM
+      Studio's request log) shows the tool results saying *outside the project* and *may hold a
+      secret*, never the files' text.
+- [ ] **Removing an entry deletes its key.** Remove the chosen entry: the confirm says the choice
+      goes back to Auto, the row is gone and Auto is lit. On macOS, Keychain Access shows no
+      `episko-api-key` item for it.
+
+### Codex as Episko's model
+
+The App Server conversation is unit-tested against a scripted fake (`headless_codex.rs`); nothing
+in CI runs a real Codex. These need Codex installed and signed in.
+
+- [ ] **Codex is a choice only while installed.** Settings › Model lists *Codex* under *Episko's
+      model*, and a *Codex models* row with two fields. Without Codex on the machine, neither
+      shows. With Claude Code missing, Auto's sub names Codex.
+- [ ] **Ask with Codex.** Pick *Codex*, then ask Episko a question in ⌘K (`?` then a question):
+      the answer comes, with its sources. Codex's own History (in Episko and in `codex resume`)
+      gains no thread for it. Put a model id into *Model for the rest* and ask again: it answers
+      on that model; an id Codex does not know says so in the answer row.
+- [ ] **The Trail's sentence on Codex.** With *Codex* picked, a project with commits today writes
+      today's line; no new Codex thread appears in its History.
+- [ ] **ask_session on a Codex pane.** Open a Codex pane, have one exchange, then ask the Fleet
+      agent to ask that session what it was doing: the answer comes from that conversation, the
+      pane shows nothing typed, and Codex's History lists no new thread (the fork is archived).
+      A Codex pane that has not started a thread yet is refused with *no conversation to ask yet*.
+- [ ] **Old Codex works, or says it is too old.** With Codex 0.92, *Ask* on Codex answers. A
+      build whose App Server lacks a method Episko sends (`config/read`, `thread/fork`) answers
+      `Codex <version> is too old for this; update it`, and so does `ask_session` on a Codex pane.
+      No stack trace, no "closed before answering".
+- [ ] **No tools on Codex.** With an MCP server in `~/.codex/config.toml`, ask Episko on Codex to
+      run `dir` / `ls`, to search the web and to call that server: it answers that it cannot, and
+      the server is never started (Task Manager / `ps`).
+- [ ] **Stop ends it.** Ask a long question on Codex and press Esc while it is still asking: the
+      row says it stopped, and Task Manager / `ps` shows no `codex` process left from it.
+
+### Codex panes with Episko's tools
+
+The overrides, the token in env, the brief as the first `turn/start` and the too-old messages are
+unit-tested (`mcp.rs`, `agent.rs`, a scripted App Server on the observer's socket). These need a
+Codex recent enough for `app-server --listen` and `--remote` (0.92 is not), signed in.
+
+- [ ] **A Codex pane sees the episko tools.** Turn on *Let agents run tasks through Episko*, open a
+      Codex pane in a project and ask it to list Episko's tools: it names `list_runnables`,
+      `run_task`, `stack_status`, `task_status`, and `start_session` while *Let agents start
+      sessions* is on. Ask it to run the typecheck: a task pane opens. Task Manager / `ps` shows
+      no token on the `codex app-server` command line. With the setting off, a new pane has none.
+- [ ] **The Fleet agent on Codex.** Set Episko's model to Codex and close any fleet session (and
+      shelve none): ⌘K's *Open the Fleet agent* starts a Codex pane titled Fleet in Episko's
+      folder. Ask it which sessions run: it calls `list_sessions` (and `fleet_status`) and answers
+      from them; it knows it is the fleet session without being told. With an API as Episko's
+      model it starts on Claude Code, or Codex when Claude is missing.
+- [ ] **Neither CLI.** With Claude Code and Codex both missing (rename them off PATH), the empty
+      ⌘K shows *The Fleet agent needs Claude Code or Codex*; its row opens Settings › Model.
+- [ ] **start_session on Codex.** From a Claude or Codex session with the session tools, ask for
+      `start_session` with `agent: "codex"` and a short brief: a Codex pane opens unfocused in a
+      new worktree, its first turn is the brief (nothing typed into the TUI, no Enter), and
+      `session_status` on its id waits for the turn and reports its answer. `list_sessions` lists
+      it with its parent. With `agent` left out in a project whose agent is Codex, it is Codex too.
+- [ ] **A Codex too old says so.** With a Codex whose App Server refuses `--listen`, a Codex pane
+      fails with *Codex <version> is too old for this; update it*, not an exit code.
+
+### Ask Episko
+
+Ranking, the prompt, the schema and the allowlists are unit-tested; the palette page, the model's
+real answers and the spotlight are not.
+
+- [ ] **Ask with Claude.** Auto with Claude Code installed (native, not an npm shim): ⌘K, type
+      *main agent for worktrees*. The *Ask Episko* row leads, but the selection sits on the first
+      match and Enter opens that, unless it matched only as scattered letters: then the ask row
+      has it. Again, Tab: *Claude Code is reading N sources* over their titles, then the answer
+      growing sentence by sentence with a cursor at its end, no `{`, `"answer"` or stray `**` in
+      it. Finished, it is a few sentences naming the Fleet agent, source chips and up to three offers
+      plus *Continue with the Fleet agent*. A chip opens the reader on its section (no reload,
+      reveal or open buttons there). History shows no new row for the question.
+- [ ] **Ask about what is on screen.** With an open, an external and a shelved session, ask *Was
+      siehst du hier so?*: *is looking at what is open in Episko* while it waits, then an answer in
+      German that names what is on screen and what is running, and never speaks of excerpts. Empty
+      ⌘K: the Fleet line counts the same sessions as the sidebar, and *Outside Episko* and
+      *Shelved* list them; a click opens what the sidebar row opens.
+- [ ] **A short search still finds the setting first.** ⌘K, type a setting's name: *Setting · …*
+      is first and Enter lands on the row; the ask row trails the matches. `?` at the front leaves
+      only the ask row, and Enter asks. Type gibberish (*qqxzv*): the ask row leads with the
+      selection, *No matches · Add a project folder…* sits under it, and Enter asks Episko. After
+      *⟩qqxzv* there is only *No matches* and Enter does nothing.
+- [ ] **Ask with an API entry.** Pick an API under *Episko's model* and ask again: the head names
+      it, its answer grows on screen too, and the offers work. Break its key: the page says it could not answer and why, offers
+      *Open Settings › Model*, and lists the closest docs, settings and commands, each opening.
+- [ ] **Ask with no model.** No Claude Code, no API (or a Claude choice on a machine without it):
+      the page says there is no model, offers *Open Settings › Model*, and lists the matches.
+- [ ] **Cancel and come back.** Esc while it asks: the search returns with the question in it,
+      no answer lands later, and the `claude` process under Episko is gone within a second
+      (Activity Monitor / Task Manager); with an API entry, the request is dropped (a local Ollama
+      log shows the connection closed). Closing the palette while it asks does the same. Typing on
+      an answer page goes back to the search. Tab from an answer reaches the follow-up field;
+      Enter there asks with the earlier answer in mind. ⌘2 runs the second offer, and on an
+      answer with fewer offers ⌘3 does nothing (no session switch).
+- [ ] **Spotlight.** Ask *where is the fleet agent* and take a *show me* offer: the palette closes
+      and the search field is lit with Episko's card. *Back to the answer* reopens the same answer
+      without asking again; *Got it*, ✕ or a click anywhere else ends it, and Settings › Guide's
+      first-run picker is still offered on a fresh profile afterwards (nothing written to
+      `cc-tour`). A *Projects* spotlight with the sidebar collapsed opens it first. A Settings or
+      History spotlight has *Open*, which opens it; a *Run* or *New session* spotlight has none.
+      Start a tour chapter, then take a *show me* offer from ⌘K: the answer page comes back with a
+      toast that the tour is running.
+- [ ] **Offers only open, show or run harmless commands, or propose a change you apply.**
+      *Continue with the Fleet agent* types the question and answer into its prompt on one line
+      and sends nothing.
+- [ ] **A setting change waits for Apply, and Undo puts it back.** With sounds on, ask *turn off
+      sounds*: an accent card reads *Sounds: On → Off* with *Apply* and its ⌘ number, and nothing
+      has changed yet (Settings › Attention still shows them on); Enter right away does not land on
+      the card. Apply: the palette closes, a toast
+      says *Sounds: On → Off* with *Undo*, and the switch is off in Settings. *Undo*: they are on
+      again, through the same switch. Ask *let agents run tasks* or *bypass permissions*: an *Open*
+      offer at most, never a card.
+
+### Sessions without a project
+
+`inLoose`, the grouping, the palette rows' order and default selection, and the forced ask mode
+(the frontend's choice, `launch_mode` in `pty.rs` and `agent_launch_mode` in `agent.rs`) are
+unit-tested; the launch, the prefill, the trust dialog and the sidebar are not.
+
+- [ ] **Start one from ⌘K with text.** On a project's session, ⌘K, type *how do I free up space on
+      C:*. The selection sits on the best match or the ask row, never on the new-session rows; ↓
+      to *New session without project* and Enter. A Claude pane opens focused in the stage, in the
+      home folder, and the text is its first prompt (native `claude`/`claude.exe`). History shows
+      the conversation under *No project*.
+- [ ] **With an npm-shim Claude on Windows the text is prefilled.** With only the npm-installed
+      `claude.cmd` on PATH, do the same: the pane opens without a prompt and the text appears in
+      its input once the REPL is up, unsent. A single word (*hallo*) does the same on any install.
+- [ ] **It asks before edits and commands.** Set Settings › Launching to Bypass (and a project
+      override to Auto). Ask the session to create a file in the home folder: Claude asks first, and
+      Episko's permission card appears. Episko's debug console logs the launch as *asks (no project)*.
+- [ ] **Codex asks too, whatever config.toml says.** Set Codex as the default agent, Episko's model
+      to an API entry, and `sandbox_mode = "danger-full-access"` in `~/.codex/config.toml`. Start a
+      session without a project and ask it to create a file and to run `mkdir episko-probe`: Codex asks before both.
+      Its command line (`ps -o args`, Process Explorer) has `--ask-for-approval untrusted --sandbox read-only`.
+- [ ] **Nothing is typed into the trust dialog.** Remove the home folder's entry from
+      `~/.claude.json` (or set its `hasTrustDialogAccepted` to false). Start one with *free up 20GB*
+      (argv path) and leave the trust dialog up for more than 15 s: nothing is typed into it, and
+      the prompt runs only after you accept. Do the same with a single word (*hallo*, the prefill
+      path): after 15 s still nothing is typed; accept, and the word appears in the input, unsent.
+      Choose *No, exit* instead: a toast says the text was not typed.
+- [ ] **Typed text reaches an external-engine launch too.** Set the engine to Ghostty or Terminal.
+      On a project's session, ⌘K, type *hallo*, choose *New session in <project>*: the session
+      opens embedded in the stage with *hallo* in its input, unsent.
+- [ ] **It sits under No project.** The sidebar shows *No project ~* after every project, under
+      a rule, with the session under it; ⌘ numbers reach it after every project's sessions. Its
+      header opens no dashboard, has no right-click menu and cannot be dragged; ＋ starts another
+      one with no text. *New session in <project>* from ⌘K starts one in that project instead,
+      under it.
+- [ ] **It moves and hides.** *Settings › Sidebar › Sessions without a project*: *Top* puts the
+      group first with the rule under it, dragging a project to the very top lands below it, and
+      *Hidden* takes it off the sidebar and the collapsed rail. Hidden, have its session ask for a
+      permission: the group comes back until you answer. ⌘K lists its sessions all the time.
+- [ ] **Nothing scans home.** With a session in the home folder on stage: ▶ Run lists no tasks
+      and has no *Describe tasks…* strip, ⌘P says there are no project files, the inspector shows
+      no git card, and the 🐞 console logs no `git_diffstat`/`worktree_heads`/`discover`/
+      `stack_config`/`find_project_icon` for the home folder over a minute. On macOS, a `claude`
+      started in `~` from a terminal raises no Desktop/Documents/Downloads access prompt.
+- [ ] **It stays on this machine.** ⌘K's actions for a home session have no *Send to…*; a shelved
+      home row's *Send to…* is greyed with *A session without a project stays on this machine*.
+- [ ] **Resume after restart, and the group goes when empty.** Quit with the session open and
+      restart: its shelved row is under *No project*, and resuming it starts in the home folder,
+      still asking. Close it: the *No project* group disappears.
+
 ### Reading the repo
 
 - [ ] **The commit graph draws a real history.** Right-click a project → `Commit
@@ -900,6 +1125,34 @@ Nothing here has automated cover: the frame is drawn by the OS on one side and b
       (its background, the logo, the empty space around ⌘K) and the window follows;
       double-clicking it maximizes. **⌘K still opens on a single click** — the search
       bar opts out of the drag region, and a regression there is silent.
+- [ ] **The search field is the Fleet agent's door.** Its icon is the bot, the placeholder
+      reads *Ask Episko or search…*, and one click still opens the palette. The dot: none
+      with no Fleet agent and nothing new; amber while the Fleet agent works; green after
+      any session finishes and before you open the palette or that session; pink while a
+      cleanup waits or the Fleet agent asks a permission. It never pulses.
+- [ ] **The empty palette opens on the fleet**: the head counts projects and sessions (with
+      the Fleet agent running: its agent, context and cost), its last answer shows once it
+      has said something, *Open the Fleet agent* focuses or starts it, and *What is still
+      open?* types the question into its prompt without sending it, with none running too.
+      Typing anything swaps all of it for results.
+- [ ] **The door picks the Fleet agent back up**: quit with it open, start Episko, click
+      *Open the Fleet agent*: its last conversation resumes rather than a new one. On Windows
+      with Claude installed through npm, *What is still open?* with none running starts it
+      and types the question; no "script shim" error.
+- [ ] **No Fleet row in the sidebar**: start the Fleet agent; the sidebar, ⌘1-9 and the tray
+      leave it out, ⌘K's Sessions group, the dashboard's *Fleet agent* and its *Live now*
+      list still reach it.
+- [ ] **A cleanup put aside comes back**: have the Fleet agent propose one, press *Later*;
+      the dot turns pink and the palette's *Cleanup is waiting for you* reopens the same
+      sheet. Close one of the sessions it names before you reopen it: that row now says why
+      it can't. *Keep all* answers it and the dot clears; so does closing the Fleet agent.
+- [ ] **The Fleet agent asks before it changes a setting.** Tell it *sort the sidebar by
+      attention*: a dialog asks *The Fleet agent wants to change Sort: Manual → Attention*.
+      *Keep it*: nothing changes and it reports that you declined. Ask again and *Change it*: the
+      sidebar re-sorts, the toast offers *Undo*, and it reports the change applied. Ask it to turn
+      on *Let agents start sessions of their own* or switch the permission mode: no dialog, and it
+      answers that this setting is not one an agent may change. A made-up key is answered with the
+      list of settings it may change.
 - [ ] **Windows:** minimize / maximize / close all work from the header, the middle
       glyph flips to the restore pair when maximized **and back** (also after Win+↑
       and a snap, which don't go through our button), and ✕ still raises the quit

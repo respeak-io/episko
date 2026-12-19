@@ -6,13 +6,16 @@ import { readObj } from "./store";
 import { esc } from "./format";
 
 export interface PalItem {
-  kind: "session" | "launch" | "command" | "action" | "task" | "fallback";
+  kind: "session" | "launch" | "command" | "action" | "task" | "fallback" | "ask" | "new";
   key: string;                 // stable key for frecency (commands/launches)
   label: string; labelHtml: string; sub?: string;
   sw?: string; icon?: string; glyph?: string;
   shortcut?: string[];         // right-aligned kbd hint, e.g. ["⌘","1"]
   on?: boolean;                // the current choice: a check where the hint would go
   session?: Sess;              // present on session rows → enables the ⌘K action panel
+  go?: string;                 // drawn as a card with this word as its button (the waiting cleanup, a setting to apply)
+  accent?: boolean;            // that card in the accent colour: something you chose to do, not something waiting
+  lead?: boolean;              // Enter starts here: the ask row when the search found nothing
   score?: number;
   run: () => void;
 }
@@ -54,10 +57,58 @@ export function scoreItem(it: PalItem, term: string): PalItem | null {
   if (term && it.sub) { const s = fuzzy(it.sub, term); if (s) return { ...it, labelHtml: esc(it.label), score: s.score - 2 }; }
   return null;
 }
-export function parsePal(raw: string): { mode: "all" | "cmd" | "sess" | "filter"; term: string } {
+export type PalMode = "all" | "cmd" | "sess" | "filter" | "ask";
+export function parsePal(raw: string): { mode: PalMode; term: string } {
   const s = raw.replace(/^\s+/, "");
+  if (s[0] === "?") return { mode: "ask", term: s.slice(1).trim() };
   if (s[0] === ">" || s[0] === "⟩") return { mode: "cmd", term: s.slice(1).trim() };
   if (s[0] === "@") return { mode: "sess", term: s.slice(1).trim() };
   if (s[0] === "/") return { mode: "filter", term: s.slice(1).trim() };
   return { mode: "all", term: s.trim() };
+}
+
+/** A match worth Enter: about three points a character, what a run of the term inside a word earns. */
+export const goodMatch = (score: number, term: string) => score >= 3 * term.replace(/\s+/g, "").length;
+const wordCount = (term: string) => term.split(/\s+/).filter(Boolean).length;
+/**
+ * Whether the palette's Ask Episko row leads: for a question of `words` words or more, or when
+ * nothing matched well. Otherwise it trails the matches, so a setting's name still offers the
+ * setting first.
+ */
+export function askLeads(term: string, best: number | null, words: number): boolean {
+  return wordCount(term) >= words || best == null || !goodMatch(best, term);
+}
+/**
+ * Whether Enter asks: when nothing matched, or a sentence matched only as scattered letters. A
+ * short term's weak match keeps Enter, since that is how an abbreviation matches.
+ */
+export function askOnEnter(term: string, best: number | null, words: number): boolean {
+  return best == null || (wordCount(term) >= words && !goodMatch(best, term));
+}
+
+/**
+ * Where the selection starts: the ask row when it holds the `lead`, else the best match, never a
+ * change waiting for Apply or a row that starts a session. With only the ask row and those, it is
+ * the ask row.
+ */
+export function defaultSel(flat: readonly PalItem[]): number {
+  const lead = flat.findIndex((it) => it.lead);
+  if (lead >= 0) return lead;
+  const i = flat.findIndex((it) => it.kind !== "ask" && it.kind !== "new" && !it.accent);
+  return i >= 0 ? i : Math.max(0, flat.findIndex((it) => it.kind !== "new"));
+}
+
+/**
+ * Typed free text can start a session on it: one without a project, and one in `here` (the
+ * project on screen, if any). They go after the matches and the ask row (docs/sessions.md).
+ */
+export function startRows(term: string, mode: PalMode, here: string | null, run: (where: "loose" | "here") => void): PalItem[] {
+  if (mode !== "all" || !term) return [];
+  const first = `opens with “${term}” as its first prompt`;
+  const rows: PalItem[] = [{
+    kind: "new", key: "", label: "New session without project", labelHtml: esc("New session without project"),
+    sub: `in your home folder · asks before every command · ${first}`, glyph: "＋", run: () => run("loose"),
+  }];
+  if (here) rows.push({ kind: "new", key: "", label: `New session in ${here}`, labelHtml: `New session in <b>${esc(here)}</b>`, sub: `this project · ${first}`, glyph: "＋", run: () => run("here") });
+  return rows;
 }

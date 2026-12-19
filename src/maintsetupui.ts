@@ -8,7 +8,7 @@ import { maintAny, maintPrefs, maintProjectList } from "./maintscan";
 import { findSource, type Cost } from "./maintsources";
 import { maintSetupHtml, setupBlocked, type SetupView } from "./maintsetupview";
 import { projPrefs } from "./state";
-import { allProjects } from "./grouping";
+import { realProjects } from "./grouping";
 import { iconFor } from "./icons";
 
 export interface MaintSetupHost {
@@ -41,7 +41,7 @@ export function closeMaintSetup(): void {
 }
 
 function view(d: Draft): SetupView {
-  const accent = new Map(allProjects().map((p) => [p.repoRoot ?? p.path, p.accent]));
+  const accent = new Map(realProjects().map((p) => [p.repoRoot ?? p.path, p.accent]));
   const projects = maintProjectList().map((p) => ({
     root: p.root, name: p.name, path: tilde(p.root), icon: iconFor(p.root), accent: accent.get(p.root) ?? "var(--muted-2)",
   })).sort((a, b) => a.name.localeCompare(b.name));

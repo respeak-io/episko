@@ -36,9 +36,10 @@ import { agentLogo } from "./providers/logos";
 import {
   accentFor, activeId, agentByProject, allAgents, colorOverrides, defaultAgentDef, dirtyByFolder,
   dormants, effectiveAgent, engineDef, externals, FAVORITES, ghAccountFor, ghLogins, handoffs, isDirty,
-  missingAgents, projGroups, sessions, termEngine,
+  looseDir, missingAgents, projGroups, sessions, termEngine,
   shareModeOf, type ShareMode,
 } from "./state";
+import { inLoose } from "./loose";
 import { ghPickable, ghWho } from "./ghwork";
 import { overrideCount } from "./projsettings";
 import { handoffBusy } from "./handoff";
@@ -1062,7 +1063,8 @@ document.addEventListener("contextmenu", (e) => {
     return;
   }
   const el = (e.target as HTMLElement).closest<HTMLElement>("[data-key]");
-  if (!el || !el.dataset.key) return;
+  // "No project" has no project menu: no settings, pin, group or worktree for the home folder.
+  if (!el || !el.dataset.key || inLoose(el.dataset.key, looseDir)) return;
   e.preventDefault();
   openCtxMenu(el.dataset.key, e.clientX, e.clientY);
 });
