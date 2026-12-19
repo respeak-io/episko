@@ -1,6 +1,6 @@
 # episko
 
-> A free, open-source desktop app for macOS on Apple silicon and Windows 10/11 that runs Claude Code, Codex and 20 other coding agent CLIs at once, each in its own real terminal. Claude Code and Codex report live status, model, context use, cost, running tool and permission requests into one view, with history and resume. OMP and OpenCode report status through community integrations; the rest run as plain terminals with no status reporting.
+> A free, open-source desktop workspace for developing with coding agents, for macOS on Apple silicon and Windows 10/11. It runs Claude Code, Codex and 20 other coding agent CLIs at once, each in its own real terminal, next to the project's git worktrees, diff review, pull requests, dev servers and a maintenance view of CI, dependencies and advisories. Claude Code and Codex report live status, model, context use, cost, running tool and permission requests into one view, with history and resume. OMP and OpenCode report status through community integrations; the rest run as plain terminals with no status reporting.
 
 episko is built by Respeak GmbH (Karlsruhe, Germany) and released under the MIT licence. It is an independent project, **not affiliated with, endorsed, or sponsored by Anthropic, OpenAI or the other agent providers**. Claude and Claude Code are trademarks of Anthropic, PBC.
 
