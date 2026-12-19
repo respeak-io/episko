@@ -11,7 +11,7 @@ export type SyncClass = "pref" | "account" | "roster" | "local";
 // `"cc-` literal in src/ is classified. Anything that changes what runs, or what is permitted,
 // is `local` — that is why the permission modes, trust list, task rules and auto-fetch stay.
 export const SYNC_KEYS: Readonly<Record<string, SyncClass>> = {
-  "cc-keys": "pref", "cc-sound": "pref", "cc-motion": "pref", "cc-foot": "pref",
+  "cc-keys": "pref", "cc-sound": "pref", "cc-motion": "pref", "cc-foot": "pref", "cc-row-tags": "pref",
   "cc-title": "pref", "cc-term-engine": "pref", "cc-term-font": "pref", "cc-term-split": "pref", "cc-drift-auto": "pref",
   "cc-copy-chord": "pref", "cc-close-ask": "pref", "cc-close-preview": "pref",
   "cc-agent": "pref", "cc-diff-mode": "pref", "cc-diff-tree": "pref", "cc-scrollback": "pref", "cc-sort": "pref",
@@ -407,7 +407,7 @@ export function spendSources(own: Record<string, number>, peers: Peers, days: st
 // ---------- what a synced preference changed, in words ----------
 
 export const PREF_LABEL: Readonly<Record<string, string>> = {
-  "cc-keys": "Keyboard shortcuts", "cc-sound": "Sounds", "cc-motion": "Motion and effects", "cc-foot": "Status bar",
+  "cc-keys": "Keyboard shortcuts", "cc-sound": "Sounds", "cc-motion": "Motion and effects", "cc-foot": "Status bar", "cc-row-tags": "What a sidebar row shows",
   "cc-title": "Session titles", "cc-term-engine": "Terminal engine", "cc-term-font": "Terminal font size",
   "cc-term-split": "Shell beside a session", "cc-drift-auto": "Follow a session's checkout",
   "cc-copy-chord": "Ctrl+Shift+C copies", "cc-close-ask": "Ask before closing a finished session", "cc-close-preview": "List what a close will end", "cc-agent": "Default agent", "cc-diff-mode": "Diff layout", "cc-diff-tree": "Changed files as a tree",

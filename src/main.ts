@@ -12,7 +12,7 @@ import { applyAgentEventToFleet, type ProviderEvent } from "./agents";
 import { providerAdapter } from "./providers";
 import { setProtocolLogger } from "./providers/protocol";
 import { queuePermission } from "./permissions";
-import { $, chord, IS_MAC, IS_TAURI, IS_WIN, navHeld, setStageHome, setStageMoved, takeStage, toast, wireTips } from "./dom";
+import { $, chord, IS_MAC, IS_TAURI, IS_WIN, navHeld, setStageHome, setStageMoved, setTipCard, takeStage, toast, wireTips } from "./dom";
 import { wireMenu } from "./menu";
 import { ask } from "./confirm";
 import { updateTray } from "./tray";
@@ -45,7 +45,7 @@ import {
   setPeekPrefs, setPermMode, setProjectAgent, setProjectGhAccount, setProjectShareMode, moveWorkLogToServer, setGhReload, refreshGhAccounts,
   setProjectPerm, setProjectFetch, setProjectTools, setAgentTools, setSpawnPrefs,
   setRevivePrefs, setTitlePrefs,
-  setFootSeg, setFx, applyFx, setWindowFocused, setSort, setSoundPrefs, setWtGroup,
+  setFootSeg, setRowPrefs, setFx, applyFx, setWindowFocused, setSort, setSoundPrefs, setWtGroup,
   setCmpBase, shelveSessionAsked, closeSessionAsked, tickRevive,
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setCopyChord, setCloseAskIdle,
   setPaneLow, syncPanePriority, setQuitKills, syncQuitKills, setPaneKill, syncPaneKill, setClosePreview,
@@ -85,7 +85,7 @@ import { resumeAfterUpdate, switchChannel } from "./update"; // also owns its fo
 import { probeIcon, setIconRepaint } from "./icons";
 import {
   applyLoads, closePeek, initFileDrop, initProjectDnD, initRailHold, initSidebarPeek, renderMini, renderSidebar,
-  reorderGuardUntil, setReorderGuard, setSidebarRenderAll, setSidebarSetSort,
+  reorderGuardUntil, sessCard, setReorderGuard, setSidebarRenderAll, setSidebarSetSort,
 } from "./sidebar";
 import { closeBranchPop } from "./bpop";
 import {
@@ -288,7 +288,7 @@ setSettingsHost({
   setMaintOn: setMaintGlobal, openMaintSetup,
   setRevivePrefs,
   startTour: startChapter,
-  setFootSeg, setFx,
+  setFootSeg, setRowPrefs, setFx,
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setCopyChord, setCloseAskIdle,
   setPaneLow,
   setQuitKills, setPaneKill, setClosePreview,
@@ -329,6 +329,7 @@ setTourHost({
   renderAll,
 });
 wireTips();
+setTipCard(sessCard);
 wireMenu();
 setSoundLogger(dlog);
 // ./menu dismisses on pointerdown, which has already passed by the time a click reaches here,

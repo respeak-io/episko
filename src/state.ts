@@ -21,6 +21,7 @@ import { clampScrollback, clampVitalsPrefs, type VitalsPrefs } from "./perf";
 import { agentInstalled, CLAUDE_CLI, pickAgent } from "./types";
 import type { AgentCli, DiffStat, Engine, ExtSession, Res, Restorable, Sess, WtHead } from "./types";
 import { parseFootPrefs, type FootPrefs } from "./footprefs";
+import { parseRowPrefs, type RowPrefs } from "./rowprefs";
 import type { GhAccount } from "./ghwork";
 import { parseMotionPrefs, type MotionPrefs } from "./motion";
 import { clampAccts, type ClaudeAcct } from "./accounts";
@@ -386,6 +387,9 @@ export const ioAll: Res = { readBps: 0, writeBps: 0, readMb: 0, writtenMb: 0, pr
 
 export let footPrefs: FootPrefs = parseFootPrefs(localStorage.getItem("cc-foot"));
 export function setFootPrefs(p: FootPrefs) { footPrefs = p; }
+
+export let rowPrefs: RowPrefs = parseRowPrefs(localStorage.getItem("cc-row-tags"));
+export function setRowPrefs(p: RowPrefs) { rowPrefs = p; }
 
 export let motionPrefs: MotionPrefs = parseMotionPrefs(localStorage.getItem("cc-motion"));
 export function setMotionPrefs(p: MotionPrefs) { motionPrefs = p; }

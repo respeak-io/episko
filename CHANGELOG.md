@@ -13,6 +13,17 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
++ *Settings › Sidebar › What a session row shows beside its name* turns each tag on a session row on
+  or off: context used, processes, CPU, the checkout mark, another checkout, background agents, panes
+  started together and agent-started sessions. Each tag has a chip for every kind of row it can show
+  on (agents, tasks, shells), so CPU can stay on a task and leave an agent's row. Each tag shown takes
+  room from the name, and a hidden one is still in the row's hover card.
++ Hovering a session row shows a card instead of one line: the full title, its status and for how
+  long, then project and branch, folder, agent, model and effort, context, cost, what it is doing
+  right now, todos, background agents, uncommitted changes, processes and who started it. An approval
+  or a failed turn sits on top. A task's card has its command, where it came from and how long it ran.
+~ An agent session's row no longer shows its processes and CPU by default, so its name has the room;
+  a task's or shell's still does. The Agents chip on each brings them back.
 ! An Antigravity CLI pane waiting for your approval says so, with the badge and the sound; it used to
   look busy.
 ! *Move session here* on an Antigravity CLI pane ended it and opened Claude instead. It now offers

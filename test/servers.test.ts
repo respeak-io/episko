@@ -5,7 +5,7 @@ import {
   failedServers, forgetServer, isJob, markKilled, liveServers, logLines, logTail, serverUrl,
   foldPages, joinWraps, pageName, portOf, reconcilePorts, servingUrls, shownServers, usefulPort,
   AT_LAUNCH_S, branchLabels, isDaemon, LEFT_GRACE_MS, leftLead, leftMem, leftShown, nameList, newlyLeft, procLabel, procRows, splitLaunch,
-  cpuText, isPlumbing, loadText, paneLoad, procStat,
+  cpuText, isPlumbing, loadPartText, loadText, paneLoad, procStat,
   type BgRead, type LeftBehind, type PaneProcs, type ProcInfo,
 } from "../src/servers";
 import type { BgMissReason, BgServer } from "../src/types";
@@ -910,6 +910,8 @@ describe("paneLoad", () => {
     expect(l.cpu).toBe(25); // (4 + 196) of one core, over 8
     expect(l.mem).toBe(305e6);
     expect(loadText(l)).toBe("1 · 25%");
+    expect([loadPartText(l, true, true), loadPartText(l, true, false), loadPartText(l, false, true), loadPartText(l, false, false)])
+      .toEqual(["1 · 25%", "1", "25%", ""]);
   });
 
   it("is null while only the agent's own MCP servers run", () => {

@@ -35,7 +35,7 @@ import {
   projGroups, projOrder, saveProjOrder, setProjOrder,
   saveFavorites, saveProjGroups, sessions, termEngine,
   setAttnPrefs as setAttnPrefsState,
-  setFavorites, setFootPrefs, setKeyPrefs as setKeyPrefsState,
+  setFavorites, setFootPrefs, setRowPrefs as setRowPrefsState, setKeyPrefs as setKeyPrefsState,
   agentByProject, agentDef, defaultAgent, effectiveAgent,
   ghAccountByProject, setGhLogins, setGhOutdated, setProjectGhAccount as setProjectGhAccountState,
   setDefaultAgent as setDefaultAgentState, setProjectAgent as setProjectAgentState,
@@ -69,6 +69,7 @@ import { addStep, startProposing, stepOf, type ProposeKind } from "./proposing";
 import { addAcct, hitUntil, quotaHit, tokenFromLines, validLabel, type ClaudeAcct } from "./accounts";
 import { acctReading, applyAccountReadings, limitHits, loginAcct, rlAccts, saveAccts, showAccount, TOKEN_ID, tokenAccount } from "./rl";
 import { footPrefsJson, toggleFootSeg, type FootSeg } from "./footprefs";
+import { rowPrefsJson, type RowPrefs } from "./rowprefs";
 import type { GhAccount, GhAccounts } from "./ghwork";
 import { ALL_FX_CLASSES, motionPrefsJson, rootFxClasses, toggleFx, type VisualFx } from "./motion";
 import { vitalsPrefsJson, type VitalsPrefs } from "./perf";
@@ -784,6 +785,11 @@ export function cycleSort() { setSort(SORT_MODES[(SORT_MODES.indexOf(sortMode) +
 export function setFootSeg(id: FootSeg) {
   setFootPrefs(toggleFootSeg(footPrefs, id));
   localStorage.setItem("cc-foot", footPrefsJson(footPrefs));
+  renderAll();
+}
+export function setRowPrefs(p: RowPrefs) {
+  setRowPrefsState(p);
+  localStorage.setItem("cc-row-tags", rowPrefsJson(p));
   renderAll();
 }
 
