@@ -4512,7 +4512,7 @@ describe("nothing scans until a person asks", () => {
   it("never reaches a scan from the palette", () => {
     const pal = callGraph("palui.ts", ["maintAny", "maintInput", "maintOn", "maintProjectList"], []);
     expect(pal.scans).toEqual([]);
-    expect(pal.bodies.has("maintFound")).toBe(true);
+    expect(pal.bodies.has("maintNeeds")).toBe(true);
   });
 });
 
