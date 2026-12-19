@@ -39,6 +39,12 @@ const GLOSSARY: Record<string, string> = {
   berechtigungen: "permission", rechner: "machine", maschine: "machine", synchronisieren: "sync",
   tastenkürzel: "shortcut", tastatur: "key", farbe: "color", schrift: "font", ton: "sound", töne: "sound",
   hauptagent: "fleet", agenten: "agent", befehl: "command", befehle: "command",
+  seitenleiste: "sidebar", leiste: "sidebar", ausblenden: "hide", verstecken: "hide", blende: "hide",
+  anzeigen: "show", ändern: "change", ändere: "change", einstellen: "setting", sprache: "language", hilfe: "help",
+  löschen: "delete", entfernen: "remove", aufräumen: "cleanup", benachrichtigung: "notification",
+  benachrichtigungen: "notification", aufmerksamkeit: "attention", sicherheit: "security", wartung: "maintenance",
+  hintergrund: "background", fenster: "window", größe: "size", konto: "account", konten: "account",
+  schlüssel: "key", modell: "model", wechseln: "switch", verschieben: "move", fortsetzen: "resume",
   starten: "start", öffnen: "open", schließen: "close", suchen: "search", frage: "ask", fragen: "ask",
 };
 // Words for the agent that oversees the others; Episko calls it the Fleet agent.

@@ -52,13 +52,22 @@ The model never acts: it names targets from lists Episko keeps, and Episko runs 
   `{answer, offers: [{kind: open | point | run | set, target, value, label}] (at most 3), sources: [chunk id]}`.
   Every property is required, as OpenAI's strict structured outputs demand; `value` is `""` except on `set`.
   The prompt holds the question, the top six hits trimmed to 9,000 characters (`excerpt` keeps
-  the paragraphs sharing most words with the question), and the allowed targets. A follow-up
-  carries the previous question and answer.
+  the paragraphs sharing most words with the question), what Episko shows now, the controls on its
+  window, and the allowed targets. A follow-up carries the previous question and answer.
+- **The app's own state is in the prompt** (`nowText`, gathered by `nowFacts` in `palui`): what the
+  stage shows, how many projects there are and sessions wait for you, and the open, external and
+  shelved sessions by project, title and state (at most 12, 8 and 6, the rest as a count). "What is
+  running?" is in no document, and a question can match none at all: "Was siehst du hier?" is only
+  stop words. `POINTS`' copy goes along for the same reason. It is read from memory when the
+  question is asked. Titles therefore reach whatever Settings › Model names, an API included; no
+  transcript, path or file does.
+- The prompt forbids naming its own sections, or an answer complains about "the provided excerpts"
+  the user never saw. With nothing to say it names something it can help with.
 - `readAnswer` keeps an offer only when its kind and target (and a `set` offer's value) are on
   this question's list, drops repeats past three, and keeps only sources that were hits. An empty or malformed answer is an
   error.
 - **The page shows the wait.** First *<backend> is reading N sources* over their titles (the hits
-  the prompt holds, `MAX_HITS`), then the answer as it is written. `episko_ask` sends the raw
+  the prompt holds, `MAX_HITS`; with none, *is looking at what is open in Episko*), then the answer as it is written. `episko_ask` sends the raw
   reply so far as `ask-text` events (docs/headless.md § Streaming); `onAskText` drops any but the
   ask still out, `partialAnswer` reads the `answer` string from JSON still open at its end and
   closes bold or code marks for now, and only the text's own element is repainted. Offers and

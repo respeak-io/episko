@@ -50,6 +50,8 @@ Markers: `+` new · `~` changed · `!` fixed
   to three next steps: open a setting or view, light up a control on screen, or run a command that
   only opens something. Enter opens the best match, and asks when the search finds nothing. While
   you wait you see which sources are being read, then the answer as it is written; Esc stops it.
+  It also knows what is on screen and which sessions are open, running outside Episko or shelved,
+  so "what is running?" has an answer; their titles go to the model with the question.
   With no model it lists what it found.
 + Ask Episko and the Fleet agent can propose a setting change, and nothing changes until you
   say so. Ask "turn off sounds" and the answer shows a card, *Sounds: On → Off*, with *Apply*; the
@@ -61,9 +63,11 @@ Markers: `+` new · `~` changed · `!` fixed
   send, where it cannot go in at launch, once Claude's folder-trust question is answered). Such a
   session always asks before it runs a command, whatever your permission settings or Codex's
   `config.toml` say, runs on Episko's model when that is Claude Code, stays on this machine, and
-  sits in a *No project* group after your projects while it is open or shelved. *New session in
+  sits in a *No project* group after your projects while it is open or shelved; *Settings ›
+  Sidebar › Sessions without a project* moves it to the top or hides it. *New session in
   <project>* does the same in the project on screen. Enter never starts one by itself:
   it opens the best match, or asks Episko when there is none.
+~ ⌘K lists the sessions running outside Episko and the shelved ones too, and finds them by name.
 ~ The search field in the header is the Fleet agent's door. A dot on its icon says the Fleet
   agent is working, something finished since you last looked, or something waits for you, and
   the palette opened empty shows the fleet on top: a waiting cleanup, the agent's last answer,
@@ -71,6 +75,7 @@ Markers: `+` new · `~` changed · `!` fixed
   any more; opening it after a restart picks its last conversation back up. *Later* on a
   proposed cleanup puts it aside undecided and checks it again when you come back; *Keep all*
   declines it.
+! Project icons in the sidebar sit centred over the line their sessions hang from.
 ! An Antigravity CLI pane waiting for your approval says so, with the badge and the sound; it used to
   look busy.
 ! *Move session here* on an Antigravity CLI pane ended it and opened Claude instead. It now offers

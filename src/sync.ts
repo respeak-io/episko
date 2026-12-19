@@ -17,7 +17,7 @@ export const SYNC_KEYS: Readonly<Record<string, SyncClass>> = {
   "cc-agent": "pref", "cc-diff-mode": "pref", "cc-diff-tree": "pref", "cc-scrollback": "pref", "cc-sort": "pref",
   "cc-fleet-sort": "pref", "cc-fleet-layout": "pref", "cc-fleet-group": "pref", "cc-fleet-range": "pref",
   "cc-fleet-view": "pref", "cc-maint-chip": "pref",
-  "cc-peek": "pref", "cc-outline": "pref", "cc-markdown": "pref", "cc-pr-links": "pref", "cc-shelved-tree": "pref", "cc-worktree-group": "pref", "cc-dash-summaries": "pref",
+  "cc-peek": "pref", "cc-outline": "pref", "cc-markdown": "pref", "cc-pr-links": "pref", "cc-shelved-tree": "pref", "cc-loose-place": "pref", "cc-worktree-group": "pref", "cc-dash-summaries": "pref",
 
   "cc-usage": "account", "cc-usage-detail": "account",
 
@@ -416,7 +416,7 @@ export const PREF_LABEL: Readonly<Record<string, string>> = {
   "cc-scrollback": "Scrollback", "cc-sort": "Sidebar sort", "cc-fleet-sort": "Fleet sort", "cc-fleet-layout": "Fleet layout",
   "cc-fleet-group": "Fleet grouping", "cc-fleet-range": "Fleet range", "cc-fleet-view": "Fleet view",
   "cc-maint-chip": "Maintenance filter", "cc-peek": "Hover to reveal",
-  "cc-outline": "Conversation outline", "cc-markdown": "Markdown reader", "cc-pr-links": "Pull request links", "cc-shelved-tree": "Shelved sessions under their checkout", "cc-worktree-group": "Worktree grouping", "cc-dash-summaries": "Generated summaries",
+  "cc-outline": "Conversation outline", "cc-markdown": "Markdown reader", "cc-pr-links": "Pull request links", "cc-shelved-tree": "Shelved sessions under their checkout", "cc-loose-place": "Sessions without a project", "cc-worktree-group": "Worktree grouping", "cc-dash-summaries": "Generated summaries",
 };
 export const prefLabel = (key: string) => PREF_LABEL[key] ?? key.replace(/^cc-/, "");
 

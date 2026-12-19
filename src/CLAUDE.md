@@ -48,7 +48,7 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `termlinks.ts` | what in pane output is worth a click: URL ends, path readings (proposals only; disk decides) |
 | `palette.ts` | ⌘K ranking: fuzzy match, scoring, prefixes (`?` asks), frecency, the ask row (`askLeads`), new-session rows, `defaultSel` |
 | `askindex.ts` | Ask Episko's corpus: bundled docs cut at headings (notes lazy), settings rows, commands; BM25 `search` (docs/ask.md) |
-| `askepisko.ts` | Ask Episko's prompt, schema and allowlists (`POINTS`, `RUN_OK`, `VIEWS`, the `set` rows); `readAnswer` drops an offer off them |
+| `askepisko.ts` | Ask Episko's prompt, schema, the app state in it (`nowText`) and allowlists (`POINTS`, `RUN_OK`, `VIEWS`, the `set` rows); `readAnswer` drops an offer off them |
 | `setreg.ts` | what an agent may propose to change: `registryOf` over Settings' table, the denylist, `checkSet`, `allowedText` (docs/settings.md § Agents) |
 | `setsearch.ts` | Settings search: matching, order, the `@` words, highlights |
 | `grouping.ts` | sidebar contents and order (+ the hover hold), `urgencyRank`, `needsYou`/`attnPending`/`syncAttn`, the fleet's `fleetDot` (no sidebar row), run groups, stage groups, split shells, review rows |

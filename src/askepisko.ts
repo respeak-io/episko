@@ -112,7 +112,32 @@ export interface Turn { q: string; a: string }
 /** A target as the prompt lists it, and as an offer must copy it. */
 export const targetLine = (t: Target): string => `${t.kind} ${t.target}${t.value != null ? ` ${t.value}` : ""} : ${t.label}`;
 
-export function askPrompt(question: string, hits: Hit[], targets: Target[], earlier?: Turn, budget = PROMPT_BUDGET): string {
+/** One session as the NOW section lists it. */
+export interface NowSess { project: string; title: string; state: string }
+export interface NowFacts {
+  screen: string;      // what the stage shows
+  projects: number;
+  needs: number;       // sessions waiting for the user
+  open: NowSess[]; external: NowSess[]; shelved: NowSess[];
+}
+const flatten = (s: string, n: number) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
+/** What Episko shows this moment, so "what is running?" has an answer no document holds. */
+export function nowText(f: NowFacts): string {
+  const list = (head: string, all: NowSess[], max: number) => all.length ? [
+    `${head}: ${all.length}`,
+    ...all.slice(0, max).map((s) => `- ${flatten(s.project, 60)} · ${flatten(s.title, 80)} · ${flatten(s.state, 60)}`),
+    ...(all.length > max ? [`- and ${all.length - max} more`] : []),
+  ] : [`${head}: none`];
+  return [
+    `On screen: ${flatten(f.screen, 160)}`,
+    `Projects: ${f.projects}. Sessions waiting for the user: ${f.needs}.`,
+    ...list("Sessions open in Episko", f.open, 12),
+    ...list("Claude Code sessions running outside Episko", f.external, 8),
+    ...list("Shelved sessions, stopped and ready to resume", f.shelved, 6),
+  ].join("\n");
+}
+
+export function askPrompt(question: string, hits: Hit[], targets: Target[], now: string, earlier?: Turn, budget = PROMPT_BUDGET): string {
   const q = question.trim().slice(0, 500);
   let used = 0;
   const parts: string[] = [];
@@ -125,7 +150,10 @@ export function askPrompt(question: string, hits: Hit[], targets: Target[], earl
   }
   return [
     "You answer questions about Episko, a desktop app that runs many coding-agent sessions side by side.",
-    "Answer only from the excerpts below. If they do not cover the question, say so in one sentence.",
+    "Answer only from what is below: NOW is what Episko shows this moment, CONTROLS what is on its window, EXCERPTS its documentation.",
+    "A question about what is open, running, waiting or on screen is answered from NOW.",
+    "If none of it covers the question, say in one sentence what you do not know and name one thing about Episko you can help with instead.",
+    "The user never sees these sections, so do not mention them or say that something was provided.",
     "Answer in the language of the question, in two to five short sentences of plain text; `code` and **bold** are allowed.",
     "Name a setting as Settings › Tab and its row's label.",
     `Offer at most ${MAX_OFFERS} next steps, each copied exactly from ALLOWED TARGETS (kind and target), with a short label in the question's language.`,
@@ -135,6 +163,12 @@ export function askPrompt(question: string, hits: Hit[], targets: Target[], earl
     "",
     `QUESTION: ${q}`,
     ...(earlier ? ["", `EARLIER QUESTION: ${earlier.q.slice(0, 500)}`, `EARLIER ANSWER: ${earlier.a.slice(0, 1500)}`] : []),
+    "",
+    "NOW:",
+    now,
+    "",
+    "CONTROLS:",
+    ...POINTS.map((p) => `- ${p.title}: ${p.body}`),
     "",
     "EXCERPTS:",
     parts.join("\n\n") || "(none matched)",
