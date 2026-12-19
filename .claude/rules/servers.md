@@ -39,7 +39,7 @@ paths:
 - **Stopping differs by source**: a task's ✕ is `closeSession`, an agent's shell is asked, a port row's ✕ kills the pid behind a confirm, and `markKilled` ends records naming it. Dismiss stops nothing.
 - **Claude auto-backgrounds any Bash still running at 120s** (`timedOutAfterMs`, `run_in_background` unset): `npm ci`, `pytest`, watch loops. `isJob` only forbids such a record from adopting a loose port; the heading is `bgKind`'s, on evidence, never on the command string.
 
-**A task's URL is latched as output streams** (`foldPages` in main.ts's `pty-output` handler), never rescanned from the rolling 40-line `run.tail`. It counts only on an announcing word or label, never a command echo. On one port the named host beats `localhost`/`127.0.0.1`.
+**A task's URL is latched as output streams** (`foldPages` in main.ts's `pty-output` handler), never rescanned from the rolling 40-line `run.tail`. It counts only on an announcing word or label, never a command echo. The chunk goes through `joinWraps` first: ConPTY breaks a wrapped row for real, which cut `:8787` to `:87`. On one port the named host beats `localhost`/`127.0.0.1`.
 
 **Endings**
 - **A server that died on its own keeps its row; one asked to stop does not.** A non-zero exit persists (red pill) until dismissed; `exit 0` and `null` leave. `liveServers` is what the poll re-reads, `shownServers` what the popover draws.
