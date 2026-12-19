@@ -70,8 +70,9 @@ own*), never for the feature that shipped it: the old rail read as a changelog.
   *Test*, and one form for adding and editing (format, name, base URL, the quick and strong model
   ids, the context window in tokens, and a write-only key field). The window may stay blank: a read
   asks the server for it, and the field counts only where the server says nothing (docs/headless.md
-  § The window). *Test* asks the quick model for one word and then `api_window` what a read of the
-  strong model plans for, shown as *Context: 4,096 tokens (Ollama, loaded)*, with an amber warning
+  § The window). *Test* asks the quick model for one word and then `api_window`, which loads the
+  strong model on Ollama or LM Studio if it has to and says what a read of it plans for, shown as
+  *Context: 4,096 tokens (Ollama, loaded)*, with an amber warning
   and its fix below 8,192 tokens (`windowText`, `windowWarning` in `eskmodel.ts`). `data-setesk`
   carries its clicks and `data-eskfield` its fields, both on `#setBody`. Opening Settings lists the saved keys again, as it lists the tokens.
 - **Maintenance** is this machine's half of the Maintenance view, all of it local

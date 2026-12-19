@@ -43,7 +43,7 @@ describe("Episko's model", () => {
     const w = (over: Partial<ApiWindow>): ApiWindow => ({ tokens: 4096, server: "ollama", basis: "running", ...over });
     expect(windowText(w({}))).toBe("Context: 4,096 tokens (Ollama, loaded)");
     expect(windowText(w({ basis: "default" }))).toBe("Context: 4,096 tokens (Ollama, not loaded, so its default)");
-    expect(windowText(w({ tokens: 262_144, server: "lmstudio", basis: "max" }))).toMatch(/LM Studio, not loaded, so the model's maximum/);
+    expect(windowText(w({ tokens: 32_768, server: "lmstudio", basis: "max" }))).toBe("Context: 32,768 tokens (LM Studio, not loaded, so a guess)");
     expect(windowText(w({ tokens: 32_768, server: null, basis: "assumed" }))).toBe("Context: 32,768 tokens (assumed: the server does not say)");
     expect(windowWarning(w({}))).toMatch(/num_ctx.*OLLAMA_CONTEXT_LENGTH/);
     expect(windowWarning(w({ server: "lmstudio" }))).toMatch(/LM Studio/);

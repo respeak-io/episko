@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use crate::headless::{Answer, ApiFormat, BackendSpec, Tier, Watch, STOPPED};
 use crate::headless_api::{clip, json_in, schema_refused, wait, with_instruction, Conn, Sent, MAX_TOKENS, TOOL};
-use crate::headless_window::{detect, room, Window, LOOP_MIN};
+use crate::headless_window::{room, settle, Window, LOOP_MIN};
 
 pub(crate) const MAX_TURNS: usize = 12;
 pub(crate) const BUDGET: usize = 512 * 1024; // bytes of tool output one run may read
@@ -615,7 +615,7 @@ pub(crate) fn read(spec: &BackendSpec, dir: &str, prompt: &str, schema: Option<&
     let jail = Jail::new(dir)?;
     let conn = Conn::open(spec, Tier::Strong)?;
     let (c, entry) = (conn.clone(), spec.context_window);
-    let window: Window = wait(async move { detect(&c, entry).await }, stop, deadline).map_err(|e| conn.fail(e))?;
+    let window: Window = wait(async move { settle(&c, entry).await }, stop, deadline).map_err(|e| conn.fail(e))?;
     let cx = Ctx { conn: &conn, jail: &jail, prompt, schema, stop, watch, deadline };
     if window.tokens < LOOP_MIN {
         return crate::headless_plan::run(&cx, lim, window);

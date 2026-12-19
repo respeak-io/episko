@@ -17,9 +17,9 @@ Markers: `+` new · `~` changed · `!` fixed
   model, an API included. An API reads the project through Episko's own tools: list a folder, read
   a file, find files, search them. They see only the project's folder, never a file a link leads
   out of it, never `.git`, `.env` or key files, and stop after 512 KiB read. A small local model
-  works too: Episko asks Ollama or LM Studio how much the model reads at once and never sends more
-  than half of it. The model picks files from the project's file list, Episko reads them, and only
-  short notes go on from one request to the next. A model that reads 128,000 tokens or more at once
+  works too: Episko has Ollama or LM Studio load the model, asks how much it reads at once and
+  never sends more than half of it. The model picks files from the project's file list, Episko
+  reads them, and only short notes go on from one request to the next. A model that reads 128,000 tokens or more at once
   looks around by itself instead. *Settings › Model* has a *Context window* field for an API whose
   server does not say, and *Test* shows what it found and how to raise a window too small. With no
   model at all the button says so.

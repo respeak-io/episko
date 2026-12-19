@@ -1199,7 +1199,8 @@ export async function listApiKeys(): Promise<string[]> {
   return found ?? apiKeys ?? [];
 }
 
-/** Asks the entry's quick model for one word: the address, the key and the model in one go. */
+/** Asks the entry's quick model for one word: the address, the key and the model in one go. Then
+ *  what its strong model reads at once, which `api_window` loads first if it has to. */
 export async function testEpiskoApi(id: string): Promise<void> {
   const entry = episkoApis.find((a) => a.id === id);
   if (!entry) return;
@@ -1213,7 +1214,6 @@ export async function testEpiskoApi(id: string): Promise<void> {
   } catch (e) {
     test = { ok: false, text: String(e), at: Date.now() };
   }
-  // Asked after the question, which loads the model: Ollama and LM Studio then say what it runs with.
   const window = await invoke<ApiWindow>("api_window", { backend: specOf(entry) }).catch(() => null);
   apiTests[id] = { ...test, window };
   renderSettings();

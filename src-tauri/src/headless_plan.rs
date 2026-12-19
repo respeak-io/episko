@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use serde_json::{json, Value};
 
-use crate::headless::{Answer, STOPPED};
+use crate::headless::{Answer, ApiFormat, STOPPED};
 use crate::headless_api::{json_in, schema_refused, with_instruction, Sent};
 use crate::headless_tools::{specs, step, Ctx, Fill, Limits, Reply, Results, Spec, Talk, Turn};
 use crate::headless_window::{fix, room, tokens, Window};
@@ -18,8 +18,11 @@ const PICKS: usize = 12; // files one round reads
 const GREPS: usize = 4;
 const PLAN_TURNS: usize = 3;
 const CALLS: usize = 40; // requests one read sends at most
+const ANSWER: usize = 2; // of those, kept for the answer and its retry in words
+const ROUND: usize = PLAN_TURNS + 3; // what a further round takes: a plan, its retries, one note
 const PER_FILE: usize = 256 * 1024;
 const MIN_PART: usize = 1024; // bytes of a file one note call must at least carry
+const MIN_NOTE: usize = 200; // bytes one note may always take
 /// Below this window the plan gets no tools: their definitions alone would crowd out the tree.
 const PLAN_TOOLS: u32 = 16_384;
 
@@ -29,6 +32,8 @@ Episko reads the files you choose and shows them to you, or notes taken from the
 Give every path relative to the project. Files that may hold secrets and git's internals are never read.";
 const NOTE_SYSTEM: &str = "You take notes from one software project's files, for a later answer to a request about it. \
 Write only facts the text shows, each with its line numbers, in a few short lines.";
+const MERGE_SYSTEM: &str = "You shorten notes taken from one software project's files, for a later answer to a request about it. \
+Keep every fact the request needs, with its file and line numbers, and add nothing.";
 const ANSWER_SYSTEM: &str = "You answer a request about one software project, from its files or from notes taken from them. \
 Answer exactly as the request asks.";
 
@@ -127,6 +132,50 @@ fn cut(s: &str, max: usize) -> String {
     format!("{}\n[… cut to fit the model's window]", &s[..at])
 }
 
+/// The start of `s`, as much as takes `max` bytes in a request with the … that marks the cut.
+fn trim(s: &str, max: usize) -> String {
+    if wire(s) <= max {
+        return s.to_string();
+    }
+    let (mut out, mut n) = (String::new(), '…'.len_utf8());
+    for c in s.chars() {
+        n += wire(c.encode_utf8(&mut [0; 4]));
+        if n > max {
+            break;
+        }
+        out.push(c);
+    }
+    if out.is_empty() { out } else { out + "…" }
+}
+
+/// What a note adds to a request as a line of its own: `- `, the note, an escaped newline.
+fn line(n: &str) -> usize {
+    wire(n) + 4
+}
+
+/// The notes as lines in at most `max` bytes. When they need more, the long ones are shortened to
+/// an equal share, so no file's note is left out for being late.
+fn fair(notes: &[String], max: usize) -> String {
+    let mut lens: Vec<usize> = notes.iter().map(|n| line(n)).collect();
+    lens.sort_unstable();
+    let (mut left, mut cap) = (max, usize::MAX);
+    for (i, l) in lens.iter().enumerate() {
+        let each = left / (lens.len() - i);
+        if *l > each {
+            cap = each;
+            break;
+        }
+        left -= l;
+    }
+    notes.iter().map(|n| trim(n, cap.saturating_sub(4))).filter(|n| !n.is_empty()).map(|n| format!("- {n}\n")).collect()
+}
+
+/// A note that is the word NONE alone, however it is dressed: "None of these tasks …" is a fact.
+fn nothing(t: &str) -> bool {
+    let t = t.trim_matches(|c: char| !c.is_alphanumeric());
+    t.is_empty() || t.eq_ignore_ascii_case("none")
+}
+
 /// A file's numbered text in parts whose escaped length stays within `max`.
 fn split(text: &str, max: usize) -> Vec<String> {
     let (mut parts, mut cur, mut n) = (Vec::new(), String::new(), 0);
@@ -160,6 +209,12 @@ struct Picks {
     grep: Vec<String>,
 }
 
+impl Picks {
+    fn empty(&self) -> bool {
+        self.read.is_empty() && self.grep.is_empty()
+    }
+}
+
 fn strings(v: &Value) -> Vec<String> {
     v.as_array().into_iter().flatten().filter_map(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
 }
@@ -178,6 +233,7 @@ struct Run<'a> {
     files: Vec<(String, u64)>,
     whole: bool,
     notes: Vec<String>,
+    notices: Vec<String>, // refusals and limits, apart from the notes so they never crowd out a fact
     read: HashSet<String>,
     spent: usize,
     calls: usize,
@@ -189,17 +245,21 @@ pub(crate) fn run(cx: &Ctx, lim: &Limits, window: Window) -> Result<Answer, Stri
     let halt = || cx.stop.load(Ordering::SeqCst) || Instant::now() >= cx.deadline;
     let (files, whole) = cx.jail.files(&halt);
     let mut r = Run { cx, window, room: room(window.tokens), budget: lim.budget, reserve: lim.timeout / 4, files, whole, notes: Vec::new(),
-        read: HashSet::new(), spent: 0, calls: 0, tools: window.tokens >= PLAN_TOOLS };
+        notices: Vec::new(), read: HashSet::new(), spent: 0, calls: 0, tools: window.tokens >= PLAN_TOOLS };
+    if r.share() < MIN_NOTE {
+        return Err(r.too_small());
+    }
     let mut picks = r.plan(1)?;
     for round in 1..=ROUNDS {
-        let last = round == ROUNDS;
         let docs = r.gather(&picks)?;
         if r.fits(&docs) {
-            match r.answer(&docs, !last && cx.schema.is_none())? {
+            // Asked for more, an answer may leave every file here to be noted.
+            let more = round < ROUNDS && cx.schema.is_none() && !r.short_of_time() && r.spare(0) >= ROUND.max(docs.len() + 2);
+            match r.answer(&docs, more)? {
                 Said::Done(a) => return Ok(a),
                 Said::More(more, notes) => {
                     match notes {
-                        Some(n) => r.notes.push(cut(&n, r.note_max())),
+                        Some(n) => r.notes.push(trim(&n, r.note_max())),
                         None => r.note(&docs)?,
                     }
                     picks = Picks { read: more, grep: Vec::new() };
@@ -208,14 +268,15 @@ pub(crate) fn run(cx: &Ctx, lim: &Limits, window: Window) -> Result<Answer, Stri
             }
         }
         r.note(&docs)?;
-        if last || r.short_of_time() {
+        if round == ROUNDS || r.short_of_time() || r.spare(0) < ROUND {
             break;
         }
         picks = r.plan(round + 1)?;
-        if picks.read.is_empty() && picks.grep.is_empty() {
+        if picks.empty() {
             break;
         }
     }
+    r.condense()?;
     match r.answer(&[], false)? {
         Said::Done(a) => Ok(a),
         Said::More(..) => Err("the model asked to read on after its last round".into()),
@@ -257,21 +318,54 @@ impl Run<'_> {
     }
 
     fn note_max(&self) -> usize {
-        (self.room / 6).clamp(200, 4000)
+        (self.room / 6).clamp(MIN_NOTE, 4000)
     }
 
-    /// The notes so far, one line each, in at most `max` bytes.
-    fn notes_text(&self, max: usize) -> String {
-        let mut out = String::new();
-        for (i, n) in self.notes.iter().enumerate() {
-            let line = format!("- {n}\n");
-            if wire(&out) + wire(&line) > max {
-                out.push_str(&format!("- [… {} more notes left out]\n", self.notes.len() - i));
+    /// Calls left beyond the answer's and those that merge the notes, were they `extra` bytes longer.
+    fn spare(&self, extra: usize) -> usize {
+        let merges = if self.facts() + extra <= self.share() { 0 } else { self.batches().len() + usize::from(extra > 0) };
+        CALLS.saturating_sub(self.calls + ANSWER + merges)
+    }
+
+    fn notice(&mut self, n: String) {
+        if !self.notices.contains(&n) {
+            self.notices.push(n);
+        }
+    }
+
+    fn facts(&self) -> usize {
+        self.notes.iter().map(|n| line(n)).sum()
+    }
+
+    fn notices_max(&self, max: usize) -> usize {
+        (self.room / 12).min(max / 3)
+    }
+
+    /// Refusals and limits, the newest first to stay, in a small part of `max`.
+    fn notices_text(&self, max: usize) -> String {
+        let mut left = self.notices_max(max);
+        let mut keep: Vec<String> = Vec::new();
+        for n in self.notices.iter().rev() {
+            let t = format!("- {n}\n");
+            if wire(&t) > left {
                 break;
             }
-            out.push_str(&line);
+            left -= wire(&t);
+            keep.push(t);
         }
-        out
+        keep.reverse();
+        keep.concat()
+    }
+
+    fn notes_text(&self, max: usize) -> String {
+        let said = self.notices_text(max);
+        fair(&self.notes, max - wire(&said)) + &said
+    }
+
+    /// What the answer has room for in notes when no file goes along and the notices are full.
+    fn share(&self) -> usize {
+        let free = self.answer_free(&[], false).unwrap_or(0);
+        free - self.notices_max(free)
     }
 
     fn walk_step(&self, name: &str, args: Value) {
@@ -308,13 +402,14 @@ and if it helps, regular expressions to search every file for. Answer with only 
         specs().into_iter().filter(|s| s.0 != "read_file").collect()
     }
 
-    /// One plan turn's request: the notes and the last turn's tool results get a third of what is
-    /// left each, the tree the rest, folded until the whole body fits the room.
+    /// One plan turn's request. Of what is left, the last turn's tool results get a third and the
+    /// notes half the rest; the tree folds into what remains, and takes theirs when it cannot.
     fn plan_body(&self, round: usize, turn: Turn, prev: Option<&(Value, Results)>) -> Result<Value, String> {
         let schema = plan_schema();
-        let fill = Fill { schema: &schema, about: "Give the files to read." };
+        let words = turn == Turn::Final { typed: false };
+        // In words nothing may stay typed: Anthropic's `answer` is a tool, which the server refused.
+        let fill = (!words).then_some(Fill { schema: &schema, about: "Give the files to read." });
         let build = |tree: &str, notes: usize, results: usize| {
-            let words = turn == Turn::Final { typed: false };
             let text = self.plan_text(round, tree, &self.notes_text(notes));
             let mut talk = Talk::with(self.cx.conn.format, PLAN_SYSTEM, self.plan_tools(), &if words { with_instruction(&text, &schema) } else { text });
             if let Some((keep, done)) = prev {
@@ -322,19 +417,23 @@ and if it helps, regular expressions to search every file for. Answer with only 
                 let each = results / done.len().max(1);
                 talk.results(done.iter().map(|(id, r)| (id.clone(), r.as_ref().map(|t| cut(t, each)).map_err(|e| cut(e, each)))).collect());
             }
-            talk.body(&self.cx.conn.model, turn, Some(&fill))
+            talk.body(&self.cx.conn.model, turn, fill.as_ref())
         };
         let free = self.room.saturating_sub(build("", 0, 0).to_string().len());
-        let (notes, results) = (if self.notes.is_empty() { 0 } else { free / 3 }, if prev.is_some() { free / 3 } else { 0 });
-        let mut allow = self.room.saturating_sub(build("", notes, results).to_string().len());
-        for _ in 0..4 {
-            let tree = render_tree(&self.files, allow).ok_or_else(|| self.too_small())?;
-            let body = build(&tree, notes, results);
-            let n = body.to_string().len();
-            if n <= self.room {
-                return Ok(body);
+        let results = if prev.is_some() { free / 3 } else { 0 };
+        let notes = if self.notes.is_empty() && self.notices.is_empty() { 0 } else { (free - results) / 2 };
+        for less in [1, 2, 8, usize::MAX] {
+            let (notes, results) = (notes / less, results / less);
+            let mut allow = self.room.saturating_sub(build("", notes, results).to_string().len());
+            for _ in 0..4 {
+                let Some(tree) = render_tree(&self.files, allow) else { break };
+                let body = build(&tree, notes, results);
+                let n = body.to_string().len();
+                if n <= self.room {
+                    return Ok(body);
+                }
+                allow = allow.saturating_sub(n - self.room + 64);
             }
-            allow = allow.saturating_sub(n - self.room + 64);
         }
         Err(self.too_small())
     }
@@ -344,7 +443,13 @@ and if it helps, regular expressions to search every file for. Answer with only 
         Picks { read, grep: strings(&v["grep"]) }
     }
 
-    /// Paths from the tree that a reply names in prose, for a model that wrote no JSON.
+    /// What a reply's object picks, if it has the shape. Nothing to read is an answer only once
+    /// there are notes: in the first round it would leave the request to be answered from nothing.
+    fn usable(&self, v: &Value, round: usize) -> Option<Picks> {
+        Some(self.picks_of(v)).filter(|p| !p.empty() || (round > 1 && v["read"].as_array().is_some_and(Vec::is_empty)))
+    }
+
+    /// Paths from the tree that a reply names anywhere, for a model that wrote no usable JSON.
     fn picks_in(&self, text: &str) -> Picks {
         let known: HashSet<&str> = self.files.iter().map(|f| f.0.as_str()).collect();
         let mut read = Vec::new();
@@ -364,17 +469,26 @@ and if it helps, regular expressions to search every file for. Answer with only 
             self.check()?;
             last |= t == PLAN_TURNS;
             let reply = loop {
+                if self.spare(0) == 0 {
+                    return Ok(Picks::default());
+                }
                 let turn = if last { Turn::Final { typed } } else { Turn::Explore };
                 let body = self.plan_body(round, turn, prev.as_ref())?;
                 match self.post(body) {
                     Err(Sent::Status(code, _)) if schema_refused(code) && self.tools && prev.is_none() => self.tools = false,
                     Err(Sent::Status(code, _)) if schema_refused(code) && turn == (Turn::Final { typed: true }) => typed = false,
+                    // Anthropic's format offers the answer as a tool on every turn, so this server takes no tool at all.
+                    Err(Sent::Status(code, _)) if schema_refused(code) && turn == Turn::Explore && !self.tools && self.cx.conn.format == ApiFormat::Anthropic =>
+                        (typed, last, prev) = (false, true, None),
                     got => break self.reply(got)?,
                 }
             };
-            if let Some(a) = reply.answer {
-                return Ok(self.picks_of(&a));
+            if let Some(p) = reply.answer.as_ref().and_then(|a| self.usable(a, round)) {
+                return Ok(p);
             }
+            // Everything it said, a call it was not offered included, may still name a file.
+            let mut said = reply.text.clone();
+            said.extend(reply.answer.iter().chain(reply.calls.iter().filter_map(|c| c.args.as_ref().ok())).map(|v| format!("\n{v}")));
             if !reply.calls.is_empty() && !last {
                 let halt = || self.cx.stop.load(Ordering::SeqCst) || Instant::now() >= self.cx.deadline;
                 let done = reply.calls.into_iter().map(|c| {
@@ -391,58 +505,72 @@ and if it helps, regular expressions to search every file for. Answer with only 
                 prev = Some((reply.keep, done));
                 continue;
             }
-            if let Some(j) = json_in(&reply.text) {
-                return Ok(self.picks_of(&j));
+            if let Some(p) = json_in(&reply.text).and_then(|j| self.usable(&j, round)) {
+                return Ok(p);
             }
-            let named = self.picks_in(&reply.text);
-            if !named.read.is_empty() || last {
+            let named = self.picks_in(&said);
+            if !named.read.is_empty() {
                 return Ok(named);
             }
-            // Prose that names no file: the next turn asks with the typed answer it must fill.
+            if last {
+                break;
+            }
+            // Nothing in it names a file: the next turn asks with the typed answer it must fill.
             (prev, last) = (None, true);
+        }
+        if round == 1 && !self.files.is_empty() {
+            return Err(format!("{} named no file to read in this project, so it has nothing to answer from: a larger model may do better", self.cx.conn.model));
         }
         Ok(Picks::default())
     }
 
     // ---------- read ----------
 
-    /// The files one pick names: itself, or what a glob or a folder holds. A refusal is a note.
-    fn resolve_pick(&mut self, p: &str) -> Vec<String> {
+    /// The files one pick names, and whether by its own path: itself, or what a glob or a folder
+    /// holds. A refusal is a notice.
+    fn resolve_pick(&mut self, p: &str) -> (Vec<String>, bool) {
         let cx = self.cx;
         let halt = || cx.stop.load(Ordering::SeqCst) || Instant::now() >= cx.deadline;
         let pattern = match p {
             p if p.contains(['*', '?', '{']) => p.to_string(),
             p => match cx.jail.resolve(p) {
                 Ok((real, rel)) if real.is_dir() => if rel == "." { "*".into() } else { format!("{rel}/*") },
-                Ok((_, rel)) => return vec![rel],
-                Err(e) => { self.notes.push(e); return Vec::new(); }
+                Ok((_, rel)) => return (vec![rel], true),
+                Err(e) => { self.notice(e); return (Vec::new(), true); }
             },
         };
         self.walk_step("glob", json!({ "pattern": pattern }));
         match cx.jail.glob(&pattern, &halt) {
-            Ok(list) => list.lines().filter(|l| !l.starts_with("[…") && !l.starts_with("no file matches")).map(String::from).collect(),
-            Err(e) => { self.notes.push(e); Vec::new() }
+            Ok(list) => (list.lines().filter(|l| !l.starts_with("[…") && !l.starts_with("no file matches")).map(String::from).collect(), false),
+            Err(e) => { self.notice(e); (Vec::new(), false) }
         }
     }
 
     fn gather(&mut self, picks: &Picks) -> Result<Vec<Doc>, String> {
         let cx = self.cx;
         let halt = || cx.stop.load(Ordering::SeqCst) || Instant::now() >= cx.deadline;
-        let mut want: Vec<String> = Vec::new();
+        let (mut want, mut matched): (Vec<String>, Vec<String>) = Default::default();
         for p in picks.read.iter().take(PICKS * 2) {
             self.check()?;
             let p = p.trim().trim_start_matches("./");
             if !p.is_empty() {
-                want.extend(self.resolve_pick(p));
+                let (files, named) = self.resolve_pick(p);
+                (if named { &mut want } else { &mut matched }).extend(files);
             }
         }
+        want.append(&mut matched); // a glob never takes the place of a file named by its path
         let mut seen = HashSet::new();
         want.retain(|w| !self.read.contains(w) && seen.insert(w.clone()));
+        if want.len() > PICKS {
+            let rest = &want[PICKS..];
+            let names = rest.iter().take(3).map(String::as_str).collect::<Vec<_>>().join(", ");
+            self.notice(format!("[{} more chosen files were not read, such as {names}: name the ones you need]", rest.len()));
+        }
         let mut docs = Vec::new();
         for rel in want.into_iter().take(PICKS) {
             self.check()?;
             if self.spent >= self.budget {
-                self.notes.push("[the read's byte budget is spent: nothing more was read]".into());
+                self.notice("[the read's byte budget is spent: nothing more was read]".into());
                 break;
             }
             self.walk_step("read_file", json!({ "path": rel }));
@@ -452,7 +580,7 @@ and if it helps, regular expressions to search every file for. Answer with only 
                     self.read.insert(rel.clone());
                     docs.push(Doc { name: rel, text });
                 }
-                Err(e) => self.notes.push(e),
+                Err(e) => self.notice(e),
             }
         }
         for g in picks.grep.iter().take(GREPS) {
@@ -463,7 +591,7 @@ and if it helps, regular expressions to search every file for. Answer with only 
             self.walk_step("grep", json!({ "pattern": g }));
             match cx.jail.grep(g, None, &halt) {
                 Ok(t) => docs.push(Doc { name: format!("the search for {g}"), text: t + "\n" }),
-                Err(e) => self.notes.push(format!("the search for {g}: {e}")),
+                Err(e) => self.notice(format!("the search for {g}: {e}")),
             }
         }
         Ok(docs)
@@ -471,8 +599,8 @@ and if it helps, regular expressions to search every file for. Answer with only 
 
     // ---------- answer ----------
 
-    fn answer_body(&self, docs: &[Doc], more: bool, typed: bool) -> Value {
-        let text = |notes: &str| {
+    fn answer_with(&self, docs: &[Doc], notes: &str, more: bool, typed: bool) -> Value {
+        let text = {
             let mut t = self.cx.prompt.to_string();
             if !notes.is_empty() {
                 t.push_str(&format!("\n\nNotes taken from the project's files:\n{notes}"));
@@ -496,16 +624,24 @@ and if it helps, regular expressions to search every file for. Answer with only 
                 _ => t,
             }
         };
-        let fill = self.cx.schema.map(|schema| Fill { schema, about: "Give the answer." });
-        let build = |notes: &str| Talk::with(self.cx.conn.format, ANSWER_SYSTEM, Vec::new(), &text(notes)).body(&self.cx.conn.model, Turn::Final { typed }, fill.as_ref());
-        let free = self.room.saturating_sub(build("").to_string().len());
-        build(&self.notes_text(free.saturating_sub(64)))
+        let fill = self.cx.schema.filter(|_| typed).map(|schema| Fill { schema, about: "Give the answer." });
+        Talk::with(self.cx.conn.format, ANSWER_SYSTEM, Vec::new(), &text).body(&self.cx.conn.model, Turn::Final { typed }, fill.as_ref())
     }
 
-    /// Whether the chosen files go to the answer whole, beside the notes, in one request.
+    /// Bytes left for notes beside these files, whichever way the schema is asked for. None when
+    /// the files alone are too much.
+    fn answer_free(&self, docs: &[Doc], more: bool) -> Option<usize> {
+        let used = |typed| self.answer_with(docs, " ", more, typed).to_string().len();
+        self.room.checked_sub(used(true).max(used(false)) + 64)
+    }
+
+    fn answer_body(&self, docs: &[Doc], more: bool, typed: bool) -> Value {
+        self.answer_with(docs, &self.notes_text(self.answer_free(docs, more).unwrap_or(0)), more, typed)
+    }
+
+    /// Whether the chosen files go to the answer whole, beside every note in full, in one request.
     fn fits(&self, docs: &[Doc]) -> bool {
-        let typed = self.cx.schema.is_none();
-        self.answer_body(docs, true, typed).to_string().len() <= self.room
+        self.answer_free(docs, true).is_some_and(|free| self.facts() + wire(&self.notices_text(free)) <= free)
     }
 
     fn answer(&mut self, docs: &[Doc], more: bool) -> Result<Said, String> {
@@ -544,36 +680,100 @@ and if it helps, regular expressions to search every file for. Answer with only 
 
     // ---------- notes ----------
 
-    fn note_body(&self, label: &str, part: &str) -> Value {
+    fn note_body(&self, label: &str, part: &str, ask: usize) -> Value {
         let text = format!("The request the notes are for:\n\n{}\n\n{label}, with line numbers:\n{part}\n\
-Write down only what this shows that the request needs, each fact with its line numbers, in a few lines. \
+Write down only what this shows that the request needs, each fact with its line numbers, in a few lines of at most {ask} characters in all. \
 If nothing here matters for it, write only NONE.", self.cx.prompt);
         Talk::with(self.cx.conn.format, NOTE_SYSTEM, Vec::new(), &text).body(&self.cx.conn.model, Turn::Final { typed: false }, None)
     }
 
-    /// One request per file, or per part of a file too large for one, each answered with notes.
+    /// One request per file, or per part of a file too large for one, each answered with notes. A
+    /// note is asked to keep to its part of the answer's room; `condense` sees to one that does not.
     fn note(&mut self, docs: &[Doc]) -> Result<(), String> {
         let longest = docs.iter().map(|d| d.name.len()).max().unwrap_or(0) + 20;
-        let allow = self.room.saturating_sub(self.note_body(&"x".repeat(longest), "").to_string().len() + 64);
+        let allow = self.room.saturating_sub(self.note_body(&"x".repeat(longest), "", 9999).to_string().len() + 64);
         if allow < MIN_PART {
             return Err(self.too_small());
         }
+        let mut queue: Vec<(String, String)> = Vec::new();
         for d in docs {
             let parts = split(&d.text, allow);
-            for (i, part) in parts.iter().enumerate() {
-                if self.calls + 2 >= CALLS || self.short_of_time() {
-                    self.notes.push(format!("[{} and what follows were not read: the read's time or request limit]", d.name));
-                    return Ok(());
-                }
-                self.check()?;
-                let label = if parts.len() > 1 { format!("{} (part {} of {})", d.name, i + 1, parts.len()) } else { d.name.clone() };
-                let got = self.post(self.note_body(&label, part));
-                let t = self.reply(got)?.text.trim().to_string();
-                if !t.is_empty() && !t.to_uppercase().starts_with("NONE") {
-                    self.notes.push(format!("{label}: {}", cut(&t, self.note_max())));
-                }
+            let n = parts.len();
+            queue.extend(parts.into_iter().enumerate().map(|(i, p)| (if n > 1 { format!("{} (part {} of {n})", d.name, i + 1) } else { d.name.clone() }, p)));
+        }
+        let n = queue.len().min(self.spare(0)).max(1); // as many as there are calls for
+        let labels: usize = queue.iter().take(n).map(|q| line(&q.0) + 2).sum();
+        let (share, most) = (self.share().saturating_sub(labels), self.note_max());
+        let ask = (share / (self.notes.len() + n)).clamp(MIN_NOTE, most);
+        for (label, part) in queue {
+            if self.short_of_time() || self.spare(line(&label) + 2 + most) == 0 {
+                self.notice(format!("[{label} and what follows were not read: the read's time or request limit]"));
+                return Ok(());
+            }
+            self.check()?;
+            let got = self.post(self.note_body(&label, &part, ask));
+            let t = self.reply(got)?.text.trim().to_string();
+            if !nothing(&t) {
+                self.notes.push(format!("{label}: {}", trim(&t, most)));
             }
         }
+        Ok(())
+    }
+
+    // ---------- merging ----------
+
+    fn merge_body(&self, notes: &str, ask: usize) -> Value {
+        let text = format!("The request the notes are for:\n\n{}\n\nThe notes:\n{notes}\n\
+Write these notes again in at most {ask} characters in all, every fact the request needs with its file and line numbers.", self.cx.prompt);
+        Talk::with(self.cx.conn.format, MERGE_SYSTEM, Vec::new(), &text).body(&self.cx.conn.model, Turn::Final { typed: false }, None)
+    }
+
+    /// The notes one merge request can carry.
+    fn carry(&self) -> usize {
+        self.room.saturating_sub(self.merge_body("", 9999).to_string().len() + 64)
+    }
+
+    /// The notes in groups that each go into one merge request, in order.
+    fn batches(&self) -> Vec<Vec<String>> {
+        let (max, mut n) = (self.carry(), usize::MAX);
+        let mut out: Vec<Vec<String>> = Vec::new();
+        for note in &self.notes {
+            if n.saturating_add(line(note)) > max {
+                out.push(Vec::new());
+                n = 0;
+            }
+            n += line(note);
+            out.last_mut().expect("the first note opens a group").push(note.clone());
+        }
+        out
+    }
+
+    /// Notes longer than the answer has room for, written again shorter, each group to an equal
+    /// share. `spare` kept the calls for it; what time does not allow goes to `fair` instead.
+    fn condense(&mut self) -> Result<(), String> {
+        let (share, max) = (self.share(), self.carry());
+        if self.facts() <= share {
+            return Ok(());
+        }
+        let groups = self.batches();
+        let each = share / groups.len();
+        let mut out = Vec::new();
+        for g in groups {
+            let late = Instant::now() + self.reserve / 2 >= self.cx.deadline;
+            if late || self.calls + ANSWER >= CALLS || g.iter().map(|n| line(n)).sum::<usize>() <= each {
+                out.extend(g);
+                continue;
+            }
+            self.check()?;
+            let got = self.post(self.merge_body(&fair(&g, max), each * 3 / 4));
+            let t = self.reply(got)?.text;
+            if nothing(&t) {
+                out.extend(g);
+            } else {
+                out.push(trim(t.trim().trim_start_matches("- "), each.saturating_sub(4)));
+            }
+        }
+        self.notes = out;
         Ok(())
     }
 }
@@ -594,7 +794,7 @@ mod tests {
 
     fn kind(b: &Value) -> String {
         let sys = b["system"].as_str().or_else(|| b["messages"][0]["content"].as_str()).unwrap_or_default();
-        [(PLAN_SYSTEM, "plan"), (NOTE_SYSTEM, "note"), (ANSWER_SYSTEM, "answer")].iter()
+        [(PLAN_SYSTEM, "plan"), (NOTE_SYSTEM, "note"), (MERGE_SYSTEM, "merge"), (ANSWER_SYSTEM, "answer")].iter()
             .find(|(s, _)| *s == sys).map_or("other", |(_, k)| k).to_string()
     }
 
@@ -676,36 +876,193 @@ mod tests {
         read(spec, &root.to_string_lossy(), prompt, schema, stop, watch, &LIM)
     }
 
+    /// The same read on either format, its scripts answering in that format's shape.
+    fn both(f: impl Fn(&'static str)) {
+        f("openai");
+        f("anthropic");
+    }
+
+    fn kinds(seen: &Seen) -> Vec<String> {
+        seen.lock().unwrap().iter().map(|s| s.0.clone()).collect()
+    }
+
+    /// Every `FACT-<n>.` in a text, as a model keeping what matters would write them.
+    fn facts(t: &str) -> Vec<String> {
+        let mut out: Vec<String> = t.split("FACT-").skip(1).filter_map(|r| r.split_once('.')).map(|(n, _)| format!("FACT-{n}.")).collect();
+        out.dedup();
+        out
+    }
+
+    /// `n` files of `bytes` each under `many/`, each with its number on its first line.
+    fn many(root: &std::path::Path, n: usize, bytes: usize) {
+        std::fs::create_dir_all(root.join("many")).unwrap();
+        for i in 0..n {
+            std::fs::write(root.join(format!("many/f{i:02}.txt")), format!("this is number {i:02}\n{}", "some filler text\n".repeat(bytes / 17))).unwrap();
+        }
+    }
+
+    fn pick(files: impl Iterator<Item = usize>) -> String {
+        json!({ "read": files.map(|i| format!("many/f{i:02}.txt")).collect::<Vec<_>>() }).to_string()
+    }
+
     #[test]
     fn a_4k_window_reads_a_large_project_through_notes_and_no_request_outgrows_it() {
-        let root = project();
-        let script: Script = Box::new(|k, _, b| match k {
-            "plan" => says("openai", r#"{"read": ["big.txt", "a.txt", "gen/*.none", "../out/secret.txt", ".env"], "grep": ["deploy target"]}"#),
-            "note" if sent(b).contains("deploy target") => says("openai", "line 777: the region is fra"),
-            "note" => says("openai", "NONE"),
-            _ => says("openai", "It deploys to fra."),
+        both(|f| {
+            let root = project();
+            let script: Script = Box::new(move |k, _, b| match k {
+                "plan" => says(f, r#"{"read": ["big.txt", "a.txt", "gen/*.none", "../out/secret.txt", ".env"], "grep": ["deploy target"]}"#),
+                "note" if sent(b).contains("deploy target") => says(f, "line 777: the region is fra"),
+                "note" => says(f, "NONE"),
+                _ => says(f, "It deploys to fra."),
+            });
+            let (base, seen) = fake(Some(4096), script);
+            let steps = Mutex::new(Vec::new());
+            let w = |t: &str, _: &Value| steps.lock().unwrap().push(t.to_string());
+            let a = go(&api(f, &base, Some(200_000)), &root, "Where does it deploy?", None, &AtomicBool::new(false), Some(&w)).unwrap();
+            assert_eq!(a.text, "It deploys to fra.", "the running model's 4k beat the entry's 200k");
+            let kinds = kinds(&seen);
+            let seen = seen.lock().unwrap();
+            let room = room(4096);
+            assert!(seen.iter().all(|(_, n, _)| *n <= room), "{:?}", seen.iter().map(|s| (s.0.clone(), s.1)).collect::<Vec<_>>());
+            assert_eq!((kinds[0].as_str(), kinds.last().unwrap().as_str()), ("plan", "answer"));
+            assert!(kinds.iter().filter(|k| *k == "note").count() > 4, "big.txt went in parts: {kinds:?}");
+            let plan = sent(&seen[0].2);
+            assert!(plan.contains("gen/ (300 files") && plan.contains("big.txt (") && !plan.contains("gen/file_001"), "{plan}");
+            assert!(!seen[0].2.to_string().contains("list_dir"), "a 4k plan has no room for tools");
+            let answer = sent(&seen.last().unwrap().2);
+            assert!(answer.contains("the region is fra") && !answer.contains("filler line"), "the answer gets notes, not the file: {answer}");
+            assert!(answer.contains("outside the project") && answer.contains("secret"), "refusals go along: {answer}");
+            assert!(seen.iter().all(|s| !s.2.to_string().contains("hunter2")));
+            let steps = steps.lock().unwrap();
+            assert!(steps.contains(&"Read".to_string()) && steps.contains(&"Glob".to_string()) && steps.contains(&"Grep".to_string()), "{steps:?}");
         });
-        let (base, seen) = fake(Some(4096), script);
-        let steps = Mutex::new(Vec::new());
-        let w = |t: &str, _: &Value| steps.lock().unwrap().push(t.to_string());
-        let a = go(&api("openai", &format!("{base}/v1"), Some(200_000)), &root, "Where does it deploy?", None, &AtomicBool::new(false), Some(&w)).unwrap();
-        assert_eq!(a.text, "It deploys to fra.", "the running model's 4k beat the entry's 200k");
-        let seen = seen.lock().unwrap();
-        let room = room(4096);
-        assert!(seen.iter().all(|(_, n, _)| *n <= room), "{:?}", seen.iter().map(|s| (s.0.clone(), s.1)).collect::<Vec<_>>());
-        let kinds: Vec<&str> = seen.iter().map(|s| s.0.as_str()).collect();
-        assert_eq!(kinds.first(), Some(&"plan"));
-        assert_eq!(kinds.last(), Some(&"answer"));
-        assert!(kinds.iter().filter(|k| **k == "note").count() > 4, "big.txt went in parts: {kinds:?}");
-        let plan = sent(&seen[0].2);
-        assert!(plan.contains("gen/ (300 files") && plan.contains("big.txt (") && !plan.contains("gen/file_001"), "{plan}");
-        assert!(seen[0].2.get("tools").is_none(), "a 4k plan has no room for tools");
-        let answer = sent(&seen.last().unwrap().2);
-        assert!(answer.contains("the region is fra") && !answer.contains("filler line"), "the answer gets notes, not the file: {answer}");
-        assert!(answer.contains("outside the project") && answer.contains("secret"), "refusals become notes");
-        assert!(seen.iter().all(|s| !s.2.to_string().contains("hunter2")));
-        let steps = steps.lock().unwrap();
-        assert!(steps.contains(&"Read".to_string()) && steps.contains(&"Glob".to_string()) && steps.contains(&"Grep".to_string()), "{steps:?}");
+    }
+
+    #[test]
+    fn a_read_that_runs_into_its_request_limit_answers_from_its_notes() {
+        both(|f| for words in [1, 200] {
+            let root = project();
+            many(&root, 48, 16_000);
+            let script: Script = Box::new(move |k, n, b| match k {
+                "plan" => says(f, &pick((n - 1) * 12..n * 12)),
+                "note" => says(f, &format!("{} FACT-{n}.", "more ".repeat(words))),
+                "merge" => says(f, &facts(&sent(b)).join(" ")),
+                _ => says(f, "Done."),
+            });
+            let (base, seen) = fake(Some(4096), script);
+            let a = go(&api(f, &base, None), &root, "What is in there?", None, &AtomicBool::new(false), None).unwrap();
+            assert_eq!(a.text, "Done.");
+            let kinds = kinds(&seen);
+            assert!(kinds.len() > CALLS - ROUND - ANSWER && kinds.len() <= CALLS, "{}: {kinds:?}", kinds.len());
+            let seen = seen.lock().unwrap();
+            assert!(seen.iter().all(|(_, n, _)| *n <= room(4096)));
+            let answer = sent(&seen.last().unwrap().2);
+            assert_eq!(facts(&answer).len(), kinds.iter().filter(|k| *k == "note").count(), "{answer}");
+            assert!(answer.contains("the read's time or request limit"), "{answer}");
+        });
+    }
+
+    #[test]
+    fn notes_that_outgrow_the_answer_are_merged_and_lose_no_fact() {
+        both(|f| {
+            let root = project();
+            many(&root, 10, 300);
+            // 600 bytes each with the fact last, so a note that is cut or left out loses it.
+            let script: Script = Box::new(move |k, n, b| match (k, n) {
+                ("plan", 1) => says(f, &pick(0..8)),
+                ("plan", _) => says(f, &pick(8..10)),
+                ("note", _) => says(f, &format!("{} FACT-{n}.", "words about it ".repeat(39))),
+                ("merge", _) => says(f, &facts(&sent(b)).join(" ")),
+                _ => says(f, "All of it."),
+            });
+            let (base, seen) = fake(Some(4096), script);
+            let prompt = "Describe every task. ".repeat(157);
+            let a = go(&api(f, &base, None), &root, &prompt, None, &AtomicBool::new(false), None).unwrap();
+            assert_eq!(a.text, "All of it.");
+            let kinds = kinds(&seen);
+            let seen = seen.lock().unwrap();
+            assert!(seen.iter().all(|(_, n, _)| *n <= room(4096)), "{:?}", seen.iter().map(|s| (s.0.clone(), s.1)).collect::<Vec<_>>());
+            assert_eq!(kinds.iter().filter(|k| *k == "note").count(), 10, "{kinds:?}");
+            assert!(kinds.contains(&"merge".to_string()), "{kinds:?}");
+            let again = sent(&seen.iter().filter(|s| s.0 == "plan").nth(1).unwrap().2);
+            assert!((0..8).all(|i| again.contains(&format!("- many/f{i:02}.txt: words"))), "the follow-up plan sees every note: {again}");
+            let answer = sent(&seen.last().unwrap().2);
+            assert!((1..=10).all(|i| answer.contains(&format!("FACT-{i}."))), "{answer}");
+        });
+    }
+
+    #[test]
+    fn files_go_whole_only_beside_every_note_in_full() {
+        // The file is about 54.5 KB in a request: within a 32k room alone, not beside a 3.8 KB note.
+        both(|f| for (words, whole) in [(1, true), (270, false)] {
+            let root = project();
+            many(&root, 1, 37_060);
+            let long = format!("{} FACT-1.", "a.txt says so ".repeat(words));
+            let script: Script = Box::new(move |k, n, _| match (k, n) {
+                ("plan", _) => says(f, r#"{"read": ["a.txt"]}"#),
+                ("answer", 1) => says(f, &json!({ "more": ["many/f00.txt"], "notes": long }).to_string()),
+                ("note", _) => says(f, "line 1: FACT-2."),
+                _ => says(f, "Both."),
+            });
+            let (base, seen) = fake(None, script);
+            let a = go(&api(f, &base, Some(32_768)), &root, "What?", None, &AtomicBool::new(false), None).unwrap();
+            assert_eq!(a.text, "Both.");
+            assert_eq!(kinds(&seen)[2], if whole { "answer" } else { "note" }, "{:?}", kinds(&seen));
+            let seen = seen.lock().unwrap();
+            let answer = sent(&seen.last().unwrap().2);
+            assert!(answer.contains("FACT-1.") && answer.contains("FACT-2.") != whole && answer.contains("some filler") == whole);
+        });
+    }
+
+    #[test]
+    fn a_file_named_by_its_path_comes_before_a_globs_and_the_rest_is_said() {
+        let root = project();
+        let script: Script = Box::new(|k, _, _| match k {
+            "plan" => says("openai", r#"{"read": ["gen/*.txt", "sub", "a.txt"]}"#),
+            _ => says("openai", "ok"),
+        });
+        let (base, seen) = fake(None, script);
+        go(&api("openai", &base, Some(100_000)), &root, "What?", None, &AtomicBool::new(false), None).unwrap();
+        let answer = sent(&seen.lock().unwrap()[1].2);
+        assert!(answer.contains("=== a.txt ===") && answer.contains("=== gen/file_010.txt ===") && !answer.contains("=== gen/file_011.txt ==="), "{answer}");
+        assert!(answer.contains("more chosen files were not read, such as gen/file_011.txt"), "{answer}");
+    }
+
+    #[test]
+    fn a_plan_in_the_wrong_shape_is_read_for_paths_then_asked_again() {
+        let tries: [(&str, usize); 3] = [(r#"{"read": [{"path": "a.txt"}]}"#, 1), (r#"{"wanted": "a.txt"}"#, 1), (r#"{"read": []}"#, 2)];
+        both(|f| for (first, plans) in tries {
+            let root = project();
+            let script: Script = Box::new(move |k, n, _| match (k, n) {
+                ("plan", 1) => says(f, first),
+                ("plan", _) => says(f, r#"{"read": ["a.txt"]}"#),
+                _ => says(f, "hello"),
+            });
+            let (base, seen) = fake(None, script);
+            go(&api(f, &base, None), &root, "What?", None, &AtomicBool::new(false), None).unwrap();
+            assert_eq!(kinds(&seen).iter().filter(|k| *k == "plan").count(), plans, "{first}");
+            assert!(sent(&seen.lock().unwrap().last().unwrap().2).contains("hello again"), "{first}");
+        });
+        let root = project();
+        let (base, seen) = fake(None, Box::new(|_, _, _| says("openai", r#"{"read": []}"#)));
+        let e = go(&api("openai", &base, None), &root, "What?", None, &AtomicBool::new(false), None).unwrap_err();
+        assert!(e.contains("named no file") && kinds(&seen).iter().all(|k| k == "plan"), "nothing is answered from nothing: {e}");
+    }
+
+    #[test]
+    fn a_server_that_takes_no_tools_is_asked_in_words_on_anthropic() {
+        let schema = json!({ "type": "object", "required": ["runs"], "properties": { "runs": { "type": "string" } } });
+        for window in [8_192, 32_768] {
+            let root = project();
+            let script: Script = Box::new(|k, _, b| match k {
+                _ if b.get("tools").is_some() => json!({ "__status": 400, "error": { "message": "tools are not supported" } }),
+                "plan" => says("anthropic", r#"{"read": ["sub/b.txt"]}"#),
+                _ => says("anthropic", r#"{"runs": "fly"}"#),
+            });
+            let (base, seen) = fake(None, script);
+            let a = go(&api("anthropic", &base, Some(window)), &root, "Where?", Some(&schema), &AtomicBool::new(false), None).unwrap();
+            assert_eq!(a.json, Some(json!({ "runs": "fly" })), "{window}: {:?}", kinds(&seen));
+        }
     }
 
     #[test]
@@ -731,24 +1088,25 @@ mod tests {
 
     #[test]
     fn a_follow_up_round_carries_notes_never_the_earlier_files() {
-        let root = project();
-        let script: Script = Box::new(|k, n, _| match (k, n) {
-            ("plan", _) => says("openai", r#"{"read": ["a.txt"]}"#),
-            ("answer", 1) => says("openai", r#"{"more": ["sub/b.txt"], "notes": "a.txt lines 1-3 greet twice"}"#),
-            ("answer", 2) => says("openai", r#"{"more": ["big.txt"]}"#),
-            ("note", _) => says("openai", "sub/b.txt line 1: deploys on fly"),
-            _ => says("openai", "Greets, then deploys on fly."),
+        both(|f| {
+            let root = project();
+            let script: Script = Box::new(move |k, n, _| match (k, n) {
+                ("plan", _) => says(f, r#"{"read": ["a.txt"]}"#),
+                ("answer", 1) => says(f, r#"{"more": ["sub/b.txt"], "notes": "a.txt lines 1-3 greet twice"}"#),
+                ("answer", 2) => says(f, r#"{"more": ["big.txt"]}"#),
+                ("note", _) => says(f, "sub/b.txt line 1: deploys on fly"),
+                _ => says(f, "Greets, then deploys on fly."),
+            });
+            let (base, seen) = fake(None, script);
+            let a = go(&api(f, &base, Some(32_768)), &root, "What does it do?", None, &AtomicBool::new(false), None).unwrap();
+            assert_eq!(a.text, "Greets, then deploys on fly.");
+            assert_eq!(kinds(&seen), ["plan", "answer", "answer", "note", "answer"], "asked for more without notes, so its file becomes one; the third round may not ask");
+            let seen = seen.lock().unwrap();
+            let second = sent(&seen[2].2);
+            assert!(second.contains("a.txt lines 1-3 greet twice") && second.contains("deploy: fly") && !second.contains("hello again"), "{second}");
+            let last = sent(&seen[4].2);
+            assert!(last.contains("deploys on fly") && !last.contains("deploy: fly") && !last.contains("{\"more\""), "{last}");
         });
-        let (base, seen) = fake(None, script);
-        let a = go(&api("openai", &base, Some(32_768)), &root, "What does it do?", None, &AtomicBool::new(false), None).unwrap();
-        assert_eq!(a.text, "Greets, then deploys on fly.");
-        let seen = seen.lock().unwrap();
-        let kinds: Vec<&str> = seen.iter().map(|s| s.0.as_str()).collect();
-        assert_eq!(kinds, ["plan", "answer", "answer", "note", "answer"], "asked for more without notes, so its file becomes one; the third round may not ask");
-        let second = sent(&seen[2].2);
-        assert!(second.contains("a.txt lines 1-3 greet twice") && second.contains("deploy: fly") && !second.contains("hello again"), "{second}");
-        let last = sent(&seen[4].2);
-        assert!(last.contains("deploys on fly") && !last.contains("deploy: fly") && !last.contains("{\"more\""), "{last}");
     }
 
     #[test]
@@ -777,21 +1135,23 @@ mod tests {
 
     #[test]
     fn a_stop_ends_the_read_in_the_middle_of_its_notes() {
-        let root = project();
-        let script: Script = Box::new(|k, _, _| match k {
-            "plan" => says("openai", r#"{"read": ["big.txt"]}"#),
-            _ => json!({ "__hang": 8_000 }),
+        both(|f| {
+            let root = project();
+            let script: Script = Box::new(move |k, _, _| match k {
+                "plan" => says(f, r#"{"read": ["big.txt"]}"#),
+                _ => json!({ "__hang": 8_000 }),
+            });
+            let (base, seen) = fake(Some(4096), script);
+            let stop = Arc::new(AtomicBool::new(false));
+            let (flag, watcher) = (stop.clone(), seen.clone());
+            std::thread::spawn(move || {
+                while !watcher.lock().unwrap().iter().any(|s| s.0 == "note") { std::thread::sleep(Duration::from_millis(20)); }
+                flag.store(true, Ordering::SeqCst);
+            });
+            let t = Instant::now();
+            assert_eq!(go(&api(f, &base, None), &root, "x", None, &stop, None).unwrap_err(), STOPPED);
+            assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
         });
-        let (base, seen) = fake(Some(4096), script);
-        let stop = Arc::new(AtomicBool::new(false));
-        let (flag, watcher) = (stop.clone(), seen.clone());
-        std::thread::spawn(move || {
-            while !watcher.lock().unwrap().iter().any(|s| s.0 == "note") { std::thread::sleep(Duration::from_millis(20)); }
-            flag.store(true, Ordering::SeqCst);
-        });
-        let t = Instant::now();
-        assert_eq!(go(&api("openai", &base, None), &root, "x", None, &stop, None).unwrap_err(), STOPPED);
-        assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
     }
 
     #[test]
@@ -847,6 +1207,20 @@ mod tests {
         assert_eq!(render_tree(&[], 100).as_deref(), Some("(no files)\n"));
         let parts = split(&"0123456789\n".repeat(100), 120);
         assert!(parts.len() > 5 && parts.iter().all(|p| wire(p) <= 120) && parts.concat() == "0123456789\n".repeat(100));
+    }
+
+    #[test]
+    fn notes_share_their_room_and_none_is_only_the_word() {
+        for t in ["NONE", "none.", "**None**", "`NONE`\n", "", " - "] {
+            assert!(nothing(t), "{t:?}");
+        }
+        assert!(!nothing("None of these tasks serves a port; line 12 starts postgres") && !nothing("NONE, but line 3 sets a port"));
+        let notes = ["x".repeat(500), "short".to_string(), "\"é\"".repeat(100)];
+        let t = fair(&notes, 400);
+        assert!(wire(&t) <= 400 && wire(&t) > 380, "{}", wire(&t));
+        assert!(t.lines().count() == 3 && t.contains("- short\n") && t.matches('…').count() == 2, "{t}");
+        assert_eq!(fair(&notes, 10_000), format!("- {}\n- short\n- {}\n", notes[0], notes[2]));
+        assert_eq!((fair(&notes, 0).as_str(), fair(&[], 50).as_str()), ("", ""));
     }
 
     #[test]

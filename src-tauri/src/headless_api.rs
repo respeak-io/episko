@@ -297,6 +297,13 @@ impl Conn {
         serde_json::from_str(&res.text().await.ok()?).ok()
     }
 
+    /// Makes a local server load the model, by the smallest request there is: one token. What it
+    /// answers does not matter, and a model it cannot load fails on the first real request.
+    pub(crate) async fn load(&self) {
+        let body = json!({ "model": self.model, "max_tokens": 1, "messages": [{ "role": "user", "content": "ready" }] });
+        let _ = send(&self.call(body), &self.host, self.local).await;
+    }
+
     #[cfg(test)]
     pub(crate) fn keyed(spec: &BackendSpec, key: Option<&str>) -> Conn {
         let mut c = Conn::open(spec, Tier::Strong).unwrap();

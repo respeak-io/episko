@@ -622,7 +622,9 @@ a real API or reads a real keychain.
       a project of a few hundred files finishes or says what is too small, never an answer in the
       wrong shape. Set `num_ctx` to 32768 (a Modelfile or `OLLAMA_CONTEXT_LENGTH`), reload the
       model: *Test* shows 32,768 without the warning, and the read is quicker. On LM Studio, load
-      the model with a 4096 context, then a larger one, and *Test* follows it. For a hosted API,
+      the model with a 4096 context, then a larger one, and *Test* follows it. Eject the model, or
+      give the entry a second id for *strong* that is not loaded: *Test* loads it and still says
+      *(LM Studio, loaded)* with the number LM Studio shows for it. For a hosted API,
       type `200000` into *Context window (tokens)*: *Test* says *(from Context window)*, and the
       live line shows the model reading file by file.
 - [ ] **A file outside the project is refused.** Put a file beside the project (`../outside.txt`)

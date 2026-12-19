@@ -25,7 +25,8 @@ pub(crate) enum Server {
 }
 
 /// Where the number came from: what the loaded model runs with, a Modelfile's `num_ctx`, the
-/// server's default for a model not loaded yet, the model's maximum, the entry, or the assumption.
+/// server's default for a model not loaded yet, a guess under such a model's maximum, the entry,
+/// or the assumption.
 #[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Basis {
@@ -42,6 +43,13 @@ pub(crate) struct Window {
     pub(crate) tokens: u32,
     pub(crate) server: Option<Server>,
     pub(crate) basis: Basis,
+}
+
+impl Window {
+    /// A local server's model that is not loaded: only once it is does the server know its window.
+    fn guessed(&self) -> bool {
+        self.server.is_some() && !matches!(self.basis, Basis::Running | Basis::NumCtx)
+    }
 }
 
 /// Bytes of request body one call may send: half the window for input, at 3.5 bytes a token
@@ -67,8 +75,18 @@ fn num_ctx(parameters: &str) -> Option<u32> {
     }).and_then(|n| count(&json!(n)))
 }
 
-/// Asked of the server when it can tell, once per read; the entry's field only where it cannot.
-pub(crate) async fn detect(conn: &Conn, entry: Option<u32>) -> Window {
+/// The window a read plans for. A model that is not loaded is loaded first, then asked about again.
+pub(crate) async fn settle(conn: &Conn, entry: Option<u32>) -> Window {
+    let w = detect(conn, entry).await;
+    if !w.guessed() {
+        return w;
+    }
+    conn.load().await;
+    detect(conn, entry).await
+}
+
+/// Asked of the server when it can tell; the entry's field only where it cannot.
+async fn detect(conn: &Conn, entry: Option<u32>) -> Window {
     let entry = entry.and_then(|n| count(&json!(n)));
     let model = conn.model.as_str();
     let win = |tokens, server, basis| Window { tokens, server, basis };
@@ -106,7 +124,8 @@ pub(crate) async fn detect(conn: &Conn, entry: Option<u32>) -> Window {
         if let Some(n) = inst.and_then(|i| count(&i["config"]["context_length"])) {
             return win(n, l, Basis::Running);
         }
-        return or_entry(l, count(&m["max_context_length"]).map(|n| win(n, l, Basis::Max)));
+        // The maximum is not what LM Studio will load it with, which can be far less.
+        return or_entry(l, count(&m["max_context_length"]).map(|n| win(n.min(ASSUMED), l, Basis::Max)));
     }
     or_entry(None, None)
 }
@@ -132,7 +151,7 @@ pub(crate) fn tokens(n: u32) -> String {
     out
 }
 
-/// The window a read of this entry plans for, for Settings › Model's *Test*.
+/// The window a read of this entry plans for, its model loaded, for Settings › Model's *Test*.
 #[tauri::command]
 pub(crate) async fn api_window(backend: BackendSpec) -> Result<Window, String> {
     if backend.kind != Kind::Api {
@@ -140,7 +159,7 @@ pub(crate) async fn api_window(backend: BackendSpec) -> Result<Window, String> {
     }
     let owned = backend.clone();
     let conn = tauri::async_runtime::spawn_blocking(move || Conn::open(&owned, Tier::Strong)).await.map_err(|e| e.to_string())??;
-    Ok(detect(&conn, backend.context_window).await)
+    Ok(settle(&conn, backend.context_window).await)
 }
 
 #[cfg(test)]
@@ -213,7 +232,7 @@ mod tests {
     }
 
     #[test]
-    fn lm_studio_says_what_is_loaded_else_the_models_maximum() {
+    fn lm_studio_says_what_is_loaded_else_a_guess_under_the_maximum() {
         let loaded = r#"{"models":[{"type":"llm","key":"google/gemma-4","loaded_instances":[{"id":"google/gemma-4","config":{"context_length":4096}}],"max_context_length":262144}]}"#;
         let (base, log) = server(vec![("/api/v1/models", 200, loaded.into())]);
         assert_eq!(run(&conn(&base, "google/gemma-4", None), None), Window { tokens: 4096, server: Some(Server::Lmstudio), basis: Basis::Running });
@@ -222,9 +241,51 @@ mod tests {
         let idle = r#"{"models":[{"type":"llm","key":"google/gemma-4","loaded_instances":[],"max_context_length":262144}]}"#;
         let (base, _) = server(vec![("/api/v1/models", 200, idle.into())]);
         let c = conn(&base, "google/gemma-4", None);
-        assert_eq!(run(&c, None), Window { tokens: 262_144, server: Some(Server::Lmstudio), basis: Basis::Max });
+        assert_eq!(run(&c, None), Window { tokens: ASSUMED, server: Some(Server::Lmstudio), basis: Basis::Max }, "never the tool loop on a maximum");
+        let (base, _) = server(vec![("/api/v1/models", 200, idle.replace("262144", "8192"))]);
+        assert_eq!(run(&conn(&base, "google/gemma-4", None), None).tokens, 8192);
         assert_eq!(run(&c, Some(8192)).basis, Basis::Entry);
         assert_eq!(run(&conn(&base, "elsewhere", None), None), Window { tokens: ASSUMED, server: Some(Server::Lmstudio), basis: Basis::Assumed });
+    }
+
+    /// A server whose answer to `path` is `before` until a chat request loads the model.
+    fn loads(path: &'static str, before: &'static str, after: &'static str) -> (String, Arc<Mutex<Vec<String>>>) {
+        let s = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let port = s.server_addr().to_ip().unwrap().port();
+        let chats = Arc::new(Mutex::new(Vec::new()));
+        let log = chats.clone();
+        std::thread::spawn(move || {
+            while let Ok(Some(mut req)) = s.recv_timeout(Duration::from_secs(10)) {
+                let mut body = String::new();
+                let _ = req.as_reader().read_to_string(&mut body);
+                let (code, text) = match req.url() {
+                    "/v1/chat/completions" => { log.lock().unwrap().push(body); (200, "{}") }
+                    u if u == path => (200, if log.lock().unwrap().is_empty() { before } else { after }),
+                    _ => (404, "{}"),
+                };
+                let _ = req.respond(tiny_http::Response::from_string(text).with_status_code(code));
+            }
+        });
+        (format!("http://127.0.0.1:{port}"), chats)
+    }
+
+    #[test]
+    fn a_model_not_loaded_is_loaded_and_asked_about_again() {
+        let ask = |base: &str, entry| tauri::async_runtime::block_on(settle(&conn(base, "qwen3", None), entry));
+        let (base, chats) = loads("/api/v1/models", r#"{"models":[{"key":"qwen3","loaded_instances":[],"max_context_length":262144}]}"#,
+            r#"{"models":[{"key":"qwen3","loaded_instances":[{"id":"qwen3","config":{"context_length":4096}}],"max_context_length":262144}]}"#);
+        assert_eq!(ask(&base, Some(200_000)), Window { tokens: 4096, server: Some(Server::Lmstudio), basis: Basis::Running }, "what it loaded with beats the entry");
+        assert_eq!(ask(&base, None).tokens, 4096);
+        let sent = chats.lock().unwrap().clone();
+        assert!(sent.len() == 1 && sent[0].contains(r#""max_tokens":1"#) && sent[0].contains("qwen3"), "loaded once, by one token: {sent:?}");
+
+        let (base, chats) = loads("/api/ps", r#"{"models":[]}"#, r#"{"models":[{"name":"qwen3:latest","context_length":32768}]}"#);
+        assert_eq!(ask(&base, None), Window { tokens: 32_768, server: Some(Server::Ollama), basis: Basis::Running }, "Ollama's 4k guess is lifted");
+        assert_eq!(chats.lock().unwrap().len(), 1);
+
+        let (base, log) = server(vec![]);
+        assert_eq!(ask(&base, Some(200_000)).basis, Basis::Entry);
+        assert!(log.lock().unwrap().iter().all(|l| l.0 == "GET"), "a server that says nothing about itself is sent nothing to load");
     }
 
     #[test]

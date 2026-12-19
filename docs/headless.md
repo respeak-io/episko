@@ -132,21 +132,26 @@ it plans, reads and takes notes, so that no request grows with the project.
 
 ### The window (`headless_window.rs`)
 
-- Asked of the server once, at the start of each read: on the base URL's own scheme, host and
-  port, with the entry's key, a 3 s timeout and no redirect, so the key goes nowhere else. A
-  server that answers neither question (a 404, anything that is not the shape below) is simply
-  one that does not say.
+- Asked of the server at the start of each read: on the base URL's own scheme, host and port, with
+  the entry's key, a 3 s timeout and no redirect, so the key goes nowhere else. A server that
+  answers neither question (a 404, anything that is not the shape below) is simply one that does
+  not say.
 - Ollama: `GET /api/ps` gives a loaded model's `context_length`, the window it runs with. For a
   model not loaded, `POST /api/show`: a `num_ctx` in its parameters, else Ollama's default, read
   as 4,096 and never more than the model's own `context_length`. Ollama picks 4k, 32k or 256k by
   VRAM, and `OLLAMA_CONTEXT_LENGTH` overrides that; its API tells neither for a model not loaded.
-- LM Studio: `GET /api/v1/models`, the loaded instance's `config.context_length`, else the
-  model's `max_context_length`.
+- LM Studio: `GET /api/v1/models`, the loaded instance's `config.context_length`. The
+  `max_context_length` of a model not loaded is what it could hold; LM Studio loads it with its
+  own setting, often far less. So that number counts only as a guess, 32,768 at most.
+- A model that Ollama or LM Studio has not loaded is loaded before anything is planned (`settle`):
+  one request for one token, then the question again, and the running number counts. The guesses
+  above stay only where the model still does not show as loaded.
 - The entry's *Context window* field (Settings › Model) counts where the server says nothing, or
   only a guess about a model not loaded; a running model's number and a Modelfile's `num_ctx` win
   over it. With neither, a read plans for 32,768 tokens.
 - One request may carry half the window at 3.5 bytes a token (`room`): 7,168 bytes at 4k, 56 KiB
-  at 32k. The other half is the answer's. `api_window` answers the same question for *Test*.
+  at 32k. The other half is the answer's. `api_window` answers the same question for *Test*,
+  and loads the strong model the same way, which may be another one than *Test* just asked.
 
 ### Under 128k: plan, read, notes (`headless_plan.rs`)
 
@@ -154,21 +159,34 @@ it plans, reads and takes notes, so that no request grows with the project.
    same walk the tools use. Folders open shallow first, and one that would not fit stays folded
    as `dir/ (N files, size)`. The model names up to 12 files or globs and up to 4 regular
    expressions, as JSON: in words, then on its last of 3 turns through `response_format` or a
-   forced tool. Paths named in prose count too. From 16k on it may look first with `list_dir`,
-   `glob` and `grep`; only the last turn's results go along, cut to a third of what is left.
+   forced tool. Paths named in prose or in a wrong shape count too. In the first round an empty
+   list is asked again, and a plan that still names nothing ends the read with that: an answer
+   would be invented. From 16k on it may look first with `list_dir`, `glob` and `grep`; only the
+   last turn's results go along, cut to a third of what is left.
 2. Read. Episko reads the chosen files through the jail, at most 256 KiB each and 512 KiB in
-   all, and runs the searches. When they fit beside the notes, the answer call gets them whole,
-   and may ask instead for more files with notes of what it learned (`{"more": […], "notes": …}`).
+   all, and runs the searches. Files named by path come before what a glob or folder matches, and
+   a notice says how many past the 12 were not read. When the files fit beside every note in
+   full, the answer call gets them whole, and may ask instead for more files with notes of what it
+   learned (`{"more": […], "notes": …}`).
    Otherwise each file goes to a note call, a large one in parts by line, asked for the facts the
    request needs with their line numbers.
 3. At most two more rounds, each planned from the notes and never from earlier file text. Then
    the answer, from the notes alone when there are any.
 
+Each note is asked to keep to its part of what the answer has room for. When they come out longer
+than that, merge calls write them again shorter before the answer, in groups that fit one
+request, each held to an equal share. A plan has less room than the answer, so it sees every
+note, the long ones shortened. Refusals and limits are notices, kept apart in a small space of
+their own so that they never take a fact's place.
+
 Every body is measured before it goes out, and what does not fit is folded, cut or taken in
 parts. A window that cannot hold the request and the tree's top level fails at once with its size
-and what to change, and sends nothing. A refused path or a missing file becomes a note. A read
-sends at most 40 requests, and stops taking notes with a quarter of its 300 s left. A server that
-answers 400 to the tools gets a plan without them.
+and what to change, and sends nothing. A refused path or a missing file becomes a notice. A read
+sends at most 40 requests. Two are always kept for the answer and its retry in words, and as many
+as the notes need to be merged; no further round starts without room for a plan and a note. It
+stops taking notes with a quarter of its 300 s left. A server that answers 400 to the tools gets a
+plan without them. In the Anthropic format the typed answer is a tool too, so there the plan and
+the answer are then asked for in words, with no tool in the request.
 
 Known windows: Ollama's 4k default reads in many small steps, and a large project may not fit at
 all; 16k or more reads comfortably. A hosted API reports nothing, so set the field (200000 for a
@@ -248,10 +266,13 @@ unix, a junction on Windows, secret names, network and stream paths) and drive t
 against a local `tiny_http` server scripted per format: a tool call, a tool error, a refused path,
 the structured answer, the turn and byte caps, a typed answer refused then asked in words, a stop
 and a deadline mid-request. `headless_plan.rs`'s run whole reads the same way: a 4k window over a
-project far larger than it (no request may exceed the room), files that fit, a follow-up round,
-a stop in the middle of note-taking, a window too small to plan, both formats, and the tree
-folding to fit. `headless_window.rs`'s stand in for Ollama and LM Studio, loaded and not, a 404
-and garbage, and check that a redirect never carries the key to another host. A real API
+project far larger than it (no request may exceed the room), the request limit reached in the
+middle of the notes, notes that outgrow the answer (every fact must reach it), files that fit and
+files that fit only without the notes, a follow-up round, a plan in the wrong shape, a server that
+takes no tools, a stop in the middle of note-taking, a window too small to plan, and the tree
+folding to fit; those that take notes run on both formats. `headless_window.rs`'s stand in for
+Ollama and LM Studio, loaded, not loaded and loaded by the read, a 404 and garbage, and check
+that a redirect never carries the key to another host. A real API
 is a RELEASE.md check (Settings › Model's *Test*). `claude_cli_answers_a_hardened_ask_from_stdin`
 runs the real CLI and spends a few tokens, so it is `#[ignore]`d and listed in RELEASE.md § 1.
 

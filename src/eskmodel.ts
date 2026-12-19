@@ -109,7 +109,7 @@ const fmtN = (n: number) => n.toLocaleString("en-US");
 const SERVER = { ollama: "Ollama", lmstudio: "LM Studio" } as const;
 /** Test's line about the window: `Context: 4,096 tokens (Ollama, loaded)`. */
 export function windowText(w: ApiWindow): string {
-  const how = { running: "loaded", numCtx: "its num_ctx", default: "not loaded, so its default", max: "not loaded, so the model's maximum",
+  const how = { running: "loaded", numCtx: "its num_ctx", default: "not loaded, so its default", max: "not loaded, so a guess",
     entry: "from Context window", assumed: "assumed: the server does not say" }[w.basis];
   return `Context: ${fmtN(w.tokens)} tokens (${w.server ? `${SERVER[w.server]}, ` : ""}${how})`;
 }

@@ -653,7 +653,7 @@ const SET_TABS: SetTab[] = [
         isDefault: () => !episkoCodex.quick && !episkoCodex.strong, reset: () => { cxDraft = { quick: "", strong: "" }; host.setEpiskoCodex(cxDraft); } }] : []),
       { kind: "eskApis", id: "eskapis", key: "cc-episko-apis", label: "Model APIs",
         hint: "APIs Episko's model can be, OpenAI-compatible or Anthropic, each with a model for quick jobs and one for the rest.",
-        more: "A key is kept in this machine's keychain and never shown again once saved. It goes only to its API's base URL, and over plain http only to a server on this machine; a local server such as Ollama or LM Studio needs none. Nothing here syncs. Test asks the quick model for one word.",
+        more: "A key is kept in this machine's keychain and never shown again once saved. It goes only to its API's base URL, and over plain http only to a server on this machine; a local server such as Ollama or LM Studio needs none. Nothing here syncs. Test asks the quick model for one word, then how much the other reads at once; on Ollama or LM Studio that loads it.",
         aliases: ["api", "api key", "key", "openai", "anthropic", "ollama", "lm studio", "openrouter", "vllm", "llm", "base url", "endpoint", "local model", "keychain"], since: "0.43.0",
         summary: apiSummary },
     ],
