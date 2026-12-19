@@ -364,9 +364,12 @@ a command of that name with none; the sidebar files these sessions under *No pro
   never starts on them, so Enter opens the best match or asks Episko, and a typo never starts a
   session. *New session in <project>* starts one in the project on screen (its root, its own
   agent and mode) by the same text rule; the fleet's folder and home are never that project.
-- **Sidebar**: one *No project* group after the projects under every sort (`looseLast`), shown
-  only while it holds a live, shelved or external session. It is in `allProjects`, so the tray
-  and ⌘1–9 follow it and number its sessions after every project's. It is matched by folder
+- **Sidebar**: one *No project* group after the projects under every sort (`looseAtEnd`), shown
+  only while it holds a live, shelved or external session. Settings › Sidebar › *Sessions without
+  a project* (`cc-loose-place`) moves it before them or hides it. Hidden is the rail's alone
+  (`railProjects`), and not while a session in it asks you something, since a hidden question is a
+  trap: `projectList` keeps the group, so ⌘K, the needs-you badge, the tray and ⌘1–9 still reach
+  it. ⌘1–9 number its sessions where it sits, last unless it is on top. It is matched by folder
   before name, so a project called *No project* or home's basename never joins it, and the fleet
   session stays out. No dashboard, project menu, drag or user group; ＋ starts another, and the
   rows keep their close, shelve and resume. `realProjects()` is the list without it, for the

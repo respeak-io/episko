@@ -146,8 +146,9 @@ describe("fleetCli", () => {
 
 describe("the palette's Fleet group", () => {
   it("counts projects and sessions in plain words", () => {
-    expect(fleetHead(4, 7)).toBe("Fleet · 4 projects, 7 sessions");
-    expect(fleetHead(1, 1)).toBe("Fleet · 1 project, 1 session");
+    expect(fleetHead(4, { open: 7, external: 2, shelved: 9 })).toBe("Fleet · 4 projects · 7 open, 2 outside Episko, 9 shelved");
+    expect(fleetHead(22, { open: 0, external: 3, shelved: 0 })).toBe("Fleet · 22 projects · 3 outside Episko");
+    expect(fleetHead(1, { open: 0, external: 0, shelved: 0 })).toBe("Fleet · 1 project · no sessions");
   });
   it("leaves out a figure nobody reported", () => {
     expect(fleetMeta("Claude Code", 18.4, 0.8412)).toBe("Claude Code · 18% ctx · $0.84");

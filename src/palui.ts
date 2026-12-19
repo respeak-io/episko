@@ -4,16 +4,18 @@
 import { invoke } from "@tauri-apps/api/core";
 import { $, FILE_MANAGER, IS_MAC, MOD, toast } from "./dom";
 import { glyphIcon, icon, keyCap, type IconName } from "./svgicons";
-import { esc, escAttr, tilde } from "./format";
+import { basename, esc, escAttr, relTime, tilde } from "./format";
 import { iconFor } from "./icons";
 import { setEngine } from "./footer";
 import { activeProjectCtx, launchLoose, launchWithText, runGit } from "./panes";
 import { verbFor } from "./inspectorview";
 import { askLeads, askOnEnter, bumpFrec, defaultSel, frecScore, parsePal, scoreItem, startRows, type PalItem } from "./palette";
-import { inLoose } from "./loose";
+import { inLoose, LOOSE_LABEL } from "./loose";
+import { openDormant, openExternal } from "./mirror";
+import { extWorking } from "./sidebarview";
 import { askIndex, commandChunks, search, settingChunks, type Chunk, type Hit } from "./askindex";
 import {
-  allowedTargets, ASK_SCHEMA, ASK_WORDS, askPrompt, CMD_WORDS, fleetPrefill, isView, MAX_HITS, MODEL_SETTING, partialAnswer, POINTS, readAnswer, RUN_OK,
+  allowedTargets, ASK_SCHEMA, ASK_WORDS, askPrompt, CMD_WORDS, fleetPrefill, isView, MAX_HITS, MODEL_SETTING, nowText, partialAnswer, POINTS, readAnswer, RUN_OK,
   type Answer, type Offer, type SetRow, type Target, type Turn, type ViewId,
 } from "./askepisko";
 import { valueLabel, type SetEntry } from "./setreg";
@@ -22,9 +24,9 @@ import { inlineMd } from "./changelog";
 import { openMarkdown } from "./mdreader";
 import { dlog } from "./debug";
 import type { Spot } from "./tourui";
-import { canShelve, hasSessionState, isAgent, isClaude, phaseText, taskStateText, type Runnable, type Sess } from "./types";
+import { canShelve, hasSessionState, isAgent, isClaude, phaseText, taskStateText, type ExtSession, type Restorable, type Runnable, type Sess } from "./types";
 import { openSend } from "./handoffui";
-import { attnPending, fleetDormant, fleetDot, fleetSession, orderedSessions, realProjects, urgencyRank, type FleetDot } from "./grouping";
+import { attnPending, dormantBusy, fleetDormant, fleetDot, fleetSession, orderedSessions, realProjects, urgencyRank, type FleetDot } from "./grouping";
 import { sheetOpen, sheetWaiting, showSheet } from "./cleanupui";
 import { clampMaint, findings, needsCount } from "./maint";
 import { maintAny, maintInput, maintOn, maintProjectList } from "./maintscan";
@@ -36,7 +38,8 @@ import {
 } from "./taskui";
 import { discoverTasks, execCmd } from "./tasks";
 import {
-  accentFor, agentDef, availEngines, briefClis, engineDef, episkoApis, episkoBackend, fleetDir, keyPrefs, looseDir, sessions, termEngine,
+  accentFor, activeId, agentDef, availEngines, briefClis, dormants, engineDef, episkoApis, episkoBackend, externals, fleetDir, keyPrefs,
+  looseDir, mirror, sessions, termEngine,
 } from "./state";
 import { activeBind, comboKeys, type KeyAction } from "./keys";
 
@@ -157,10 +160,26 @@ function palDigitShortcut(n: number): string[] | undefined {
 const FLEET_ASKS = ["What is still open?", "Start reviews for finished branches"];
 const MAINT_ASK = "Fix what Maintenance found";
 // From the cache alone: opening the palette checks nothing.
-const maintFound = (): boolean => maintAny() && maintProjectList().some(({ root }) => {
+const maintNeeds = (): { project: string; n: number }[] => !maintAny() ? [] : maintProjectList().map(({ root, name }) => {
   const inp = maintOn(root) ? maintInput(root) : null;
-  return !!inp && needsCount(findings(root, inp, clampMaint(inp.det?.config.thresholds))) > 0;
-});
+  return { project: name, n: inp ? needsCount(findings(root, inp, clampMaint(inp.det?.config.thresholds))) : 0 };
+}).filter((x) => x.n > 0);
+// The sidebar's other sessions: those running in a terminal outside Episko, and the shelf, newest first.
+// A shelved row that runs again somewhere is that session's row, not a second one.
+const extProject = (e: ExtSession) => (inLoose(e.cwd, looseDir) ? LOOSE_LABEL : basename(e.repo_root || e.cwd));
+const extTitle = (e: ExtSession) => e.name || basename(e.cwd);
+const extState = (e: ExtSession) => (extWorking(e) ? "working" : "idle");
+const shelf = (): Restorable[] => dormants.filter((d) => !dormantBusy(d)).sort((a, b) => b.lastActivity - a.lastActivity);
+const shelfTitle = (d: Restorable) => d.title || d.branch || "session";
+const SHELF_SHOWN = 5;
+function outsideItem(e: ExtSession): PalItem {
+  const label = `${extProject(e)} · ${extTitle(e)}`, key = e.repo_root || e.cwd;
+  return { kind: "action", key: "", label, labelHtml: esc(label), sub: `outside Episko · ${extState(e)}`, sw: accentFor(key), icon: iconFor(key) || undefined, run: () => openExternal(e.session_id) };
+}
+function shelvedItem(d: Restorable): PalItem {
+  const label = `${d.project} · ${shelfTitle(d)}`;
+  return { kind: "action", key: "", label, labelHtml: esc(label), sub: `shelved · ${relTime(d.lastActivity)}`, sw: accentFor(d.colorKey), icon: iconFor(d.colorKey) || undefined, run: () => openDormant(d.id) };
+}
 // The empty palette's top, from what the frontend already holds: no fleet_status, no agent call.
 function fleetGroups(): PalGroup[] {
   const f = fleetSession();
@@ -177,9 +196,10 @@ function fleetGroups(): PalGroup[] {
   const rows = none ? [mk(FLEET_NEEDS, "Install one of them; Settings › Model shows what Episko can use", "⚙",
     () => host.openSettings(MODEL_SETTING.tab, MODEL_SETTING.row))] : [
     mk("Open the Fleet agent", f ? `${phaseText(f)} · in Episko's own folder` : "Starts in Episko's own folder and sees every project", "◈", () => host.openFleetAgent()),
-    ...[...FLEET_ASKS, ...(maintFound() ? [MAINT_ASK] : [])].map((q) => mk(q, "typed into its prompt, you send it", "❯", () => host.openFleetAgent(q))),
+    ...[...FLEET_ASKS, ...(maintNeeds().length ? [MAINT_ASK] : [])].map((q) => mk(q, "typed into its prompt, you send it", "❯", () => host.openFleetAgent(q))),
   ];
-  return [{ name: fleetHead(realProjects().length, others), meta, note, items: top }, { name: "", items: rows }];
+  const n = { open: others, external: externals.length, shelved: shelf().filter((d) => !inFleet(d.workdir, fleetDir)).length };
+  return [{ name: fleetHead(realProjects().length, n), meta, note, items: top }, { name: "", items: rows }];
 }
 function buildPalGroups(raw: string): PalGroup[] {
   if (palPage === "actions" && palActionSess) {
@@ -248,6 +268,11 @@ function buildPalGroups(raw: string): PalGroup[] {
     if (recent.length) groups.push({ name: "Recent", items: recent });
   }
   if (mode !== "cmd" && rest.length) groups.push({ name: "Sessions", count: rest.length, items: rest });
+  const others = mode === "all" || mode === "sess";
+  const outside = others ? score(externals.map(outsideItem)) : [], shelved = others ? score(shelf().map(shelvedItem)) : [];
+  if (!emptyTerm) { outside.sort(byScore); shelved.sort(byScore); }
+  if (outside.length) groups.push({ name: "Outside Episko", count: outside.length, items: outside });
+  if (shelved.length) groups.push({ name: "Shelved", count: shelved.length, items: shelved.slice(0, SHELF_SHOWN), meta: shelved.length > SHELF_SHOWN ? `${emptyTerm ? "newest" : "best"} ${SHELF_SHOWN}; type to find the rest` : undefined });
   if (mode === "all" || mode === "sess") { const l = launch.filter((i) => !recentKeys.has(i.key)).sort(emptyTerm ? byFrec : byScore); if (l.length) groups.push({ name: "Launch", items: l }); }
   if (mode === "all" || mode === "sess") { const t = tsk.filter((i) => !recentKeys.has(i.key)).sort(emptyTerm ? byFrec : byScore); if (t.length) groups.push({ name: "Tasks", count: t.length, items: t }); }
   if (mode === "all" || mode === "cmd") { const c = cmds.filter((i) => !recentKeys.has(i.key)).sort(emptyTerm ? byFrec : byScore); if (c.length) groups.push({ name: "Commands", items: c }); }
@@ -256,7 +281,7 @@ function buildPalGroups(raw: string): PalGroup[] {
   // Only under free text, where the ask row goes above it: after a prefix, Enter on nothing is nothing.
   if (!groups.length && mode === "all") groups.push({ name: "No matches", items: [{ kind: "fallback", key: "", label: "Add a project folder…", labelHtml: esc("Add a project folder…"), glyph: "＋", run: () => host.addProject() }] });
   if (mode === "all" && !emptyTerm) {
-    const best = [...sess, ...launch, ...cmds, ...tsk, ...sets].reduce<number | null>((m, i) => Math.max(m ?? -Infinity, i.score ?? 0), null);
+    const best = [...sess, ...outside, ...shelved, ...launch, ...cmds, ...tsk, ...sets].reduce<number | null>((m, i) => Math.max(m ?? -Infinity, i.score ?? 0), null);
     if (askLeads(term, best, ASK_WORDS)) groups.unshift({ name: "", items: [{ ...askItem(term), lead: askOnEnter(term, best, ASK_WORDS) }] });
     else groups.push({ name: "Ask", items: [askItem(term)] });
   }
@@ -456,7 +481,9 @@ function answerGroups(v: AskView): PalGroup[] {
   if (v.phase === "index" || v.phase === "asking") {
     if (v.typed) return [{ name: `Episko · ${v.by}`, items: [], note: `<div class="ask-ans ask-live">${paras(v.typed)}</div>` }];
     const read = v.phase === "asking" ? v.hits.slice(0, MAX_HITS) : [];
-    const what = v.phase === "index" ? "Looking through the docs, settings and commands" : `${v.by} is reading ${read.length} source${read.length === 1 ? "" : "s"}`;
+    const what = v.phase === "index" ? "Looking through the docs, settings and commands"
+      : !read.length ? `${v.by} is looking at what is open in Episko`
+      : `${v.by} is reading ${read.length} source${read.length === 1 ? "" : "s"}`;
     const rows = read.map((h) => `<li><b>${esc(h.chunk.title)}</b> ${esc(h.chunk.where)}</li>`).join("");
     return [{ name: "Episko", items: [], note: `<div class="ask-wait"><span class="ask-dots"><i></i><i></i><i></i></span>${esc(what)}</div>${rows ? `<ul class="ask-read">${rows}</ul>` : ""}` }];
   }
@@ -506,6 +533,27 @@ export function onAskText(ev: { askId: string; text: string }) {
 }
 function leaveAsk() { stopAsk(); palPage = "root"; askView = null; askChrome(false); }
 
+// What the stage shows behind the palette, in words for the prompt.
+function screenNow(): string {
+  const m = mirror, s = activeId ? sessions.get(activeId) : undefined;
+  if (!m) return s ? `the session "${s.title || s.branch || s.project}" in ${s.project}, ${phaseText(s)}` : "no session, the empty start page";
+  if (m.kind === "fleet") return "the dashboard of all projects";
+  if (m.kind === "dash") return `the dashboard of the project ${m.name}`;
+  if (m.kind === "review") return `the review of pull request ${m.number} in ${m.name}`;
+  const e = m.kind === "ext" ? externals.find((x) => x.session_id === m.id) : undefined, d = dormants.find((x) => x.id === m.id);
+  return e ? `a read-only view of "${extTitle(e)}", a session running outside Episko` : `a read-only view of the shelved session "${d ? shelfTitle(d) : ""}"`;
+}
+const nowFacts = () => {
+  const open = [...sessions.values()].filter((s) => s.kind === "agent");
+  return nowText({
+    screen: screenNow(), projects: realProjects().length, needs: open.filter(attnPending).length,
+    open: open.map((s) => ({ project: s.project, title: s.title || s.branch || "session", state: s.attention ? "waiting for the user's answer" : hasSessionState(s) ? phaseText(s) : "running" })),
+    external: externals.map((e) => ({ project: extProject(e), title: extTitle(e), state: extState(e) })),
+    shelved: shelf().map((d) => ({ project: d.project, title: shelfTitle(d), state: `last active ${relTime(d.lastActivity)}` })),
+    maint: maintNeeds(),
+  });
+};
+
 async function startAsk(q: string, earlier?: Turn) {
   const question = q.trim();
   if (!question) return;
@@ -523,7 +571,7 @@ async function startAsk(q: string, earlier?: Turn) {
   const live = [...sessions.values()].filter((s) => s.kind === "agent").map((s) => ({ id: s.id, label: `${s.project} · ${s.title || s.branch || "session"}` }));
   const sets: SetRow[] = host.setEntries().map((e) => ({ key: e.key, tab: e.tab, row: e.row, label: e.label, tabLabel: e.tabLabel, values: e.values, current: e.read() }));
   const targets = allowedTargets(v.hits, PAL_CMDS, live, sets);
-  const prompt = askPrompt(question, v.hits, targets, earlier);
+  const prompt = askPrompt(question, v.hits, targets, nowFacts(), earlier);
   const askId = crypto.randomUUID(); // a counter would repeat after a reload, with the old run still talking
   askLive = askId;
   try {

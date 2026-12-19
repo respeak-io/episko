@@ -6,7 +6,7 @@ import {
 import { store } from "./localstorage"; // must precede the subject imports
 import {
   accentFor, colorOverrides, dirtyByFolder, sessions, setActiveId, setAttnPrefs,
-  setBackendLive, setDormants, setFleetDir, setHandoffs, setLooseDir,
+  setBackendLive, setDormants, setFleetDir, setHandoffs, setLooseDir, setLoosePlace,
   setExternals, setFavorites, setOpenReviews, setProjGroups, setProjOrder, setRailHold, setSortMode, setWtGroup,
   worktreesByRepo,
 } from "../src/state";
@@ -15,7 +15,7 @@ import { ATTN_DEFAULTS } from "../src/attn";
 import {
   adoptIdentity,
   allProjects, attnPending, checkoutOf, clusterByWorktree, clusterIsLive, dashHeads, dormantBusy,
-  checkoutBusy, foldRunGroups, groupFocus, groupKey, holdOrder, inStageGroup, memberTakesStage, paneCapName, railRanks, splitAnchorFor, splitShells,
+  checkoutBusy, foldRunGroups, groupFocus, groupKey, holdOrder, inStageGroup, memberTakesStage, paneCapName, railProjects, railRanks, splitAnchorFor, splitShells,
   stageKeyOf, stageMembers,
   fleetDormant, fleetDot, fleetSession, groupedProjects, groupPhase, groupSummary, needsYou, needsYouSessions,
   nextAfterClose, nextInGroup, orderedSessions, orphanAdoptions, placeDormants, placeReviews, projectList, realProjects,
@@ -643,7 +643,7 @@ describe("allProjects — the one set the sidebar and the launch palette share",
 describe("the No project group: sessions in the home folder (./loose)", () => {
   const HOME = "/home/me";
   const home = (o: Partial<Sess> = {}) => sess({ project: "No project", workdir: HOME, colorKey: HOME, ...o });
-  beforeEach(() => { setLooseDir(HOME); setFleetDir("/home/me/.local/share/episko/fleet"); });
+  beforeEach(() => { setLoosePlace(null); setLooseDir(HOME); setFleetDir("/home/me/.local/share/episko/fleet"); });
 
   it("is there only while it holds a live, shelved or external session", () => {
     open(sess({ id: "a" }));
@@ -688,6 +688,28 @@ describe("the No project group: sessions in the home folder (./loose)", () => {
     }
     setProjOrder([HOME, "/w/epi"]);
     setSortMode("manual");
+    expect(names(projectList())).toEqual(["/w/epi", HOME]);
+  });
+  it("sits before the projects when Settings says so, groups included", () => {
+    setLoosePlace("top");
+    open(sess({ id: "a" }), home({ id: "h" }));
+    expect(names(projectList())).toEqual([HOME, "/w/epi"]);
+    expect(ids(orderedSessions())).toEqual(["h", "a"]);
+    setProjGroups({ groups: [{ id: "g", name: "Work", parent: null, collapsed: false }], of: { "/w/epi": "g" } });
+    expect(groupedProjects().map((s) => s.kind)).toEqual(["project", "group"]);
+  });
+  it("leaves the rail when hidden, except while one of its sessions asks something", () => {
+    setLoosePlace("hidden");
+    const h = home({ id: "h", phase: "done" });
+    open(sess({ id: "a" }), h);
+    expect(names(railProjects(projectList()))).toEqual(["/w/epi"]);
+    expect(ids(orderedSessions())).toEqual(["a", "h"]); // the tray, the fleet view and ⌘1–9 keep it
+    h.attention = "permission";
+    expect(names(railProjects(projectList()))).toEqual(["/w/epi", HOME]);
+  });
+  it("falls back to the bottom on a value it does not know", () => {
+    setLoosePlace("left");
+    open(home({ id: "h" }), sess({ id: "a" }));
     expect(names(projectList())).toEqual(["/w/epi", HOME]);
   });
   it("stays out of the user's groups and after them", () => {

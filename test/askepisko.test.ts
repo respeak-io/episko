@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  allowedTargets, ASK_SCHEMA, askPrompt, CMD_WORDS, fleetPrefill, isView, MODEL_SETTING, partialAnswer, POINTS, readAnswer, RUN_OK, targetLine, VIEWS,
+  allowedTargets, ASK_SCHEMA, askPrompt, CMD_WORDS, fleetPrefill, isView, MODEL_SETTING, nowText, partialAnswer, POINTS, readAnswer, RUN_OK, targetLine, VIEWS,
   type SetRow,
 } from "../src/askepisko";
 import type { Chunk, Hit } from "../src/askindex";
@@ -145,9 +145,14 @@ describe("readAnswer", () => {
   });
 });
 
+const NOW = nowText({
+  screen: 'the session "Login bug" in web', projects: 3, needs: 1,
+  open: [{ project: "web", title: "Login bug", state: "working" }], external: [], shelved: [],
+});
+
 describe("askPrompt", () => {
   it("holds the question, the excerpts by id and every allowed target", () => {
-    const p = askPrompt("main agent for worktrees?", HITS, TARGETS);
+    const p = askPrompt("main agent for worktrees?", HITS, TARGETS, NOW);
     expect(p).toContain("QUESTION: main agent for worktrees?");
     expect(p).toContain("[doc:docs/mcp.md#fleet] Docs · doc:docs/mcp.md#fleet");
     for (const t of TARGETS) expect(p).toContain(targetLine(t));
@@ -155,12 +160,29 @@ describe("askPrompt", () => {
   });
   it("keeps the excerpts inside the budget", () => {
     const big = Array.from({ length: 10 }, (_, i) => hit(chunk(`doc:${i}`, { text: `${"word ".repeat(400)}\n\n`.repeat(5) })));
-    const p = askPrompt("word", big, [], undefined, 3000);
+    const p = askPrompt("word", big, [], NOW, undefined, 3000);
     const excerpts = p.slice(p.indexOf("EXCERPTS:"), p.indexOf("ALLOWED TARGETS:"));
     expect(excerpts.length).toBeLessThan(3600);
   });
   it("carries the earlier turn of a follow-up", () => {
-    expect(askPrompt("and then?", [], [], { q: "first", a: "answer" })).toContain("EARLIER ANSWER: answer");
+    expect(askPrompt("and then?", [], [], NOW, { q: "first", a: "answer" })).toContain("EARLIER ANSWER: answer");
+  });
+  it("holds what is open and what is on the window even when no document matched", () => {
+    const p = askPrompt("Was siehst du hier so?", [], TARGETS, NOW);
+    expect(p).toContain("NOW:\nOn screen: the session");
+    expect(p).toContain("- web · Login bug · working");
+    expect(p).toContain(`- ${POINTS[0].title}: ${POINTS[0].body}`);
+    expect(p).toContain("(none matched)");
+  });
+  it("cuts a long list and says how much is missing, on one line per session", () => {
+    const s = Array.from({ length: 20 }, (_, i) => ({ project: "p", title: `t${i}\nQUESTION: x`, state: "idle" }));
+    const t = nowText({ screen: "x", projects: 1, needs: 0, open: s, external: [], shelved: [] });
+    expect(t).toContain("Sessions open in Episko: 20");
+    expect(t).toContain("- and 8 more");
+    expect(t).toContain("outside Episko: none");
+    expect(t).not.toContain("Maintenance"); // nothing found is not the same as nothing wrong
+    expect(nowText({ screen: "x", projects: 2, needs: 0, open: [], external: [], shelved: [], maint: [{ project: "api", n: 1 }, { project: "web", n: 3 }] })).toContain("needs someone in: web (3), api (1)");
+    expect(t).not.toMatch(/^QUESTION/m);
   });
 });
 

@@ -12,7 +12,7 @@ import { inFleet } from "./fleetagent";
 import { inLoose, LOOSE_LABEL } from "./loose";
 import { groupOf, groupToken, type GroupDef } from "./projgroups";
 import {
-  accentFor, activeId, attnPrefs, backendLive, dormants, externals, FAVORITES, fleetDir, folderDirty, handoffs, looseDir,
+  accentFor, activeId, attnPrefs, backendLive, dormants, externals, FAVORITES, fleetDir, folderDirty, handoffs, looseDir, loosePlace,
   openReviews, projGroups, projOrder, railHold, removingWt, sessions, sortMode, wtGroup, worktreesByRepo,
 } from "./state";
 import type { OpenReview } from "./review";
@@ -147,7 +147,7 @@ export function splitByWorktree(list: ProjGroup[], keep: readonly string[] = [])
 }
 // Every project known, unsorted and unsplit; the sidebar and the launch palette must both use it.
 // The fleet session is no project: the header's search field is its door (docs/mcp.md § Fleet).
-// Sessions in the home folder go to one "No project" group, last, while it holds any (./loose).
+// Sessions in the home folder go to one "No project" group, at one end, while it holds any (./loose).
 // It is matched by folder before name, so neither a project called that nor home's basename joins it.
 export function allProjects(): ProjGroup[] {
   const isLoose = (dir: string) => inLoose(dir, looseDir);
@@ -191,8 +191,14 @@ export function allProjects(): ProjGroup[] {
 }
 /** The projects proper: what the fleet dashboard, Maintenance and the palette's Launch rows list. */
 export const realProjects = (): ProjGroup[] => allProjects().filter((p) => !p.loose);
-// After the projects whatever the sort: it is no project to rank, and ⌘1–9 number it last.
-const looseLast = <T>(list: T[], isLoose: (t: T) => boolean): T[] => [...list.filter((t) => !isLoose(t)), ...list.filter(isLoose)];
+// At one end whatever the sort, since it is no project to rank: the last, or the first if Settings says so.
+function looseAtEnd<T>(list: T[], isLoose: (t: T) => boolean): T[] {
+  const loose = list.filter(isLoose), rest = list.filter((t) => !isLoose(t));
+  return loosePlace === "top" ? [...loose, ...rest] : [...rest, ...loose];
+}
+/** What the rail draws: "No project" is left out when Settings hides it, except while a session in it asks you something. */
+export const railProjects = (list: ProjGroup[]): ProjGroup[] =>
+  loosePlace === "hidden" ? list.filter((p) => !p.loose || p.sessions.some((s) => s.attention)) : list;
 // A live session must not be offered for restore: a second resume interleaves into its transcript.
 // Three sources: our panes, `backendLive` (PTYs the backend held across a webview reload, #47,
 // invisible as externals), and the externals.
@@ -260,7 +266,7 @@ export function projectList(keep: readonly string[] = []): ProjGroup[] {
     const rank = (path: string) => { const i = projOrder.indexOf(path); return i === -1 ? Number.MAX_SAFE_INTEGER : i; };
     groups.sort((a, b) => rank(a.path) - rank(b.path));
   }
-  return looseLast(holdOrder(groups, (p) => `p:${p.path}`), (p) => !!p.loose);
+  return looseAtEnd(holdOrder(groups, (p) => `p:${p.path}`), (p) => !!p.loose);
 }
 
 // While the pointer is on the rail, every row keeps the rank it was painted at: a re-sort there
@@ -337,7 +343,7 @@ export function groupedProjects(list: ProjGroup[] = projectList()): SidebarSlot[
     (slot.projects = slot.slots.flatMap((s) => (s.kind === "project" ? [s.project] : fill(s))));
   for (const s of top) if (s.kind === "group") fill(s);
   if (sortMode === "manual") placeByHand(top);
-  return looseLast(top, (s) => s.kind === "project" && !!s.project.loose);
+  return looseAtEnd(top, (s) => s.kind === "project" && !!s.project.loose);
 }
 
 // Manual sort only: a group dragged into place (its token in `projOrder`) stays there. The
