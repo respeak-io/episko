@@ -69,6 +69,7 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `dash.ts` | project dashboard rules: tiers, days, pulse, cost, *Since you were last here* |
 | `queue.ts` | the project pane's ranked queue: sources, facets, folds, red CI leads |
 | `fleet.ts` | the all-projects dashboard: cards, sorts, sweep states |
+| `fleetload.ts` | the home stage's Processes: the servers poll by project, figure slots, heat (docs/stack.md) |
 | `explore.ts` | the explorer: browse vs find over one index, scope filters, ↵ (docs/explorer.md) |
 | `ghwork.ts` | issues and PRs: recency, triage hints, who has one |
 | `issue.ts` | one thread in full; `mdHtml` (shared with review) |

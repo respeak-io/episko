@@ -395,6 +395,12 @@ export function cmdLabel(cmd: string, max = 52): string {
 export interface LeftBehind { pid: number; started: number; sessionId: string | null; root: string | null; procs: ProcInfo[] }
 export interface ProcPoll { ports: SessionPort[]; panes: PaneProcs[]; left: LeftBehind[]; cores: number }
 
+/** How much the poll watches (Settings › Watch what sessions run): everything, no CPU readings
+ *  nor process lists, or no poll at all. Anything unknown reads as the default. */
+export type ProcWatch = "full" | "nofigures" | "off";
+export const procWatchMode = (v: string | null | undefined): ProcWatch =>
+  v === "nofigures" || v === "off" ? v : "full";
+
 export const LEFT_GRACE_MS = 8_000; // a closing pane's tree takes a beat to die; never flash it
 // An agent starts its MCP servers with itself: measured up to 35s after the agent on a busy
 // Windows machine, so the window is generous, and a shell branch is work whenever it began.

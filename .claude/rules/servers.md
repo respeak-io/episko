@@ -30,6 +30,7 @@ paths:
 **Trees that outlived their pane**
 - Each poll records every process under a pane by pid **and start time** (`seen_procs`); one no live pane holds is listed under *Left behind*. A folder match only ever accuses a runtime, never an editor.
 - **Closing a pane ends its work through one plan** (`kill_plan`), shown by the close preview first. `cc-pane-kill` defaults to **safe**: editors, browsers, windowed apps and shared build daemons survive, unless they run from the pane's own folder or a worktree removal deletes it. A safe pane job never carries `KILL_ON_JOB_CLOSE`.
+- **`cc-proc-watch` off means no poll**, so `seen_procs` goes stale and a close can miss a re-parented process; *Without CPU* only drops `with_cpu` (docs/stack.md § Turning it down).
 - **Never `taskkill /T` a tree nobody computed**: kill by pid with the start time re-checked. A live pane's agent MCP servers and wrappers are folded.
 
 **What the header lists, and why**

@@ -48,7 +48,7 @@ import {
   setFootSeg, setRowPrefs, setFx, applyFx, setWindowFocused, setSort, setSoundPrefs, setWtGroup,
   setCmpBase, shelveSessionAsked, closeSessionAsked, tickRevive,
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setCopyChord, setCloseAskIdle,
-  setPaneLow, syncPanePriority, setQuitKills, syncQuitKills, setPaneKill, syncPaneKill, setClosePreview,
+  setPaneLow, syncPanePriority, setQuitKills, syncQuitKills, setPaneKill, syncPaneKill, setClosePreview, setProcWatch, setCpuPerCore,
   openDevtools, onProposeStep, openTeamFile, proposeDeploy, proposeDeploys, stopDeploys, stopProposal, proposeMaint, proposeStack, saveMaintSetup, maintSwitchOff, hideMaintPromo, setProjectMaint, setMaintGlobal, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
   toggleInsp, toggleProjGroup, toggleRail,
   onLimitHit, syncShownAccount, launchTogether,
@@ -56,7 +56,7 @@ import {
   listMaintTokens, addMaintToken, checkMaintToken, removeMaintToken,
 } from "./actions";
 import { playSound, setSoundLogger } from "./chime";
-import { endBg, foldPages, joinWraps, liveServers } from "./servers";
+import { endBg, foldPages, joinWraps, liveServers, type ProcWatch } from "./servers";
 import {
   closeServersPop, killProc, paneClosing, paneEnded, type PaneEndedEv, pollServers, renderServers, setServersCloseMenus,
   setServersCloseSession, setServersConfirmEnds,
@@ -115,7 +115,7 @@ import {
   setDashHost, wireDashboard,
 } from "./dashboard";
 import {
-  closeFleet, fleetEscape, fleetPlace, fleetPlaceLive, maintOnBoot, openFleet, openFleetAt, renderFleet, renderFleetHeader,
+  closeFleet, fleetEscape, fleetPlace, fleetPlaceLive, maintOnBoot, openFleet, openFleetAt, renderFleet, renderFleetHeader, tickFleetLoad,
   setFleetHost, showFleetMaint, wireFleet,
 } from "./fleetui";
 import { MAINT_SUBS, tabName, type MaintSub } from "./maintview";
@@ -292,6 +292,8 @@ setSettingsHost({
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setCopyChord, setCloseAskIdle,
   setPaneLow,
   setQuitKills, setPaneKill, setClosePreview,
+  setProcWatch: (w: ProcWatch) => { setProcWatch(w); void pollServers(); },
+  setCpuPerCore: (on: boolean) => { setCpuPerCore(on); void pollServers(); },
   openDevtools, reloadUi, resetCompositor: () => { void resetCompositor(); },
   setUpdateChannel: switchChannel,
   refreshAgents: () => refreshAgents(false),
@@ -1193,6 +1195,7 @@ setInterval(() => {
 // re-render: an innerHTML replacement would restart the heartbeat animation.
 setInterval(() => {
   applyLoads(); // the sidebar's process chips; never on the render path's markup
+  tickFleetLoad(); // the home stage's Processes figures, likewise
   if (mirror) return;
   const s = activeId ? sessions.get(activeId) ?? null : null;
   tickProcs(s);

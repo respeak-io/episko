@@ -26,6 +26,7 @@ import type { GhAccount } from "./ghwork";
 import { parseMotionPrefs, type MotionPrefs } from "./motion";
 import { clampAccts, type ClaudeAcct } from "./accounts";
 import { paneKillMode, type PaneKill } from "./closeplan";
+import { procWatchMode, type ProcWatch } from "./servers";
 import { clampSpawnPrefs, type SpawnPrefs } from "./spawn";
 import type { Proposing } from "./proposing";
 
@@ -338,6 +339,12 @@ export function setQuitKills(on: boolean) { quitKills = on; }
 // How much of what a pane started its close ends; the backend applies it (./closeplan).
 export let paneKill: PaneKill = paneKillMode(localStorage.getItem("cc-pane-kill"));
 export function setPaneKill(m: PaneKill) { paneKill = m; }
+// What the process poll watches; ./serversui reads it before every poll.
+export let procWatch: ProcWatch = procWatchMode(localStorage.getItem("cc-proc-watch"));
+export function setProcWatch(m: ProcWatch) { procWatch = m; }
+// CPU as percent of one core (top, Activity Monitor) or of the machine (Task Manager).
+export let cpuPerCore: boolean = localStorage.getItem("cc-cpu-core") !== "0";
+export function setCpuPerCore(on: boolean) { cpuPerCore = on; }
 // Before a close that ends more than the pane itself, list what goes and what is kept.
 export let closePreview: boolean = localStorage.getItem("cc-close-preview") !== "0";
 export function setClosePreview(on: boolean) { closePreview = on; }

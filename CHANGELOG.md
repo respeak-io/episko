@@ -22,8 +22,19 @@ Markers: `+` new · `~` changed · `!` fixed
   long, then project and branch, folder, agent, model and effort, context, cost, what it is doing
   right now, todos, background agents, uncommitted changes, processes and who started it. An approval
   or a failed turn sits on top. A task's card has its command, where it came from and how long it ran.
-~ An agent session's row no longer shows its processes and CPU by default, so its name has the room;
-  a task's or shell's still does. The Agents chip on each brings them back.
++ The home screen lists every process Episko's panes run, across all projects, in a *Processes*
+  section at the top of the right column. Each project is one row with its CPU and memory; open it
+  to see each session and the processes it started, each with a ✕. A tree a closed pane left
+  running stays visible under its project. A whole core spinning shows in red.
++ Settings › Launching › *Watch what sessions run* turns process watching down: *Without CPU*
+  stops reading the CPU and drops the figures from the sidebar, the inspector and the home
+  screen; *Off* stops reading processes at all, which also turns off finding servers nobody
+  announced and warning about what a closed session left running.
+~ A session row no longer shows CPU by default, and an agent's row no longer shows its processes
+  either, so the name has the room. The chips under *What a session row shows beside its name* bring
+  them back.
+~ CPU figures count per core, as Activity Monitor and `top` do, so one busy core reads 100%.
+  Settings › Launching › *Count CPU per core* switches back to a share of the machine.
 ! An Antigravity CLI pane waiting for your approval says so, with the badge and the sound; it used to
   look busy.
 ! *Move session here* on an Antigravity CLI pane ended it and opened Claude instead. It now offers

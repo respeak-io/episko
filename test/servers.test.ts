@@ -5,7 +5,7 @@ import {
   failedServers, forgetServer, isJob, markKilled, liveServers, logLines, logTail, serverUrl,
   foldPages, joinWraps, pageName, portOf, reconcilePorts, servingUrls, shownServers, usefulPort,
   AT_LAUNCH_S, branchLabels, isDaemon, LEFT_GRACE_MS, leftLead, leftMem, leftShown, nameList, newlyLeft, procLabel, procRows, splitLaunch,
-  cpuText, isPlumbing, loadPartText, loadText, paneLoad, procStat,
+  cpuText, isPlumbing, loadPartText, loadText, paneLoad, procStat, procWatchMode,
   type BgRead, type LeftBehind, type PaneProcs, type ProcInfo,
 } from "../src/servers";
 import type { BgMissReason, BgServer } from "../src/types";
@@ -938,5 +938,13 @@ describe("procStat", () => {
   });
   it("says no runtime for a process the OS gave no start time, rather than 56 years", () => {
     expect(procStat(proc(1, "node.exe", [], 512 * 1048576, null, 0, 50), 4, Date.now())).toBe("13% · 512 MiB");
+  });
+});
+
+describe("procWatchMode", () => {
+  it("keeps the two lesser modes and reads anything else as watching everything", () => {
+    expect(procWatchMode("nofigures")).toBe("nofigures");
+    expect(procWatchMode("off")).toBe("off");
+    for (const v of ["full", null, undefined, "", "OFF", "0"]) expect(procWatchMode(v)).toBe("full");
   });
 });

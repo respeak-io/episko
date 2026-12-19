@@ -33,8 +33,9 @@ export const isRowCell = (x: string): x is RowCell => CELLS.has(x);
 // Stores the hidden set, so a tag or kind added later shows by default for existing users.
 export interface RowPrefs { hidden: RowCell[] }
 
-// An agent's processes are in its card and the inspector; on its row they cost the name.
-export const DEFAULT_ROWS: RowPrefs = { hidden: ["procs:agent", "cpu:agent"] };
+// An agent's processes are in its card and the inspector; on its row they cost the name. The CPU
+// figure moves on every row, so it waits to be asked for.
+export const DEFAULT_ROWS: RowPrefs = { hidden: ["procs:agent", "cpu:agent", "cpu:task", "cpu:shell"] };
 const defaults = (): RowPrefs => ({ hidden: [...DEFAULT_ROWS.hidden] });
 
 // Unknown cells are dropped: a renamed tag must not come back hidden for whoever hid its predecessor.

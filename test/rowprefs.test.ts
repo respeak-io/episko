@@ -20,8 +20,8 @@ describe("the row tag table", () => {
     const kinds = new Set(ROW_KINDS.map((k) => k.id));
     for (const t of ROW_TAGS) for (const k of t.kinds) expect(kinds.has(k)).toBe(true);
   });
-  it("hides only an agent's processes and CPU by default", () => {
-    expect(ROW_CELLS.filter((c) => DEFAULT_ROWS.hidden.includes(c))).toEqual(["procs:agent", "cpu:agent"]);
+  it("hides an agent's processes, and CPU on every row, by default", () => {
+    expect(ROW_CELLS.filter((c) => DEFAULT_ROWS.hidden.includes(c))).toEqual(["procs:agent", "cpu:agent", "cpu:task", "cpu:shell"]);
     expect(DEFAULT_ROWS.hidden.every(isRowCell)).toBe(true);
   });
 });
@@ -52,7 +52,7 @@ describe("toggleRowCell and isDefaultRows", () => {
     expect(start).toEqual({ hidden: [] });
   });
   it("is default in any order, and not once a default-hidden cell is shown", () => {
-    expect(isDefaultRows({ hidden: ["cpu:agent", "procs:agent"] })).toBe(true);
+    expect(isDefaultRows({ hidden: ["cpu:shell", "cpu:agent", "cpu:task", "procs:agent"] })).toBe(true);
     expect(isDefaultRows(toggleRowCell(DEFAULT_ROWS, "cpu:agent"))).toBe(false);
   });
 });
@@ -63,5 +63,6 @@ describe("loadShown", () => {
     expect(loadShown(p, "task")).toEqual({ procs: true, cpu: false });
     expect(loadShown(p, "shell")).toEqual({ procs: false, cpu: true });
     expect(loadShown(DEFAULT_ROWS, "agent")).toEqual({ procs: false, cpu: false });
+    expect(loadShown(DEFAULT_ROWS, "task")).toEqual({ procs: true, cpu: false });
   });
 });
