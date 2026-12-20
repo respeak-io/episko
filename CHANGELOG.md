@@ -75,10 +75,13 @@ Markers: `+` new · `~` changed · `!` fixed
   Sidebar › Sessions without a project* moves it to the top or hides it. *New session in
   <project>* does the same in the project on screen. Enter never starts one by itself:
   it opens the best match, or asks Episko when there is none.
-~ ⌘K lists the sessions running outside Episko and the shelved ones too, and finds them by name.
+~ ⌘K opens on a page instead of one long list: the Fleet agent on top, your sessions on the left,
+  projects to start one in and the commands you use most on the right. The arrow keys move between
+  them, and each part leads to all of its own. Typing searches as before.
+~ ⌘K shows the sessions running outside Episko and the shelved ones too, and finds them by name.
 ~ The search field in the header is the Fleet agent's door. A dot on its icon says the Fleet
   agent is working, something finished since you last looked, or something waits for you, and
-  the palette opened empty shows the fleet on top: a waiting cleanup, the agent's last answer,
+  the palette opened empty shows on top a waiting cleanup, the agent's last answer,
   and questions it types into its prompt for you to send. The Fleet agent has no sidebar row
   any more; opening it after a restart picks its last conversation back up. *Later* on a
   proposed cleanup puts it aside undecided and checks it again when you come back; *Keep all*
