@@ -75,6 +75,15 @@ export function fleetCli<A extends { id: string }>(backend: { kind: string } | n
   return clis.find((a) => a.id === kind) ?? clis[0] ?? null;
 }
 
+/**
+ * What another Fleet conversation would interrupt in the running one, as the question to ask first;
+ * null when putting it on the shelf loses nothing. `procs` lists what it started that ends with it.
+ */
+export function fleetAsideText(busy: string, proposal: boolean, procs = ""): string | null {
+  const ends = [busy ? `It is still going (${busy}); that turn will not finish.` : "", proposal ? "Its proposal is still undecided; it ends as declined." : ""].filter(Boolean);
+  if (!ends.length && !procs) return null;
+  return [["There is one Fleet agent at a time.", ...ends].join(" "), "Its conversation goes to the shelf, and ⌘K finds it there.", procs].filter(Boolean).join("\n\n");
+}
 /** Counts every session the sidebar shows, whoever started it; the fleet's own is not one of them. */
 export function sessCounts(n: { open: number; external: number; shelved: number }): string {
   return [n.open ? `${n.open} open` : "", n.external ? `${n.external} outside Episko` : "", n.shelved ? `${n.shelved} shelved` : ""].filter(Boolean).join(" · ");
@@ -127,7 +136,8 @@ export function cleanupArgs(a: Record<string, unknown>): CleanupItem[] | string 
     const reason = typeof o.reason === "string" ? o.reason.replace(/\s+/g, " ").trim().slice(0, 300) : "";
     if (!target || !action) return `Every item needs a target and one of ${CLEANUP_ACTIONS.join(", ")}.`;
     if (!reason) return `Give "${target}" a reason the user can check.`;
-    if (!out.some((x) => x.target === target && x.action === action)) out.push({ target, action, reason });
+    if (out.some((x) => x.target === target && x.action !== action)) return `"${target}" is in the list twice; give each target one action.`;
+    if (!out.some((x) => x.target === target)) out.push({ target, action, reason });
   }
   if (out.length > CLEANUP_MAX) return `At most ${CLEANUP_MAX} items at once; propose the rest after.`;
   return out;
@@ -139,8 +149,13 @@ export interface CleanupRow extends CleanupItem { label: string; refused: string
 /** A close or shelve row whose session is mid-turn; the sheet's yes asks nothing more. */
 export const STOPS_TURN = "Still working: this stops its turn";
 /** What removing a checkout closes with it, since the sheet is the only question asked. */
-export function closesText(open: number, working: number): string | undefined {
-  if (!open) return undefined;
+export function closesText(open: number, working: number, shelved = 0): string | undefined {
+  const lost = shelved ? `${open ? ". " : ""}${shelved === 1 ? "A session" : `${shelved} sessions`} shelved from it cannot be resumed afterwards` : "";
+  if (!open) return lost || undefined;
+  const closes = closesIn(open, working);
+  return closes + lost;
+}
+function closesIn(open: number, working: number): string {
   const s = `Also closes ${open === 1 ? "the session" : `the ${open} sessions`} in it`;
   return working ? `${s}, ${working === 1 && open === 1 ? "which is" : `${working} of them`} still working` : s;
 }

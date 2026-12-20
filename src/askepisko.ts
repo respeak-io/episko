@@ -3,6 +3,7 @@
 
 import type { Chunk, Hit } from "./askindex";
 import { excerpt } from "./askindex";
+import type { BackendSpec } from "./eskmodel";
 import type { TourNeed } from "./tour";
 
 export type OfferKind = "open" | "point" | "run" | "set";
@@ -27,6 +28,7 @@ export const RUN_OK = [
 /** Extra words a command is found by, for questions that name it differently. */
 export const CMD_WORDS: Record<string, string> = {
   "cmd:fleetagent": "The main agent that oversees every project: it asks your sessions what is open, starts new sessions in their own worktrees, proposes a cleanup, and proposes agents for what Maintenance found. Orchestrator, coordinator.",
+  "cmd:fleetnew": "Start the Fleet agent over with an empty conversation, a second or another one. There is one at a time; the old conversation stays on the shelf.",
   "cmd:fleet": "Every project on one screen: live sessions, branches, what needs you.",
   "cmd:usage": "Cost, spend, money, tokens and limits per project and session.",
   "cmd:hist": "Resume or reopen an old conversation in this project.",
@@ -141,6 +143,15 @@ export function nowText(f: NowFacts): string {
   ].join("\n");
 }
 
+const SMALL_WINDOW = 4096; // tokens; what Ollama loads a model with unless told otherwise
+/** Characters of excerpts that fit the model: a server on this machine cuts an overlong prompt without a word. */
+export function askBudget(b: BackendSpec): number {
+  if (b.kind !== "api") return PROMPT_BUDGET;
+  const local = /^https?:\/\/(localhost|127\.|\[::1\])/i.test(b.baseUrl);
+  const tokens = b.contextWindow ?? (local ? SMALL_WINDOW : null);
+  return tokens == null ? PROMPT_BUDGET : Math.min(PROMPT_BUDGET, Math.max(1500, Math.round(tokens * 1.75) - 5000));
+}
+
 export function askPrompt(question: string, hits: Hit[], targets: Target[], now: string, earlier?: Turn, budget = PROMPT_BUDGET): string {
   const q = question.trim().slice(0, 500);
   let used = 0;
@@ -179,6 +190,8 @@ export function askPrompt(question: string, hits: Hit[], targets: Target[], now:
     "",
     "ALLOWED TARGETS:",
     ...targets.map(targetLine),
+    "",
+    `Now answer, from the sections above only. QUESTION: ${q}`, // a window too small drops the start
   ].join("\n");
 }
 

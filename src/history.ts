@@ -4,6 +4,7 @@
 
 import { basename } from "./format";
 import { backendLive, dormants, externals, FAVORITES, handoffs, looseDir, sessions } from "./state";
+import { fleetOver } from "./grouping";
 import { inLoose, LOOSE_LABEL } from "./loose";
 import { handoffBusy } from "./handoff";
 import { providerSessionKey } from "./types";
@@ -47,6 +48,7 @@ const favFor = (path: string) => FAVORITES.find((f) => f.path === path)
 export function histBusy(h: HistEntry): boolean {
   const id = h.session_id.toLowerCase();
   for (const s of sessions.values()) {
+    if (fleetOver(s)) continue;
     if (s.provider === h.provider && (s.resumeId.toLowerCase() === id || s.id.toLowerCase() === id)) return true;
   }
   if (backendLive.has(providerSessionKey(h.provider, id))) return true;

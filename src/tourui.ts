@@ -504,7 +504,7 @@ export function spotlight(p: Spot, back?: () => void): boolean {
   return true;
 }
 
-function endSpot() {
+export function endSpot() {
   if (!spot) return;
   spot = null;
   if (ci < 0) hide();

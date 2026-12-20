@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  allowedTargets, ASK_SCHEMA, askPrompt, CMD_WORDS, fleetPrefill, isView, MODEL_SETTING, nowText, partialAnswer, POINTS, readAnswer, RUN_OK, targetLine, VIEWS,
+  allowedTargets, ASK_SCHEMA, askBudget, askPrompt, CMD_WORDS, fleetPrefill, isView, MODEL_SETTING, nowText, partialAnswer, POINTS, PROMPT_BUDGET, readAnswer, RUN_OK, targetLine, VIEWS,
   type SetRow,
 } from "../src/askepisko";
 import type { Chunk, Hit } from "../src/askindex";
@@ -163,6 +163,15 @@ describe("askPrompt", () => {
     const p = askPrompt("word", big, [], NOW, undefined, 3000);
     const excerpts = p.slice(p.indexOf("EXCERPTS:"), p.indexOf("ALLOWED TARGETS:"));
     expect(excerpts.length).toBeLessThan(3600);
+  });
+  it("asks again at the end, and takes fewer excerpts to a small window", () => {
+    expect(askPrompt("word?", [], TARGETS, NOW).trimEnd().endsWith("QUESTION: word?")).toBe(true);
+    const api = (baseUrl: string, contextWindow?: number) => askBudget({ kind: "api", entryId: "a", format: "openai", baseUrl, quick: "q", strong: "", contextWindow });
+    expect(askBudget({ kind: "claude" })).toBe(PROMPT_BUDGET);
+    expect(api("https://api.example/v1")).toBe(PROMPT_BUDGET);
+    expect(api("http://localhost:11434/v1")).toBeLessThan(3000);
+    expect(api("http://127.0.0.1:1234/v1", 32_768)).toBe(PROMPT_BUDGET);
+    expect(api("https://api.example/v1", 2048)).toBe(1500);
   });
   it("carries the earlier turn of a follow-up", () => {
     expect(askPrompt("and then?", [], [], NOW, { q: "first", a: "answer" })).toContain("EARLIER ANSWER: answer");

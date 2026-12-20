@@ -3,11 +3,13 @@
 // with why and cannot be ticked. One sheet at a time, whichever kind (docs/mcp.md § Fleet).
 
 import { $ } from "./dom";
+import { asking } from "./confirm";
 import { dlog } from "./debug";
 import { esc } from "./format";
 import { ACTION_WORD, applyOrder, cleanupGoText, type CleanupAction, type CleanupOutcome, type CleanupRow } from "./fleetagent";
 
-export interface SheetItem { act: string; tone: "risk" | "quiet"; label: string; reason: string; where?: string; refused: string | null; warn?: string }
+export interface SheetItem { act: string; tone: "risk" | "quiet"; label: string; reason: string; where?: string; refused: string | null; warn?: string
+  stamp?: string } // what the yes is about, when `warn` also holds figures that move by themselves
 /** One kind of proposal's words. `wait`: the palette's card once it was put aside. */
 export interface SheetKind {
   title: string; hint: string; keep: string; busy: string; danger: boolean;
@@ -23,6 +25,7 @@ let apply: (go: SheetItem[]) => Promise<unknown> = async () => null;
 let rows: SheetItem[] = [];
 let ticked = new Set<number>();
 let busy = false;
+let applying = false; // past the last look: it runs to its end, whoever asked
 let shown = false;
 let aside = false; // put aside since the rows were last read
 let reading = false;
@@ -117,7 +120,7 @@ export async function showSheet() {
 }
 /** The proposing session left: nobody is there to answer, so the proposal ends as declined. */
 export function dropSheetOf(id: string) {
-  if (settle && owner === id && !busy) finish({ done: null, kept: rows });
+  if (settle && owner === id && !applying) finish({ done: null, kept: rows });
 }
 
 function paint() {
@@ -147,8 +150,31 @@ async function confirm() {
   if (busy || !settle) return;
   busy = true;
   paint();
-  const done = await apply(rows.filter((r, i) => ticked.has(i) && !r.refused));
+  // The sheet may have stood there for an hour: a ticked row that means something else by now is shown
+  // again instead of carried out.
+  const mine = settle, same = await still(mine);
+  if (settle !== mine) return; // its session closed meanwhile, which ended the proposal
+  if (!same) { busy = false; paint(); return; }
+  applying = true;
+  const done = await apply(rows.filter((r, i) => ticked.has(i) && !r.refused)).finally(() => { applying = false; });
   finish({ done, kept: rows.filter((r, i) => r.refused || !ticked.has(i)) });
+}
+
+const means = (r: SheetItem) => `${r.refused ?? ""}\n${r.stamp ?? r.warn ?? ""}`;
+async function still(mine: typeof settle): Promise<boolean> {
+  if (!reread) return true;
+  let moved = true;
+  try {
+    const fresh = await reread();
+    if (settle !== mine) return false;
+    moved = fresh.some((r, i) => ticked.has(i) && means(r) !== means(rows[i]));
+    rows = fresh;
+    ticked = new Set([...ticked].filter((i) => !fresh[i].refused));
+  } catch (e) {
+    dlog("warn", `proposal rows could not be read again: ${e}`);
+  }
+  if (moved) $("cuHint").textContent = "Something changed meanwhile. Look again, then confirm";
+  return !moved;
 }
 
 const cancel = () => { if (!busy && settle) finish({ done: null, kept: rows }); };
@@ -168,7 +194,7 @@ $("cuLater").addEventListener("click", later);
 $("cuScrim").addEventListener("click", later);
 // Capture phase at module scope, like ./syncreview, so Esc closes this before main.ts sees it.
 window.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !settle || !shown) return;
+  if (e.key !== "Escape" || !settle || !shown || asking()) return; // a question on top takes its own Esc
   e.preventDefault(); e.stopImmediatePropagation();
   later();
 }, true);

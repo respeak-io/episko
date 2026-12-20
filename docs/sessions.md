@@ -358,7 +358,7 @@ a command of that name with none; the sidebar files these sessions under *No pro
   (`launchWithText` → `prefillFresh`), as the Fleet door does. No new Enter. Such a launch is
   embedded whatever the engine, since an external pane has no PTY to type into. Home is never a
   trusted folder, so Claude's trust dialog usually comes first: there the text waits for the
-  first statusLine with no 15 s cap (`freshReady(sid, true)`), and is dropped with a toast if
+  first statusLine (Codex: its first thread event) with no 15 s cap (`freshReady(sid, true)`), and is dropped with a toast if
   the session ends first, because a digit typed into that dialog would answer it.
 - **The palette rows trail everything**: after the matches and the ask row, and `defaultSel`
   never starts on them, so Enter opens the best match or asks Episko, and a typo never starts a

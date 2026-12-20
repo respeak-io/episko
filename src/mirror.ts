@@ -28,13 +28,14 @@ import {
   type ConversationFacts, type ProviderMessage,
 } from "./providers";
 import { dormantBusy, realProjects } from "./grouping";
+import { inFleet } from "./fleetagent";
 import { inLoose } from "./loose";
 import {
   filedAt, hasAgentCapability, hasConversation, isAgent, isClaudeRow, providerSessionKey,
   type DiffStat, type ExtSession, type LiveSess, type Prompt, type Restorable, type Sess,
 } from "./types";
 import {
-  accentFor, dashMirror, dirtyByFolder, dirtyStale, dormants, externals, extMirrorId, extMirrorPid, fleetMirror, ghAccountFor, handoffs,
+  accentFor, dashMirror, dirtyByFolder, dirtyStale, dormants, externals, extMirrorId, extMirrorPid, fleetDir, fleetMirror, ghAccountFor, handoffs,
   isDirty, looseDir, mirror, pastMirrorId, sessions, setActiveId, setBackendLive, setDormants,
   setExternals, setMirror, worktreesByRepo,
 } from "./state";
@@ -66,6 +67,9 @@ export function rosterEntry(s: Sess): Restorable {
 // Exported for the fleet: it is already "loadDormants has answered", which is exactly what
 // separates an empty Pick back up from one that has not been read yet.
 export let rosterReady = false;
+let rosterRead: () => void = () => {};
+/** The same moment as a promise, for what must not act on a roster nobody has read yet. */
+export const rosterLoaded = new Promise<void>((r) => { rosterRead = r; });
 function saveRoster() {
   if (!rosterReady) return;
   const open = [...sessions.values()]
@@ -374,7 +378,9 @@ export async function resumeDormant(id: string): Promise<string | null> {
   if (sent) { toast(`Can't resume: ${sent}`); return null; }
   if (dormantBusy(d)) { toast("That session is already running"); return null; }
   if (!await confirmReturned(d.resumeId) || !dormants.some((x) => x.id === id)) return null;
-  leaveMirror();   // the launch takes the stage a beat later; this is what it takes it from
+  // The launch takes the stage a beat later; this is what it takes it from. A Fleet one may ask
+  // first, and a no leaves the preview where it was.
+  if (!inFleet(d.workdir, fleetDir)) leaveMirror();
   return launch(d.project, d.workdir, { colorKey: d.colorKey, worktree: d.worktree, branch: d.branch, resume: d.resumeId, resumeProvider: d.provider || "claude" });
 }
 export function forgetDormant(id: string) {
@@ -410,6 +416,7 @@ export async function loadDormants() {
     // In a finally: this flag is the single gate on persistence, and never saving again
     // is worse than saving too early. The flush rebuilds a roster an earlier boot emptied.
     rosterReady = true;
+    rosterRead();
     flushRoster();
     renderAll();
   }

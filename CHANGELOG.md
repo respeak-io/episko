@@ -123,7 +123,20 @@ Markers: `+` new · `~` changed · `!` fixed
   and questions it types into its prompt for you to send. The Fleet agent has no sidebar row
   any more; opening it after a restart picks its last conversation back up. *Later* on a
   proposed cleanup puts it aside undecided and checks it again when you come back; *Keep all*
-  declines it.
+  declines it. *New conversation* starts it over and shelves the old conversation, and so does
+  *+ Session* while you look at it. There is one Fleet agent at a time.
+! A question an agent raises (start a session, change a setting) no longer takes the Enter you were
+  typing in a terminal as its yes. It ignores the keyboard for a moment, and Enter confirms only
+  once you moved to the button. A started session's brief is shown whole, with the permission mode
+  it will run in.
+! An agent that starts a session always hears what became of it. A slow worktree used to outlast its
+  call, and it was told nothing.
+! A brief from Maintenance waits until the new session is at its prompt. It was typed after 15
+  seconds whatever was on screen, and at once for Codex, so a startup dialog could take it.
+! When a session in a new worktree does not start, the message says where the worktree was left, and
+  trying again works without closing the failed pane first.
+! Reloading Episko's window answers the agents that were waiting on it. Their calls used to hang
+  until they timed out.
 ! Project icons in the sidebar sit centred over the line their sessions hang from.
 ! The search field in the header sits in the middle of the window, whatever badges stand beside it,
   and a narrow window shortens the field instead of pushing the close button out of view.

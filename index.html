@@ -561,14 +561,14 @@
     <!-- The app's own confirmation, replacing the OS `ask()`. Its own backdrop rather than the
          shared #scrim: it opens over dialogs that are standing on that one. See ./confirm. -->
     <div class="cfm-scrim" id="cfmScrim"></div>
-    <div class="cfm" id="cfmDlg" role="alertdialog" aria-modal="true" aria-labelledby="cfmTitle" aria-describedby="cfmBody">
+    <div class="cfm" id="cfmDlg" tabindex="-1" role="alertdialog" aria-modal="true" aria-labelledby="cfmTitle" aria-describedby="cfmBody">
       <div class="cfm-head"><span class="cfm-ic" id="cfmIc" aria-hidden="true"></span><b id="cfmTitle"></b></div>
       <div class="cfm-body" id="cfmBody"></div>
       <label class="cfm-opt" id="cfmOpt" hidden><input type="checkbox" id="cfmOptBox"><span id="cfmOptText"></span></label>
       <div class="cfm-foot">
         <!-- Generic verbs, not the button labels: ⏎ always fires the right-hand button and esc the left,
              and the labels are named an inch away. Same wording as #inDlg's. -->
-        <span class="cfm-hint"><kbd><svg class="ic solo key" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v7a4 4 0 0 1-4 4H4"/><path d="m9 10-5 5 5 5"/></svg></kbd> confirm<span class="cfm-dot">·</span><kbd>esc</kbd> cancel</span>
+        <span class="cfm-hint"><span class="cfm-enter"><kbd><svg class="ic solo key" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v7a4 4 0 0 1-4 4H4"/><path d="m9 10-5 5 5 5"/></svg></kbd> confirm<span class="cfm-dot">·</span></span><kbd>esc</kbd> cancel</span>
         <button class="cfm-btn ghost" id="cfmNo" type="button"></button>
         <button class="cfm-btn go" id="cfmYes" type="button"></button>
       </div>

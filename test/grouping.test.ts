@@ -2041,6 +2041,8 @@ describe("an agent group: a maintenance session's panes on one stage", () => {
     it("answers for a live agent in that checkout, a subfolder of it included", () => {
       expect(checkoutBusy("/wt/maint-ci", heads, [sess({ workdir: "/wt/maint-ci", phase: "working" })], [])).toBe(true);
       expect(checkoutBusy("/wt/maint-ci", heads, [sess({ workdir: "/wt/maint-ci/src", phase: "idle" })], [])).toBe(true);
+      // One whose spawn failed holds nothing, or the retry would be refused until its pane is closed.
+      expect(checkoutBusy("/wt/maint-ci", heads, [sess({ workdir: "/wt/maint-ci", phase: "idle", ptyExited: true })], [])).toBe(false);
     });
     it("does not count another checkout, an exited agent, or a shell", () => {
       expect(checkoutBusy("/wt/maint-ci", heads, [sess({ workdir: "/w/epi" })], [])).toBe(false);
@@ -2094,6 +2096,12 @@ describe("fleetDot — the fleet session's dot on the header's search field", ()
     open(fleetSess({ id: "g", phase: "ended" })); // /clear "ends" a REPL that still runs
     expect(fleetSession()?.id).toBe("g");
   });
+  it("leaves no neighbour to jump to when it closes, and gives a terminal beside it a row", () => {
+    const [f] = open(fleetSess(), sess({ id: "a" }));
+    expect(nextAfterClose(f)).toBeNull();
+    open(sess({ id: "sh", kind: "shell", workdir: "/app/fleet", colorKey: "/app/fleet" }));
+    expect(allProjects().find((p) => p.loose)?.sessions.map((s) => s.id)).toEqual(["sh"]);
+  });
   it("picks the fleet's newest shelved conversation back up, never a project's or a running one", () => {
     setDormants([
       dorm({ id: "p", workdir: "/w/epi", lastActivity: 9 }),
@@ -2102,6 +2110,8 @@ describe("fleetDot — the fleet session's dot on the header's search field", ()
     ]);
     expect(fleetDormant()?.id).toBe("new");
     open(sess({ id: "x", resumeId: "new", workdir: "/app/fleet", ptyExited: true }));
+    expect(fleetDormant()?.id).toBe("new"); // its pane is over, or its resume failed: nothing holds it
+    open(sess({ id: "y", resumeId: "new", workdir: "/app/fleet" }));
     expect(fleetDormant()?.id).toBe("old");
     setDormants([dorm({ id: "p", workdir: "/w/epi" })]);
     expect(fleetDormant()).toBeUndefined();

@@ -100,6 +100,12 @@ export function planText(shown: ShownPlan, lead: string, labelOf: (session: stri
   return text;
 }
 
+/** The plan in half a line, for a row that has no room for the list; "" when nothing ends with it. */
+export function planShort(ended: readonly PlannedProc[]): string {
+  const names = [...new Set(ended.map((p) => clean(procName(p))))];
+  return names.length ? `also ends ${names.slice(0, 4).join(", ")}${names.length > 4 ? ` and ${names.length - 4} more` : ""}` : "";
+}
+
 /** A pane as a plan row names it: project first, then what the pane is. */
 export function paneLabel(s: Pick<Sess, "kind" | "project" | "title" | "branch" | "provider" | "run">): string {
   const what = s.kind === "task" ? (s.run?.label ?? "task")

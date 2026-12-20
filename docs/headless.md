@@ -64,8 +64,8 @@ needs the session's own transcript, so it refuses an API by name. Codex has no f
 
 - One `codex app-server` per job, with no transport flag: stdio is the default in every version
   (`--stdio` is a later alias that 0.92 refuses). It is the binary Codex panes resolve
-  (`resolve_cli`), started like a pane's App Server (`process_command`: `cmd /D /C` for an npm
-  shim) with no console window and the augmented PATH. JSON-RPC lines over its pipes:
+  (`resolve_cli`), started like a pane's App Server (`process_command`: std runs an npm
+  shim through `cmd.exe` and quotes it) with no console window and the augmented PATH. JSON-RPC lines over its pipes:
   `initialize`, `initialized`, `config/read` for the job's folder, then `thread/start` or
   `thread/fork`, then `turn/start` with the prompt as text input and the schema as
   `outputSchema`. The prompt and the schema never reach argv, so a shim is fine for both.
@@ -208,9 +208,10 @@ results back, and repeats until the model answers in prose.
   anything touches the disk: a `\\server` or `//server` path (Windows would authenticate to it), a
   drive-relative or verbatim prefix, a `:` in a name (an NTFS stream) and a device name (`CON`,
   `NUL`, `COM1`). Refused by name, asked for or reached through a link: `.git` and anything in it,
-  `.ssh`, `.gnupg`, `.aws`, `.env*`, keys and certificates (`*.pem`, `*.key`, `*.p12`, `*.pfx`,
-  `id_rsa*` and the other ssh key names) and credential files (`.netrc`, `.npmrc`, `.pypirc`,
-  `.git-credentials`). A hard link is the file itself and cannot be told apart.
+  `.ssh`, `.gnupg`, `.aws`, `.docker`, `.kube`, `.env*` (a folder too, with everything in it),
+  `*.env`, `*.tfvars`, keys and certificates (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*` and the
+  other ssh key names) and credential files (`.netrc`, `.npmrc`, `.pypirc`, `.git-credentials`,
+  `.mcp.json`). A hard link is the file itself and cannot be told apart.
 - Walks (`glob`, `grep` over a folder) never follow a link and never enter `node_modules`, `target`
   or `.git`; they stop after 50,000 entries, and at the next entry once Stop is pressed or the
   300 s are up. `list_dir` hides `.git` and secret files. A glob is matched by table, its repeated

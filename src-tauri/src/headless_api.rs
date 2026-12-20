@@ -130,6 +130,17 @@ fn headers(format: ApiFormat, key: Option<&str>) -> Vec<(&'static str, String)> 
     }
 }
 
+/// A reply without the reasoning some servers leave in it. A chat template may have eaten the
+/// opening tag, and a reply that never closed it holds no answer. A tag in code or JSON is text.
+pub(crate) fn unthought(text: &str) -> &str {
+    let t = text.trim();
+    match t.find("</think>") {
+        Some(i) if t.starts_with("<think>") || !(t[..i].contains("<think>") || t[..i].ends_with('`') || t.starts_with(['{', '`'])) => t[i + "</think>".len()..].trim(),
+        None if t.starts_with("<think>") => "",
+        _ => t,
+    }
+}
+
 /// A JSON object in a model's prose: bare, fenced, or the outermost braces in a sentence.
 pub(crate) fn json_in(text: &str) -> Option<Value> {
     let t = text.trim();
@@ -162,7 +173,7 @@ fn read_answer(format: ApiFormat, v: &Value, schema: bool) -> Result<Answer, Str
             (text, tool.filter(Value::is_object))
         }
     };
-    let text = text.trim().to_string();
+    let text = unthought(&text).to_string();
     if !schema {
         return if text.is_empty() { Err("the answer was empty".into()) } else { Ok(Answer { text, json: None }) };
     }
@@ -275,7 +286,7 @@ async fn send_live(call: &Call, host: &str, local: bool, format: ApiFormat, live
     let mut s = Pieces::new(format);
     while let Some(chunk) = res.chunk().await.map_err(|e| broke_off(host, e))? {
         if s.push(&chunk) {
-            live(s.so_far());
+            live(unthought(s.so_far()));
         }
     }
     s.whole(host)
@@ -372,10 +383,14 @@ impl Pieces {
 }
 
 /// A server's text can quote what it was sent; the key never leaves this function in it.
+/// Also where `clip` cut a message inside the key: what is left of it ends at the ellipsis.
 fn scrub(s: String, key: Option<&str>) -> String {
-    match key {
-        Some(k) if k.len() >= 4 => s.replace(k, "…"),
-        _ => s,
+    let Some(k) = key.filter(|k| k.len() >= 4) else { return s };
+    let s = s.replace(k, "…");
+    let cut = (4..k.len()).rev().filter_map(|n| k.get(..n)).map(|p| format!("{p}…")).find(|p| s.contains(p.as_str()));
+    match cut {
+        Some(p) => s.replace(&p, "…"),
+        None => s,
     }
 }
 
@@ -502,6 +517,18 @@ mod tests {
 
     fn spec(json: &str) -> BackendSpec {
         serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn reasoning_left_in_the_reply_is_not_the_answer() {
+        assert_eq!(unthought("<think>\nmaybe {\"w\":1}</think>\n\nFixed it."), "Fixed it.");
+        assert_eq!(unthought("a template ate the tag</think>Fixed it."), "Fixed it.");
+        assert_eq!(unthought("<think>never finished"), "");
+        assert_eq!(unthought("It now cuts at `</think>`."), "It now cuts at `</think>`.");
+        assert_eq!(unthought(r#"{"w":"cuts at </think>"}"#), r#"{"w":"cuts at </think>"}"#);
+        assert_eq!(unthought("Renders `<think>…</think>` blocks."), "Renders `<think>…</think>` blocks.");
+        let v = json!({"choices":[{"message":{"content":"<think>{\"w\":\"no\"} or {</think>{\"w\":\"yes\"}"}}]});
+        assert_eq!(read_answer(ApiFormat::Openai, &v, true).unwrap().json, Some(json!({"w":"yes"})));
     }
 
     const ONCE: How = How { typed: true, stream: false };
@@ -714,6 +741,9 @@ mod tests {
         assert!(status_error("h", 502, "<html>Bad gateway</html>", "m", true).starts_with("h answered 502"));
         assert!(schema_refused(400) && schema_refused(422) && !schema_refused(401) && !schema_refused(404));
         assert_eq!(scrub("bad key sk-secret-1 sent".into(), Some("sk-secret-1")), "bad key … sent");
+        let long = format!("{} sk-secret-0123456789", "x".repeat(185));
+        let cut = scrub(clip(&format!("{long} and more")), Some("sk-secret-0123456789"));
+        assert!(!cut.contains("sk-s"), "a key clipped in half is still a key: {cut}");
     }
 
     #[test]

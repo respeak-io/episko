@@ -2558,9 +2558,9 @@ select.in-ctl { cursor: pointer; }
 /* The app's own confirmation dialog (./confirm): z-index 90/91, above everything, with its OWN
    backdrop, since it opens over #wtDlg / #mgrDlg and must not take #scrim from them. Darker so the
    two never read as one. */
-.cfm-scrim { position: fixed; inset: 0; background: rgba(6,5,10,.62); backdrop-filter: blur(4px); opacity: 0; pointer-events: none; transition: opacity .14s; z-index: 90; }
+.cfm-scrim { position: fixed; inset: 0; background: rgba(6,5,10,.62); backdrop-filter: blur(4px); opacity: 0; pointer-events: none; transition: opacity .14s; z-index: 92; }
 .cfm-scrim.show { opacity: 1; pointer-events: auto; }
-.cfm { visibility: hidden; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(.97); width: min(420px, 92vw); z-index: 91; opacity: 0; pointer-events: none; transition: opacity .14s, transform .14s cubic-bezier(.32,.72,0,1), visibility 0s .14s; border-radius: var(--radius-lg); padding: 17px 18px 15px; background: linear-gradient(180deg, rgba(255,255,255,.06), transparent 40%), color-mix(in srgb, var(--panel) 96%, transparent); backdrop-filter: blur(24px) saturate(1.4); border: 1px solid var(--hair-strong); box-shadow: 0 40px 100px -30px rgba(0,0,0,.85), inset 0 1px 0 rgba(255,255,255,.08); }
+.cfm { visibility: hidden; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(.97); width: min(420px, 92vw); z-index: 93; opacity: 0; pointer-events: none; transition: opacity .14s, transform .14s cubic-bezier(.32,.72,0,1), visibility 0s .14s; border-radius: var(--radius-lg); padding: 17px 18px 15px; background: linear-gradient(180deg, rgba(255,255,255,.06), transparent 40%), color-mix(in srgb, var(--panel) 96%, transparent); backdrop-filter: blur(24px) saturate(1.4); border: 1px solid var(--hair-strong); box-shadow: 0 40px 100px -30px rgba(0,0,0,.85), inset 0 1px 0 rgba(255,255,255,.08); }
 /* visibility, not just opacity: a closed dialog at opacity 0 is still in the tab order. The 0s
    delay on the way out lets the fade finish before it goes non-visible. */
 .cfm.show { visibility: visible; opacity: 1; pointer-events: auto; transform: translate(-50%, -50%) scale(1); transition: opacity .14s, transform .14s cubic-bezier(.32,.72,0,1), visibility 0s; }
@@ -2568,6 +2568,12 @@ select.in-ctl { cursor: pointer; }
 .cfm-head { display: flex; align-items: center; gap: 9px; }
 /* the sync review: a list of settings, so wider than a question */
 .cfm.srv, .cfm.wide { width: min(560px, 94vw); }
+/* The sheets stand under a question: one can be asked while they are open. */
+#srvScrim, #cuScrim { z-index: 90; }
+.cfm.srv { z-index: 91; }
+.cfm:focus { outline: none; }
+.cfm.unasked .cfm-enter { display: none; }
+.cfm-quote { margin: 8px 0 0; padding: 9px 11px; font: 11px/1.5 var(--font-mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border-radius: 8px; }
 .srv-body { display: flex; flex-direction: column; gap: 6px; }
 .srv-item { display: flex; flex-direction: column; gap: 2px; padding: 6px 9px; border-radius: 8px; background: var(--surface); border: 1px solid var(--hair); }
 .srv-item.off { opacity: .55; }

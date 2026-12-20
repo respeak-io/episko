@@ -63,12 +63,14 @@ fn shape_problem(p: &str) -> Option<String> {
     None
 }
 
-/// A name that may hold a secret, lower-cased; never read, never listed.
+/// A name that may hold a secret, lower-cased; never read, never listed, never entered.
 fn secret(name: &str) -> bool {
     name.starts_with(".env")
+        || [".ssh", ".gnupg", ".aws", ".docker", ".kube"].contains(&name)
+        || [".env", ".tfvars"].iter().any(|x| name.ends_with(x))
         || [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore"].iter().any(|x| name.ends_with(x))
         || ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"].iter().any(|x| name.starts_with(x))
-        || [".netrc", "_netrc", ".npmrc", ".pypirc", ".git-credentials"].contains(&name)
+        || [".netrc", "_netrc", ".npmrc", ".pypirc", ".git-credentials", ".mcp.json", ".dockercfg"].contains(&name)
 }
 
 fn refused(rel: &Path) -> Option<&'static str> {
@@ -79,7 +81,7 @@ fn refused(rel: &Path) -> Option<&'static str> {
     if names.iter().any(|n| n == ".git") {
         return Some("git's internals are not read");
     }
-    if names.iter().any(|n| matches!(n.as_str(), ".ssh" | ".gnupg" | ".aws")) || names.last().is_some_and(|n| secret(n)) {
+    if names.iter().any(|n| secret(n)) {
         return Some("it may hold a secret, so it is not read");
     }
     None
@@ -148,7 +150,7 @@ impl Jail {
                     continue;
                 }
                 if ft.is_dir() {
-                    if !SKIP_DIRS.contains(&lower.as_str()) && !matches!(lower.as_str(), ".ssh" | ".gnupg" | ".aws") {
+                    if !SKIP_DIRS.contains(&lower.as_str()) {
                         dirs.push((e.path(), r));
                     }
                 } else if ft.is_file() && !visit(&e.path(), &r) {
@@ -552,6 +554,7 @@ impl Talk {
                     Value::Array(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect(),
                     _ => String::new(),
                 };
+                let text = crate::headless_api::unthought(&text).to_string();
                 let raw = msg["tool_calls"].as_array().cloned().unwrap_or_default();
                 let calls: Vec<ToolCall> = raw.iter().enumerate().map(|(i, c)| {
                     let f = &c["function"];
@@ -757,6 +760,12 @@ mod tests {
         for bad in [".env", "server.pem", ".git/config", ".git", "sub/../.env"] {
             assert!(j.resolve(bad).is_err(), "{bad:?}");
         }
+        std::fs::create_dir_all(root.join(".envs/.production")).unwrap();
+        std::fs::write(root.join(".envs/.production/.postgres"), "TOKEN=hunter2\n").unwrap();
+        std::fs::write(root.join("prod.env"), "TOKEN=hunter2\n").unwrap();
+        for bad in [".envs/.production/.postgres", ".envs/.production", "prod.env", ".mcp.json"] {
+            assert!(j.resolve(bad).is_err(), "{bad:?}");
+        }
         assert!(secret(".env.local") && secret("id_ed25519.pub") && secret(".npmrc") && !secret("environment.ts"));
         let listed = j.list_dir(".").unwrap();
         assert!(listed.contains("a.txt") && listed.contains("sub/") && !listed.contains(".env") && !listed.contains(".git") && !listed.contains(".pem"), "{listed}");
@@ -804,6 +813,8 @@ mod tests {
         assert!(j.glob("../*", &|| false).is_err());
         assert_eq!(j.grep("^hello", None, &|| false).unwrap(), "a.txt:1: hello\na.txt:3: hello again");
         assert_eq!(j.grep("fly", Some("sub"), &|| false).unwrap(), "sub/b.txt:1: deploy: fly");
+        std::fs::create_dir_all(j.root.join(".kube")).unwrap();
+        std::fs::write(j.root.join(".kube/config"), "token: hunter2").unwrap();
         assert!(j.grep("hunter2", None, &|| false).unwrap().starts_with("nothing matches"), "secrets are not searched");
         assert!(j.grep("(", None, &|| false).unwrap_err().contains("regular expression"));
         assert!(j.run("write_file", &json!({}), &|| false).unwrap_err().contains("no tool"));

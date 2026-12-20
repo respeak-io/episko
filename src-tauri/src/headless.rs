@@ -158,7 +158,7 @@ fn bounded(mut cmd: Command, input: Option<String>, timeout: Duration, stop: Opt
             Ok(Some(status)) => return Ok((status, reader.join().unwrap_or_default())),
             Ok(None) => {
                 if Instant::now() >= deadline {
-                    let _ = child.kill();
+                    crate::deps::kill_hard(child.id());
                     let _ = child.wait();
                     return Err("claude timed out".into());
                 }

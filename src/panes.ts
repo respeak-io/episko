@@ -14,7 +14,7 @@ import { basename, cleanTitle, esc, typable } from "./format";
 import { icon } from "./svgicons";
 import {
   canShelve, CLAUDE_CLI, filedAt, hasAgentCapability, hasConversation, hasSessionState, isAgent, isExited,
-  isClaude, liveFanout, phaseText, pickAgent, providerCapabilities, providerSessionKey, resumeAgent,
+  isClaude, liveFanout, midWork, phaseText, pickAgent, ptyGone, providerCapabilities, providerSessionKey, resumeAgent,
   statusKey, taskStateText, type AgentCli, type DiffStat, type GitActionResult,
   type InstallFile, type LiveSess, type Restorable, type Runnable, type Sess,
   type WtHead,
@@ -35,7 +35,8 @@ import { renderInspector } from "./inspector";
 import { renderMini, renderSidebar, revealProjGroup } from "./sidebar";
 import { renderAttn, renderFoot } from "./footer";
 import { updateTray } from "./tray";
-import { closeExternalView, flushRoster, queueRosterSave, refreshDirtyStates, resumeDormant, rosterEntry } from "./mirror";
+import { closeExternalView, flushRoster, queueRosterSave, refreshDirtyStates, resumeDormant, rosterEntry, rosterLoaded, rosterReady } from "./mirror";
+import { closePlan, planLines } from "./closepreview";
 import { openWt, refreshWtDialog } from "./worktree";
 import { adoptIdentity, fleetDormant, fleetSession, groupFocus, groupKey, inStageGroup, memberTakesStage, nextAfterClose, nextInGroup, orphanAdoptions, paneCapName, splitAnchorFor, splitShells, stageMembers } from "./grouping";
 import { probeIcon } from "./icons";
@@ -43,7 +44,8 @@ import { addIo, ioCreditBps, ioExcludedMb } from "./usage";
 import { execCmd, exitWaiters, replacedRuns, runnableIn, taskPrefs, type TaskLaunchOpts } from "./tasks";
 import { runRunnable } from "./taskui";
 import { childDepth, mayStart, takesBrief } from "./spawn";
-import { FLEET_NEEDS, fleetCli, inFleet } from "./fleetagent";
+import { sheetOpen } from "./cleanupui";
+import { FLEET_NEEDS, fleetAsideText, fleetCli, inFleet } from "./fleetagent";
 import { inLoose, LOOSE_LABEL, looseAgent, startMode } from "./loose";
 import {
   accentFor, acctChecks, activeId, agentDef, briefClis, installedAgents, agentToolsFor, agentDiscoveryReady, claudeAccts, autoFetchFor, availAgents, backendLive, collapsedRuns, dashMirror, reviewMirror, dirtyByFolder, dirtyStale, dormants, fleetMirror, foundTokens,
@@ -54,6 +56,7 @@ import {
   termFontSize, termScrollback, termSplit, titlePrefs, worktreesByRepo, wtSig,
 } from "./state";
 import { providerAskMode, providerPermissionMode } from "./providers";
+import { CODEX_ID } from "./providers/ids";
 import { acctReady, pickAcct } from "./accounts";
 import { acctReading, TOKEN_ID } from "./rl";
 
@@ -65,7 +68,7 @@ let onPaneClose: (id: string) => void = () => {};
 export function setPanesOnClose(fn: (id: string) => void) { onPaneClose = fn; }
 
 // Without a project it always asks, past the global and any project setting (./loose).
-function launchPermission(agent: AgentCli, colorKey: string, loose: boolean) {
+export function launchPermission(agent: AgentCli, colorKey: string, loose: boolean) {
   if (!agent.capabilities.includes("launch-permissions")) return { mode: null, label: "" };
   const def = providerPermissionMode(agent.id, permissionModeFor(agent.id, colorKey));
   const mode = startMode(def?.id ?? null, loose, providerAskMode(agent.id));
@@ -155,17 +158,19 @@ export async function typeInto(sid: string, text: string, size = 240, gapMs = 50
 // A fresh Claude REPL draws its prompt, then remounts its input (raw mode off and on) ~0.5s later;
 // text typed across that remount is lost, and a fixed 1.4s raced it. Its first statusLine (`durMs`)
 // lands after the remount, so wait for that. Other providers keep the plain delay.
-// False when no statusLine came: `untilReady` waits out a folder-trust dialog, which typed keys would answer.
+// Codex names its thread once the TUI has one. False when no such sign came: `untilReady` waits out a
+// folder-trust dialog, which typed keys would answer.
 const PREFILL_MIN_MS = 1400, PREFILL_SETTLE_MS = 300, PREFILL_CAP_MS = 15000, PREFILL_TRUST_MS = 600_000;
+const atPrompt = (s: Sess): boolean => s.adopt !== undefined || (isClaude(s) ? s.durMs != null : s.provider !== CODEX_ID || !!s.threaded);
 export async function freshReady(sid: string, untilReady = false): Promise<boolean> {
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   await wait(PREFILL_MIN_MS);
   const s = sessions.get(sid);
-  if (!s || !isClaude(s)) return true;
+  if (!s || (!isClaude(s) && s.provider !== CODEX_ID)) return true;
   const cap = untilReady ? PREFILL_TRUST_MS : PREFILL_CAP_MS;
-  for (let t = PREFILL_MIN_MS; t < cap && sessions.get(sid) === s && !isExited(s) && s.durMs == null; t += 100) await wait(100);
+  for (let t = PREFILL_MIN_MS; t < cap && sessions.get(sid) === s && !isExited(s) && !ptyGone(s) && !atPrompt(s); t += 100) await wait(100);
   await wait(PREFILL_SETTLE_MS);
-  return s.durMs != null;
+  return atPrompt(s) && !ptyGone(s);
 }
 // Typed once the REPL can take it, never sent. A failure is logged: a prefill that silently vanished is this bug's history.
 export function prefillFresh(sid: string, text: string, untilReady = false): void {
@@ -197,9 +202,53 @@ export interface LaunchOpts {
   colorKey?: string; worktree?: string | null; branch?: string; resume?: string; resumeProvider?: string; agent?: string; account?: string | null;
   prompt?: string; embedded?: boolean; focus?: boolean; spawnedBy?: string; title?: string; group?: Sess["group"];
 }
+/** Every session starts here. In the fleet folder it takes the running Fleet agent's place, whichever
+ *  door it came through: the old one goes once the new one is up, so a failed start costs nothing. */
 export async function launch(project: string, workdir: string, opts: LaunchOpts = {}): Promise<string | null> {
+  await fleetDirReady;
+  if (!inFleet(workdir, fleetDir)) return start(project, workdir, opts);
+  await rosterLoaded; // until then a reload's running one is an orphan nobody here can see
+  const turn = fleetTurn.then(() => launchFleet(project, workdir, opts));
+  fleetTurn = turn.catch(() => null);
+  return turn;
+}
+let fleetTurn: Promise<unknown> = Promise.resolve(); // one Fleet launch at a time, or two would replace the same pane
+async function launchFleet(project: string, workdir: string, opts: LaunchOpts): Promise<string | null> {
+  fleetAside(ptyGone); // before the start, or a resume's own dead pane would get a second row afterwards
+  const old = fleetSession();
+  if (old) {
+    const same = opts.resume ? opts.resume === old.resumeId : old.blank && (!opts.agent || opts.agent === old.provider);
+    if (same) { setActive(old.id); return old.id; }
+    const plan = await closePlan([old.id]);
+    const loses = fleetAsideText(midWork(old) ? phaseText(old) : old.attention ? "waiting for your answer" : "", sheetOpen(),
+      plan ? planLines(plan, "Putting it aside also ends") : "");
+    if (loses && !(await ask(loses, { title: "Put the running Fleet conversation aside?", kind: "warning", okLabel: "Put it aside", cancelLabel: "Keep it running" }))) return null;
+  }
+  const id = await start(project, workdir, opts);
+  if (id) fleetAside((s) => s.id !== id);
+  return id;
+}
+// Onto the shelf, or closed where a row would hold nothing new: an empty conversation, one that cannot
+// be resumed, or a failed resume whose row is still there.
+function fleetAside(which: (s: Sess) => boolean) {
+  for (const s of [...sessions.values()].filter((x) => x.kind === "agent" && inFleet(x.workdir, fleetDir) && which(x))) {
+    const kept = dormants.some((d) => d.provider === s.provider && d.resumeId === s.resumeId);
+    if (s.blank || kept || !canShelve(s)) closeSession(s.id); else shelveSession(s.id);
+  }
+}
+/** Both Fleet doors start here: nothing is decided before the roster is read and a launch under way is done. */
+async function fleetDoor(): Promise<boolean> {
+  await fleetDirReady;
+  if (!fleetDir) { toast("The fleet folder could not be made; see the debug console"); return false; }
+  if (!rosterReady) toast("The Fleet agent opens as soon as your sessions are back");
+  await Promise.all([rosterLoaded, agentDiscoveryReady]);
+  await fleetTurn;
+  fleetAside(ptyGone); // what ended or never started: the door picks its conversation up again
+  return true;
+}
+async function start(project: string, workdir: string, opts: LaunchOpts): Promise<string | null> {
   await agentDiscoveryReady;
-  await Promise.all([fleetDirReady, looseDirReady]);
+  await looseDirReady;
   const id = crypto.randomUUID();
   // The fleet session and one without a project are told apart by the folder alone, so a
   // restore, a resume or a History row is one too.
@@ -258,7 +307,7 @@ export async function launch(project: string, workdir: string, opts: LaunchOpts 
     curTool: "", curArg: "", todos: [], ctxHist: [], costHist: [], tokenUsage: null, rateLimits: [], rateLimitScope: null, git: null,
     lastEvent: "", activity: [], prompts: [],
     files: [], tally: {}, servers: [], kind: "agent", provider: "claude",
-    capabilities: [...CLAUDE_CLI.capabilities], external, term, fit, pane, ...(account ? { account } : {}), ...(opts.group ? { group: opts.group } : {}),
+    capabilities: [...CLAUDE_CLI.capabilities], external, term, fit, pane, blank: !opts.resume && !opts.prompt, ...(account ? { account } : {}), ...(opts.group ? { group: opts.group } : {}),
     ...(opts.spawnedBy ? { spawnedBy: opts.spawnedBy, spawnDepth: childDepth(sessions.get(opts.spawnedBy)?.spawnDepth) } : {}),
   };
   sessions.set(id, s);
@@ -333,11 +382,13 @@ const SEED_READ = 200; // what the outline would keep anyway (PROMPT_CAP)
 /** The fleet session (docs/mcp.md § Fleet): the one already open, else its last conversation picked
  *  back up, else a new one in Episko's folder. `prompt` is typed into its prompt and never sent. */
 export async function openFleetAgent(prompt?: string): Promise<void> {
-  if (!fleetDir) { toast("The fleet folder could not be made; see the debug console"); return; }
+  if (!await fleetDoor()) return;
   const open = fleetSession();
   if (open) {
     setActive(open.id);
     if (!prompt) return;
+    // Still starting, maybe behind a folder-trust dialog, which typed keys would answer too.
+    if (!atPrompt(open)) { prefillFresh(open.id, prompt, true); return; }
     // Keys typed into a permission prompt would answer it.
     if (open.attention || open.phase === "ended") { toast(open.attention ? "The Fleet agent is waiting on your answer first" : "The Fleet agent has ended"); return; }
     void typeInto(open.id, prompt).catch((e) => dlog("warn", `fleet prefill failed: ${e}`));
@@ -345,11 +396,18 @@ export async function openFleetAgent(prompt?: string): Promise<void> {
   }
   // Never a prompt at spawn: a resume takes none, and an npm shim refuses any (prompt_arg_safe).
   const last = fleetDormant();
-  await agentDiscoveryReady;
   const cli = last ? null : fleetCli(episkoBackend(), briefClis());
   if (!last && !cli) { toast(`${FLEET_NEEDS}; Settings › Model shows what Episko can use`); return; }
   const id = last ? await resumeDormant(last.id) : await launch("Fleet", fleetDir, { colorKey: fleetDir, agent: cli!.id, title: "Fleet" });
-  if (id && prompt) prefillFresh(id, prompt);
+  if (id && prompt) prefillFresh(id, prompt, true);
+}
+
+/** An empty Fleet conversation; `launch` puts the running one on the shelf, or shows it when it is still empty. */
+export async function newFleetAgent(): Promise<void> {
+  if (!await fleetDoor()) return;
+  const cli = fleetCli(episkoBackend(), briefClis());
+  if (!cli) { toast(`${FLEET_NEEDS}; Settings › Model shows what Episko can use`); return; }
+  await launch("Fleet", fleetDir, { colorKey: fleetDir, agent: cli.id, title: "Fleet" });
 }
 
 async function seedOutline(s: Sess, resumeId: string) {
@@ -368,6 +426,7 @@ async function seedOutline(s: Sess, resumeId: string) {
 // the pollers and "+ Session" feels dead). A caller that knows better (the dashboard) passes `known`.
 export function requestLaunch(project: string, path: string, known?: { branch: string } | null) {
   if (inLoose(path, looseDir)) { void launchLoose(); return; } // no project, so no worktree dialog
+  if (inFleet(path, fleetDir)) { void newFleetAgent(); return; }
   if (known) { openWt(project, path, known.branch); return; }
   // Externals live in their own array and count as "already running here" too.
   const sess = [...sessions.values()].find((s) => s.colorKey === path);
@@ -455,6 +514,7 @@ async function adoptSession(o: { id: string; workdir: string; provider: string; 
     // Most likely the process exited since the listing; no pty-exit reaches a pane that did not exist yet.
     const gone = String(e).includes("no such session");
     if (gone) {
+      s.ptyExited = true;
       setPhase(s, "ended");   // never bare: `phaseSince` is what every "for how long" reads
       term.writeln("\x1b[90m[this session ended while the pane was being reattached]\x1b[0m");
     } else {
@@ -531,7 +591,7 @@ export async function launchAgent(agent: AgentCli, project: string, workdir: str
     curTool: "", curArg: "", todos: [], ctxHist: [], costHist: [], tokenUsage: null, rateLimits: [], rateLimitScope: null, git: null,
     lastEvent: "", activity: [], prompts: [],
     files: [], tally: {}, servers: [],
-    kind: "agent", provider: agent.id, capabilities: [...agent.capabilities], external: false, term, fit, pane, ...(opts.group ? { group: opts.group } : {}),
+    kind: "agent", provider: agent.id, capabilities: [...agent.capabilities], external: false, term, fit, pane, blank: !opts.resume && !opts.prompt, ...(opts.group ? { group: opts.group } : {}),
     ...(opts.spawnedBy ? { spawnedBy: opts.spawnedBy, spawnDepth: childDepth(sessions.get(opts.spawnedBy)?.spawnDepth) } : {}),
   };
   sessions.set(id, s);
@@ -555,6 +615,7 @@ export async function launchAgent(agent: AgentCli, project: string, workdir: str
     }
   } catch (e) {
     spawned = false;
+    s.ptyExited = true; // as for Claude: nothing to type into
     dlog("error", `${agent.id} launch failed: ${e}`);
     toast(`${agent.label} failed: ${e}`);
     term.writeln(`\r\n\x1b[31m[${agent.id} error] ${e}\x1b[0m`);

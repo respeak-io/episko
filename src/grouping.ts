@@ -157,8 +157,9 @@ export function allProjects(): ProjGroup[] {
   const fleet = (dir: string) => inFleet(dir, fleetDir);
   const loose: ProjGroup = { name: LOOSE_LABEL, path: looseDir, accent: accentFor(looseDir), sessions: [], externals: [], dormants: [], loose: true };
   for (const s of sessions.values()) {
-    if (fleet(s.colorKey)) continue;
-    if (isLoose(s.workdir)) { loose.sessions.push(s); continue; }
+    if (fleet(s.colorKey) && s.kind === "agent") continue;
+    // A terminal opened beside the Fleet agent has no project either, and no other row.
+    if (fleet(s.colorKey) || isLoose(s.workdir)) { loose.sessions.push(s); continue; }
     let p = byName.get(s.project) || byPath.get(s.colorKey);
     if (!p) { p = { name: s.project, path: s.colorKey, accent: accentFor(s.colorKey), sessions: [], externals: [], dormants: [] }; list.push(p); byName.set(s.project, p); byPath.set(s.colorKey, p); }
     p.sessions.push(s);
@@ -199,11 +200,14 @@ function looseAtEnd<T>(list: T[], isLoose: (t: T) => boolean): T[] {
 /** What the rail draws: "No project" is left out when Settings hides it, except while a session in it asks you something. */
 export const railProjects = (list: ProjGroup[]): ProjGroup[] =>
   loosePlace === "hidden" ? list.filter((p) => !p.loose || p.sessions.some((s) => s.attention)) : list;
+/** A Fleet pane whose process is gone holds nothing: the next Fleet launch puts it away (./panes). */
+export const fleetOver = (s: Sess): boolean => s.kind === "agent" && ptyGone(s) && inFleet(s.workdir, fleetDir);
 // A live session must not be offered for restore: a second resume interleaves into its transcript.
 // Three sources: our panes, `backendLive` (PTYs the backend held across a webview reload, #47,
 // invisible as externals), and the externals.
 export function dormantBusy(d: Restorable): boolean {
   for (const s of sessions.values()) {
+    if (fleetOver(s)) continue;
     if (s.provider === d.provider && (s.resumeId === d.resumeId || s.id === d.id)) return true;
   }
   if (backendLive.has(providerSessionKey(d.provider, d.id))) return true;
@@ -426,7 +430,7 @@ export function paneCapName(s: Sess): string {
 export function checkoutBusy(path: string, heads: readonly WtHead[], all: Iterable<Sess> = sessions.values(),
   exts: readonly ExtSession[] = externals): boolean {
   const here = (dir: string) => sameDir(dir, path) || sameCheckout(dir, path, heads);
-  for (const s of all) if (isAgent(s) && !isExited(s) && here(paneDir(s))) return true;
+  for (const s of all) if (isAgent(s) && !isExited(s) && !ptyGone(s) && here(paneDir(s))) return true;
   return exts.some((e) => here(e.cwd));
 }
 // Where ⌘T from `s` opens: beside it, or beside the session `s` itself is split from. A task
@@ -524,6 +528,7 @@ export function nextAfterClose(s: Sess): Sess | null {
   }
   const flat = orderedSessions();
   const fi = flat.indexOf(s);
+  if (fi < 0) return null; // the Fleet agent has no row, so no neighbour: the home screen, not somebody's session
   return flat[fi + 1] || flat[fi - 1] || null;
 }
 
