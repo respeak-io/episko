@@ -14,7 +14,7 @@ paths:
 # Servers, background shells and process trees (docs/stack.md, docs/sessions.md § Closing a pane)
 
 **Background shell logs**
-- An agent's `Bash{run_in_background:true}` is seen for free: `tool_response.backgroundTaskId` on PostToolUse, output at `<root>/<slug>/<uuid>/tasks/<id>.output`.
+- An agent's `Bash{run_in_background:true}` is seen for free: `tool_response.backgroundTaskId` on PostToolUse, output at `<root>/<folder>/<uuid>/tasks/<id>.output`. The folder was the project's slug and is a hash in current Claude Code (seen in 2.1.353): find it by the uuid (`bg_session_dirs`), never by name.
 - **The root is not ours and cannot be derived** (`${CLAUDE_CODE_TMPDIR ?? "/tmp"}/claude-<uid>`; macOS ignores `TMPDIR`). `bg_log_roots` probes a ranked candidate list, the winner is remembered in `AppState.bg_root` and invalidated rather than defended, and anything below the first candidate raises `bglog-health`.
 - **`BgServer.transcript` is captured at start and never recomputed**: Claude mints a new session dir on `/clear`, `/compact`, `/resume`. Widening the root must never re-derive it.
 

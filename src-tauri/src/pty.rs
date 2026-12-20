@@ -2051,8 +2051,8 @@ fn bg_log_session(transcript: &str) -> Option<(String, String)> {
 }
 
 /// A background log's path GIVEN a root (the `claude*` component is probed, not computed):
-/// `<root>/<slug>/<uuid>/tasks/<task_id>.output`. The layout is not ours, so this returns
-/// `None` rather than guessing.
+/// `<root>/<slug>/<uuid>/tasks/<task_id>.output`, where older Claude Code put it. The
+/// layout is not ours, so this returns `None` rather than guessing; see `bg_session_dirs`.
 fn bg_log_path(root: &std::path::Path, transcript: &str, task_id: &str) -> Option<std::path::PathBuf> {
     // The id comes from a hook payload and lands in a path: only Claude's own alphabet is accepted.
     if task_id.is_empty() || !task_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
@@ -2060,6 +2060,18 @@ fn bg_log_path(root: &std::path::Path, transcript: &str, task_id: &str) -> Optio
     }
     let (slug, uuid) = bg_log_session(transcript)?;
     Some(root.join(slug).join(uuid).join("tasks").join(format!("{task_id}.output")))
+}
+
+/// Every `<root>/<folder>/<uuid>` there is, with its root's rank. Newer Claude Code names the
+/// folder by a hash we cannot derive (and always spliced one into a long slug), but the session's
+/// uuid is unique, so one `read_dir` per root finds it.
+fn bg_session_dirs(roots: &[std::path::PathBuf], uuid: &str) -> Vec<(i32, std::path::PathBuf)> {
+    let mut out = Vec::new();
+    for (i, root) in roots.iter().enumerate() {
+        let Ok(folders) = std::fs::read_dir(root) else { continue };
+        out.extend(folders.flatten().map(|f| f.path().join(uuid)).filter(|d| d.is_dir()).map(|d| (i as i32, d)));
+    }
+    out
 }
 
 /// A log the probe actually found, and how far down it had to go to find it.
@@ -2088,9 +2100,9 @@ enum BgResolveErr {
 pub(crate) struct BgRootState {
     root: Option<std::path::PathBuf>,
     rank: i32,
-    /// The `<root>/<slug>/<uuid>` directory a SCAN resolved: Claude splices a hash into a long
-    /// slug, so the root alone cannot rebuild it. Answers only for the uuid it was learned for.
-    sess: Option<std::path::PathBuf>,
+    /// Per session uuid, the directory its logs were found in and that root's rank: the folder
+    /// above it is a hash, so neither the root nor another session's entry can rebuild it.
+    sess: std::collections::HashMap<String, (i32, std::path::PathBuf)>,
     /// Last `bglog-health` state announced PER RECORD, so the event fires on transition only;
     /// one slot for the process flaps once two live records disagree. Keyed by transcript and
     /// task id, since a task id is unique only within its session.
@@ -2103,14 +2115,14 @@ impl Default for BgRootState {
         Self {
             root: None,
             rank: -1,
-            sess: None,
+            sess: std::collections::HashMap::new(),
             announced: std::collections::HashMap::new(),
             last_scan: None,
         }
     }
 }
 
-/// Find the log, or say exactly where you looked. Five steps, cheapest and
+/// Find the log, or say exactly where you looked. Cheapest and
 /// most-believed first, and every one of them ends in an answer a row can draw.
 fn bg_log_resolve(
     e: &BgLogEnv,
@@ -2119,7 +2131,7 @@ fn bg_log_resolve(
     task_id: &str,
     now: std::time::Instant,
 ) -> Result<BgResolved, BgResolveErr> {
-    let Some((slug, uuid)) = bg_log_session(transcript) else {
+    let Some((_, uuid)) = bg_log_session(transcript) else {
         return Err(BgResolveErr::BadId);
     };
     let roots = bg_log_roots(e);
@@ -2149,19 +2161,12 @@ fn bg_log_resolve(
         }
     }
 
-    // ...and the session directory a scan resolved. The uuid is checked, not assumed: this
-    // slot is shared by the whole fleet.
+    // ...and the session directory an earlier read resolved.
     if won.is_none() {
-        if let Some(dir) = memo.sess.clone() {
-            if dir.file_name().and_then(|n| n.to_str()) == Some(uuid.as_str()) {
-                let p = dir.join("tasks").join(format!("{task_id}.output"));
-                if p.is_file() {
-                    let root = dir.ancestors().nth(2).unwrap_or(&dir).to_path_buf();
-                    won = Some((
-                        BgResolved { path: p, rank: -1, discovered: true, from_memo: true },
-                        root,
-                    ));
-                }
+        if let Some((rank, dir)) = memo.sess.get(&uuid) {
+            let p = dir.join("tasks").join(format!("{task_id}.output"));
+            if p.is_file() {
+                return Ok(BgResolved { path: p, rank: *rank, discovered: *rank < 0, from_memo: true });
             }
         }
     }
@@ -2188,20 +2193,24 @@ fn bg_log_resolve(
         return Ok(r);
     }
 
-    // (3) A root holding THIS SESSION but not yet this log: Claude mkdirs `scratchpad` at
-    // start and `tasks/` only on the first background shell. `notYet` is the state the
-    // frontend retires a row on; `noRoot` is not.
-    for (root, cand) in &cands {
-        // The session dir alone: nothing under it can exist unless it does, so the
-        // `scratchpad` probe that used to sit here could never answer on its own.
-        let sess = root.join(&slug).join(&uuid);
-        if sess.is_dir() {
-            return Err(BgResolveErr::NotYet(cand.clone(), tried(&cands)));
-        }
+    // (3) This session under a folder name we cannot derive. Holding the session but not yet this
+    // log is `notYet`, the state the frontend waits on (`tasks/` comes with the first background
+    // shell); `noRoot` is not.
+    let dirs = bg_session_dirs(&roots, &uuid);
+    let file = |d: &std::path::Path| d.join("tasks").join(format!("{task_id}.output"));
+    let mut held: Vec<_> = dirs.iter().filter(|(_, d)| file(d).is_file()).collect();
+    if held.len() > 1 {
+        return Err(BgResolveErr::Ambiguous(held.iter().map(|(_, d)| file(d)).collect()));
+    }
+    if let Some((rank, dir)) = held.pop() {
+        memo.sess.insert(uuid, (*rank, dir.clone()));
+        return Ok(BgResolved { path: file(dir), rank: *rank, discovered: false, from_memo: false });
+    }
+    if let Some((_, dir)) = dirs.first() {
+        return Err(BgResolveErr::NotYet(file(dir), tried(&cands)));
     }
 
-    // (4) Last resort: a `claude*` directory nobody predicted, or this uuid under a slug we
-    // did not derive. Throttled process-wide (`BG_SCAN_EVERY`).
+    // (4) Last resort: a `claude*` directory nobody predicted. Throttled process-wide (`BG_SCAN_EVERY`).
     let due = match memo.last_scan {
         Some(t) => now.duration_since(t) >= BG_SCAN_EVERY,
         None => true,
@@ -2227,8 +2236,7 @@ fn bg_log_resolve(
                     hits.push(p);
                 }
             }
-            // The same uuid under a slug we did not derive (Claude splices a hash into long slugs;
-            // we do not reproduce it). One `read_dir`, no recursion.
+            // The same uuid under any folder, as in (3). One `read_dir`, no recursion.
             let Ok(slugs) = std::fs::read_dir(&root) else { continue };
             for s in slugs.flatten() {
                 let p = s.path().join(&uuid).join("tasks").join(format!("{task_id}.output"));
@@ -2243,20 +2251,22 @@ fn bg_log_resolve(
             let path = hits.remove(0);
             // `<root>/<slug>/<uuid>/tasks/<id>.output`: the root is four levels up, the session dir two.
             memo.root = path.ancestors().nth(4).map(|p| p.to_path_buf());
-            memo.sess = path.ancestors().nth(2).map(|p| p.to_path_buf());
+            if let Some(dir) = path.ancestors().nth(2) {
+                memo.sess.insert(uuid, (-1, dir.to_path_buf()));
+            }
             memo.rank = -1;
             Ok(BgResolved { path, rank: -1, discovered: true, from_memo: false })
         }
         // (5) A total miss drops the memo: this branch looked and found nothing.
         0 => {
             memo.root = None;
-            memo.sess = None;
+            memo.sess.remove(&uuid);
             Err(BgResolveErr::NoRoot(tried(&cands)))
         }
         // Two roots holding one session: a guess would put this row's peek on another log.
         _ => {
             memo.root = None;
-            memo.sess = None;
+            memo.sess.remove(&uuid);
             Err(BgResolveErr::Ambiguous(hits))
         }
     }
@@ -3404,11 +3414,11 @@ mod tests {
     }
 
     #[test]
-    fn bg_log_probe_finds_a_log_whose_slug_is_not_the_one_we_derived() {
+    fn bg_log_probe_finds_a_session_under_a_folder_name_it_cannot_derive() {
         let base = crate::testutil::scratch_dir();
         let real = plant(
             &base.join("claude-501"),
-            "E--tmp-episko-probe-a1b2c3",
+            "e370d94c1fcf0111", // what Claude Code 2.1.353 writes where the slug used to be
             UUID,
             Some((TASK, "  ➜  Local:   http://localhost:4321/\n")),
         );
@@ -3421,10 +3431,35 @@ mod tests {
             TASK,
             std::time::Instant::now(),
         )
-        .expect("a divergent slug must not cost us the log");
+        .expect("a folder we cannot name must not cost us the log");
         assert!(same_file(&got.path, &real), "resolved {:?}, not {real:?}", got.path);
-        assert!(got.discovered, "only the scan can find this one");
-        assert_eq!(got.rank, -1, "a scan hit has no rank in the table");
+        assert_eq!((got.rank, got.discovered), (0, false), "the believed root: nothing to warn about");
+        assert_eq!(memo.last_scan, None, "finding it must not wait for the throttled scan");
+    }
+
+    /// Two sessions at once, each under its own hash, and both answered from memory afterwards.
+    #[test]
+    fn bg_log_probe_remembers_each_session_and_says_not_yet_under_a_hash() {
+        const OTHER: &str = "7a8b9c0d-1e2f-4a5b-8c9d-0e1f2a3b4c5d";
+        let base = crate::testutil::scratch_dir();
+        let root = base.join("claude-501");
+        let e = fixture_env(ClaudeOs::Mac, &base, Some(501));
+        let mut memo = BgRootState::default();
+        let now = std::time::Instant::now();
+        plant(&root, "e370d94c1fcf0111", UUID, None);
+        let early = bg_log_resolve(&e, &mut memo, TR, TASK, now);
+        assert!(matches!(early, Err(BgResolveErr::NotYet(_, _))), "the session is there, its log is not: {:?}", early.err());
+
+        plant(&root, "e370d94c1fcf0111", UUID, Some((TASK, "one\n")));
+        plant(&root, "0976779fa940e7a9", OTHER, Some((TASK, "two\n")));
+        let other = format!("/home/u/.claude/projects/E--other/{OTHER}.jsonl");
+        for (round, memoised) in [(0, false), (1, true)] {
+            for tr in [TR, other.as_str()] {
+                let got = bg_log_resolve(&e, &mut memo, tr, TASK, now).expect("resolves");
+                assert_eq!(got.from_memo, memoised, "round {round} for {tr}");
+                assert!(got.path.to_string_lossy().contains(&bg_log_session(tr).unwrap().1));
+            }
+        }
     }
 
     #[test]
@@ -3487,7 +3522,7 @@ mod tests {
     fn bg_log_probe_re_finds_a_scanned_log_without_waiting_for_the_next_scan() {
         let base = crate::testutil::scratch_dir();
         let real = plant(
-            &base.join("claude-501"),
+            &base.join("claude-9999"),
             "E--tmp-episko-probe-a1b2c3",
             UUID,
             Some((TASK, "up\n")),
@@ -3497,7 +3532,7 @@ mod tests {
         let now = std::time::Instant::now();
 
         let first = bg_log_resolve(&e, &mut memo, TR, TASK, now).expect("the scan finds it");
-        assert!(first.discovered, "the table cannot spell this slug");
+        assert!(first.discovered, "the table cannot spell this root");
 
         // Four seconds later: the next poll, well inside the scan's window.
         let again = bg_log_resolve(&e, &mut memo, TR, TASK, now + std::time::Duration::from_secs(4))
@@ -3741,8 +3776,7 @@ mod tests {
     #[test]
     fn read_bg_log_finds_a_log_claude_code_actually_wrote() {
         struct Witness {
-            slug: String,
-            uuid: String,
+            transcript: std::path::PathBuf,
             id: String,
             log: std::path::PathBuf,
             when: std::time::SystemTime,
@@ -3757,6 +3791,17 @@ mod tests {
         }
         let projects = std::path::PathBuf::from(crate::platform::home_dir()).join(".claude").join("projects");
 
+        // By uuid: the folder a log sits in no longer names its project.
+        let transcripts: std::collections::HashMap<String, std::path::PathBuf> = std::fs::read_dir(&projects)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|p| std::fs::read_dir(p.path()).ok())
+            .flat_map(|files| files.flatten().map(|f| f.path()))
+            .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
+            .filter_map(|p| Some((p.file_stem()?.to_str()?.to_string(), p)))
+            .collect();
+
         let mut found: Vec<Witness> = Vec::new();
         for base in &bases {
             let Ok(entries) = std::fs::read_dir(base) else { continue };
@@ -3768,14 +3813,11 @@ mod tests {
                 }
                 let Ok(slugs) = std::fs::read_dir(ent.path()) else { continue };
                 for sd in slugs.flatten() {
-                    let Some(slug) = sd.file_name().to_str().map(str::to_string) else { continue };
                     let Ok(sessions) = std::fs::read_dir(sd.path()) else { continue };
                     for ud in sessions.flatten() {
                         let Some(uuid) = ud.file_name().to_str().map(str::to_string) else { continue };
                         // A log with its transcript beside it; half a pair proves nothing about the join.
-                        if !projects.join(&slug).join(format!("{uuid}.jsonl")).is_file() {
-                            continue;
-                        }
+                        let Some(transcript) = transcripts.get(&uuid) else { continue };
                         let Ok(logs) = std::fs::read_dir(ud.path().join("tasks")) else { continue };
                         for l in logs.flatten() {
                             let log = l.path();
@@ -3789,7 +3831,7 @@ mod tests {
                                 .metadata()
                                 .and_then(|m| m.modified())
                                 .unwrap_or(std::time::UNIX_EPOCH);
-                            found.push(Witness { slug: slug.clone(), uuid: uuid.clone(), id, log, when });
+                            found.push(Witness { transcript: transcript.clone(), id, log, when });
                         }
                     }
                 }
@@ -3803,18 +3845,18 @@ mod tests {
             return;
         }
         found.sort_by_key(|w| std::cmp::Reverse(w.when));
+        found.truncate(200); // a busy machine keeps thousands, and the newest are the evidence
 
         // The rank-0 claim is about the AMBIENT layout: made once, about the newest log, and
         // only when nothing has re-pointed the base.
         let pinned = std::env::var_os("CLAUDE_CODE_TMPDIR").is_some();
         let mut matched = 0usize;
         for (i, w) in found.iter().enumerate() {
-            let transcript = projects.join(&w.slug).join(format!("{}.jsonl", w.uuid));
             let mut memo = BgRootState::default();
             let got = read_bg_log_at_env(
                 &BgLogEnv::current(),
                 &mut memo,
-                &transcript.to_string_lossy(),
+                &w.transcript.to_string_lossy(),
                 &w.id,
                 0,
             );

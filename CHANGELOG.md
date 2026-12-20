@@ -140,6 +140,9 @@ Markers: `+` new · `~` changed · `!` fixed
 ! Project icons in the sidebar sit centred over the line their sessions hang from.
 ! The search field in the header sits in the middle of the window, whatever badges stand beside it,
   and a narrow window shortens the field instead of pushing the close button out of view.
+! Background shells show their address and output again at once. Claude Code moved their logs to a
+  folder with a new kind of name, and Episko found them only after up to a minute, one session at
+  a time.
 ! An Antigravity CLI pane waiting for your approval says so, with the badge and the sound; it used to
   look busy.
 ! *Move session here* on an Antigravity CLI pane ended it and opened Claude instead. It now offers
