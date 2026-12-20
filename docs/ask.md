@@ -53,7 +53,10 @@ The model never acts: it names targets from lists Episko keeps, and Episko runs 
   Every property is required, as OpenAI's strict structured outputs demand; `value` is `""` except on `set`.
   The prompt holds the question, the top six hits trimmed to 9,000 characters (`excerpt` keeps
   the paragraphs sharing most words with the question), what Episko shows now, the controls on its
-  window, and the allowed targets. A follow-up carries the previous question and answer.
+  window, and the allowed targets. A follow-up carries the previous question and answer. An API with
+  a small window gets fewer characters (`askBudget`: its *Context window*, or 4,096 tokens assumed
+  for a server on this machine), and the question stands again at the end, since a server that
+  cuts an overlong prompt drops its start.
 - **The app's own state is in the prompt** (`nowText`, gathered by `nowFacts` in `palui`): what the
   stage shows, how many projects there are and sessions wait for you, and the open, external and
   shelved sessions by project, title and state (at most 12, 8 and 6, the rest as a count). "What is

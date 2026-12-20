@@ -77,11 +77,12 @@ export function fleetCli<A extends { id: string }>(backend: { kind: string } | n
 
 /**
  * What another Fleet conversation would interrupt in the running one, as the question to ask first;
- * null when putting it on the shelf loses nothing.
+ * null when putting it on the shelf loses nothing. `procs` lists what it started that ends with it.
  */
-export function fleetAsideText(busy: string, proposal: boolean): string | null {
+export function fleetAsideText(busy: string, proposal: boolean, procs = ""): string | null {
   const ends = [busy ? `It is still going (${busy}); that turn will not finish.` : "", proposal ? "Its proposal is still undecided; it ends as declined." : ""].filter(Boolean);
-  return ends.length ? `There is one Fleet agent at a time. ${ends.join(" ")}\n\nIts conversation goes to the shelf, and ⌘K finds it there.` : null;
+  if (!ends.length && !procs) return null;
+  return [["There is one Fleet agent at a time.", ...ends].join(" "), "Its conversation goes to the shelf, and ⌘K finds it there.", procs].filter(Boolean).join("\n\n");
 }
 /** Counts every session the sidebar shows, whoever started it; the fleet's own is not one of them. */
 export function sessCounts(n: { open: number; external: number; shelved: number }): string {

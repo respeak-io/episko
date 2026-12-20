@@ -15,7 +15,7 @@ import { openDormant, openExternal } from "./mirror";
 import { extWorking, GCLASS } from "./sidebarview";
 import { askIndex, commandChunks, search, settingChunks, type Chunk, type Hit } from "./askindex";
 import {
-  allowedTargets, ASK_SCHEMA, ASK_WORDS, askPrompt, CMD_WORDS, fleetPrefill, isView, MAX_HITS, MODEL_SETTING, nowText, partialAnswer, POINTS, readAnswer, RUN_OK,
+  allowedTargets, ASK_SCHEMA, ASK_WORDS, askBudget, askPrompt, CMD_WORDS, fleetPrefill, isView, MAX_HITS, MODEL_SETTING, nowText, partialAnswer, POINTS, readAnswer, RUN_OK,
   type Answer, type Offer, type SetRow, type Target, type Turn, type ViewId,
 } from "./askepisko";
 import { valueLabel, type SetEntry } from "./setreg";
@@ -23,7 +23,7 @@ import { backendLabel, NO_MODEL } from "./eskmodel";
 import { inlineMd } from "./changelog";
 import { openMarkdown } from "./mdreader";
 import { dlog } from "./debug";
-import type { Spot } from "./tourui";
+import { endSpot, type Spot } from "./tourui";
 import { canShelve, hasSessionState, isAgent, isClaude, phaseText, statusKey, taskStateText, type ExtSession, type Restorable, type Runnable, type Sess } from "./types";
 import { openSend } from "./handoffui";
 import { attnPending, dormantBusy, fleetDormant, fleetDot, fleetSession, orderedSessions, realProjects, urgencyRank, type FleetDot } from "./grouping";
@@ -218,7 +218,7 @@ function homeGroups(sess: PalItem[], launch: PalItem[], cmds: PalItem[], tasks: 
   const mine = sess.filter((i) => i.session !== f); // its row is the one on top
   const rows = [
     ...mine.map((it) => { const s = it.session!; return { it, rank: s.attention ? 0 : attnPending(s) ? 1 : s.kind === "agent" ? 2 : 4, at: s.lastActivity }; }),
-    ...externals.map((e) => ({ it: outsideItem(e), rank: extWorking(e) ? 3 : 5, at: (e.status_updated_at ?? 0) * 1000 })),
+    ...externals.map((e) => ({ it: outsideItem(e), rank: extWorking(e) ? 3 : 5, at: e.status_updated_at ?? 0 })),
     ...shelved.map((d) => ({ it: shelvedItem(d), rank: 5, at: d.lastActivity })),
   ];
   const shown = homeRows(rows, HOME_SESSIONS).map((r) => r.it);
@@ -396,12 +396,13 @@ function renderPal() {
       : `<span class="pf-mode">⟩ command</span><span>@ project</span><span>/ state</span><span>? ask</span><span class="sp"></span>${palFlat.some((i) => i.kind === "ask") ? `<span>${keyCap("⇥")} ask</span>` : ""}<span>${IS_MAC ? keyCap("⌘") + "K" : "Ctrl+K"} actions · esc</span>`;
   $("palList").querySelector(".pal-item.on")?.scrollIntoView({ block: "nearest" });
 }
-function refreshPal() {
+function refreshPal(keep?: PalItem) {
   palGroups = buildPalGroups(($("palInput") as HTMLInputElement).value);
   palFlat = palGroups.flatMap((g) => g.items);
   // Enter opens the best match, and asks when there is none. It never starts on a setting change
   // or a new session, which wait for a choice of their own.
-  palSel = defaultSel(palFlat);
+  palSel = keep ? palFlat.findIndex((x) => x.kind === keep.kind && x.key === keep.key && x.label === keep.label) : -1;
+  if (palSel < 0) palSel = defaultSel(palFlat);
   renderPal();
 }
 let palTasks: Runnable[] = [];
@@ -415,12 +416,17 @@ export function renderKbar() {
   $("kbar").className = d ? `kbar f-${d}` : "kbar";
 }
 export function openPalette() {
+  endSpot(); // its dimmed layer lies above the palette
   palPage = "root"; palActionSess = null; palSel = 0;
   palOpenedAt = Date.now();
   renderKbar();
   const c = runTargetCtx();
   palTasks = [];
-  if (c) void discoverTasks(c.workdir, c.colorKey).then((l) => { palTasks = l; if ($("palette").classList.contains("show")) refreshPal(); });
+  if (c) void discoverTasks(c.workdir, c.colorKey).then((l) => {
+    palTasks = l;
+    if (!$("palette").classList.contains("show") || palPage !== "root") return;
+    refreshPal(palSel === defaultSel(palFlat) ? undefined : palFlat[palSel]); // a row already moved to stays chosen
+  });
   $("scrim").classList.add("show");
   $("palette").classList.add("show");
   ($("palInput") as HTMLInputElement).value = "";
@@ -625,7 +631,7 @@ async function startAsk(q: string, earlier?: Turn) {
   const live = [...sessions.values()].filter((s) => s.kind === "agent").map((s) => ({ id: s.id, label: `${s.project} · ${s.title || s.branch || "session"}` }));
   const sets: SetRow[] = host.setEntries().map((e) => ({ key: e.key, tab: e.tab, row: e.row, label: e.label, tabLabel: e.tabLabel, values: e.values, current: e.read() }));
   const targets = allowedTargets(v.hits, PAL_CMDS, live, sets);
-  const prompt = askPrompt(question, v.hits, targets, nowFacts(), earlier);
+  const prompt = askPrompt(question, v.hits, targets, nowFacts(), earlier, askBudget(backend));
   const askId = crypto.randomUUID(); // a counter would repeat after a reload, with the old run still talking
   askLive = askId;
   try {
@@ -644,6 +650,7 @@ async function startAsk(q: string, earlier?: Turn) {
 
 /** Back to the answer from a spotlight: the same page, asked nothing again. */
 function reopenAnswer(v: AskView) {
+  stopAsk(); // a question asked meanwhile must not write into this one
   openPalette();
   ($("palInput") as HTMLInputElement).value = v.q;
   askView = v; palPage = "answer";

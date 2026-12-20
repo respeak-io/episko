@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { dlog } from "./debug";
 import { toast } from "./dom";
 import { ask } from "./confirm";
-import { closeSession, launch, shelveSession } from "./panes";
+import { closeSession, launch, launchPermission, shelveSession } from "./panes";
 import { rowLabel } from "./sidebarview";
 import { briefClis, cmpBase, dormants, effectiveAgent, episkoCodex, FAVORITES, fleetDir, looseDir, sessions, spawnPrefs, worktreesByRepo } from "./state";
 import { providerAdapter } from "./providers";
@@ -19,7 +19,7 @@ import { allowedText, checkSet, valueLabel } from "./setreg";
 import {
   askArgs, askKey, cleanupArgs, closesText, fleetText, STOPS_TURN, inFleet, outcomeText, pathKey, repoMatches, type CleanupItem, type FleetCheckout, type FleetRepo, type FleetSess,
 } from "./fleetagent";
-import { canShelve, CLAUDE_CLI, hasConversation, isClaude, midWork, phaseText, type DiffStat, type Restorable } from "./types";
+import { canShelve, CLAUDE_CLI, hasConversation, isClaude, midWork, phaseText, type AgentCli, type DiffStat, type Restorable } from "./types";
 import type { BranchInfo } from "./branches";
 import {
   childAgent, freeBranch, mayStart, sessionsText, type LateStart, settled, startArgs, startedText, statusText, type SessFacts, type StartArgs,
@@ -119,10 +119,10 @@ async function report(call: McpCall, handle: string, w: Watch, secs: number) {
 // names its checkout in `cwd`; only a checkout of this repo is accepted (docs/mcp.md).
 async function placeOf(s: Sess, cwd: unknown): Promise<{ dir: string; worktree: string | null; branch: string } | string> {
   if (typeof cwd !== "string" || !cwd.trim()) return { dir: s.workdir, worktree: s.worktree, branch: s.branch };
-  const want = cwd.trim().replace(/[\\/]+$/, "");
+  const want = pathKey(cwd.trim());
   const heads = await invoke<WtHead[]>("worktree_heads", { dir: s.workdir }).catch(() => [] as WtHead[]);
-  const inside = (root: string) => want === root || want.startsWith(root + "/") || want.startsWith(root + "\\");
-  const h = heads.filter((x) => x.exists && inside(x.path)).sort((a, b) => b.path.length - a.path.length)[0];
+  const inside = (root: string) => want === root || want.startsWith(root + "/");
+  const h = heads.filter((x) => x.exists && inside(pathKey(x.path))).sort((a, b) => b.path.length - a.path.length)[0];
   if (!h) return `${cwd} is not a checkout of this session's repository, so Episko will not run tasks there.`;
   return { dir: h.path, worktree: h.is_main ? null : h.branch, branch: h.branch };
 }
@@ -274,7 +274,7 @@ function fleetCaller(s: Sess, a: StartArgs, repoArg: unknown): Sess | string {
   if (a.where === "here") return "The fleet folder holds no project. Pass a checkout's path as `where`, or `new` with `repo`.";
   const at = (key: string, dir?: string): Sess => {
     const heads = worktreesByRepo.get(key) ?? [];
-    const h = (dir ? heads.find((x) => pathKey(dir).startsWith(pathKey(x.path))) : undefined) ?? heads.find((x) => x.is_main);
+    const h = (dir ? heads.find((x) => pathKey(dir) === pathKey(x.path) || pathKey(dir).startsWith(pathKey(x.path) + "/")) : undefined) ?? heads.find((x) => x.is_main);
     return { ...s, project: projectName(key), colorKey: key, workdir: h?.path ?? key, worktree: h && !h.is_main ? h.branch : null, branch: h?.branch ?? "" };
   };
   if (a.where !== "new") {
@@ -304,27 +304,42 @@ async function startSession(call: McpCall) {
   // Before the question and any worktree: an agent that is not there cannot start.
   const agent = childAgent(a.agent, effectiveAgent(s.colorKey), briefClis());
   if (typeof agent === "string") return answer(call.id, agent, true);
-  // A call is cut off at ~60s, and the user may take longer to decide: past ASK_HOLD_MS the agent
-  // is told it waits, and from then on list_sessions carries the outcome instead of this call.
+  // A call is cut off at ~60s, and the user, git or the agent's start may take longer: past ASK_HOLD_MS
+  // the caller is told it waits, and from then on list_sessions carries the outcome instead of this call.
   let held: LateStart | null = null;
+  let waits = spawnPrefs.ask ? "waiting for the user to approve it" : "waiting for its worktree and agent";
+  const hold = setTimeout(() => {
+    held = { caller: me.id, title: a.title, note: waits };
+    late.push(held);
+    answer(call.id, `"${a.title}" is ${waits}. list_sessions shows it once it starts, or says why it did not; do not ask again.`);
+  }, ASK_HOLD_MS);
   const reply = (text: string, isError = false) => {
+    clearTimeout(hold);
     if (!held) return answer(call.id, text, isError);
     if (isError) held.note = text;
     else late.splice(late.indexOf(held), 1); // started: list_sessions shows the session itself
   };
+  try {
+    await startPlaced(call, me, s, a, agent, reply, () => {
+      waits = "waiting for its worktree and agent";
+      if (held) held.note = waits;
+    });
+  } catch (e) {
+    dlog("error", `mcp start_session failed: ${e}`);
+    reply(`Episko failed: ${e}`, true);
+  }
+}
+
+async function startPlaced(call: McpCall, me: Sess, s: Sess, a: StartArgs, agent: AgentCli, reply: (text: string, isError?: boolean) => void, approved: () => void) {
   if (spawnPrefs.ask) {
     const at = a.where === "new" ? `a new worktree on branch \`${a.branch}\`` : a.where === "here" ? "this session's own folder" : `\`${a.where}\``;
-    const brief = a.prompt.length > 700 ? `${a.prompt.slice(0, 700)}…` : a.prompt;
-    const hold = setTimeout(() => {
-      held = { caller: me.id, title: a.title, note: "waiting for the user to approve it" };
-      late.push(held);
-      answer(call.id, `"${a.title}" is waiting for the user to approve it. list_sessions shows it once it starts, or says why it did not; do not ask again.`);
-    }, ASK_HOLD_MS);
-    const yes = await ask(`${rowLabel(me)} wants to start a ${agent.label} session in ${s.project}, ${at}, with this brief:\n\n${brief}`, {
-      title: `Start "${a.title}"?`, kind: "info", okLabel: "Start it", cancelLabel: "Refuse",
+    const mode = launchPermission(agent, s.colorKey, false).label;
+    const yes = await ask(`${rowLabel(me)} wants to start a ${agent.label} session in ${s.project}, ${at}${mode ? `. Its permission mode is ${mode}` : ""}. This is its brief:`, {
+      title: `Start "${a.title}"?`, kind: "info", okLabel: "Start it", cancelLabel: "Refuse", unasked: true, quote: a.prompt,
     });
-    clearTimeout(hold);
     if (!yes) return reply("The user refused to start this session.", true);
+    if (!sessions.has(call.sessionId)) return reply("This session closed before the user answered.", true);
+    approved();
   }
   let place: Place | string;
   try {
@@ -455,7 +470,7 @@ async function askSession(call: McpCall) {
   // A fork runs on the session's own agent; Codex names its own models (Settings › Model), blank its default.
   const model = src.provider === CLAUDE_CLI.id ? a.model : episkoCodex[a.model === "sonnet" ? "strong" : "quick"] || null;
   for (const [k, v] of asks) if (Date.now() - v.at > ASK_KEEP_MS) asks.delete(k);
-  const key = askKey(a);
+  const key = `${src.resumeId}\n${askKey(a)}`; // a /clear is another conversation
   let run = asks.get(key);
   if (!run) {
     dlog("info", `mcp ask_session ${a.id.slice(0, 8)} · ${a.model}`);
@@ -469,8 +484,10 @@ async function askSession(call: McpCall) {
   const wait = waitSeconds(call.args.wait_seconds) * 1000;
   const got = await Promise.race([run.p, new Promise<null>((r) => setTimeout(() => r(null), wait))]);
   if (!got) return answer(call.id, `"${src.title}" is still answering. Call ask_session again with the same id and question to keep waiting; it is not asked twice.`);
-  if (!got.ok) asks.delete(key); // a failure is not worth remembering: the next call tries again
-  answer(call.id, got.ok ? `"${src.title}" answers:\n${got.text}` : `Could not ask "${src.title}": ${got.text}`, !got.ok);
+  // Said once: the session works on, so asking again later has to mean asking again.
+  if (asks.get(key) === run) asks.delete(key);
+  const mins = Math.round((Date.now() - run.at) / 60_000);
+  answer(call.id, got.ok ? `"${src.title}" answers${mins > 1 ? ` (asked ${mins} minutes ago)` : ""}:\n${got.text}` : `Could not ask "${src.title}": ${got.text}`, !got.ok);
 }
 
 // What an item is and how it is done, or why it cannot be; nothing here runs before the sheet's yes.
@@ -548,9 +565,10 @@ async function setSetting(call: McpCall) {
     answer(call.id, `The user has not answered yet. fleet_status reports whether they changed ${e.label}; do not ask again.`);
   }, ASK_HOLD_MS);
   const yes = await ask(`The Fleet agent wants to change ${change}\n\nSettings › ${e.tabLabel}. A toast offers Undo afterwards.`, {
-    title: "Change a setting?", kind: "info", okLabel: "Change it", cancelLabel: "Keep it",
+    title: "Change a setting?", kind: "info", okLabel: "Change it", cancelLabel: "Keep it", unasked: true,
   });
   clearTimeout(hold);
+  if (!sessions.has(call.sessionId)) return answer(call.id, "This session closed before the user answered.", true);
   const done = yes ? applySettingChange(e.key, r.value) : null;
   const text = !done ? `Declined: the user kept ${e.label} at ${valueLabel(e, from)}.`
     : done.ok ? `Applied: ${done.entry.label} is now ${valueLabel(done.entry, done.to)}. The user can undo it.` : `Refused: ${done.reason}`;

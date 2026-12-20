@@ -3,6 +3,7 @@
 // and cannot be ticked. ./mcp builds the rows, ./fleetagent decides the words (docs/mcp.md § Fleet).
 
 import { $ } from "./dom";
+import { asking } from "./confirm";
 import { dlog } from "./debug";
 import { esc } from "./format";
 import { ACTION_WORD, applyOrder, cleanupGoText, type CleanupOutcome, type CleanupRow } from "./fleetagent";
@@ -134,7 +135,7 @@ $("cuLater").addEventListener("click", later);
 $("cuScrim").addEventListener("click", later);
 // Capture phase at module scope, like ./syncreview, so Esc closes this before main.ts sees it.
 window.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !settle || !shown) return;
+  if (e.key !== "Escape" || !settle || !shown || asking()) return; // a question on top takes its own Esc
   e.preventDefault(); e.stopImmediatePropagation();
   later();
 }, true);

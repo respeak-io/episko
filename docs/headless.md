@@ -208,9 +208,10 @@ results back, and repeats until the model answers in prose.
   anything touches the disk: a `\\server` or `//server` path (Windows would authenticate to it), a
   drive-relative or verbatim prefix, a `:` in a name (an NTFS stream) and a device name (`CON`,
   `NUL`, `COM1`). Refused by name, asked for or reached through a link: `.git` and anything in it,
-  `.ssh`, `.gnupg`, `.aws`, `.env*`, keys and certificates (`*.pem`, `*.key`, `*.p12`, `*.pfx`,
-  `id_rsa*` and the other ssh key names) and credential files (`.netrc`, `.npmrc`, `.pypirc`,
-  `.git-credentials`). A hard link is the file itself and cannot be told apart.
+  `.ssh`, `.gnupg`, `.aws`, `.docker`, `.kube`, `.env*` (a folder too, with everything in it),
+  `*.env`, `*.tfvars`, keys and certificates (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*` and the
+  other ssh key names) and credential files (`.netrc`, `.npmrc`, `.pypirc`, `.git-credentials`,
+  `.mcp.json`). A hard link is the file itself and cannot be told apart.
 - Walks (`glob`, `grep` over a folder) never follow a link and never enter `node_modules`, `target`
   or `.git`; they stop after 50,000 entries, and at the next entry once Stop is pressed or the
   300 s are up. `list_dir` hides `.git` and secret files. A glob is matched by table, its repeated

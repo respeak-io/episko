@@ -283,7 +283,7 @@ const extRowOf = (e: ExtSession, project: string): FleetRow => ({
   id: e.session_id, project, accent: accentFor(e.repo_root || e.cwd),
   label: e.name || basename(e.cwd),
   glyph: extWorking(e) ? "●" : "○", cls: extWorking(e) ? "g-work" : "g-idle",
-  note: `outside Episko · claude v${e.version}`, since: (e.status_updated_at ?? 0) * 1000,
+  note: `outside Episko · claude v${e.version}`, since: e.status_updated_at ?? 0,
   ext: true,
 });
 const extGlyph = (e: ExtSession) => ({

@@ -3,6 +3,7 @@
 
 import type { Chunk, Hit } from "./askindex";
 import { excerpt } from "./askindex";
+import type { BackendSpec } from "./eskmodel";
 import type { TourNeed } from "./tour";
 
 export type OfferKind = "open" | "point" | "run" | "set";
@@ -138,6 +139,15 @@ export function nowText(f: NowFacts): string {
   ].join("\n");
 }
 
+const SMALL_WINDOW = 4096; // tokens; what Ollama loads a model with unless told otherwise
+/** Characters of excerpts that fit the model: a server on this machine cuts an overlong prompt without a word. */
+export function askBudget(b: BackendSpec): number {
+  if (b.kind !== "api") return PROMPT_BUDGET;
+  const local = /^https?:\/\/(localhost|127\.|\[::1\])/i.test(b.baseUrl);
+  const tokens = b.contextWindow ?? (local ? SMALL_WINDOW : null);
+  return tokens == null ? PROMPT_BUDGET : Math.min(PROMPT_BUDGET, Math.max(1500, Math.round(tokens * 1.75) - 5000));
+}
+
 export function askPrompt(question: string, hits: Hit[], targets: Target[], now: string, earlier?: Turn, budget = PROMPT_BUDGET): string {
   const q = question.trim().slice(0, 500);
   let used = 0;
@@ -176,6 +186,8 @@ export function askPrompt(question: string, hits: Hit[], targets: Target[], now:
     "",
     "ALLOWED TARGETS:",
     ...targets.map(targetLine),
+    "",
+    `Now answer, from the sections above only. QUESTION: ${q}`, // a window too small drops the start
   ].join("\n");
 }
 

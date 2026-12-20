@@ -147,6 +147,7 @@ describe("fleetCli", () => {
 describe("the palette's Fleet group", () => {
   it("asks before another conversation only when the running one would lose something", () => {
     expect(fleetAsideText("", false)).toBeNull();
+    expect(fleetAsideText("", false, "Putting it aside also ends:\n\n• `vite`")).toContain("also ends:\n\n• `vite`");
     expect(fleetAsideText("working", false)).toContain("still going (working)");
     expect(fleetAsideText("", true)).toContain("ends as declined");
     expect(fleetAsideText("working", true)).toMatch(/not finish\. Its proposal/);

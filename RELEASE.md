@@ -1149,6 +1149,11 @@ Nothing here has automated cover: the frame is drawn by the OS on one side and b
       takes the stage and the old one is under *Shelved*; on one never asked anything, nothing new
       starts. Resume a shelved Fleet conversation, from ⌘K and from History: it swaps in. While
       the running one works, each of these asks first, and *Keep it running* changes nothing.
+      Then reload the webview (Ctrl+R) and press *New conversation*: the old one is on the shelf,
+      not gone. `/exit` the Fleet agent and press the door: the same conversation comes back.
+- [ ] **An agent's question leaves your typing alone.** Ask the Fleet agent to change a setting,
+      then keep typing and pressing Enter in another pane until the dialog opens: nothing is
+      confirmed, Enter does nothing until you press Tab, and Esc keeps the old value.
 - [ ] **No Fleet row in the sidebar**: start the Fleet agent; the sidebar, ⌘1-9 and the tray
       leave it out, ⌘K's Sessions group, the dashboard's *Fleet agent* and its *Live now*
       list still reach it.
