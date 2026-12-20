@@ -430,7 +430,7 @@ export function paneCapName(s: Sess): string {
 export function checkoutBusy(path: string, heads: readonly WtHead[], all: Iterable<Sess> = sessions.values(),
   exts: readonly ExtSession[] = externals): boolean {
   const here = (dir: string) => sameDir(dir, path) || sameCheckout(dir, path, heads);
-  for (const s of all) if (isAgent(s) && !isExited(s) && here(paneDir(s))) return true;
+  for (const s of all) if (isAgent(s) && !isExited(s) && !ptyGone(s) && here(paneDir(s))) return true;
   return exts.some((e) => here(e.cwd));
 }
 // Where ⌘T from `s` opens: beside it, or beside the session `s` itself is split from. A task

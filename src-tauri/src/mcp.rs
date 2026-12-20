@@ -88,7 +88,7 @@ pub(crate) fn codex_mcp(state: &AppState, port: u16, session_id: &str, grant: Gr
     Ok(CodexMcp { args, token })
 }
 
-/// An npm shim reads these through `cmd /D /C`, so every value is a TOML literal string of
+/// An npm shim reads these through cmd.exe, so every value is a TOML literal string of
 /// characters that stay literal there and in Windows' argv quoting.
 fn codex_args(port: u16, session_id: &str, grant: Grant) -> Result<Vec<String>, String> {
     if session_id.is_empty() || !session_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
@@ -427,6 +427,17 @@ pub(crate) fn same_folder(a: &str, b: &str) -> bool {
     let key = |p: &str| crate::platform::norm_path(p).replace('\\', "/").trim_end_matches('/').to_string();
     let (a, b) = (key(a), key(b));
     if cfg!(any(windows, target_os = "macos")) { a.eq_ignore_ascii_case(&b) } else { a == b }
+}
+
+/// The webview (re)loaded: whoever was to answer the calls still held is gone.
+#[tauri::command]
+pub(crate) fn drop_mcp_calls(state: State<AppState>) {
+    for (_, (req, rpc_id)) in state.mcp_pending.lock().unwrap().drain() {
+        respond(req, 200, Some(rpc_result(&rpc_id, json!({
+            "content": [{ "type": "text", "text": "Episko's window reloaded, so this call was dropped; what it asked for may have been done. Look, then ask again." }],
+            "isError": true,
+        }))));
+    }
 }
 
 /// Answer a held `tools/call` with the frontend's text.

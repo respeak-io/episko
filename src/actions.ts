@@ -126,9 +126,12 @@ export async function launchTogether(label: string, rows: readonly SessionLaunch
         colorKey: row.root, worktree: dir === row.root ? null : row.branch, branch: row.branch ?? undefined,
         group: { id, label, what: row.what, n },
       });
-      if (typeof sid !== "string") { fails.push(`${row.project}: it did not start`); return; }
+      if (typeof sid !== "string") {
+        fails.push(`${row.project}: it did not start${w.kind === "new" ? `; its worktree stays at ${dir}` : ""}`);
+        return;
+      }
       started++;
-      prefillFresh(sid, row.text);
+      prefillFresh(sid, row.text, true);
     } catch (e) { fails.push(`${row.project}: worktree: ${e}`); }
   };
   const byRoot = new Map<string, number[]>();

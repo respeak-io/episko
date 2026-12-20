@@ -82,6 +82,8 @@ describe("applyHook — the lifecycle state machine", () => {
     expect(s.blank).toBe(false);
     hook(s, "SessionStart", { source: "clear" });
     expect(s.blank).toBe(true);
+    hook(s, "SessionStart", { source: "resume" });
+    expect(s.blank).toBe(false);
   });
   it("names an event-less payload rather than crashing on it", () => {
     const s = sess();

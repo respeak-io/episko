@@ -818,6 +818,7 @@ listen<ProviderEvent>("agent-event", (e) => {
   ) !== null)) playSound("limit");
   renderAll();
 });
+void invoke("drop_mcp_calls").catch((e) => dlog("warn", `held agent calls: ${e}`));
 listen<Parameters<typeof onMcpCall>[0]>("mcp-call", (e) => void onMcpCall(e.payload));
 listen<PaneEndedEv>("pane-ended", (e) => paneEnded(e.payload));
 listen<Parameters<typeof onProposeStep>[0]>("propose-step", (e) => onProposeStep(e.payload));

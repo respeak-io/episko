@@ -48,7 +48,7 @@ export function applyAgentEvent(s: Sess, event: AgentEvent): void {
   s.lastEvent = event.type;
   switch (event.type) {
     case "thread":
-      if (event.id) s.resumeId = event.id;
+      if (event.id) { s.resumeId = event.id; s.threaded = true; }
       if (event.model) s.model = event.model;
       if (event.title) s.title = event.title;
       break;

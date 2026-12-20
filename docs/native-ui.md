@@ -41,7 +41,8 @@ site changes only its import.
   share its look (`.cfm.srv`) stand at 90/91, so a question raised while one is open is on top.
 - **A question an agent raised (`unasked`) does not take the keys you are typing.** It opens over
   whatever pane you are in, so for 0.7 s no key counts, the focus goes to the box rather than the
-  button, and ⏎ confirms only once ⇥ moved to the button. A held ⏎ or space answers nothing in any
+  button, and ⏎ confirms only once ⇥ moved to the button. No click counts for as long, and one
+  beside the box never answers. A held ⏎ or space answers nothing in any
   dialog. `quote` shows the agent's own text (a brief) whole and set apart from the app's words.
 - **A modal has to actually own the keyboard**, and one capture listener is not enough
   to do it. `confirm.ts` registers its `keydown` at module scope so it runs before

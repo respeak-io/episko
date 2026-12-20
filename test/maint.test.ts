@@ -4643,7 +4643,7 @@ describe("a maintenance session", () => {
     const from = actions.indexOf("export async function launchTogether");
     const body = actions.slice(from, actions.indexOf("\n}\n", from));
     expect(from).toBeGreaterThan(0);
-    expect(body).toContain("prefillFresh(sid, row.text)");
+    expect(body).toContain("prefillFresh(sid, row.text, true)");
     expect(body).not.toContain("\\r");
     expect(body).not.toContain("write_pty");
     const panes = lf("panes.ts");

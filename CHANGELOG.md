@@ -85,6 +85,12 @@ Markers: `+` new · `~` changed · `!` fixed
   it will run in.
 ! An agent that starts a session always hears what became of it. A slow worktree used to outlast its
   call, and it was told nothing.
+! A brief from Maintenance waits until the new session is at its prompt. It was typed after 15
+  seconds whatever was on screen, and at once for Codex, so a startup dialog could take it.
+! When a session in a new worktree does not start, the message says where the worktree was left, and
+  trying again works without closing the failed pane first.
+! Reloading Episko's window answers the agents that were waiting on it. Their calls used to hang
+  until they timed out.
 ! Project icons in the sidebar sit centred over the line their sessions hang from.
 ! The search field in the header sits in the middle of the window, whatever badges stand beside it,
   and a narrow window shortens the field instead of pushing the close button out of view.

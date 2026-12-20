@@ -56,6 +56,7 @@ import {
   termFontSize, termScrollback, termSplit, titlePrefs, worktreesByRepo, wtSig,
 } from "./state";
 import { providerAskMode, providerPermissionMode } from "./providers";
+import { CODEX_ID } from "./providers/ids";
 import { acctReady, pickAcct } from "./accounts";
 import { acctReading, TOKEN_ID } from "./rl";
 
@@ -157,17 +158,19 @@ export async function typeInto(sid: string, text: string, size = 240, gapMs = 50
 // A fresh Claude REPL draws its prompt, then remounts its input (raw mode off and on) ~0.5s later;
 // text typed across that remount is lost, and a fixed 1.4s raced it. Its first statusLine (`durMs`)
 // lands after the remount, so wait for that. Other providers keep the plain delay.
-// False when no statusLine came: `untilReady` waits out a folder-trust dialog, which typed keys would answer.
+// Codex names its thread once the TUI has one. False when no such sign came: `untilReady` waits out a
+// folder-trust dialog, which typed keys would answer.
 const PREFILL_MIN_MS = 1400, PREFILL_SETTLE_MS = 300, PREFILL_CAP_MS = 15000, PREFILL_TRUST_MS = 600_000;
+const atPrompt = (s: Sess): boolean => s.adopt !== undefined || (isClaude(s) ? s.durMs != null : s.provider !== CODEX_ID || !!s.threaded);
 export async function freshReady(sid: string, untilReady = false): Promise<boolean> {
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   await wait(PREFILL_MIN_MS);
   const s = sessions.get(sid);
-  if (!s || !isClaude(s)) return true;
+  if (!s || (!isClaude(s) && s.provider !== CODEX_ID)) return true;
   const cap = untilReady ? PREFILL_TRUST_MS : PREFILL_CAP_MS;
-  for (let t = PREFILL_MIN_MS; t < cap && sessions.get(sid) === s && !isExited(s) && s.durMs == null; t += 100) await wait(100);
+  for (let t = PREFILL_MIN_MS; t < cap && sessions.get(sid) === s && !isExited(s) && !ptyGone(s) && !atPrompt(s); t += 100) await wait(100);
   await wait(PREFILL_SETTLE_MS);
-  return s.durMs != null;
+  return atPrompt(s) && !ptyGone(s);
 }
 // Typed once the REPL can take it, never sent. A failure is logged: a prefill that silently vanished is this bug's history.
 export function prefillFresh(sid: string, text: string, untilReady = false): void {
@@ -211,6 +214,7 @@ export async function launch(project: string, workdir: string, opts: LaunchOpts 
 }
 let fleetTurn: Promise<unknown> = Promise.resolve(); // one Fleet launch at a time, or two would replace the same pane
 async function launchFleet(project: string, workdir: string, opts: LaunchOpts): Promise<string | null> {
+  fleetAside(ptyGone); // before the start, or a resume's own dead pane would get a second row afterwards
   const old = fleetSession();
   if (old) {
     const same = opts.resume ? opts.resume === old.resumeId : old.blank && (!opts.agent || opts.agent === old.provider);
@@ -384,7 +388,7 @@ export async function openFleetAgent(prompt?: string): Promise<void> {
     setActive(open.id);
     if (!prompt) return;
     // Still starting, maybe behind a folder-trust dialog, which typed keys would answer too.
-    if (isClaude(open) && open.adopt === undefined && open.durMs == null) { prefillFresh(open.id, prompt, true); return; }
+    if (!atPrompt(open)) { prefillFresh(open.id, prompt, true); return; }
     // Keys typed into a permission prompt would answer it.
     if (open.attention || open.phase === "ended") { toast(open.attention ? "The Fleet agent is waiting on your answer first" : "The Fleet agent has ended"); return; }
     void typeInto(open.id, prompt).catch((e) => dlog("warn", `fleet prefill failed: ${e}`));

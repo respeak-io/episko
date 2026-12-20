@@ -64,8 +64,8 @@ needs the session's own transcript, so it refuses an API by name. Codex has no f
 
 - One `codex app-server` per job, with no transport flag: stdio is the default in every version
   (`--stdio` is a later alias that 0.92 refuses). It is the binary Codex panes resolve
-  (`resolve_cli`), started like a pane's App Server (`process_command`: `cmd /D /C` for an npm
-  shim) with no console window and the augmented PATH. JSON-RPC lines over its pipes:
+  (`resolve_cli`), started like a pane's App Server (`process_command`: std runs an npm
+  shim through `cmd.exe` and quotes it) with no console window and the augmented PATH. JSON-RPC lines over its pipes:
   `initialize`, `initialized`, `config/read` for the job's folder, then `thread/start` or
   `thread/fork`, then `turn/start` with the prompt as text input and the schema as
   `outputSchema`. The prompt and the schema never reach argv, so a shim is fine for both.

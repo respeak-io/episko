@@ -543,6 +543,7 @@ pub fn run() {
             platform::play_wav,
             telemetry::resolve_permission,
             mcp::resolve_mcp,
+            mcp::drop_mcp_calls,
             mcp::fleet_dir,
             platform::loose_dir,
             pty::claude_takes_prompt,

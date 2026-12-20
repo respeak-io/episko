@@ -131,11 +131,11 @@ fn headers(format: ApiFormat, key: Option<&str>) -> Vec<(&'static str, String)> 
 }
 
 /// A reply without the reasoning some servers leave in it. A chat template may have eaten the
-/// opening tag, and a reply that never closed it holds no answer.
+/// opening tag, and a reply that never closed it holds no answer. A tag in code or JSON is text.
 pub(crate) fn unthought(text: &str) -> &str {
     let t = text.trim();
     match t.find("</think>") {
-        Some(i) if t.starts_with("<think>") || !t[..i].contains("<think>") => t[i + "</think>".len()..].trim(),
+        Some(i) if t.starts_with("<think>") || !(t[..i].contains("<think>") || t[..i].ends_with('`') || t.starts_with(['{', '`'])) => t[i + "</think>".len()..].trim(),
         None if t.starts_with("<think>") => "",
         _ => t,
     }
@@ -286,7 +286,7 @@ async fn send_live(call: &Call, host: &str, local: bool, format: ApiFormat, live
     let mut s = Pieces::new(format);
     while let Some(chunk) = res.chunk().await.map_err(|e| broke_off(host, e))? {
         if s.push(&chunk) {
-            live(s.so_far());
+            live(unthought(s.so_far()));
         }
     }
     s.whole(host)
@@ -524,6 +524,8 @@ mod tests {
         assert_eq!(unthought("<think>\nmaybe {\"w\":1}</think>\n\nFixed it."), "Fixed it.");
         assert_eq!(unthought("a template ate the tag</think>Fixed it."), "Fixed it.");
         assert_eq!(unthought("<think>never finished"), "");
+        assert_eq!(unthought("It now cuts at `</think>`."), "It now cuts at `</think>`.");
+        assert_eq!(unthought(r#"{"w":"cuts at </think>"}"#), r#"{"w":"cuts at </think>"}"#);
         assert_eq!(unthought("Renders `<think>…</think>` blocks."), "Renders `<think>…</think>` blocks.");
         let v = json!({"choices":[{"message":{"content":"<think>{\"w\":\"no\"} or {</think>{\"w\":\"yes\"}"}}]});
         assert_eq!(read_answer(ApiFormat::Openai, &v, true).unwrap().json, Some(json!({"w":"yes"})));
