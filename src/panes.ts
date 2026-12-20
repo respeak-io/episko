@@ -14,7 +14,7 @@ import { basename, cleanTitle, esc, typable } from "./format";
 import { icon } from "./svgicons";
 import {
   canShelve, CLAUDE_CLI, filedAt, hasAgentCapability, hasConversation, hasSessionState, isAgent, isExited,
-  isClaude, liveFanout, phaseText, pickAgent, providerCapabilities, providerSessionKey, resumeAgent,
+  isClaude, liveFanout, midWork, phaseText, pickAgent, providerCapabilities, providerSessionKey, resumeAgent,
   statusKey, taskStateText, type AgentCli, type DiffStat, type GitActionResult,
   type InstallFile, type LiveSess, type Restorable, type Runnable, type Sess,
   type WtHead,
@@ -43,7 +43,8 @@ import { addIo, ioCreditBps, ioExcludedMb } from "./usage";
 import { execCmd, exitWaiters, replacedRuns, runnableIn, taskPrefs, type TaskLaunchOpts } from "./tasks";
 import { runRunnable } from "./taskui";
 import { childDepth, mayStart, takesBrief } from "./spawn";
-import { FLEET_NEEDS, fleetCli, inFleet } from "./fleetagent";
+import { sheetOpen } from "./cleanupui";
+import { FLEET_NEEDS, fleetAsideText, fleetCli, inFleet } from "./fleetagent";
 import { inLoose, LOOSE_LABEL, looseAgent, startMode } from "./loose";
 import {
   accentFor, acctChecks, activeId, agentDef, briefClis, installedAgents, agentToolsFor, agentDiscoveryReady, claudeAccts, autoFetchFor, availAgents, backendLive, collapsedRuns, dashMirror, reviewMirror, dirtyByFolder, dirtyStale, dormants, fleetMirror, foundTokens,
@@ -197,9 +198,24 @@ export interface LaunchOpts {
   colorKey?: string; worktree?: string | null; branch?: string; resume?: string; resumeProvider?: string; agent?: string; account?: string | null;
   prompt?: string; embedded?: boolean; focus?: boolean; spawnedBy?: string; title?: string; group?: Sess["group"];
 }
+/** Every session starts here. In the fleet folder it takes the running Fleet agent's place, whichever
+ *  door it came through: the old one goes once the new one is up, so a failed start costs nothing. */
 export async function launch(project: string, workdir: string, opts: LaunchOpts = {}): Promise<string | null> {
+  await fleetDirReady;
+  const old = inFleet(workdir, fleetDir) ? fleetSession() : undefined;
+  if (!old) return start(project, workdir, opts);
+  if (opts.resume && opts.resume === old.resumeId) { setActive(old.id); return old.id; }
+  const loses = fleetAsideText(midWork(old) ? phaseText(old) : old.attention ? "waiting for your answer" : "", sheetOpen());
+  if (loses && !(await ask(loses, { title: "Put the running Fleet conversation aside?", kind: "warning", okLabel: "Put it aside", cancelLabel: "Keep it running" }))) return null;
+  const id = await start(project, workdir, opts);
+  if (id && sessions.has(old.id)) { if (fleetUnused(old) || !canShelve(old)) closeSession(old.id); else shelveSession(old.id); }
+  return id;
+}
+// Never asked anything: a shelved row of it would hold an empty conversation.
+const fleetUnused = (s: Sess) => !s.prompts.length && s.resumeId === s.id;
+async function start(project: string, workdir: string, opts: LaunchOpts): Promise<string | null> {
   await agentDiscoveryReady;
-  await Promise.all([fleetDirReady, looseDirReady]);
+  await looseDirReady;
   const id = crypto.randomUUID();
   // The fleet session and one without a project are told apart by the folder alone, so a
   // restore, a resume or a History row is one too.
@@ -352,6 +368,17 @@ export async function openFleetAgent(prompt?: string): Promise<void> {
   if (id && prompt) prefillFresh(id, prompt);
 }
 
+/** An empty Fleet conversation; `launch` puts the running one on the shelf. */
+export async function newFleetAgent(): Promise<void> {
+  if (!fleetDir) { toast("The fleet folder could not be made; see the debug console"); return; }
+  const open = fleetSession();
+  if (open && fleetUnused(open) && !midWork(open)) { setActive(open.id); return; }
+  await agentDiscoveryReady;
+  const cli = fleetCli(episkoBackend(), briefClis());
+  if (!cli) { toast(`${FLEET_NEEDS}; Settings › Model shows what Episko can use`); return; }
+  await launch("Fleet", fleetDir, { colorKey: fleetDir, agent: cli.id, title: "Fleet" });
+}
+
 async function seedOutline(s: Sess, resumeId: string) {
   if (!s.provider || !providerAdapter(s.provider)?.history) return;
   try {
@@ -368,6 +395,7 @@ async function seedOutline(s: Sess, resumeId: string) {
 // the pollers and "+ Session" feels dead). A caller that knows better (the dashboard) passes `known`.
 export function requestLaunch(project: string, path: string, known?: { branch: string } | null) {
   if (inLoose(path, looseDir)) { void launchLoose(); return; } // no project, so no worktree dialog
+  if (inFleet(path, fleetDir)) { void newFleetAgent(); return; }
   if (known) { openWt(project, path, known.branch); return; }
   // Externals live in their own array and count as "already running here" too.
   const sess = [...sessions.values()].find((s) => s.colorKey === path);

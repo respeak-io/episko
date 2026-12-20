@@ -66,7 +66,7 @@ import {
 import { exitSound, hookSound, limitCrossed, soundSnap } from "./sound";
 import {
   activeCwd, activeProjectCtx, closeRunGroup, closeSession, focusInGroup, handToTerminal,
-  adoptOrphans, launch, launchShell, launchTask, launchWorktree, noteDrift, openFleetAgent,
+  adoptOrphans, launch, launchShell, launchTask, launchWorktree, newFleetAgent, noteDrift, openFleetAgent,
   noteGitCommand, openPlainTerminal, openRunGroup, openShellFor, pollIo, refreshGitViews,
   refreshPaneCaps, refreshSessionStats, renderHeader, requestLaunch, rerunRunGroup, runGit, tickAutoFetch,
   scheduleDismiss, setActive, setPanesOnClose, setPanesRenderAll, shelveSession,
@@ -255,7 +255,7 @@ function openProjectFiles() {
 setPaletteHost({
   setActive, resolvePermission, openPlainTerminal, closeSession: closeSessionAsked, shelveSession: shelveSessionAsked, addProject,
   cycleSort, toggleInsp, toggleRail, requestLaunch,
-  revealActiveFolder, openProjectFolder, openProjectFiles, openUsage, openFleet, openFleetAgent: (prompt) => { void openFleetAgent(prompt); },
+  revealActiveFolder, openProjectFolder, openProjectFiles, openUsage, openFleet, openFleetAgent: (prompt) => { void openFleetAgent(prompt); }, newFleetAgent: () => { void newFleetAgent(); },
   openMaint: (sub) => { if (!maintAny()) { openSettingsOn("maint"); return; } showFleetMaint(sub); if (!fleetMirror()) openFleet(); },
   settingsItems: () => settingsIndex().map((s) => ({ key: `${s.tab}/${s.row}`, label: s.label, sub: s.sub, tabLabel: s.tabLabel, hint: s.hint, run: () => openSettingsOn(s.tab, s.row) })),
   openSettings: (tab, row) => { if (tab) openSettingsOn(tab, row); else openSettings(); },

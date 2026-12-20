@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  applyOrder, askArgs, askKey, cleanupArgs, cleanupGoText, closesText, fleetCli, fleetMeta, fleetText, gitFacts, inFleet, lastAnswer,
+  applyOrder, askArgs, askKey, cleanupArgs, cleanupGoText, closesText, fleetAsideText, fleetCli, fleetMeta, fleetText, gitFacts, inFleet, lastAnswer,
   outcomeText, pathKey, repoMatches, sessCounts,
   type CleanupRow, type FleetCheckout, type FleetRepo,
 } from "../src/fleetagent";
@@ -145,6 +145,12 @@ describe("fleetCli", () => {
 });
 
 describe("the palette's Fleet group", () => {
+  it("asks before another conversation only when the running one would lose something", () => {
+    expect(fleetAsideText("", false)).toBeNull();
+    expect(fleetAsideText("working", false)).toContain("still going (working)");
+    expect(fleetAsideText("", true)).toContain("ends as declined");
+    expect(fleetAsideText("working", true)).toMatch(/not finish\. Its proposal/);
+  });
   it("counts sessions in plain words, leaving out a zero", () => {
     expect(sessCounts({ open: 7, external: 2, shelved: 9 })).toBe("7 open · 2 outside Episko · 9 shelved");
     expect(sessCounts({ open: 0, external: 3, shelved: 0 })).toBe("3 outside Episko");

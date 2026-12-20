@@ -85,7 +85,8 @@ Markers: `+` new · `~` changed · `!` fixed
   and questions it types into its prompt for you to send. The Fleet agent has no sidebar row
   any more; opening it after a restart picks its last conversation back up. *Later* on a
   proposed cleanup puts it aside undecided and checks it again when you come back; *Keep all*
-  declines it.
+  declines it. *New conversation* starts it over and shelves the old conversation, and so does
+  *+ Session* while you look at it. There is one Fleet agent at a time.
 ! Project icons in the sidebar sit centred over the line their sessions hang from.
 ! The search field in the header sits in the middle of the window, whatever badges stand beside it,
   and a narrow window shortens the field instead of pushing the close button out of view.

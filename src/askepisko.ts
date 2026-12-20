@@ -27,6 +27,7 @@ export const RUN_OK = [
 /** Extra words a command is found by, for questions that name it differently. */
 export const CMD_WORDS: Record<string, string> = {
   "cmd:fleetagent": "The main agent that oversees every project: it asks your sessions what is open, starts new sessions in their own worktrees, proposes a cleanup, and proposes agents for what Maintenance found. Orchestrator, coordinator.",
+  "cmd:fleetnew": "Start the Fleet agent over with an empty conversation, a second or another one. There is one at a time; the old conversation stays on the shelf.",
   "cmd:fleet": "Every project on one screen: live sessions, branches, what needs you.",
   "cmd:usage": "Cost, spend, money, tokens and limits per project and session.",
   "cmd:hist": "Resume or reopen an old conversation in this project.",

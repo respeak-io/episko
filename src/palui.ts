@@ -62,6 +62,7 @@ let host: {
   openFleet: () => void;
   openMaint: (sub: "overview" | "security") => void; // Settings › Maintenance while it is switched off
   openFleetAgent: (prompt?: string) => void;
+  newFleetAgent: () => void;
   /** `key` is `<tab>/<row>`; `hint` is the row's hint, more and aliases, for Ask Episko's index. */
   settingsItems: () => { key: string; label: string; sub: string; tabLabel: string; hint: string; run: () => void }[];
   openSettings: (tab?: string, row?: string) => void;
@@ -76,7 +77,7 @@ let host: {
   cycleSort: () => {}, toggleInsp: () => {}, toggleRail: () => {},
   requestLaunch: () => {},
   revealActiveFolder: () => {}, openProjectFolder: () => {}, openProjectFiles: () => {},
-  openUsage: () => {}, openFleet: () => {}, openMaint: () => {}, openFleetAgent: () => {}, settingsItems: () => [],
+  openUsage: () => {}, openFleet: () => {}, openMaint: () => {}, openFleetAgent: () => {}, newFleetAgent: () => {}, settingsItems: () => [],
   openSettings: () => {}, setEntries: () => [], applySetting: () => {}, spotlight: () => false,
 };
 export function setPaletteHost(h: typeof host) { host = h; }
@@ -115,6 +116,7 @@ function sessionActions(s: Sess): PalItem[] {
     a.push(mk("Open a terminal here", "❯", () => { host.setActive(s.id); host.openPlainTerminal(); }));
     // Home is no repository, so no worktree dialog for it.
     if (inLoose(s.workdir, looseDir)) a.push(mk("New session without project", "＋", () => { void launchLoose(); }));
+    else if (inFleet(s.workdir, fleetDir)) a.push(mk("New Fleet conversation", "＋", () => host.newFleetAgent()));
     else a.push(mk("New session here…", "⑃", () => openWt(s.project, s.colorKey)));
     if (s.worktree) a.push(mk("Remove this worktree…", "⌫", () => removeWorktreeSession(s)));
   }
@@ -147,6 +149,7 @@ const PAL_CMDS: { key: string; label: string; glyph: string; run: () => void; ac
   { key: "cmd:usage", label: "Usage & spend · where the money and tokens went", glyph: "▥", run: () => host.openUsage() },
   { key: "cmd:fleet", label: "All projects · the fleet dashboard", glyph: "▦", run: () => host.openFleet() },
   { key: "cmd:fleetagent", label: "Fleet agent · an agent that sees every project", glyph: "◈", run: () => host.openFleetAgent() },
+  { key: "cmd:fleetnew", label: "New Fleet conversation · shelves the running one", glyph: "＋", run: () => host.newFleetAgent() },
   { key: "cmd:loose", label: "New session without project", glyph: "＋", run: () => { void launchLoose(); } },
 ];
 // The chord as it stands now, or nothing if cleared: a hint naming a dead shortcut is worse than none.
@@ -205,8 +208,9 @@ function fleetGroups(): PalGroup[] {
       () => host.openSettings(MODEL_SETTING.tab, MODEL_SETTING.row))] }];
   }
   return [...card,
-    { name: "", area: "top", look: "hero", note, items: [{ ...mk("Open the Fleet agent", f ? `${phaseText(f)} · ${sees}` : `an agent that ${sees}`, "◈", () => host.openFleetAgent()), end: meta }] },
-    { name: "", area: "top", look: "chip", items: [...FLEET_ASKS, ...(maintNeeds().length ? [MAINT_ASK] : [])].map((q) => mk(q, "Typed into the Fleet agent's prompt, you send it", "❯", () => host.openFleetAgent(q))) },
+    { name: "", area: "top", look: "hero", note, items: [{ ...mk("Open the Fleet agent", f ? `${phaseText(f)} · ${sees}` : fleetDormant() ? `picks up your last conversation · ${sees}` : `an agent that ${sees}`, "◈", () => host.openFleetAgent()), end: meta }] },
+    { name: "", area: "top", look: "chip", items: [...FLEET_ASKS, ...(maintNeeds().length ? [MAINT_ASK] : [])].map((q) => mk(q, "Typed into the Fleet agent's prompt, you send it", "❯", () => host.openFleetAgent(q))).concat(
+      f || fleetDormant() ? mk("New conversation", "Starts an empty one; the last one goes to the shelf", "＋", () => host.newFleetAgent()) : []) },
   ];
 }
 // ---------- the opening page (docs/mcp.md § Fleet): a few of each, side by side, and a way to all ----------
