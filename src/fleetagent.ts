@@ -76,9 +76,8 @@ export function fleetCli<A extends { id: string }>(backend: { kind: string } | n
 }
 
 /** Counts every session the sidebar shows, whoever started it; the fleet's own is not one of them. */
-export function fleetHead(projects: number, n: { open: number; external: number; shelved: number }): string {
-  const parts = [n.open ? `${n.open} open` : "", n.external ? `${n.external} outside Episko` : "", n.shelved ? `${n.shelved} shelved` : ""].filter(Boolean);
-  return `Fleet · ${projects} project${projects === 1 ? "" : "s"} · ${parts.join(", ") || "no sessions"}`;
+export function sessCounts(n: { open: number; external: number; shelved: number }): string {
+  return [n.open ? `${n.open} open` : "", n.external ? `${n.external} outside Episko` : "", n.shelved ? `${n.shelved} shelved` : ""].filter(Boolean).join(" · ");
 }
 /** The running fleet session's provider, context and cost; a figure nobody reported is left out. */
 export function fleetMeta(provider: string, ctxPct: number | null, cost: number | null): string {

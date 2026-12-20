@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { store } from "./localstorage"; // must precede the subject import
 import {
-  askLeads, askOnEnter, bumpFrec, defaultSel, forgetFrec, frecency, frecScore, fuzzy, goodMatch, parsePal, scoreItem, startRows, type PalItem,
+  askLeads, askOnEnter, bumpFrec, defaultSel, forgetFrec, frecency, frecScore, fuzzy, goodMatch, homeRows, parsePal, scoreItem, startRows, stepSel,
+  type Box, type PalItem,
 } from "../src/palette";
 import { ASK_WORDS } from "../src/askepisko";
 
@@ -146,6 +147,35 @@ describe("scoreItem — matching a row's label, then its subtitle", () => {
     const r = scoreItem(item({ label: "Anything", sub: "zzz" }), "")!;
     expect(r.score).toBe(0);
     expect(r.labelHtml).toBe("Anything");
+  });
+});
+
+describe("homeRows — the opening page's few sessions", () => {
+  it("puts what needs you first, then the latest within a rank, and stops at the limit", () => {
+    const rows = [{ id: "old", rank: 4, at: 1 }, { id: "new", rank: 4, at: 9 }, { id: "open", rank: 2, at: 2 }, { id: "asks", rank: 0, at: 0 }];
+    expect(homeRows(rows, 3).map((r) => r.id)).toEqual(["asks", "open", "new"]);
+    expect(rows[0].id).toBe("old"); // the caller's array is left alone
+  });
+});
+
+describe("stepSel — arrows over rows side by side", () => {
+  // 0 the wide agent row · 1, 2 chips · 3, 4, 5 the left column · 6, 7 tiles · 8 a command under them
+  const at = (x: number, y: number, w: number, h = 20): Box => ({ x, y, w, h });
+  const page = [at(0, 0, 700), at(0, 30, 120), at(130, 30, 120), at(0, 80, 380), at(0, 104, 380), at(0, 128, 380), at(400, 80, 140), at(550, 80, 140), at(400, 128, 290)];
+  it("goes down a column and stops at its end", () => {
+    expect([0, 1, 3, 4, 5].map((i) => stepSel(page, i, "down"))).toEqual([1, 3, 4, 5, 5]);
+  });
+  it("goes up to the row above, past what does not sit over it", () => {
+    expect([8, 7, 4, 3].map((i) => stepSel(page, i, "up"))).toEqual([6, 0, 3, 1]);
+    expect(stepSel(page, 0, "up")).toBe(0);
+  });
+  it("crosses to the nearest row beside it and back", () => {
+    expect([1, 3, 6, 5].map((i) => stepSel(page, i, "right"))).toEqual([2, 6, 7, 8]);
+    expect([7, 6, 8].map((i) => stepSel(page, i, "left"))).toEqual([6, 3, 5]);
+    expect(stepSel(page, 7, "right")).toBe(7);
+  });
+  it("starts over when the selection is gone", () => {
+    expect(stepSel(page, 99, "down")).toBe(0);
   });
 });
 

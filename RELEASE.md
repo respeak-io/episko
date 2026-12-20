@@ -731,8 +731,13 @@ real answers and the spotlight are not.
 - [ ] **Ask about what is on screen.** With an open, an external and a shelved session, ask *Was
       siehst du hier so?*: *is looking at what is open in Episko* while it waits, then an answer in
       German that names what is on screen and what is running, and never speaks of excerpts. Empty
-      ⌘K: the Fleet line counts the same sessions as the sidebar, and *Outside Episko* and
-      *Shelved* list them; a click opens what the sidebar row opens.
+      ⌘K: *Sessions* counts the same sessions as the sidebar, plus shelved Fleet conversations; a click on an `ext` or a shelved row
+      opens what the sidebar row opens.
+- [ ] **The opening page.** Empty ⌘K fits without scrolling in a normal window: the Fleet agent on
+      top, sessions left, projects and commands right. The four arrows walk it, across the columns
+      too, and Enter runs the selected one. *All … sessions* and *All … projects* open a page each,
+      which filters as you type and which ⌫ on an empty field or Esc leaves; *All commands* types
+      *⟩*. A narrow window puts the columns under each other.
 - [ ] **A short search still finds the setting first.** ⌘K, type a setting's name: *Setting · …*
       is first and Enter lands on the row; the ask row trails the matches. `?` at the front leaves
       only the ask row, and Enter asks. Type gibberish (*qqxzv*): the ask row leads with the
