@@ -89,9 +89,11 @@ function settle(v: boolean) {
   queueMicrotask(() => { if (!settleOpen) waiting.shift()?.(); });
 }
 
-$("cfmYes").addEventListener("click", () => settle(true));
-$("cfmNo").addEventListener("click", () => settle(false));
-$("cfmScrim").addEventListener("click", () => settle(false));
+// A click already on its way is no answer to a question nobody asked for, nor is one beside it.
+const heard = () => Date.now() >= deafUntil;
+$("cfmYes").addEventListener("click", () => { if (heard()) settle(true); });
+$("cfmNo").addEventListener("click", () => { if (heard()) settle(false); });
+$("cfmScrim").addEventListener("click", () => { if (!unasked) settle(false); });
 
 // Capture phase at module scope, so it runs before main.ts's keydown listeners (same target and
 // phase, added later). `stopImmediatePropagation`, never plain `stopPropagation`: only the former

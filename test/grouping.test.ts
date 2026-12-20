@@ -2041,6 +2041,8 @@ describe("an agent group: a maintenance session's panes on one stage", () => {
     it("answers for a live agent in that checkout, a subfolder of it included", () => {
       expect(checkoutBusy("/wt/maint-ci", heads, [sess({ workdir: "/wt/maint-ci", phase: "working" })], [])).toBe(true);
       expect(checkoutBusy("/wt/maint-ci", heads, [sess({ workdir: "/wt/maint-ci/src", phase: "idle" })], [])).toBe(true);
+      // One whose spawn failed holds nothing, or the retry would be refused until its pane is closed.
+      expect(checkoutBusy("/wt/maint-ci", heads, [sess({ workdir: "/wt/maint-ci", phase: "idle", ptyExited: true })], [])).toBe(false);
     });
     it("does not count another checkout, an exited agent, or a shell", () => {
       expect(checkoutBusy("/wt/maint-ci", heads, [sess({ workdir: "/w/epi" })], [])).toBe(false);

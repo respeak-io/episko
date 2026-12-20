@@ -63,9 +63,10 @@ fn shape_problem(p: &str) -> Option<String> {
     None
 }
 
-/// A name that may hold a secret, lower-cased; never read, never listed.
+/// A name that may hold a secret, lower-cased; never read, never listed, never entered.
 fn secret(name: &str) -> bool {
     name.starts_with(".env")
+        || [".ssh", ".gnupg", ".aws", ".docker", ".kube"].contains(&name)
         || [".env", ".tfvars"].iter().any(|x| name.ends_with(x))
         || [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore"].iter().any(|x| name.ends_with(x))
         || ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"].iter().any(|x| name.starts_with(x))
@@ -80,7 +81,7 @@ fn refused(rel: &Path) -> Option<&'static str> {
     if names.iter().any(|n| n == ".git") {
         return Some("git's internals are not read");
     }
-    if names.iter().any(|n| matches!(n.as_str(), ".ssh" | ".gnupg" | ".aws" | ".docker" | ".kube") || secret(n)) {
+    if names.iter().any(|n| secret(n)) {
         return Some("it may hold a secret, so it is not read");
     }
     None
@@ -149,7 +150,7 @@ impl Jail {
                     continue;
                 }
                 if ft.is_dir() {
-                    if !SKIP_DIRS.contains(&lower.as_str()) && !matches!(lower.as_str(), ".ssh" | ".gnupg" | ".aws") {
+                    if !SKIP_DIRS.contains(&lower.as_str()) {
                         dirs.push((e.path(), r));
                     }
                 } else if ft.is_file() && !visit(&e.path(), &r) {
@@ -812,6 +813,8 @@ mod tests {
         assert!(j.glob("../*", &|| false).is_err());
         assert_eq!(j.grep("^hello", None, &|| false).unwrap(), "a.txt:1: hello\na.txt:3: hello again");
         assert_eq!(j.grep("fly", Some("sub"), &|| false).unwrap(), "sub/b.txt:1: deploy: fly");
+        std::fs::create_dir_all(j.root.join(".kube")).unwrap();
+        std::fs::write(j.root.join(".kube/config"), "token: hunter2").unwrap();
         assert!(j.grep("hunter2", None, &|| false).unwrap().starts_with("nothing matches"), "secrets are not searched");
         assert!(j.grep("(", None, &|| false).unwrap_err().contains("regular expression"));
         assert!(j.run("write_file", &json!({}), &|| false).unwrap_err().contains("no tool"));

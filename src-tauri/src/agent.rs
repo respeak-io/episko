@@ -41,10 +41,10 @@ type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
 pub(crate) fn process_command(bin: &str) -> Command {
     #[cfg(windows)]
     {
-        // Codex is commonly an npm `.cmd` shim. `CreateProcessW` cannot execute a
-        // script directly, while a native installation should not pay a shell hop.
+        // Codex is commonly an npm `.cmd` shim. std runs one through cmd.exe itself and quotes the
+        // whole line, which `cmd /C bin args` does not: a spaced path beside a spaced argument broke it.
         let lower = bin.to_ascii_lowercase();
-        if lower.ends_with(".exe") || lower.ends_with(".com") {
+        if [".exe", ".com", ".cmd", ".bat"].iter().any(|x| lower.ends_with(x)) {
             Command::new(bin)
         } else {
             let mut cmd =
@@ -1819,6 +1819,19 @@ mod tests {
         assert_eq!(bare.get_args().count(), 3, "tools off: no server, no token");
         assert_eq!(bare.get_envs().count(), 0);
         assert!(takes_brief("codex") && !takes_brief("antigravity") && !takes_brief("opencode"));
+    }
+
+    /// npm's shim under `C:\Program Files` or a spaced user name, with the Fleet agent's prose in argv.
+    #[cfg(windows)]
+    #[test]
+    fn a_shim_in_a_spaced_folder_takes_a_spaced_argument() {
+        let bin = crate::testutil::scratch_dir().join("with space").join("codex.cmd");
+        std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        std::fs::write(&bin, "@echo off\r\necho %*\r\n").unwrap();
+        let mcp = crate::mcp::CodexMcp { args: vec!["developer_instructions='''you look after (all) it, then ask & wait'''".into()], token: String::new() };
+        let out = app_server_command(&bin.to_string_lossy(), ".", "ws://127.0.0.1:9", Some(&mcp)).stdout(Stdio::piped()).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && said.contains("look after (all) it, then ask & wait'''"), "{said}{}", String::from_utf8_lossy(&out.stderr));
     }
 
     #[test]

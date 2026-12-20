@@ -25,6 +25,7 @@ let apply: (go: SheetItem[]) => Promise<unknown> = async () => null;
 let rows: SheetItem[] = [];
 let ticked = new Set<number>();
 let busy = false;
+let applying = false; // past the last look: it runs to its end, whoever asked
 let shown = false;
 let aside = false; // put aside since the rows were last read
 let reading = false;
@@ -119,7 +120,7 @@ export async function showSheet() {
 }
 /** The proposing session left: nobody is there to answer, so the proposal ends as declined. */
 export function dropSheetOf(id: string) {
-  if (settle && owner === id && !busy) finish({ done: null, kept: rows });
+  if (settle && owner === id && !applying) finish({ done: null, kept: rows });
 }
 
 function paint() {
@@ -151,17 +152,21 @@ async function confirm() {
   paint();
   // The sheet may have stood there for an hour: a ticked row that means something else by now is shown
   // again instead of carried out.
-  if (!await still()) { busy = false; paint(); return; }
-  const done = await apply(rows.filter((r, i) => ticked.has(i) && !r.refused));
+  const mine = settle, same = await still(mine);
+  if (settle !== mine) return; // its session closed meanwhile, which ended the proposal
+  if (!same) { busy = false; paint(); return; }
+  applying = true;
+  const done = await apply(rows.filter((r, i) => ticked.has(i) && !r.refused)).finally(() => { applying = false; });
   finish({ done, kept: rows.filter((r, i) => r.refused || !ticked.has(i)) });
 }
 
 const means = (r: SheetItem) => `${r.refused ?? ""}\n${r.stamp ?? r.warn ?? ""}`;
-async function still(): Promise<boolean> {
+async function still(mine: typeof settle): Promise<boolean> {
   if (!reread) return true;
   let moved = true;
   try {
     const fresh = await reread();
+    if (settle !== mine) return false;
     moved = fresh.some((r, i) => ticked.has(i) && means(r) !== means(rows[i]));
     rows = fresh;
     ticked = new Set([...ticked].filter((i) => !fresh[i].refused));

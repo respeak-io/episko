@@ -273,7 +273,7 @@ export function maintItems(a: Record<string, unknown>): MaintItem[] | string {
 }
 
 /** An item as the sheet shows it; `line` only where an agent could take it. */
-export interface MaintRow { act: string; tone: "quiet"; label: string; reason: string; where?: string; refused: string | null; warn?: string; line: SessionLine | null }
+export interface MaintRow { act: string; tone: "quiet"; label: string; reason: string; where?: string; refused: string | null; warn?: string; stamp?: string; line: SessionLine | null }
 export type LineOf = (root: string, key: string, inp: MaintInput) => Finding | undefined;
 
 /** Why a project has no live finding to act on, or null. */
@@ -309,7 +309,7 @@ export function plannedRows(rows: readonly MaintRow[], plan: SessionPlan, stop: 
     const { f } = r.line, mine = (x: { root: string; key: string }) => x.root === f.root && x.key === f.key;
     const at = plan.rows.find(mine), no = plan.skipped.find(mine);
     if (stop || !at) return { ...r, line: null, refused: stop ?? no?.why ?? SESSION_OVER };
-    return { ...r, where: sessionDest(at), warn: at.asks || undefined };
+    return { ...r, where: sessionDest(at), warn: at.asks || undefined, stamp: [r.label, sessionDest(at), at.asks].join("\n") };
   });
 }
 export function maintGoText(rows: readonly { refused: string | null }[], ticked: ReadonlySet<number>): string {
@@ -327,7 +327,7 @@ export function launchedText(done: Launched | null, go: readonly MaintRow[], kep
   const of = (x: { root: string; key: string }) => go.find((r) => r.line?.f.root === x.root && r.line.f.key === x.key)?.label ?? `${x.root} · ${x.key}`;
   const not = [...done.refused.map((x) => `- ${of(x)}: ${clean(x.why)}`), ...left];
   return [
-    done.started.length ? `Started ${plural(done.started.length, "session")}. Each has its brief typed into its prompt and NOT sent: the user presses Enter in each. Nothing is fixed yet.`
+    done.started.length ? `Started ${plural(done.started.length, "session")}. Each gets its brief typed into its prompt once it is ready, and NOT sent: the user presses Enter in each. Nothing is fixed yet.`
       : `Nothing was started${done.why ? `: ${clean(done.why)}` : "."}`,
     ...done.started.map((x) => `- ${of(x)}: session ${x.sid}`),
     ...(not.length ? ["Not started:", ...not] : []),

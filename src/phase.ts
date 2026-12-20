@@ -286,6 +286,7 @@ export function applyHook(s: Sess, data: any) {
     case "SessionStart":
       setPhase(s, "idle"); clearPending(s); newTurn(s); s.agents.clear(); s.fanout = null; s.queuedPrompt = false; s.intrAt = 0;
       if (clearsOutline(data.source)) { s.prompts = []; s.blank = true; }
+      else if (data.source === "resume") s.blank = false; // /resume in the TUI: another conversation now
       break;
     // A prompt typed mid-turn is queued, so the next Stop is the old turn's; read before setPhase.
     // Not one Claude submits for you (a background task's notice): the running turn answers it

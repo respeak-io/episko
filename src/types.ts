@@ -450,6 +450,7 @@ export interface Sess {
   servers: BgServer[]; // background shells still up, from PostToolUse; display-only like files
   procs?: { pane: PaneProcs; cores: number }; // what the pane runs, as of the servers poll (every 4s)
   ptyExited?: boolean; // set by pty-exit, or a spawn that failed; SessionEnd's "ended" also fires on /clear (`ptyGone`)
+  threaded?: boolean; // Codex named its conversation, so the TUI is past every startup dialog (`atPrompt`)
   blank?: boolean; // known to hold no question yet; an adopted pane cannot know, so it never says so
   kind: SessKind; external: boolean; term?: Terminal; fit?: FitAddon; gl?: WebglAddon; pane: HTMLElement;
   // ./terminal's; xterm disposes an entry when its line scrolls out, so a jump expires here.

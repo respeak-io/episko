@@ -218,6 +218,7 @@ describe("propose_maint_session", () => {
     const free = plannedRows(rows, planOf(rows));
     expect(free.map((r) => r.refused)).toEqual([null, null]);
     expect(free[0].where).toMatch(/^maint\//);
+    expect(free[0].stamp).toContain(free[0].where); // a yes is for this place: the sheet asks again when it moved
     const busy = plannedRows(rows, { rows: [], skipped: [{ root: "/w/acme", key: "ci", why: "acme: an agent already works on maint/ci", open: true }], over: 0 });
     expect(busy[0].refused).toContain("already works on");
     expect(plannedRows(rows, planOf(rows), SESSION_EXTERNAL).every((r) => r.refused === SESSION_EXTERNAL)).toBe(true);
