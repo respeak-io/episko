@@ -16,9 +16,13 @@ export interface PalItem {
   go?: string;                 // drawn as a card with this word as its button (the waiting cleanup, a setting to apply)
   accent?: boolean;            // that card in the accent colour: something you chose to do, not something waiting
   lead?: boolean;              // Enter starts here: the ask row when the search found nothing
+  end?: string;                // plain figures at the row's right edge
+  line?: PalLine;              // how the row reads where it gets a single line
+  stay?: boolean;              // leads to another page of the palette instead of closing it
   score?: number;
   run: () => void;
 }
+export interface PalLine { title: string; proj: string; state: string; cls: string; ext?: boolean }
 
 // Frecency: recency × frequency with a ~30-day half-life, for stable command/launch keys.
 export const frecency: Record<string, { n: number; t: number }> = readObj<{ n: number; t: number }>("cc-frecency");
@@ -96,6 +100,34 @@ export function defaultSel(flat: readonly PalItem[]): number {
   if (lead >= 0) return lead;
   const i = flat.findIndex((it) => it.kind !== "ask" && it.kind !== "new" && !it.accent);
   return i >= 0 ? i : Math.max(0, flat.findIndex((it) => it.kind !== "new"));
+}
+
+/** The opening page's few sessions: lowest rank first, the latest first within one. */
+export function homeRows<T extends { rank: number; at: number }>(rows: readonly T[], max: number): T[] {
+  return [...rows].sort((a, b) => a.rank - b.rank || b.at - a.at).slice(0, max);
+}
+
+export interface Box { x: number; y: number; w: number; h: number }
+export type Dir = "up" | "down" | "left" | "right";
+/**
+ * The arrow keys where rows sit side by side: the nearest row that way, or the same one at an edge.
+ * Up and down stay in the column; left and right take whatever lies closest in height.
+ */
+export function stepSel(boxes: readonly Box[], cur: number, dir: Dir): number {
+  const c = boxes[cur];
+  if (!c) return 0;
+  const vert = dir === "up" || dir === "down", back = dir === "up" || dir === "left";
+  const span = (b: Box, v: boolean): [number, number] => (v ? [b.y, b.y + b.h] : [b.x, b.x + b.w]);
+  const [c0, c1] = span(c, vert), [s0, s1] = span(c, !vert);
+  let best = cur, cost = Infinity;
+  boxes.forEach((b, i) => {
+    const [b0, b1] = span(b, vert), [t0, t1] = span(b, !vert);
+    const ahead = back ? c0 - b1 : b0 - c1, aside = Math.max(0, t0 - s1, s0 - t1);
+    if (i === cur || ahead < -1 || (vert && aside > 0)) return;
+    const v = ahead + aside * 4 + Math.abs(t0 - s0) * 0.01;
+    if (v < cost) { cost = v; best = i; }
+  });
+  return best;
 }
 
 /**
