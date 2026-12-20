@@ -36,8 +36,13 @@ site changes only its import.
   other, in any module.
 - **It has its own backdrop, not `#scrim`.** These open *over* `#wtDlg` and `#mgrDlg`,
   so sharing would mean pulling the backdrop out from under the dialog that asked, or
-  teaching `dropScrim` about a dialog that outranks everything it lists. z-index 90/91,
-  above every other overlay; the contract test asserts nothing outranks it.
+  teaching `dropScrim` about a dialog that outranks everything it lists. z-index 92/93,
+  above every other overlay; the contract test asserts nothing outranks it. The sheets that
+  share its look (`.cfm.srv`) stand at 90/91, so a question raised while one is open is on top.
+- **A question an agent raised (`unasked`) does not take the keys you are typing.** It opens over
+  whatever pane you are in, so for 0.7 s no key counts, the focus goes to the box rather than the
+  button, and ⏎ confirms only once ⇥ moved to the button. A held ⏎ or space answers nothing in any
+  dialog. `quote` shows the agent's own text (a brief) whole and set apart from the app's words.
 - **A modal has to actually own the keyboard**, and one capture listener is not enough
   to do it. `confirm.ts` registers its `keydown` at module scope so it runs before
   main.ts's (added later, same target, same phase), and calls

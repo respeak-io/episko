@@ -72,6 +72,17 @@ describe("applyHook — the lifecycle state machine", () => {
     hook(s, "PostToolUse", { tool_name: "Read" });
     expect(s).toMatchObject({ lastEvent: "PostToolUse", lastActivity: NOW_MS });
   });
+  it("knows a pane nobody has asked anything, until the first prompt and again after /clear", () => {
+    const s = sess({ blank: true });
+    hook(s, "SessionStart", { source: "startup" });
+    expect(s.blank).toBe(true);
+    hook(s, "UserPromptSubmit", { prompt: "hi" });
+    expect(s.blank).toBe(false);
+    hook(s, "SessionStart", { source: "compact" });
+    expect(s.blank).toBe(false);
+    hook(s, "SessionStart", { source: "clear" });
+    expect(s.blank).toBe(true);
+  });
   it("names an event-less payload rather than crashing on it", () => {
     const s = sess();
     applyHook(s, {});

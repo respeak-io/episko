@@ -87,6 +87,12 @@ Markers: `+` new · `~` changed · `!` fixed
   proposed cleanup puts it aside undecided and checks it again when you come back; *Keep all*
   declines it. *New conversation* starts it over and shelves the old conversation, and so does
   *+ Session* while you look at it. There is one Fleet agent at a time.
+! A question an agent raises (start a session, change a setting) no longer takes the Enter you were
+  typing in a terminal as its yes. It ignores the keyboard for a moment, and Enter confirms only
+  once you moved to the button. A started session's brief is shown whole, with the permission mode
+  it will run in.
+! An agent that starts a session always hears what became of it. A slow worktree used to outlast its
+  call, and it was told nothing.
 ! Project icons in the sidebar sit centred over the line their sessions hang from.
 ! The search field in the header sits in the middle of the window, whatever badges stand beside it,
   and a narrow window shortens the field instead of pushing the close button out of view.

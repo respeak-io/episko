@@ -1149,6 +1149,11 @@ Nothing here has automated cover: the frame is drawn by the OS on one side and b
       takes the stage and the old one is under *Shelved*; on one never asked anything, nothing new
       starts. Resume a shelved Fleet conversation, from ⌘K and from History: it swaps in. While
       the running one works, each of these asks first, and *Keep it running* changes nothing.
+      Then reload the webview (Ctrl+R) and press *New conversation*: the old one is on the shelf,
+      not gone. `/exit` the Fleet agent and press the door: the same conversation comes back.
+- [ ] **An agent's question leaves your typing alone.** Ask the Fleet agent to change a setting,
+      then keep typing and pressing Enter in another pane until the dialog opens: nothing is
+      confirmed, Enter does nothing until you press Tab, and Esc keeps the old value.
 - [ ] **No Fleet row in the sidebar**: start the Fleet agent; the sidebar, ⌘1-9 and the tray
       leave it out, ⌘K's Sessions group, the dashboard's *Fleet agent* and its *Live now*
       list still reach it.
@@ -1156,6 +1161,8 @@ Nothing here has automated cover: the frame is drawn by the OS on one side and b
       the dot turns pink and the palette's *Cleanup is waiting for you* reopens the same
       sheet. Close one of the sessions it names before you reopen it: that row now says why
       it can't. *Keep all* answers it and the dot clears; so does closing the Fleet agent.
+      Leave a sheet open, start a turn in a session it would close, then confirm: nothing closes,
+      the row says it works now, and a second click carries it out.
 - [ ] **The Fleet agent says what it does not know.** With Maintenance on and one project never
       checked, ask it *which projects have security issues?*: it answers from `maint_status`, names the
       project never checked as unknown, and no check starts (the board's times stay).

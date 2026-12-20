@@ -89,6 +89,10 @@ describe("cleanupArgs", () => {
     const items = [{ target: "s1", action: "close", reason: " merged  in #9 " }, { target: "s1", action: "close", reason: "again" }];
     expect(cleanupArgs({ items })).toEqual([{ target: "s1", action: "close", reason: "merged in #9" }]);
   });
+  it("refuses two actions on one target", () => {
+    const items = [{ target: "s1", action: "close", reason: "x" }, { target: "s1", action: "shelve", reason: "x" }];
+    expect(cleanupArgs({ items })).toContain("twice");
+  });
   it("refuses an empty list, an unknown action, a missing reason, and too many at once", () => {
     expect(typeof cleanupArgs({})).toBe("string");
     expect(typeof cleanupArgs({ items: [] })).toBe("string");
@@ -110,6 +114,8 @@ describe("the sheet", () => {
     expect(closesText(1, 0)).toBe("Also closes the session in it");
     expect(closesText(1, 1)).toBe("Also closes the session in it, which is still working");
     expect(closesText(3, 2)).toBe("Also closes the 3 sessions in it, 2 of them still working");
+    expect(closesText(1, 0, 2)).toBe("Also closes the session in it. 2 sessions shelved from it cannot be resumed afterwards");
+    expect(closesText(0, 0, 1)).toBe("A session shelved from it cannot be resumed afterwards");
   });
   it("closes sessions before removing the worktrees they may sit in", () => {
     expect([...rows].sort(applyOrder).map((r) => r.action)).toEqual(["close", "shelve", "remove_worktree", "forget"]);
@@ -147,6 +153,7 @@ describe("fleetCli", () => {
 describe("the palette's Fleet group", () => {
   it("asks before another conversation only when the running one would lose something", () => {
     expect(fleetAsideText("", false)).toBeNull();
+    expect(fleetAsideText("", false, "Putting it aside also ends:\n\n• `vite`")).toContain("also ends:\n\n• `vite`");
     expect(fleetAsideText("working", false)).toContain("still going (working)");
     expect(fleetAsideText("", true)).toContain("ends as declined");
     expect(fleetAsideText("working", true)).toMatch(/not finish\. Its proposal/);

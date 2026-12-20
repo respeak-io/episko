@@ -3,11 +3,13 @@
 // with why and cannot be ticked. One sheet at a time, whichever kind (docs/mcp.md § Fleet).
 
 import { $ } from "./dom";
+import { asking } from "./confirm";
 import { dlog } from "./debug";
 import { esc } from "./format";
 import { ACTION_WORD, applyOrder, cleanupGoText, type CleanupAction, type CleanupOutcome, type CleanupRow } from "./fleetagent";
 
-export interface SheetItem { act: string; tone: "risk" | "quiet"; label: string; reason: string; where?: string; refused: string | null; warn?: string }
+export interface SheetItem { act: string; tone: "risk" | "quiet"; label: string; reason: string; where?: string; refused: string | null; warn?: string
+  stamp?: string } // what the yes is about, when `warn` also holds figures that move by themselves
 /** One kind of proposal's words. `wait`: the palette's card once it was put aside. */
 export interface SheetKind {
   title: string; hint: string; keep: string; busy: string; danger: boolean;
@@ -147,8 +149,27 @@ async function confirm() {
   if (busy || !settle) return;
   busy = true;
   paint();
+  // The sheet may have stood there for an hour: a ticked row that means something else by now is shown
+  // again instead of carried out.
+  if (!await still()) { busy = false; paint(); return; }
   const done = await apply(rows.filter((r, i) => ticked.has(i) && !r.refused));
   finish({ done, kept: rows.filter((r, i) => r.refused || !ticked.has(i)) });
+}
+
+const means = (r: SheetItem) => `${r.refused ?? ""}\n${r.stamp ?? r.warn ?? ""}`;
+async function still(): Promise<boolean> {
+  if (!reread) return true;
+  let moved = true;
+  try {
+    const fresh = await reread();
+    moved = fresh.some((r, i) => ticked.has(i) && means(r) !== means(rows[i]));
+    rows = fresh;
+    ticked = new Set([...ticked].filter((i) => !fresh[i].refused));
+  } catch (e) {
+    dlog("warn", `proposal rows could not be read again: ${e}`);
+  }
+  if (moved) $("cuHint").textContent = "Something changed meanwhile. Look again, then confirm";
+  return !moved;
 }
 
 const cancel = () => { if (!busy && settle) finish({ done: null, kept: rows }); };
@@ -168,7 +189,7 @@ $("cuLater").addEventListener("click", later);
 $("cuScrim").addEventListener("click", later);
 // Capture phase at module scope, like ./syncreview, so Esc closes this before main.ts sees it.
 window.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !settle || !shown) return;
+  if (e.key !== "Escape" || !settle || !shown || asking()) return; // a question on top takes its own Esc
   e.preventDefault(); e.stopImmediatePropagation();
   later();
 }, true);

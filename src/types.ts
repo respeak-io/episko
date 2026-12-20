@@ -449,7 +449,8 @@ export interface Sess {
   files: FileTouch[]; tally: Record<string, number>;
   servers: BgServer[]; // background shells still up, from PostToolUse; display-only like files
   procs?: { pane: PaneProcs; cores: number }; // what the pane runs, as of the servers poll (every 4s)
-  ptyExited?: boolean; // set by pty-exit alone; SessionEnd's "ended" also fires on /clear (`ptyGone`)
+  ptyExited?: boolean; // set by pty-exit, or a spawn that failed; SessionEnd's "ended" also fires on /clear (`ptyGone`)
+  blank?: boolean; // known to hold no question yet; an adopted pane cannot know, so it never says so
   kind: SessKind; external: boolean; term?: Terminal; fit?: FitAddon; gl?: WebglAddon; pane: HTMLElement;
   // ./terminal's; xterm disposes an entry when its line scrolls out, so a jump expires here.
   promptMarks?: Map<string, IMarker>;
@@ -485,7 +486,7 @@ export interface Sess {
 // Claude Code sessions started outside Episko, from ~/.claude/sessions/<pid>.json; read-only rows.
 export interface ExtSession {
   pid: number; session_id: string; cwd: string; name: string;
-  status: string; status_updated_at?: number | null; started_at?: number | null; version: string;
+  status: string; status_updated_at?: number | null /* ms */; started_at?: number | null; version: string;
   // repo_root is the main worktree, so all worktrees of one repo group under it
   repo_root?: string | null; branch?: string | null;
 }

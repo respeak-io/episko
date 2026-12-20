@@ -117,7 +117,7 @@ export async function askCheck(a: CheckArgs, running: () => void): Promise<Said>
   const first = checkPlan(a, agentProjects(), ctxNow());
   if (typeof first === "string") return { text: first, isError: true };
   const q = checkQuestion(a, first, ctxNow());
-  if (!await ask(q.message, { title: q.title, kind: "info", okLabel: q.ok, cancelLabel: "Not now" })) return { text: "The user declined, so nothing was checked. Do not ask again unless they bring it up." };
+  if (!await ask(q.message, { title: q.title, kind: "info", okLabel: q.ok, cancelLabel: "Not now", unasked: true })) return { text: "The user declined, so nothing was checked. Do not ask again unless they bring it up." };
   // Gated again: a switch, an allowed server or a running check may have moved while the question stood.
   // Never wider than what was asked about.
   const now = checkPlan({ ...a, projects: first.roots }, agentProjects(), ctxNow());
