@@ -75,7 +75,9 @@ body { overflow: hidden; font-family: var(--font-ui); color: var(--text); backgr
 [hidden] { display: none !important; }
 
 /* top bar */
-.top { grid-area: top; display: flex; align-items: center; gap: 11px; padding: 0 12px; background: linear-gradient(180deg, var(--lift), transparent 60%), var(--panel); border-bottom: 1px solid var(--hair); }
+/* Equal outer columns put ⌘K in the middle of the WINDOW, whatever stands beside it. Once one side needs
+   more than its half the bar gives way, then shrinks; the sides never wrap or push a button out. */
+.top { grid-area: top; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(60px, min(380px, 40vw)) minmax(max-content, 1fr); align-items: center; gap: 11px; padding: 0 12px; background: linear-gradient(180deg, var(--lift), transparent 60%), var(--panel); border-bottom: 1px solid var(--hair); }
 /* The logo IS the way home (data-fleet): every stage can be left, so the all-projects screen
    needs no button of its own beside the sidebar's ＋. `.on` says you are already there. */
 .brand { display: flex; align-items: center; gap: 8px; border: 1px solid transparent; background: none; color: inherit; font: inherit; cursor: pointer; padding: 2px 7px 2px 5px; margin-left: -4px; border-radius: var(--radius-sm); }
@@ -84,8 +86,8 @@ body { overflow: hidden; font-family: var(--font-ui); color: var(--text); backgr
 .brand.on b { color: var(--accent-ink); }
 .logo { width: 17px; height: 17px; border-radius: 6px; background: conic-gradient(from 210deg, #a78bfa, #38bdf8, #fb923c, #a78bfa); box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); }
 .brand b { font-weight: 700; letter-spacing: -.01em; font-size: 12.5px; }
-.top-mid { margin: 0 auto; display: flex; align-items: center; gap: 8px; }
-.kbar { width: min(380px, 40vw); height: 26px; border-radius: 999px; cursor: text; display: flex; align-items: center; gap: 7px; padding: 0 5px 0 11px; background: var(--surface); border: 1px solid var(--hair); color: var(--muted-2); box-shadow: inset 0 1px 0 var(--lift); }
+.top-left { display: flex; align-items: center; gap: 11px; }
+.kbar { min-width: 0; overflow: hidden; white-space: nowrap; height: 26px; border-radius: 999px; cursor: text; display: flex; align-items: center; gap: 7px; padding: 0 5px 0 11px; background: var(--surface); border: 1px solid var(--hair); color: var(--muted-2); box-shadow: inset 0 1px 0 var(--lift); }
 .kbar:hover { border-color: var(--hair-strong); }
 .kbar span { font-size: 11px; }
 .kbd { margin-left: auto; display: flex; gap: 3px; }
@@ -99,11 +101,11 @@ body { overflow: hidden; font-family: var(--font-ui); color: var(--text); backgr
 .kbar.f-working .kdot { display: block; background: var(--st-working); }
 .kbar.f-waiting .kdot { display: block; background: var(--st-attention); }
 /* Back/forward (./nav): a pair, so it sits tighter than the verbs and matches the ⌘K bar's height. */
-.top-nav { flex: none; display: flex; gap: 3px; }
+.top-nav { flex: none; display: flex; gap: 3px; margin: 0 -3px 0 auto; }
 .top-nav .act.icon { width: 24px; height: 26px; }
 .top-nav .act .ic { --ic: 15px; }
 .kbar > span:first-child .ic { --ic: 13px; }
-.top-right { display: flex; align-items: center; gap: 7px; }
+.top-right { align-self: stretch; display: flex; align-items: center; justify-content: flex-end; gap: 7px; }
 /* --rc follows the fleet's most-urgent state via the react-* class renderAttn sets */
 .attn-badge { display: none; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; cursor: pointer; font-size: 11px; font-weight: 650; color: var(--rc, var(--st-attention)); background: color-mix(in srgb, var(--rc, var(--st-attention)) 13%, transparent); border: 1px solid color-mix(in srgb, var(--rc, var(--st-attention)) 32%, transparent); }
 .attn-badge.show { display: flex; }
@@ -123,9 +125,9 @@ body { overflow: hidden; font-family: var(--font-ui); color: var(--text); backgr
 /* The title bar is this header; there is no native one (lib.rs). macOS floats its traffic lights
    over it and only needs room (they end at x=68, plus a gutter; html.fs takes them away). Windows
    has no frame, so #winCtl draws the buttons flush into the corner; only .wclose gets the OS red. */
-html.mac .top { padding-left: 94px; }
-html.mac.fs .top { padding-left: 12px; }
-.wctl { display: none; align-self: stretch; margin-right: -12px; }
+html.mac .top-left { padding-left: 82px; }
+html.mac.fs .top-left { padding-left: 0; }
+.wctl { display: none; align-self: stretch; margin: 0 -12px 0 4px; }
 html.win .wctl { display: flex; }
 .wctl .wc { width: 42px; padding: 0; border: 0; cursor: pointer; display: grid; place-items: center; color: var(--muted); background: transparent; }
 .wctl .wc svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }

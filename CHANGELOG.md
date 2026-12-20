@@ -122,6 +122,8 @@ Markers: `+` new · `~` changed · `!` fixed
   proposed cleanup puts it aside undecided and checks it again when you come back; *Keep all*
   declines it.
 ! Project icons in the sidebar sit centred over the line their sessions hang from.
+! The search field in the header sits in the middle of the window, whatever badges stand beside it,
+  and a narrow window shortens the field instead of pushing the close button out of view.
 ! An Antigravity CLI pane waiting for your approval says so, with the badge and the sound; it used to
   look busy.
 ! *Move session here* on an Antigravity CLI pane ended it and opened Claude instead. It now offers

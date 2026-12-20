@@ -13,15 +13,15 @@
            strip draggable except its clickable children; the ⌘K bar is a <div> and opts out explicitly,
            since a drag would eat the mouseup its click needs. -->
       <header class="top" data-tauri-drag-region="deep">
-        <button class="brand" id="brand" data-fleet="1" title="All projects · home"><span class="logo"></span><b>Episko</b></button>
-        <!-- Back/forward ride beside ⌘K, centred as one group; nothing repaints them but main.ts's renderNav. -->
-        <div class="top-mid">
+        <div class="top-left">
+          <button class="brand" id="brand" data-fleet="1" title="All projects · home"><span class="logo"></span><b>Episko</b></button>
+          <!-- Back/forward ride beside ⌘K; nothing repaints them but main.ts's renderNav. -->
           <div class="top-nav">
             <button class="act icon" id="navBack" data-nav="back" disabled><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button>
             <button class="act icon" id="navFwd" data-nav="forward" disabled><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
           </div>
-          <div class="kbar" id="kbar" data-tauri-drag-region="false"><span class="kbar-ic"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg><i class="kdot" id="kbarDot"></i></span><span>Ask Episko or search…</span><span class="kbd"><kbd><svg class="ic solo key" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/></svg></kbd><kbd>K</kbd></span></div>
         </div>
+        <div class="kbar" id="kbar" data-tauri-drag-region="false"><span class="kbar-ic"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg><i class="kdot" id="kbarDot"></i></span><span>Ask Episko or search…</span><span class="kbd"><kbd><svg class="ic solo key" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/></svg></kbd><kbd>K</kbd></span></div>
         <div class="top-right">
           <!-- Hidden unless they have something to say. Telemetry down sits leftmost: with the hook
                server gone every reading is stale, so it must out-shout the panes. Servers ("still up")
@@ -65,21 +65,21 @@
           </button>
           <button class="ibtn" id="histBtn" title="Session history · every past conversation, all projects" aria-label="Session history"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg></button>
           <button class="ibtn" id="setBtn" title="Settings (⌘,)" aria-label="Settings"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg></button>
-        </div>
-        <!-- Window controls, Windows only (html.win); macOS floats its traffic lights over
-             this header. A child of the header, not .top-right, so it can fill the full 40px
-             and sit flush in the corner where a thrown pointer lands. .maxed swaps the middle glyph. -->
-        <div class="wctl" id="winCtl">
-          <button class="wc" id="winMin" title="Minimize" aria-label="Minimize">
-            <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" /></svg>
-          </button>
-          <button class="wc" id="winMax" title="Maximize" aria-label="Maximize">
-            <svg class="ic-max" viewBox="0 0 10 10" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9" /></svg>
-            <svg class="ic-restore" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5v-2h7v7h-2" /><rect x=".5" y="2.5" width="7" height="7" /></svg>
-          </button>
-          <button class="wc wclose" id="winClose" title="Close" aria-label="Close">
-            <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10" /></svg>
-          </button>
+          <!-- Window controls, Windows only (html.win); macOS floats its traffic lights over
+               this header. Stretched to the full 40px and pulled over the header's padding, so it
+               sits flush in the corner where a thrown pointer lands. .maxed swaps the middle glyph. -->
+          <div class="wctl" id="winCtl">
+            <button class="wc" id="winMin" title="Minimize" aria-label="Minimize">
+              <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" /></svg>
+            </button>
+            <button class="wc" id="winMax" title="Maximize" aria-label="Maximize">
+              <svg class="ic-max" viewBox="0 0 10 10" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9" /></svg>
+              <svg class="ic-restore" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5v-2h7v7h-2" /><rect x=".5" y="2.5" width="7" height="7" /></svg>
+            </button>
+            <button class="wc wclose" id="winClose" title="Close" aria-label="Close">
+              <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10" /></svg>
+            </button>
+          </div>
         </div>
       </header>
 
