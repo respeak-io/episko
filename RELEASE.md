@@ -1135,8 +1135,8 @@ Nothing here has automated cover: the frame is drawn by the OS on one side and b
       with no Fleet agent and nothing new; amber while the Fleet agent works; green after
       any session finishes and before you open the palette or that session; pink while a
       cleanup waits or the Fleet agent asks a permission. It never pulses.
-- [ ] **The empty palette opens on the fleet**: the head counts projects and sessions (with
-      the Fleet agent running: its agent, context and cost), its last answer shows once it
+- [ ] **The empty palette opens on the fleet**: its row says how many projects it sees (with
+      the Fleet agent running: its agent, context and cost too), its last answer shows once it
       has said something, *Open the Fleet agent* focuses or starts it, and *What is still
       open?* types the question into its prompt without sending it, with none running too.
       Typing anything swaps all of it for results.
@@ -1144,6 +1144,11 @@ Nothing here has automated cover: the frame is drawn by the OS on one side and b
       *Open the Fleet agent*: its last conversation resumes rather than a new one. On Windows
       with Claude installed through npm, *What is still open?* with none running starts it
       and types the question; no "script shim" error.
+- [ ] **One Fleet agent at a time.** With one that has answered something, press *New conversation*
+      in the empty ⌘K, then *+ Session* with the Fleet agent on the stage: each time an empty one
+      takes the stage and the old one is under *Shelved*; on one never asked anything, nothing new
+      starts. Resume a shelved Fleet conversation, from ⌘K and from History: it swaps in. While
+      the running one works, each of these asks first, and *Keep it running* changes nothing.
 - [ ] **No Fleet row in the sidebar**: start the Fleet agent; the sidebar, ⌘1-9 and the tray
       leave it out, ⌘K's Sessions group, the dashboard's *Fleet agent* and its *Live now*
       list still reach it.
