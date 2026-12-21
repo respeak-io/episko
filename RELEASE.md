@@ -728,6 +728,17 @@ Codex recent enough for `app-server --listen` and `--remote` (0.92 is not), sign
       here unasked* off: the next start there asks. Close and reopen Episko with a child still
       shelved and resume both: the child still names the Fleet agent under *Started by*. Close every
       session: no `episko --wake` process is left (Task Manager, `ps`).
+- [ ] **Green work goes as far as allowed.** In a throwaway GitHub repository with a test task and a CI,
+      set *When work here is green* to *Merge* and *Put its finished sessions here away* to *After the
+      merge*, write a line under *What a release means here*, and start a new Fleet conversation. Ask
+      for a small change there: the session commits it, the tests run in their own panes, a pull
+      request appears, it merges only once the CI is green, the row moves to the shelf and the Fleet
+      agent reports it by itself. Repeat with a failing test: it runs twice and nothing is pushed.
+      With *Pull request*, nothing is merged.
+- [ ] **The deploy task.** Set *Deploy* and pick a harmless task: it runs once in the main checkout
+      after the merge. With the main checkout on another branch it does not, and the answer says so.
+- [ ] **Its fields.** Type into *What a release means here* and press another row's button straight
+      away: the text is kept and the button works. Narrow the window: no row overflows.
 - [ ] **start_session on Codex.** From a Claude or Codex session with the session tools, ask for
       `start_session` with `agent: "codex"` and a short brief: a Codex pane opens unfocused in a
       new worktree, its first turn is the brief (nothing typed into the TUI, no Enter), and

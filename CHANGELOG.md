@@ -20,6 +20,11 @@ Markers: `+` new · `~` changed · `!` fixed
   asking, run its sessions in auto mode, and hear from them by itself when they finish, fail or wait
   for you, read their answer and write back. A limit on rounds makes it wait for you again. All of it
   is off until you switch it on, and each project can answer for itself.
++ Finished work can go further on its own: *When a session's work is green* lets the Fleet agent
+  commit it, open a pull request, merge it or deploy it. Episko runs the project's tests itself first,
+  gives a red one a second run on its own, and waits for the CI before a merge. The session can put
+  itself away afterwards. In a project's settings you write down what a release means there and pick
+  the branch and the deploy task. Off until you choose a level.
 ~ A session an agent started still knows who started it after a restart.
 ! An agent whose task could not start is told so at once, rather than that it is still running.
 

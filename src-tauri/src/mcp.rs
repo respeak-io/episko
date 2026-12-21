@@ -54,8 +54,8 @@ change one of Episko's own settings, call `set_setting`: they confirm it in a di
 branches, servers) and what was not checked. Read it before you answer about any of these, and say what \
 was not checked: that is unknown, not fine. To have findings fixed, call `propose_maint_session` with \
 their keys; to have something checked or an advisory looked up, `propose_check`. The user decides on \
-both. A session started that way has its brief typed and waits for the user to send it, so never say \
-something is fixed because a session was started. \
+both. A session started that way waits for the user to send its brief unless the answer says it is \
+working already, so never say something is fixed because a session was started. \
 You may run git and gh yourself to read, never to change another checkout.";
 
 /// What a pane's `--mcp-config` token unlocks, decided at launch.
@@ -63,6 +63,7 @@ You may run git and gh yourself to read, never to change another checkout.";
 pub(crate) struct Grant {
     pub(crate) spawn: bool, // start_session and friends (Settings › Launching, and the pane's depth)
     pub(crate) talk: bool,  // notices from the sessions it started, and message_session back
+    pub(crate) land: bool,  // finish_session: some project lets green work go further than a commit
     pub(crate) fleet: bool, // the fleet session's tools in place of a project's
 }
 
@@ -207,6 +208,9 @@ report its exit code and output.",
         list.as_array_mut().unwrap().extend(session_tools(&wait, g.fleet));
         if g.talk {
             list.as_array_mut().unwrap().push(message_session());
+        }
+        if g.land && g.fleet {
+            list.as_array_mut().unwrap().push(finish_session());
         }
     }
     list
@@ -415,6 +419,23 @@ its last answer, its branch and what it has changed. Answers sooner when it is a
     ]
 }
 
+fn finish_session() -> Value {
+    json!({
+        "name": "finish_session",
+        "description": "Take the finished work of a session you started as far as the user allows for its \
+project (fleet_status says how far, and what a release means there). Episko itself runs the project's \
+checks on what is committed and goes on only when they pass: it opens a pull request, waits for the CI, \
+merges, deploys and puts the session away, whichever of these are allowed. Review the work first; \
+everything must be committed on the session's own branch. You cannot skip a check or go further than \
+allowed. It takes minutes: the answer may say it is under way, and the outcome comes as a notice.",
+        "inputSchema": { "type": "object", "properties": {
+            "id": { "type": "string", "description": "The id of a session you started." },
+            "title": { "type": "string", "description": "The pull request's title, in this project's style." },
+            "body": { "type": "string", "description": "Its description: what changed, why, and what was checked." },
+        }, "required": ["id", "title"] },
+    })
+}
+
 fn message_session() -> Value {
     json!({
         "name": "message_session",
@@ -597,8 +618,8 @@ mod tests {
     }
 
     const ALL: [Grant; 4] = [
-        Grant { spawn: false, talk: false, fleet: false }, Grant { spawn: true, talk: false, fleet: false },
-        Grant { spawn: false, talk: false, fleet: true }, Grant { spawn: true, talk: false, fleet: true },
+        Grant { spawn: false, talk: false, land: false, fleet: false }, Grant { spawn: true, talk: false, land: false, fleet: false },
+        Grant { spawn: false, talk: false, land: false, fleet: true }, Grant { spawn: true, talk: false, land: false, fleet: true },
     ];
 
     #[test]
@@ -628,7 +649,9 @@ mod tests {
         for n in session { assert!(!has(ALL[0], n) && has(ALL[1], n) && !has(ALL[2], n) && has(ALL[3], n), "{n}"); }
         for n in fleet { assert!(!has(ALL[0], n) && !has(ALL[1], n) && has(ALL[2], n) && has(ALL[3], n), "{n}"); }
         for g in ALL { assert!(has(g, "maint_status"), "{g:?}"); }
-        let talk = Grant { spawn: true, talk: true, fleet: false };
+        let land = |fleet| has(Grant { spawn: true, talk: false, land: true, fleet }, "finish_session");
+        assert!(land(true) && !land(false) && !has(ALL[3], "finish_session"), "the fleet's alone, and only where allowed");
+        let talk = Grant { spawn: true, talk: true, land: false, fleet: false };
         assert!(has(talk, "message_session") && !ALL.iter().any(|&g| has(g, "message_session")));
         assert!(instructions(talk).contains("message_session") && !instructions(ALL[1]).contains("message_session"));
         // The fleet session has no project, so a task tool would only ever refuse.
@@ -661,13 +684,13 @@ mod tests {
     #[test]
     fn a_codex_pane_names_the_server_and_the_token_variable_never_the_token() {
         let sid = "0b7e9c1a-1111-4222-8333-444455556666";
-        let args = codex_args(4317, sid, Grant { spawn: true, talk: false, fleet: false }).unwrap();
+        let args = codex_args(4317, sid, Grant { spawn: true, talk: false, land: false, fleet: false }).unwrap();
         assert_eq!(args, [
             "-c", &format!("mcp_servers.episko.url='http://127.0.0.1:4317/mcp?sid={sid}'"),
             "-c", "mcp_servers.episko.bearer_token_env_var='EPISKO_MCP_TOKEN'",
             "-c", "mcp_servers.episko.tool_timeout_sec=120",
         ]);
-        let fleet = codex_args(4317, sid, Grant { spawn: true, talk: false, fleet: true }).unwrap();
+        let fleet = codex_args(4317, sid, Grant { spawn: true, talk: false, land: false, fleet: true }).unwrap();
         let dev = fleet.iter().find(|a| a.starts_with("developer_instructions=")).expect("the fleet's prompt");
         assert_eq!(dev, &format!("developer_instructions='''{FLEET_INSTRUCTIONS}'''"));
         assert!(codex_args(1, "a b", Grant::default()).is_err() && codex_args(1, "a&calc", Grant::default()).is_err());

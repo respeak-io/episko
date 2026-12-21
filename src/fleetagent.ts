@@ -14,7 +14,7 @@ export interface FleetCheckout {
   trunkAhead: number; // commits on top of the trunk, the measure for a branch never pushed
   sessions: FleetSess[];
 }
-export interface FleetRepo { name: string; path: string; trunk: string; checkouts: FleetCheckout[]; loose: FleetSess[] }
+export interface FleetRepo { name: string; path: string; trunk: string; ship?: string; checkouts: FleetCheckout[]; loose: FleetSess[] }
 
 const ago = (now: number, at: number): string => {
   const m = Math.max(0, Math.round((now - at) / 60_000));
@@ -47,7 +47,7 @@ export function gitFacts(c: FleetCheckout, trunk: string): string {
 export function fleetText(repos: readonly FleetRepo[], now: number, note = ""): string {
   if (!repos.length) return `${note ? `${note}\n\n` : ""}Episko knows no projects yet.`;
   const blocks = repos.map((r) => {
-    const head = `## ${r.name} (${r.path})${r.trunk ? ` · trunk ${r.trunk}` : ""}`;
+    const head = `## ${r.name} (${r.path})${r.trunk ? ` · trunk ${r.trunk}` : ""}${r.ship ? `\n${r.ship}` : ""}`;
     const rows = r.checkouts.flatMap((c) => [
       `- ${c.path} · ${c.branch || "(no branch)"}${c.main ? " (main checkout)" : ""} · ${gitFacts(c, r.trunk)}`,
       ...c.sessions.map((s) => sessLine(s, now)),

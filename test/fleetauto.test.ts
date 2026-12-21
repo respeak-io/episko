@@ -11,7 +11,7 @@ const at = (o: Partial<Watched>): Watched => ({ phase: "idle", phaseSince: NOW -
 
 describe("clampFleetAuto", () => {
   it("ships off, and only an explicit true switches anything on", () => {
-    expect(clampFleetAuto(null)).toEqual({ unasked: false, autoMode: false, notify: false, rounds: 20 });
+    expect(clampFleetAuto(null)).toEqual({ unasked: false, autoMode: false, notify: false, rounds: 20, ship: "none", tidy: "never" });
     expect(clampFleetAuto({ unasked: 1, autoMode: "true", notify: {}, rounds: 7 })).toEqual(FLEET_AUTO_DEFAULTS);
     expect(clampFleetAuto({ unasked: true, rounds: 0 })).toEqual({ ...FLEET_AUTO_DEFAULTS, unasked: true, rounds: 0 });
   });

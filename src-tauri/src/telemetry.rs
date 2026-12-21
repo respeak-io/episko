@@ -794,7 +794,7 @@ mod tests {
         assert!(resp.contains(r#""isError":true"#) && resp.contains("not one of this session's tools"), "{resp}");
 
         // A pane granted sessions lists the session tools and is told about them; its token is its own.
-        let path2 = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, "pane-2", crate::mcp::Grant { spawn: true, talk: false, fleet: false }).expect("write mcp config");
+        let path2 = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, "pane-2", crate::mcp::Grant { spawn: true, talk: false, land: false, fleet: false }).expect("write mcp config");
         let cfg2: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path2).unwrap()).unwrap();
         let _ = std::fs::remove_file(&path2);
         let auth2 = cfg2["mcpServers"]["episko"]["headers"]["Authorization"].as_str().unwrap().to_string();
@@ -805,7 +805,7 @@ mod tests {
         crate::mcp::forget_session(&app.state::<AppState>(), "pane-2");
 
         // The fleet session gets its own tools and prompt, and no task tool to call.
-        let path3 = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, "pane-3", crate::mcp::Grant { spawn: false, talk: false, fleet: true }).expect("write mcp config");
+        let path3 = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, "pane-3", crate::mcp::Grant { spawn: false, talk: false, land: false, fleet: true }).expect("write mcp config");
         let cfg3: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path3).unwrap()).unwrap();
         let _ = std::fs::remove_file(&path3);
         let auth3 = cfg3["mcpServers"]["episko"]["headers"]["Authorization"].as_str().unwrap().to_string();

@@ -32,7 +32,7 @@ import {
   activeId, attnPrefs, autoFetchPrefs, dashMirror, FAVORITES, fleetMirror, reviewMirror, footPrefs, keyPrefs,
   markWorkdirStale, worktreesByRepo,
   setAutoFetchPrefs as setAutoFetchPrefsState,
-  peekPrefs, permissionModes, spawnPrefs, fleetAuto, briefClis,
+  peekPrefs, permissionModes, spawnPrefs, fleetAuto, briefClis, shipRuleFor,
   projGroups, projOrder, saveProjOrder, setProjOrder,
   saveFavorites, saveProjGroups, sessions, termEngine,
   setAttnPrefs as setAttnPrefsState,
@@ -80,7 +80,7 @@ import type { GhAccount, GhAccounts } from "./ghwork";
 import { ALL_FX_CLASSES, motionPrefsJson, rootFxClasses, toggleFx, type VisualFx } from "./motion";
 import { vitalsPrefsJson, type VitalsPrefs } from "./perf";
 import type { AutoFetchPrefs } from "./autofetch";
-import { withFetch, withFleetFlag, withMaint, withPerm, withTools } from "./projprefs";
+import { withFetch, withFleetFlag, withShip, type ShipPatch, withMaint, withPerm, withTools } from "./projprefs";
 import type { OutlinePrefs } from "./outline";
 import {
   assignGroup, cleanGroupName, collapseAll, createGroup, deleteGroup, groupById,
@@ -101,6 +101,7 @@ import { dlog } from "./debug";
 import { openFileOrRead, renderMdReader } from "./mdreader";
 import type { MdPrefs } from "./markdown";
 import { childAgent, type SpawnPrefs } from "./spawn";
+import { shipBrief } from "./ship";
 import { lineageIn, lineageOf, type FleetAuto, type FleetFlag } from "./fleetauto";
 import { projectIdOf, publishDigest, publishShare, serverHandoff, status as syncStatus } from "./synclink";
 import { onCaps, reduce, type HandoffEv, type HandoffRec } from "./handoff";
@@ -131,7 +132,7 @@ export async function launchTogether(label: string, rows: readonly SessionLaunch
       const sid = await launch(row.project, dir, {
         colorKey: row.root, worktree: dir === row.root ? null : row.branch, branch: row.branch ?? undefined,
         group: { id, label, what: row.what, n },
-        ...(by && agent ? { agent: agent.id, prompt: row.text, focus: false, title: row.what.slice(0, 80), lineage: lineageOf(by, true) } : {}),
+        ...(by && agent ? { agent: agent.id, prompt: row.text + (w.kind === "here" ? "" : shipBrief(shipRuleFor(row.root))), focus: false, title: row.what.slice(0, 80), lineage: lineageOf(by, true) } : {}),
       });
       if (typeof sid !== "string") {
         failed.push({ n, why: `${row.project}: it did not start${w.kind === "new" ? `; its worktree stays at ${dir}` : ""}` });
@@ -787,6 +788,12 @@ export function setProjectFleet(colorKey: string, f: FleetFlag, on: boolean | nu
   localStorage.setItem("cc-proj-prefs", JSON.stringify(projPrefs));
   renderSettings();
   renderAll();
+}
+
+export function setProjectShip(colorKey: string, patch: ShipPatch) {
+  setProjPrefs(withShip(projPrefs, colorKey, patch));
+  localStorage.setItem("cc-proj-prefs", JSON.stringify(projPrefs));
+  renderSettings();
 }
 
 // Maintenance's switch (docs/maintenance.md § Switching it on): this machine's answer and each

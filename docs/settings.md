@@ -116,7 +116,7 @@ One project's own settings, in a dialog of its own. It opens from the dashboard'
 *decides this for itself* line. Settings is the default and a project is the exception.
 
 - **Two headed groups, *Yours* and *The team's*.** *Yours* holds overrides that stay on this
-  machine and affect nobody else: agent, permission mode, agent tools, the Fleet agent's three switches, auto-fetch and its
+  machine and affect nobody else: agent, permission mode, agent tools, the Fleet agent's three switches, how far green work goes (with its target branch, deploy task and what a release means), when a finished session is put away, auto-fetch and its
   cadence, GitHub account, whether Maintenance reads it, run-on-stop, and whether its task files may be run to list them. *The team's* holds the sharing channel, which switches teammates too, and three committed tables of `.episko/episko.toml`: the dev stack's `[stack]` (docs/stack.md), *Where it runs* (`[deploy]`) and *Maintenance* (`[maintenance]`'s trunk, tag pattern, SARIF paths and bots; docs/maintenance.md). Each row shows what is set, opens the file and starts an agent to propose it, and nothing is written until its Apply.
   Changing a team setting while believing it is personal is the mistake the split exists to
   prevent, so a new row has to choose a group.

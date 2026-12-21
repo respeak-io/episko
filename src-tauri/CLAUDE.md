@@ -30,6 +30,7 @@ Loaded once you touch a file under `src-tauri/`. Area rules live in `.claude/rul
 | `priority.rs` | panes run below the desktop: one Windows job object, `setpriority` on macOS, each pane's nested job, `cc-pane-kill`'s mode (docs/sessions.md § Priority, § Closing a pane) |
 | `telemetry.rs` | `write_instrument_settings`, `run_telemetry_server` (`/hook`, `/statusline`, `/permission`, `/agent`, `/agy`, `/mcp`, `/wake`), the `serve_telemetry` supervisor, `resolve_permission` |
 | `accounts.rs` | setup-token accounts sealed via `platform::seal_secret`; `token_for` is only `spawn_claude`'s; no command returns a token (docs/accounts.md) |
+| `land.rs` | the git and GitHub half of `finish_session`: a branch against its target, a push of the checked commit, its pull request (docs/mcp.md § When everything is green) |
 | `wake.rs` | starts a turn in an idle Claude pane: the `--wake` hook this binary runs as, `/wake`, `wake_session` (docs/mcp.md § On its own) |
 | `mcp.rs` | the Episko MCP server a Claude pane (`--mcp-config`) or Codex pane (`codex_mcp`: `-c` overrides, the token in env) launches with: a bearer token per launch and its `McpGrant`, `fleet_dir`, JSON-RPC on `/mcp`, `resolve_mcp`; the fleet-only `set_setting` and `propose_check` have their args read here first (docs/mcp.md) |
 | `protocol.rs` | the agent protocol: a bundled extension per launch with a token in env, token minting shared with `agent.rs`, the `/agent` route; launch shape from vendored `src/providers/integrations.json`, never a vendor branch (docs/agent-protocol.md) |

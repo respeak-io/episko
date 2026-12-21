@@ -54,7 +54,7 @@ import {
   fetchedByRepo,
   defaultAgent, effectiveAgent, engineDef, episkoBackend, looseDir, looseDirReady,
   externals, extMirrorId, FAVORITES, ioAll, openReviews, pastMirrorId, permissionModeFor,
-  fleetAuto, fleetAutoFor, fleetFlagAnywhere, fleetDir, fleetDirReady, projPrefs, sessions, setActiveId, setBackendLive, setDormants, setStageGroup, spawnPrefs, stageGroup, termEngine,
+  fleetAuto, fleetAutoFor, fleetFlagAnywhere, shipsAnywhere, fleetDir, fleetDirReady, projPrefs, sessions, setActiveId, setBackendLive, setDormants, setStageGroup, spawnPrefs, stageGroup, termEngine,
   termFontSize, termScrollback, termSplit, titlePrefs, worktreesByRepo, wtSig,
 } from "./state";
 import { providerAskMode, providerPermissionMode } from "./providers";
@@ -337,7 +337,7 @@ async function start(project: string, workdir: string, opts: LaunchOpts): Promis
       const tools = fleet || (!loose && agentToolsFor(colorKey));
       const spawn = tools && mayStart(spawnPrefs, s.spawnDepth ?? 0);
       await invoke("spawn_claude", { sessionId: id, workdir, rows: term!.rows || 24, cols: term!.cols || 80, resume: opts.resume ?? null, mode, tools, spawn, fleet,
-        wake: fleet ? fleetFlagAnywhere("notify") : !!s.underFleet && fleetAutoFor("notify", colorKey), allowTools: fleet && fleetFlagAnywhere("unasked"),
+        wake: fleet ? fleetFlagAnywhere("notify") : !!s.underFleet && fleetAutoFor("notify", colorKey), allowTools: fleet && fleetFlagAnywhere("unasked"), land: fleet && shipsAnywhere(),
         prompt: opts.prompt ?? null, account });
     }
   } catch (e) {

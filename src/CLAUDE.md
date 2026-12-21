@@ -69,6 +69,8 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `attn.ts` | when a session starts wanting you: fade, badge order, what opening does |
 | `projgroups.ts` | named project groups: store, repair, mutations |
 | `fleetauto.ts` | how far the Fleet agent goes on its own (`cc-fleet-auto`): the switches, `Lineage`, what is worth a notice and its words (docs/mcp.md § On its own) |
+| `shiplevel.ts`, `ship.ts` | how far green work may go per project, and each decision on the way: the checks that count, what the CI says (docs/mcp.md § When everything is green) |
+| `shiprun.ts` | `finish_session`: checks, push, pull request, CI, merge, deploy, shelf |
 | `notices.ts` | drives those notices: who owes whom an answer, the tick, the round limit, `sendTo` |
 | `projprefs.ts` | per-project answers to global settings (`cc-proj-prefs`), `overriders` |
 | `trail.ts` | a day of work from transcripts, git and usage; `dayFacts`, `projectDayFacts` |

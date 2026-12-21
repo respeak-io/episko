@@ -13,7 +13,8 @@ import { IS_MAC } from "./dom";
 import { clampPeekPrefs, type PeekPrefs } from "./peek";
 import { clampRevivePrefs, type RevivePrefs } from "./revive";
 import { clampGroups, type GroupStore } from "./projgroups";
-import { clampProjPrefs, fetchFor, permOverride, toolsFor, type ProjPrefStore } from "./projprefs";
+import { shipRule, clampProjPrefs, fetchFor, permOverride, toolsFor, type ProjPrefStore } from "./projprefs";
+import type { ShipRule } from "./shiplevel";
 import { clampSoundPrefs, type SoundPrefs } from "./sound";
 import { clampOutlinePrefs, type OutlinePrefs } from "./outline";
 import { clampMdPrefs, type MdPrefs } from "./markdown";
@@ -144,6 +145,8 @@ export function setLooseDir(d: string) {
 export let fleetAuto: FleetAuto = clampFleetAuto(safeParse(localStorage.getItem("cc-fleet-auto")));
 export function setFleetAuto(p: FleetAuto) { fleetAuto = clampFleetAuto(p); }
 export const fleetAutoFor = (f: FleetFlag, colorKey: string): boolean => projPrefs[colorKey]?.[f] ?? fleetAuto[f];
+export const shipRuleFor = (colorKey: string): ShipRule => shipRule({ level: fleetAuto.ship, tidy: fleetAuto.tidy }, projPrefs, colorKey);
+export const shipsAnywhere = (): boolean => fleetAuto.ship !== "none" || Object.values(projPrefs).some((p) => p.ship && p.ship !== "none");
 /** On somewhere: the Fleet agent itself is in no project, so one that says yes decides what it is launched with. */
 export const fleetFlagAnywhere = (f: FleetFlag): boolean => fleetAuto[f] || Object.values(projPrefs).some((p) => p[f] === true);
 export function setSpawnPrefs(p: SpawnPrefs) { spawnPrefs = clampSpawnPrefs(p); }

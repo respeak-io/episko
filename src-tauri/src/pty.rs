@@ -118,6 +118,7 @@ pub(crate) fn spawn_claude(
     fleet: bool,
     wake: bool,
     allow_tools: bool,
+    land: bool,
     prompt: Option<String>,
     account: Option<String>,
 ) -> Result<(), String> {
@@ -148,7 +149,7 @@ pub(crate) fn spawn_claude(
         .map_err(|e| format!("write settings: {e}"))?;
     // Settings › Launching, off by default: no file, no token, no flag (docs/mcp.md).
     let mcp_path = tools
-        .then(|| crate::mcp::write_mcp_config(&state, port, &session_id, crate::mcp::Grant { spawn, talk: wake && spawn, fleet }))
+        .then(|| crate::mcp::write_mcp_config(&state, port, &session_id, crate::mcp::Grant { spawn, talk: wake && spawn, land, fleet }))
         .transpose()
         .map_err(|e| format!("write mcp config: {e}"))?;
 
@@ -1017,7 +1018,7 @@ fn agent_tools(
         // Over JSON-RPC, not argv, so no shim to refuse; the rest is start_session's own rule.
         first_prompt_ok(p, true)?;
     }
-    Ok((tools.then_some(crate::mcp::Grant { spawn, talk: false, fleet }), prompt))
+    Ok((tools.then_some(crate::mcp::Grant { spawn, talk: false, land: false, fleet }), prompt))
 }
 
 /// Run a coding-agent provider in an embedded PTY. Codex starts a loopback App Server

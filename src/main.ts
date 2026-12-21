@@ -45,7 +45,7 @@ import {
   revealTouchedFile,
   copyPath, copyText, openTerminalIn, setActionsRenderAll, setAttnPrefs, setAutoFetchPrefs, setDefaultAgent, setKeyPrefs,
   setPeekPrefs, setPermMode, setProjectAgent, setProjectGhAccount, setProjectShareMode, moveWorkLogToServer, setGhReload, refreshGhAccounts,
-  setProjectPerm, setProjectFetch, setProjectTools, setAgentTools, setSpawnPrefs, setFleetAuto, setProjectFleet,
+  setProjectPerm, setProjectFetch, setProjectTools, setAgentTools, setSpawnPrefs, setFleetAuto, setProjectFleet, setProjectShip,
   setRevivePrefs, setTitlePrefs,
   setFootSeg, setRowPrefs, setFx, applyFx, setWindowFocused, setSort, setSoundPrefs, setWtGroup,
   setCmpBase, shelveSessionAsked, closeSessionAsked, tickRevive,
@@ -273,7 +273,7 @@ setProjMenuHost({
   setShareMode: setProjectShareMode, openProjectSettings,
 });
 setProjSetHost({
-  setAgent: setProjectAgent, setPerm: setProjectPerm, setFetch: setProjectFetch, setTools: setProjectTools, setFleet: setProjectFleet, setMaint: setProjectMaint, setGh: setProjectGhAccount,
+  setAgent: setProjectAgent, setPerm: setProjectPerm, setFetch: setProjectFetch, setTools: setProjectTools, setFleet: setProjectFleet, setShip: setProjectShip, setMaint: setProjectMaint, setGh: setProjectGhAccount,
   setShare: setProjectShareMode, moveLog: moveWorkLogToServer, refreshGh: refreshGhAccounts,
   hasDigest: (root) => invoke<boolean>("has_digest", { root }).catch(() => false),
   setupStack: (root) => void proposeStack(root), openStackFile: (root) => void openFileOrRead(`${root}/.episko/episko.toml`),

@@ -21,6 +21,7 @@ mod headless_tools;
 mod headless_window;
 mod health;
 mod icons;
+mod land;
 mod imaging;
 mod lockfile;
 mod maint;
@@ -638,6 +639,9 @@ pub fn run() {
             review::pr_resolve,
             review::pr_comment,
             review::pr_merge,
+            land::land_state,
+            land::land_push,
+            land::land_pr,
             review::pr_ready,
             notes::list_shared_notes,
             notes::set_shared_note,

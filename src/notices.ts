@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { dlog } from "./debug";
 import { actToast } from "./dom";
 import { noticeText, parentOf, tidingOf, type Notice } from "./fleetauto";
-import { fleetAuto, fleetAutoFor, revivePrefs, sessions } from "./state";
+import { fleetAuto, fleetAutoFor, fleetFlagAnywhere, revivePrefs, sessions } from "./state";
 import { reviveKind } from "./revive";
 import type { Prompt, Sess } from "./types";
 
@@ -114,6 +114,15 @@ async function tell(p: Sess, list: { x: Sess; is: Notice["is"]; label: string }[
     else x.owes = false;
   }
   dlog("info", `notices ${p.id.slice(0, 8)} · ${still.map((n) => `${n.id.slice(0, 8)} ${n.is}`).join(", ")}${ok ? "" : " · could not be woken"}`);
+}
+
+/** Tells a starter how something it asked for came out, as a round of its own; false when it has to read it itself. */
+export async function report(p: Sess, text: string): Promise<boolean> {
+  const spent = p.autoRounds ?? 0;
+  if (!fleetFlagAnywhere("notify") || (fleetAuto.rounds && spent >= fleetAuto.rounds)) return false;
+  const ok = await invoke<boolean>("wake_session", { sessionId: p.id, text }).catch(() => false);
+  if (ok) p.autoRounds = spent + 1;
+  return ok;
 }
 
 /** Sends `text` into a session that was started; false when it was launched without the hook that reads it. */

@@ -87,6 +87,7 @@ import {
 } from "./synclink";
 import { syncPanelHtml, syncSummary, type ProjectSyncRow, type SyncDraft } from "./syncview";
 import { overriders } from "./projprefs";
+import { SHIP_LEVELS, TIDY, type ShipLevel, type Tidy } from "./shiplevel";
 import { FLEET_AUTO_DEFAULTS, FLEET_ROUNDS, type FleetAuto, type FleetFlag } from "./fleetauto";
 import { deviceName, devicesByUser, parseHeaders } from "./sync";
 import { disclosure, facetDef, SOURCES, tokenKinds, tokenRow, type TokenDef } from "./maintsources";
@@ -718,6 +719,22 @@ const SET_TABS: SetTab[] = [
         active: () => String(fleetAuto.rounds), isDefault: () => fleetAuto.rounds === FLEET_AUTO_DEFAULTS.rounds,
         reset: () => host.setFleetAuto({ ...fleetAuto, rounds: FLEET_AUTO_DEFAULTS.rounds }),
         segs: () => FLEET_ROUNDS.map((n) => ({ value: String(n), label: n ? String(n) : "No limit" })) },
+      { kind: "seg", set: "fleetauto:ship", key: "cc-fleet-auto", label: "When a session's work is green",
+        hint: "How far the Fleet agent may take work it had done, once every check has passed.",
+        more: "Episko runs the project's own tests and checks itself; one that fails gets a second run on its own, so a busy machine does not count as a failure. A merge also waits for the CI on the pull request, and goes into the project's trunk unless its settings name another branch. A project's settings are also where you pick its deploy task and write down what a release means there. Read when a Fleet conversation starts or resumes.",
+        aliases: ["commit", "push", "pull request", "merge", "deploy", "release", "green", "tests pass", "ci", "autonomous", "finish_session"], since: "0.44.0",
+        dim: () => !spawnPrefs.on, elsewhere: () => overriders(projPrefs, "ship"),
+        active: () => fleetAuto.ship, isDefault: () => fleetAuto.ship === FLEET_AUTO_DEFAULTS.ship,
+        reset: () => host.setFleetAuto({ ...fleetAuto, ship: FLEET_AUTO_DEFAULTS.ship }),
+        segs: () => SHIP_LEVELS.map((l) => ({ value: l.id, label: l.label, sub: l.sub })) },
+      { kind: "seg", set: "fleetauto:tidy", key: "cc-fleet-auto", label: "Put a finished session away",
+        hint: "When a session whose work went through leaves the sidebar's open rows for the shelf.",
+        more: "Shelving ends its process and keeps the conversation: its row brings it back. Its worktree and branch stay. One that is working, waiting for you, or holds changes nobody pushed is left open.",
+        aliases: ["clean up", "cleanup", "close", "shelve", "tidy", "done"], since: "0.44.0",
+        dim: () => !spawnPrefs.on, elsewhere: () => overriders(projPrefs, "tidy"),
+        active: () => fleetAuto.tidy, isDefault: () => fleetAuto.tidy === FLEET_AUTO_DEFAULTS.tidy,
+        reset: () => host.setFleetAuto({ ...fleetAuto, tidy: FLEET_AUTO_DEFAULTS.tidy }),
+        segs: () => TIDY.map((t) => ({ value: t.id, label: t.label, sub: t.sub })) },
     ],
   },
   {
@@ -2332,6 +2349,8 @@ function applySetting(set: string, val: string) {
   else if (set === "spawn:ask") host.setSpawnPrefs({ ...spawnPrefs, ask: val === "1" });
   else if (set === "spawn:depth") host.setSpawnPrefs({ ...spawnPrefs, depth: +val });
   else if (set === "fleetauto:rounds") host.setFleetAuto({ ...fleetAuto, rounds: +val });
+  else if (set === "fleetauto:ship") host.setFleetAuto({ ...fleetAuto, ship: val as ShipLevel });
+  else if (set === "fleetauto:tidy") host.setFleetAuto({ ...fleetAuto, tidy: val as Tidy });
   else if (set.startsWith("fleetauto:")) host.setFleetAuto({ ...fleetAuto, [set.slice(10)]: val === "1" });
   else if (set === "maint:on") host.setMaintOn(val === "1");
   else if (set === "maint:setup") { closeSettings(); host.openMaintSetup(); return; }
