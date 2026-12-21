@@ -3,7 +3,7 @@ import type { InputSpec, Runnable } from "../src/types";
 import "./localstorage"; // must precede the subject import: ./tasks reads its prefs at load
 import {
   OUTPUT_CAP, WAIT_DEFAULT_S, WAIT_MAX_S, WAIT_UP_S, appendOutput, fillInputs, missingText, refuseRun,
-  otherRunsText, reportText, runnablesText, runsOn, stacksText, upText, waitSeconds,
+  otherRunsText, queuedText, reportText, runnablesText, runsOn, stacksText, upText, waitSeconds,
 } from "../src/mcptools";
 
 const run = (o: Partial<Runnable> = {}): Runnable => ({
@@ -16,6 +16,14 @@ const run = (o: Partial<Runnable> = {}): Runnable => ({
 const input = (o: Partial<InputSpec> = {}): InputSpec =>
   ({ id: "name", kind: "promptString", description: "Name", default: null, options: [], password: false, optional: false, ...o });
 const none = () => undefined;
+
+it("tells a waiting agent what runs, its handle, and not to ask twice", () => {
+  const t = queuedText("npm:test", "c-1", 2, ["npm:test", "npm:build"], 2);
+  expect(t).toContain("has not started");
+  expect(t).toContain("npm:test, npm:build are going, with 2 more waiting first");
+  expect(t).toContain('handle "c-1"');
+  expect(t).toContain("do not run it again");
+});
 
 describe("refuseRun", () => {
   it("lets a plain one-shot task through", () => expect(refuseRun(run())).toBe(""));
