@@ -13,6 +13,12 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
+## 0.43.0 — 2026-12-21
+Ask Episko a question about the app in ⌘K and it answers from its own guide, with the setting or
+view one click away. Episko's agent features run on Claude Code, Codex or any API you add, a local
+model included. A session no longer needs a project, the Fleet agent moved into the header, and
+images open in a viewer inside the app.
+
 + *Settings › Sidebar › What a session row shows beside its name* turns each tag on a session row on
   or off: context used, processes, CPU, the checkout mark, another checkout, background agents,
   panes started together and agent-started sessions. Each tag has a chip for every kind of row it
