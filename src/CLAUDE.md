@@ -68,6 +68,8 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `peek.ts` | the sidebar's hover-to-reveal timing |
 | `attn.ts` | when a session starts wanting you: fade, badge order, what opening does |
 | `projgroups.ts` | named project groups: store, repair, mutations |
+| `fleetauto.ts` | how far the Fleet agent goes on its own (`cc-fleet-auto`): the switches, `Lineage`, what is worth a notice and its words (docs/mcp.md § On its own) |
+| `notices.ts` | drives those notices: who owes whom an answer, the tick, the round limit, `sendTo` |
 | `projprefs.ts` | per-project answers to global settings (`cc-proj-prefs`), `overriders` |
 | `trail.ts` | a day of work from transcripts, git and usage; `dayFacts`, `projectDayFacts` |
 | `notes.ts` | the dashboard's note: capture, filing, removal |

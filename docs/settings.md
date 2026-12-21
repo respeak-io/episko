@@ -116,7 +116,7 @@ One project's own settings, in a dialog of its own. It opens from the dashboard'
 *decides this for itself* line. Settings is the default and a project is the exception.
 
 - **Two headed groups, *Yours* and *The team's*.** *Yours* holds overrides that stay on this
-  machine and affect nobody else: agent, permission mode, agent tools, auto-fetch and its
+  machine and affect nobody else: agent, permission mode, agent tools, the Fleet agent's three switches, auto-fetch and its
   cadence, GitHub account, whether Maintenance reads it, run-on-stop, and whether its task files may be run to list them. *The team's* holds the sharing channel, which switches teammates too, and three committed tables of `.episko/episko.toml`: the dev stack's `[stack]` (docs/stack.md), *Where it runs* (`[deploy]`) and *Maintenance* (`[maintenance]`'s trunk, tag pattern, SARIF paths and bots; docs/maintenance.md). Each row shows what is set, opens the file and starts an agent to propose it, and nothing is written until its Apply.
   Changing a team setting while believing it is personal is the mistake the split exists to
   prevent, so a new row has to choose a group.
@@ -152,7 +152,7 @@ applies it (docs/ask.md § Offers, docs/mcp.md § Fleet).
 - **The denylist** (`DENY_KEYS`, `DENY_KEY_PATTERN`, `DENY_SETS`) is applied when the registry is
   built and again by `checkSet` on every change: `cc-agent-tools`, `cc-agent-spawn` (with its
   `spawn:ask`, the ask-before-start switch), the permission modes (`permmode:*`, `cc-perm-modes`,
-  `cc-perm-mode`, `cc-proj-prefs`), every `cc-sync-*` key and `cc-memory-sync`, the accounts
+  `cc-perm-mode`, `cc-proj-prefs`), how far the Fleet agent goes on its own (`fleetauto:*`, `cc-fleet-auto`), every `cc-sync-*` key and `cc-memory-sync`, the accounts
   (`cc-claude-accounts`), the APIs (`cc-episko-apis`), plus what runs a project's code or leaves the
   machine (`introspect`, `plugin:*`, `maint:*` and `cc-maint-prefs`, `md:remote`, the update
   `channel`). Verbs are denied besides keys because one key can hold a harmless row next to a

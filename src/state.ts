@@ -28,6 +28,7 @@ import { clampAccts, type ClaudeAcct } from "./accounts";
 import { paneKillMode, type PaneKill } from "./closeplan";
 import { procWatchMode, type ProcWatch } from "./servers";
 import { clampSpawnPrefs, type SpawnPrefs } from "./spawn";
+import { clampFleetAuto, type FleetAuto, type FleetFlag } from "./fleetauto";
 import { clampApis, clampChoice, clampCodex, resolveBackend, type ApiEntry, type ApiWindow, type BackendSpec, type CodexModels, type CodexState, type ModelChoice } from "./eskmodel";
 import { CODEX_ID } from "./providers/ids";
 import type { Proposing } from "./proposing";
@@ -139,6 +140,12 @@ export function setLooseDir(d: string) {
   finishLooseDir?.();
   finishLooseDir = null;
 }
+// How far the Fleet agent goes on its own; a project may answer the three switches itself (./fleetauto).
+export let fleetAuto: FleetAuto = clampFleetAuto(safeParse(localStorage.getItem("cc-fleet-auto")));
+export function setFleetAuto(p: FleetAuto) { fleetAuto = clampFleetAuto(p); }
+export const fleetAutoFor = (f: FleetFlag, colorKey: string): boolean => projPrefs[colorKey]?.[f] ?? fleetAuto[f];
+/** On somewhere: the Fleet agent itself is in no project, so one that says yes decides what it is launched with. */
+export const fleetFlagAnywhere = (f: FleetFlag): boolean => fleetAuto[f] || Object.values(projPrefs).some((p) => p[f] === true);
 export function setSpawnPrefs(p: SpawnPrefs) { spawnPrefs = clampSpawnPrefs(p); }
 // Settings › Accounts: setup-token accounts in priority order; empty launches on the login (./accounts).
 export let claudeAccts: ClaudeAcct[] = clampAccts(safeParse(localStorage.getItem("cc-claude-accounts")));

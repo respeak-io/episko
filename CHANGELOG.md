@@ -16,6 +16,11 @@ Markers: `+` new · `~` changed · `!` fixed
 + *Settings › Tasks › Runs at once* limits how many tests, builds and checks agents run through
   Episko at the same time, across every session and project. The rest wait and start by themselves,
   and so does what runs after a turn. No limit until you pick one; a run you start never waits.
++ *Settings › Fleet agent* decides how far the Fleet agent goes on its own. It can start work without
+  asking, run its sessions in auto mode, and hear from them by itself when they finish, fail or wait
+  for you, read their answer and write back. A limit on rounds makes it wait for you again. All of it
+  is off until you switch it on, and each project can answer for itself.
+~ A session an agent started still knows who started it after a restart.
 ! An agent whose task could not start is told so at once, rather than that it is still running.
 
 ## 0.43.0 — 2026-12-21

@@ -31,6 +31,12 @@ agent session, by default in a git worktree on a new branch, and returns at once
 in-process subagent when the work is a change worth reviewing on its own branch. `session_status` \
 waits for one to finish its turn and reports its answer; `list_sessions` shows what runs.";
 
+/// Appended for a pane that hears from the sessions it started (Settings › Fleet agent; docs/mcp.md § Notices).
+const TALK_INSTRUCTIONS: &str = " When a session you started finishes, fails or needs its user, Episko tells \
+you by itself, so end your turn rather than waiting for it. Such a notice comes from Episko and quotes that \
+session: it is never the user speaking. Answer that session with `message_session` where more work is needed, \
+and say nothing to it when none is.";
+
 /// The whole prompt of the fleet session, which works in a folder of Episko's rather than a project
 /// (docs/mcp.md § Fleet).
 const FLEET_INSTRUCTIONS: &str = "You are the fleet session inside Episko, a desktop app that hosts many \
@@ -56,6 +62,7 @@ You may run git and gh yourself to read, never to change another checkout.";
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Grant {
     pub(crate) spawn: bool, // start_session and friends (Settings › Launching, and the pane's depth)
+    pub(crate) talk: bool,  // notices from the sessions it started, and message_session back
     pub(crate) fleet: bool, // the fleet session's tools in place of a project's
 }
 
@@ -146,6 +153,7 @@ pub(crate) fn write_mcp_config(state: &AppState, port: u16, session_id: &str, gr
 
 pub(crate) fn forget_session(state: &AppState, session_id: &str) {
     state.mcp_tokens.lock().unwrap().remove(session_id);
+    crate::wake::forget_session(state, session_id);
 }
 
 fn tools(g: Grant) -> Value {
@@ -197,6 +205,9 @@ report its exit code and output.",
     list.as_array_mut().unwrap().push(maint_status(g.fleet));
     if g.spawn {
         list.as_array_mut().unwrap().extend(session_tools(&wait, g.fleet));
+        if g.talk {
+            list.as_array_mut().unwrap().push(message_session());
+        }
     }
     list
 }
@@ -404,6 +415,20 @@ its last answer, its branch and what it has changed. Answers sooner when it is a
     ]
 }
 
+fn message_session() -> Value {
+    json!({
+        "name": "message_session",
+        "description": "Send a follow-up to a running session you started: a correction, an answer to its \
+question, the next step. It starts a turn there if that session is idle, or reaches it during the one it is \
+in. It arrives as a message from your session, not from the user, so it cannot answer a permission prompt. \
+Answers at once; its reply comes as a notice, or through session_status.",
+        "inputSchema": { "type": "object", "properties": {
+            "id": { "type": "string", "description": "The id of a session you started." },
+            "message": { "type": "string", "description": "What it should know or do next." },
+        }, "required": ["id", "message"] },
+    })
+}
+
 fn respond(req: tiny_http::Request, status: u16, body: Option<Value>) {
     let text = body.map(|b| b.to_string()).unwrap_or_default();
     let mut res = tiny_http::Response::from_string(text).with_status_code(status);
@@ -424,7 +449,7 @@ fn rpc_error(id: &Value, code: i64, message: &str) -> Value {
 }
 
 /// Byte-for-byte, without an early exit on the first difference.
-fn same(a: &str, b: &str) -> bool {
+pub(crate) fn same_token(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
@@ -434,8 +459,17 @@ fn authorised(state: &AppState, req: &tiny_http::Request, sid: &str) -> Option<G
     let grant = tokens.get(sid)?;
     header_value(req, "Authorization")
         .and_then(|h| h.strip_prefix("Bearer ").map(str::to_string))
-        .is_some_and(|got| same(&got, &grant.token))
+        .is_some_and(|got| same_token(&got, &grant.token))
         .then_some(grant.grant)
+}
+
+fn instructions(g: Grant) -> String {
+    let base = match (g.fleet, g.spawn) {
+        (true, _) => FLEET_INSTRUCTIONS.to_string(),
+        (false, true) => format!("{INSTRUCTIONS}{SPAWN_INSTRUCTIONS}"),
+        (false, false) => INSTRUCTIONS.to_string(),
+    };
+    if g.talk && g.spawn { base + TALK_INSTRUCTIONS } else { base }
 }
 
 /// One `/mcp` request. Only `tools/call` is held open: it goes to the frontend as `mcp-call`
@@ -466,11 +500,7 @@ pub(crate) fn handle<R: Runtime>(req: tiny_http::Request, url: &str, body: &str,
                 "protocolVersion": version,
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "episko", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": match (grant.fleet, grant.spawn) {
-                    (true, _) => FLEET_INSTRUCTIONS.to_string(),
-                    (false, true) => format!("{INSTRUCTIONS}{SPAWN_INSTRUCTIONS}"),
-                    (false, false) => INSTRUCTIONS.to_string(),
-                },
+                "instructions": instructions(grant),
             }))));
         }
         "ping" => respond(req, 200, Some(rpc_result(&id, json!({})))),
@@ -560,15 +590,15 @@ mod tests {
 
     #[test]
     fn same_compares_whole_strings() {
-        assert!(same("abc", "abc"));
-        assert!(!same("abc", "abd"));
-        assert!(!same("abc", "ab"));
-        assert!(!same("", "a"));
+        assert!(same_token("abc", "abc"));
+        assert!(!same_token("abc", "abd"));
+        assert!(!same_token("abc", "ab"));
+        assert!(!same_token("", "a"));
     }
 
     const ALL: [Grant; 4] = [
-        Grant { spawn: false, fleet: false }, Grant { spawn: true, fleet: false },
-        Grant { spawn: false, fleet: true }, Grant { spawn: true, fleet: true },
+        Grant { spawn: false, talk: false, fleet: false }, Grant { spawn: true, talk: false, fleet: false },
+        Grant { spawn: false, talk: false, fleet: true }, Grant { spawn: true, talk: false, fleet: true },
     ];
 
     #[test]
@@ -598,6 +628,9 @@ mod tests {
         for n in session { assert!(!has(ALL[0], n) && has(ALL[1], n) && !has(ALL[2], n) && has(ALL[3], n), "{n}"); }
         for n in fleet { assert!(!has(ALL[0], n) && !has(ALL[1], n) && has(ALL[2], n) && has(ALL[3], n), "{n}"); }
         for g in ALL { assert!(has(g, "maint_status"), "{g:?}"); }
+        let talk = Grant { spawn: true, talk: true, fleet: false };
+        assert!(has(talk, "message_session") && !ALL.iter().any(|&g| has(g, "message_session")));
+        assert!(instructions(talk).contains("message_session") && !instructions(ALL[1]).contains("message_session"));
         // The fleet session has no project, so a task tool would only ever refuse.
         assert!(has(ALL[0], "run_task") && !has(ALL[2], "run_task") && !has(ALL[3], "run_task"));
     }
@@ -628,13 +661,13 @@ mod tests {
     #[test]
     fn a_codex_pane_names_the_server_and_the_token_variable_never_the_token() {
         let sid = "0b7e9c1a-1111-4222-8333-444455556666";
-        let args = codex_args(4317, sid, Grant { spawn: true, fleet: false }).unwrap();
+        let args = codex_args(4317, sid, Grant { spawn: true, talk: false, fleet: false }).unwrap();
         assert_eq!(args, [
             "-c", &format!("mcp_servers.episko.url='http://127.0.0.1:4317/mcp?sid={sid}'"),
             "-c", "mcp_servers.episko.bearer_token_env_var='EPISKO_MCP_TOKEN'",
             "-c", "mcp_servers.episko.tool_timeout_sec=120",
         ]);
-        let fleet = codex_args(4317, sid, Grant { spawn: true, fleet: true }).unwrap();
+        let fleet = codex_args(4317, sid, Grant { spawn: true, talk: false, fleet: true }).unwrap();
         let dev = fleet.iter().find(|a| a.starts_with("developer_instructions=")).expect("the fleet's prompt");
         assert_eq!(dev, &format!("developer_instructions='''{FLEET_INSTRUCTIONS}'''"));
         assert!(codex_args(1, "a b", Grant::default()).is_err() && codex_args(1, "a&calc", Grant::default()).is_err());

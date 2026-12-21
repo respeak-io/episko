@@ -16,7 +16,7 @@ import {
   canShelve, CLAUDE_CLI, filedAt, hasAgentCapability, hasConversation, hasSessionState, isAgent, isExited,
   isClaude, liveFanout, midWork, phaseText, pickAgent, ptyGone, providerCapabilities, providerSessionKey, resumeAgent,
   statusKey, taskStateText, type AgentCli, type DiffStat, type GitActionResult,
-  type InstallFile, type LiveSess, type Restorable, type Runnable, type Sess,
+  type InstallFile, type Lineage, type LiveSess, type Restorable, type Runnable, type Sess,
   type WtHead,
 } from "./types";
 import { readList } from "./store";
@@ -43,7 +43,9 @@ import { probeIcon } from "./icons";
 import { addIo, ioCreditBps, ioExcludedMb } from "./usage";
 import { execCmd, exitWaiters, replacedRuns, runnableIn, taskPrefs, type TaskLaunchOpts } from "./tasks";
 import { runRunnable } from "./taskui";
-import { childDepth, mayStart, takesBrief } from "./spawn";
+import { mayStart, takesBrief } from "./spawn";
+import { lineageIn } from "./fleetauto";
+import { fleetRunsAuto } from "./projprefs";
 import { sheetOpen } from "./cleanupui";
 import { FLEET_NEEDS, fleetAsideText, fleetCli, inFleet } from "./fleetagent";
 import { inLoose, LOOSE_LABEL, looseAgent, startMode } from "./loose";
@@ -52,7 +54,7 @@ import {
   fetchedByRepo,
   defaultAgent, effectiveAgent, engineDef, episkoBackend, looseDir, looseDirReady,
   externals, extMirrorId, FAVORITES, ioAll, openReviews, pastMirrorId, permissionModeFor,
-  fleetDir, fleetDirReady, sessions, setActiveId, setBackendLive, setDormants, setStageGroup, spawnPrefs, stageGroup, termEngine,
+  fleetAuto, fleetAutoFor, fleetFlagAnywhere, fleetDir, fleetDirReady, projPrefs, sessions, setActiveId, setBackendLive, setDormants, setStageGroup, spawnPrefs, stageGroup, termEngine,
   termFontSize, termScrollback, termSplit, titlePrefs, worktreesByRepo, wtSig,
 } from "./state";
 import { providerAskMode, providerPermissionMode } from "./providers";
@@ -64,16 +66,22 @@ import { acctReading, TOKEN_ID } from "./rl";
 let renderAll: () => void = () => {};
 export function setPanesRenderAll(fn: typeof renderAll) { renderAll = fn; }
 // Told before a pane is killed, while the last poll still knows what ran under it (./serversui).
-let onPaneClose: (id: string) => void = () => {};
-export function setPanesOnClose(fn: (id: string) => void) { onPaneClose = fn; }
+let onPaneClose: (id: string, s: Sess) => void = () => {};
+export function setPanesOnClose(fn: typeof onPaneClose) { onPaneClose = fn; }
 
 // Without a project it always asks, past the global and any project setting (./loose).
-export function launchPermission(agent: AgentCli, colorKey: string, loose: boolean) {
+// `auto`: the Fleet agent or something it started, under Settings › Fleet agent.
+export function launchPermission(agent: AgentCli, colorKey: string, loose: boolean, auto = false) {
   if (!agent.capabilities.includes("launch-permissions")) return { mode: null, label: "" };
-  const def = providerPermissionMode(agent.id, permissionModeFor(agent.id, colorKey));
+  const def = providerPermissionMode(agent.id, auto && providerAdapter(agent.id)?.permissionModes?.some((m) => m.id === "auto") ? "auto" : permissionModeFor(agent.id, colorKey));
   const mode = startMode(def?.id ?? null, loose, providerAskMode(agent.id));
   return { mode, label: loose ? "asks (no project)" : def?.label ?? "" };
 }
+
+/** Whether this launch runs in auto mode because of the Fleet agent's settings. */
+export const fleetModeFor = (agent: string, colorKey: string, underFleet: boolean): boolean => underFleet && fleetRunsAuto(fleetAuto.autoMode, projPrefs, colorKey, agent);
+// The roster row a resume picks up still knows who started it; read before the launch drops the row.
+const lineageFor = (o: LaunchOpts): Partial<Lineage> => o.lineage ?? lineageIn(dormants.find((d) => o.resume && d.resumeId === o.resume) ?? {});
 
 // One pane per session, with the caption the tiled stage shows (CSS-hidden otherwise) above the
 // terminal's own host; data-close → closeSession. Open the terminal in `termHost`, never the pane.
@@ -200,7 +208,7 @@ export function launchAccount(skip?: string): string | null {
 // `embedded`: whatever the engine, for text typed in after the spawn (an external pane has no PTY to write to).
 export interface LaunchOpts {
   colorKey?: string; worktree?: string | null; branch?: string; resume?: string; resumeProvider?: string; agent?: string; account?: string | null;
-  prompt?: string; embedded?: boolean; focus?: boolean; spawnedBy?: string; title?: string; group?: Sess["group"];
+  prompt?: string; embedded?: boolean; focus?: boolean; lineage?: Partial<Lineage>; title?: string; group?: Sess["group"];
 }
 /** Every session starts here. In the fleet folder it takes the running Fleet agent's place, whichever
  *  door it came through: the old one goes once the new one is up, so a failed start costs nothing. */
@@ -278,7 +286,7 @@ async function start(project: string, workdir: string, opts: LaunchOpts): Promis
   if (agent.id !== CLAUDE_CLI.id) {
     return launchAgent(agent, project, workdir, {
       colorKey, worktree: opts.worktree, branch: opts.branch, resume: opts.resume, group: opts.group,
-      prompt: opts.prompt, focus: opts.focus, spawnedBy: opts.spawnedBy, title: opts.title,
+      prompt: opts.prompt, focus: opts.focus, lineage: opts.lineage, title: opts.title,
     });
   }
   const accent = accentFor(colorKey);
@@ -308,7 +316,7 @@ async function start(project: string, workdir: string, opts: LaunchOpts): Promis
     lastEvent: "", activity: [], prompts: [],
     files: [], tally: {}, servers: [], kind: "agent", provider: "claude",
     capabilities: [...CLAUDE_CLI.capabilities], external, term, fit, pane, blank: !opts.resume && !opts.prompt, ...(account ? { account } : {}), ...(opts.group ? { group: opts.group } : {}),
-    ...(opts.spawnedBy ? { spawnedBy: opts.spawnedBy, spawnDepth: childDepth(sessions.get(opts.spawnedBy)?.spawnDepth) } : {}),
+    ...lineageFor(opts),
   };
   sessions.set(id, s);
   term?.onTitleChange((t) => applyOscTitle(s, t));
@@ -316,9 +324,9 @@ async function start(project: string, workdir: string, opts: LaunchOpts): Promis
   queueRosterSave();
   // "default" is Claude's own ask-me mode, i.e. no flag, so it goes over the wire as null.
   // Read here rather than passed as an opt: it is a preference, like termEngine.
-  const permission = launchPermission(agent, colorKey, loose);
+  const permission = launchPermission(agent, colorKey, loose, fleet ? fleetAuto.unasked : fleetModeFor(agent.id, colorKey, !!s.underFleet));
   const mode = permission.mode;
-  dlog("info", `${opts.resume ? "resume" : "launch"} ${project} · ${id.slice(0, 8)} · ${engine}${opts.spawnedBy ? ` · started by ${opts.spawnedBy.slice(0, 8)}` : ""}${mode ? ` · ${permission.label}` : ""}${opts.worktree ? " · worktree" : ""}${opts.resume ? ` · from ${opts.resume.slice(0, 8)}` : ""}${account ? ` · on ${account}` : ""}`);
+  dlog("info", `${opts.resume ? "resume" : "launch"} ${project} · ${id.slice(0, 8)} · ${engine}${s.spawnedBy ? ` · started by ${s.spawnedBy.slice(0, 8)}` : ""}${mode ? ` · ${permission.label}` : ""}${opts.worktree ? " · worktree" : ""}${opts.resume ? ` · from ${opts.resume.slice(0, 8)}` : ""}${account ? ` · on ${account}` : ""}`);
 
   let spawned = true;
   try {
@@ -328,7 +336,9 @@ async function start(project: string, workdir: string, opts: LaunchOpts): Promis
       // No tools without a project: start_session would cut a worktree of the home folder.
       const tools = fleet || (!loose && agentToolsFor(colorKey));
       const spawn = tools && mayStart(spawnPrefs, s.spawnDepth ?? 0);
-      await invoke("spawn_claude", { sessionId: id, workdir, rows: term!.rows || 24, cols: term!.cols || 80, resume: opts.resume ?? null, mode, tools, spawn, fleet, prompt: opts.prompt ?? null, account });
+      await invoke("spawn_claude", { sessionId: id, workdir, rows: term!.rows || 24, cols: term!.cols || 80, resume: opts.resume ?? null, mode, tools, spawn, fleet,
+        wake: fleet ? fleetFlagAnywhere("notify") : !!s.underFleet && fleetAutoFor("notify", colorKey), allowTools: fleet && fleetFlagAnywhere("unasked"),
+        prompt: opts.prompt ?? null, account });
     }
   } catch (e) {
     spawned = false;
@@ -495,7 +505,7 @@ async function adoptSession(o: { id: string; workdir: string; provider: string; 
     lastEvent: "", activity: [], prompts: [],
     files: [], tally: {}, servers: [], kind: "agent", provider,
     capabilities: [...capabilities], external: false, term, fit, pane,
-    adopt: { pending: [] },
+    adopt: { pending: [] }, ...lineageIn(m ?? {}),
   };
   // From here the pty-output listener queues chunks into s.adopt until the snapshot lands.
   sessions.set(o.id, s);
@@ -577,7 +587,7 @@ export async function launchShell(project: string, workdir: string, opts: { colo
 }
 
 // Any non-Claude agent; the AgentCli capability set serves integrated and terminal-only providers alike.
-export async function launchAgent(agent: AgentCli, project: string, workdir: string, opts: Pick<LaunchOpts, "colorKey" | "worktree" | "branch" | "resume" | "group" | "prompt" | "focus" | "spawnedBy" | "title"> = {}): Promise<string | null> {
+export async function launchAgent(agent: AgentCli, project: string, workdir: string, opts: Pick<LaunchOpts, "colorKey" | "worktree" | "branch" | "resume" | "group" | "prompt" | "focus" | "lineage" | "title"> = {}): Promise<string | null> {
   await fleetDirReady;
   const id = crypto.randomUUID();
   const colorKey = opts.colorKey ?? workdir;
@@ -592,12 +602,12 @@ export async function launchAgent(agent: AgentCli, project: string, workdir: str
     lastEvent: "", activity: [], prompts: [],
     files: [], tally: {}, servers: [],
     kind: "agent", provider: agent.id, capabilities: [...agent.capabilities], external: false, term, fit, pane, blank: !opts.resume && !opts.prompt, ...(opts.group ? { group: opts.group } : {}),
-    ...(opts.spawnedBy ? { spawnedBy: opts.spawnedBy, spawnDepth: childDepth(sessions.get(opts.spawnedBy)?.spawnDepth) } : {}),
+    ...lineageFor(opts),
   };
   sessions.set(id, s);
   if (opts.focus !== false) stageNew(s);
   const loose = inLoose(workdir, looseDir);
-  const permission = launchPermission(agent, colorKey, loose);
+  const permission = launchPermission(agent, colorKey, loose, inFleet(workdir, fleetDir) ? fleetAuto.unasked : fleetModeFor(agent.id, colorKey, !!s.underFleet));
   // As for Claude: the fleet folder decides the fleet's tools, so a resumed fleet row gets them back.
   const fleet = inFleet(workdir, fleetDir);
   const tools = takesBrief(agent) && (fleet || (!loose && agentToolsFor(colorKey)));
@@ -697,7 +707,7 @@ export function closeSession(id: string) {
   const groupNext = wasActive && gid && stageGroup === gid
     ? nextInGroup(stageMembers(gid), id)
     : null;
-  onPaneClose(id);
+  onPaneClose(id, s);
   if (s.provider) providerAdapter(s.provider)?.forget?.(id);
   invoke("kill_session", { sessionId: id }).catch(() => {});
   // term.dispose() alone does not return the pooled GL slot (terminal.ts).

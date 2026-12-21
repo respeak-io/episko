@@ -716,6 +716,18 @@ Codex recent enough for `app-server --listen` and `--remote` (0.92 is not), sign
       model it starts on Claude Code, or Codex when Claude is missing.
 - [ ] **Neither CLI.** With Claude Code and Codex both missing (rename them off PATH), the empty
       ⌘K shows *The Fleet agent needs Claude Code or Codex*; its row opens Settings › Model.
+- [ ] **The Fleet agent on its own.** Switch on all three rows in Settings › Fleet agent and start a
+      new Fleet conversation: its footer says auto mode. Ask it to start a session in some project
+      that writes a haiku into a file: no question from Claude or Episko, the child is in auto mode.
+      Leave the Fleet agent idle: within seconds of the child finishing it starts a turn by itself
+      and quotes the answer. Ask it to have the child change a word: the child gets a turn, nothing
+      is typed in its prompt, and the Fleet agent hears back again. Its Questions list shows only
+      what you typed.
+- [ ] **Its limits.** With *Rounds without you* at 5, let two sessions keep reporting: at the fifth it
+      asks for you, once, and any prompt lets it go on. In a project's settings switch *starts work
+      here unasked* off: the next start there asks. Close and reopen Episko with a child still
+      shelved and resume both: the child still names the Fleet agent under *Started by*. Close every
+      session: no `episko --wake` process is left (Task Manager, `ps`).
 - [ ] **start_session on Codex.** From a Claude or Codex session with the session tools, ask for
       `start_session` with `agent: "codex"` and a short brief: a Codex pane opens unfocused in a
       new worktree, its first turn is the brief (nothing typed into the TUI, no Enter), and

@@ -28,12 +28,12 @@ export interface RegTab { id: string; label: string; controls: () => RegControl[
  * unasked, and whatever holds a credential, reaches another machine or picks the build.
  */
 export const DENY_KEYS = [
-  "cc-agent-tools", "cc-agent-spawn", "cc-perm-modes", "cc-perm-mode", "cc-proj-prefs", "cc-claude-accounts",
+  "cc-agent-tools", "cc-agent-spawn", "cc-fleet-auto", "cc-perm-modes", "cc-perm-mode", "cc-proj-prefs", "cc-claude-accounts",
   "cc-episko-apis", "cc-memory-sync", "cc-maint-prefs", "cc-update-channel",
 ] as const;
 export const DENY_KEY_PATTERN = /^cc-sync-/; // sync's own keys, a pattern so ./sync's key scan does not read it as one
 /** `set` verbs denied as well, since one cc- key can also hold harmless rows; a trailing `:` is a prefix. */
-export const DENY_SETS = ["agenttools", "spawn:", "permmode:", "plugin:", "introspect", "md:remote", "maint:", "channel"] as const;
+export const DENY_SETS = ["agenttools", "spawn:", "fleetauto:", "permmode:", "plugin:", "introspect", "md:remote", "maint:", "channel"] as const;
 const WHY_DENIED = "what tools agents get, what they may start and do unasked, permission modes, sync, accounts, keys and what runs a project's own code stay the user's to set in Settings.";
 
 const setDenied = (k: string) => DENY_SETS.some((d) => (d.endsWith(":") ? k.startsWith(d) : k === d));

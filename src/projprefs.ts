@@ -3,6 +3,7 @@
 // Personal and local-only — every field here changes what runs or what is permitted.
 import { AUTOFETCH_EVERY, type AutoFetchPrefs } from "./autofetch";
 import { nfcPath } from "./format";
+import { FLEET_FLAGS, type FleetFlag } from "./fleetauto";
 
 /** An absent field is "follow Settings"; there is no stored value meaning the same thing. */
 export interface ProjPref {
@@ -10,6 +11,9 @@ export interface ProjPref {
   fetch?: boolean;
   fetchEvery?: number;
   tools?: boolean;                 // the Episko MCP tools in a new Claude or Codex session (docs/mcp.md)
+  unasked?: boolean;               // the Fleet agent starts sessions here without a question (./fleetauto)
+  autoMode?: boolean;              // and what it starts here runs in auto mode
+  notify?: boolean;                // and reports back to it
   maint?: boolean;                 // whether Maintenance reads this project (docs/maintenance.md § Switching it on)
 }
 export type ProjPrefStore = Record<string, ProjPref>;
@@ -28,6 +32,7 @@ function clampOne(v: unknown): ProjPref | null {
   if (isEvery(o.fetchEvery)) out.fetchEvery = o.fetchEvery;
   if (typeof o.tools === "boolean") out.tools = o.tools;
   if (typeof o.maint === "boolean") out.maint = o.maint;
+  for (const f of FLEET_FLAGS) if (typeof o[f] === "boolean") out[f] = o[f] as boolean;
   return Object.keys(out).length ? out : null;
 }
 
@@ -93,13 +98,24 @@ export function withMaint(s: ProjPrefStore, key: string, on: boolean | null): Pr
   return put(s, key, next);
 }
 
-export type OverrideKind = "perm" | "fetch" | "tools" | "maint";
+export function withFleetFlag(s: ProjPrefStore, key: string, f: FleetFlag, on: boolean | null): ProjPrefStore {
+  const next: ProjPref = { ...s[key] };
+  if (on === null) delete next[f]; else next[f] = on;
+  return put(s, key, next);
+}
+
+/** Auto mode for what the Fleet agent starts here, unless the project pinned a mode and did not ask for auto itself. */
+export const fleetRunsAuto = (global: boolean, s: ProjPrefStore, key: string, provider: string): boolean =>
+  s[key]?.autoMode ?? (global && !permOverride(s, key, provider));
+
+export type OverrideKind = "perm" | "fetch" | "tools" | "maint" | FleetFlag;
 
 /** The projects that answer this one themselves, so a global row can say who ignores it. */
 export function overriders(s: ProjPrefStore, kind: OverrideKind, provider = ""): string[] {
   return Object.entries(s).filter(([, p]) => kind === "perm" ? !!p.perm?.[provider]
     : kind === "tools" ? p.tools !== undefined
     : kind === "maint" ? p.maint !== undefined
+    : kind !== "fetch" ? p[kind] !== undefined
     : p.fetch !== undefined || p.fetchEvery !== undefined).map(([k]) => k);
 }
 

@@ -321,13 +321,13 @@ export const nothingText = (rows: readonly MaintRow[]): string =>
   ["No agent can start on any of these, so the user was not asked:", ...rows.map((r) => `- ${r.label}: ${r.refused}`)].join("\n");
 /** What became of a ticked row, for the agent that asked. */
 export interface Launched { started: { root: string; key: string; sid: string }[]; refused: { root: string; key: string; why: string }[]; why: string | null }
-export function launchedText(done: Launched | null, go: readonly MaintRow[], kept: readonly MaintRow[]): string {
+export function launchedText(done: Launched | null, go: readonly MaintRow[], kept: readonly MaintRow[], sent = false): string {
   const left = kept.map((r) => `- ${r.label}: ${r.refused ? `refused, ${r.refused}` : "unticked"}`);
   if (!done) return ["The user declined, so nothing was started.", ...kept.filter((r) => r.refused).map((r) => `- ${r.label}: refused, ${r.refused}`)].join("\n");
   const of = (x: { root: string; key: string }) => go.find((r) => r.line?.f.root === x.root && r.line.f.key === x.key)?.label ?? `${x.root} · ${x.key}`;
   const not = [...done.refused.map((x) => `- ${of(x)}: ${clean(x.why)}`), ...left];
   return [
-    done.started.length ? `Started ${plural(done.started.length, "session")}. Each gets its brief typed into its prompt once it is ready, and NOT sent: the user presses Enter in each. Nothing is fixed yet.`
+    done.started.length ? `Started ${plural(done.started.length, "session")}. ${sent ? "Each is working on its brief already." : "Each gets its brief typed into its prompt once it is ready, and NOT sent: the user presses Enter in each. Nothing is fixed yet."}`
       : `Nothing was started${done.why ? `: ${clean(done.why)}` : "."}`,
     ...done.started.map((x) => `- ${of(x)}: session ${x.sid}`),
     ...(not.length ? ["Not started:", ...not] : []),

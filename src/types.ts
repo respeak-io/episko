@@ -460,8 +460,13 @@ export interface Sess {
   adopt?: { pending: { seq: number; bytes: Uint8Array }[] } | null;
   provider: string | null; // AgentCli.id for an agent pane, null for shells/tasks
   splitOf?: string; // shells only: the session it was opened beside (⌘T); shares its stage and is never `activeId`
-  spawnedBy?: string; // the session whose start_session started this one (./spawn, docs/mcp.md)
-  spawnDepth?: number; // how many sessions above it started it; absent for one a person started
+  spawnedBy?: Lineage["spawnedBy"]; // the session whose start_session started this one (./spawn, docs/mcp.md)
+  spawnedConv?: Lineage["spawnedConv"];
+  spawnDepth?: Lineage["spawnDepth"]; // absent for one a person started
+  underFleet?: Lineage["underFleet"];
+  owes?: Lineage["owes"];
+  owesSince?: number;  // when it was last sent something: a turn that ended before that is no answer to it
+  autoRounds?: number; // turns Episko's notices started here since the user last wrote (./notices)
   group?: { id: string; label: string; what: string; n: number }; // agent panes started together (a maintenance session): tiled like a run's steps, never persisted
   // copied at launch so the session stays self-describing if the catalogue changes
   capabilities: AgentCapability[];
@@ -497,7 +502,15 @@ export interface ExtSession {
 // One embedded PTY as the backend holds it; matters only after a webview reload, when all are orphans (#47).
 export interface LiveSess { id: string; kind: string; provider: string | null; workdir: string }
 
-export interface Restorable {
+/** Who started a session, kept with its roster row so a restart does not orphan it (./fleetauto). */
+export interface Lineage {
+  spawnedBy: string;     // the starter's pane id
+  spawnedConv?: string;  // and its conversation, which outlives that pane
+  spawnDepth: number;    // how many sessions above it started it
+  underFleet?: boolean;  // the Fleet agent is somewhere above it
+  owes?: boolean;        // its starter has not heard how the work it was given came out
+}
+export interface Restorable extends Partial<Lineage> {
   id: string;          // the original launch uuid (roster key, stable across restarts)
   resumeId: string;    // what to hand the provider's resume operation
   provider: string;
