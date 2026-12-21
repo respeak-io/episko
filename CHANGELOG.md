@@ -13,6 +13,11 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
++ *Settings › Tasks › Runs at once* limits how many tests, builds and checks agents run through
+  Episko at the same time, across every session and project. The rest wait and start by themselves,
+  and so does what runs after a turn. No limit until you pick one; a run you start never waits.
+! An agent whose task could not start is told so at once, rather than that it is still running.
+
 ## 0.43.0 — 2026-12-21
 Ask Episko a question about the app in ⌘K and it answers from its own guide, with the setting or
 view one click away. Episko's agent features run on Claude Code, Codex or any API you add, a local

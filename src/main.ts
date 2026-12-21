@@ -61,7 +61,7 @@ import {
 import { playSound, setSoundLogger } from "./chime";
 import { endBg, foldPages, joinWraps, liveServers, type ProcWatch } from "./servers";
 import {
-  closeServersPop, killProc, paneClosing, paneEnded, type PaneEndedEv, pollServers, renderServers, setServersCloseMenus,
+  closeServersPop, killProc, paneClosing, paneEnded, type PaneEndedEv, pollServers, portsOf, renderServers, setServersCloseMenus,
   setServersCloseSession, setServersConfirmEnds,
   setServersRepaint, setServersSetActive,
 } from "./serversui";
@@ -75,7 +75,7 @@ import {
   syncStageButtons, toggleRunGroup, prefillFresh,
 } from "./panes";
 import {
-  maybeRunOnStop, setTaskRunCloseSession, setTaskRunLaunchTask, setTaskRunSetActive,
+  maybeRunOnStop, setTaskRunCloseSession, setTaskRunLaunchTask, setTaskRunListens, setTaskRunSetActive,
 } from "./taskrun";
 import {
   flushRoster, forgetDormant, jumpExternal, leaveMirror, loadDormants, openDormant, openExternal,
@@ -287,6 +287,7 @@ setClosePreviewOff(() => {
 setTaskRunSetActive(setActive);
 setTaskRunCloseSession(closeSession);
 setTaskRunLaunchTask(launchTask);
+setTaskRunListens((id) => portsOf(id).length > 0);
 setPanesRenderAll(renderAll);
 setSheetHook(renderAll); // the header's dot turns pink while a proposal waits
 setPanesOnClose((id) => { paneClosing(id); dropSheetOf(id); }); // a proposal outlives no proposer

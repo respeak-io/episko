@@ -67,6 +67,16 @@ zsh sources `~/.zshrc` **only when interactive**, and that is where nvm, `PNPM_H
 
 portable-pty hands the program to `CreateProcessW` as `lpApplicationName` (PE executables only), and its `search_path` prefers the *extensionless* bash script over the `.cmd` shim, so every npm-provider `Exec::Argv` failed on Windows. `argv_command` resolves via PATHEXT over the augmented PATH (ignoring extensionless matches) and routes anything not `.exe`/`.com` (and anything unresolved, on purpose) through `cmd.exe /C`, so "'foo' is not recognized" prints **in the pane** rather than as a context-free spawn error. The pure half, `win_runs_directly`, is compiled on every platform (`cfg_attr(not(windows), allow(dead_code))`) so it is testable from a Mac and reachable by the cfg flip.
 
+## Runs at once
+
+*Settings › Tasks › Runs at once* (`cc-task-prefs`' `atOnce`, 0 is no limit and the default) exists because a fleet that tests all at once fails tests on timeouts alone, and an agent then fixes code that was never broken. `runline.ts` decides, `runLine` and `takeTurn` in `taskrun.ts` drive.
+
+- **One line for what nobody clicked**: an agent's `run_task` and run on stop, across every project, first come first served. A run a person starts never waits and does not count.
+- **A chain is one place**, held from before its first dependency, so a dependency can never wait for the place its own chain holds.
+- **A server, app or compound takes no place** (`runsOn`), or the line would stand still behind it. A task that never said it was one stops counting once it has listened on a port for ten minutes (`takesPlace`).
+- **A place is judged from the pane, never from an exit event**, so a closed pane or a lost event frees it. The limit is read at each look too: raising it moves the line at once.
+- **A waiting run is dropped when its session closes.** It has no pane until it starts; the agent is told what runs, how many wait before it, and not to go round it through Bash.
+
 ## Run on stop
 
 One rule per project (`cc-task-onstop`, keyed by root), set with `⟲`, reviewed in Settings › On its own: when an agent finishes a turn in this folder, run this.
