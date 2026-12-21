@@ -13,8 +13,8 @@ import { dlog } from "./debug";
 import { basename, cleanTitle, esc, typable } from "./format";
 import { icon } from "./svgicons";
 import {
-  canShelve, CLAUDE_CLI, filedAt, hasAgentCapability, hasSessionState, isAgent, isExited,
-  isClaude, liveFanout, phaseText, providerCapabilities, providerSessionKey, resumeAgent,
+  canShelve, CLAUDE_CLI, filedAt, hasAgentCapability, hasConversation, hasSessionState, isAgent, isExited,
+  isClaude, liveFanout, midWork, phaseText, pickAgent, ptyGone, providerCapabilities, providerSessionKey, resumeAgent,
   statusKey, taskStateText, type AgentCli, type DiffStat, type GitActionResult,
   type InstallFile, type LiveSess, type Restorable, type Runnable, type Sess,
   type WtHead,
@@ -35,24 +35,28 @@ import { renderInspector } from "./inspector";
 import { renderMini, renderSidebar, revealProjGroup } from "./sidebar";
 import { renderAttn, renderFoot } from "./footer";
 import { updateTray } from "./tray";
-import { closeExternalView, flushRoster, queueRosterSave, refreshDirtyStates, rosterEntry } from "./mirror";
+import { closeExternalView, flushRoster, queueRosterSave, refreshDirtyStates, resumeDormant, rosterEntry, rosterLoaded, rosterReady } from "./mirror";
+import { closePlan, planLines } from "./closepreview";
 import { openWt, refreshWtDialog } from "./worktree";
-import { adoptIdentity, groupFocus, groupKey, inStageGroup, memberTakesStage, nextAfterClose, nextInGroup, orphanAdoptions, paneCapName, splitAnchorFor, splitShells, stageMembers } from "./grouping";
+import { adoptIdentity, fleetDormant, fleetSession, groupFocus, groupKey, inStageGroup, memberTakesStage, nextAfterClose, nextInGroup, orphanAdoptions, paneCapName, splitAnchorFor, splitShells, stageMembers } from "./grouping";
 import { probeIcon } from "./icons";
 import { addIo, ioCreditBps, ioExcludedMb } from "./usage";
 import { execCmd, exitWaiters, replacedRuns, runnableIn, taskPrefs, type TaskLaunchOpts } from "./tasks";
 import { runRunnable } from "./taskui";
-import { childDepth, mayStart } from "./spawn";
-import { inFleet } from "./fleetagent";
+import { childDepth, mayStart, takesBrief } from "./spawn";
+import { sheetOpen } from "./cleanupui";
+import { FLEET_NEEDS, fleetAsideText, fleetCli, inFleet } from "./fleetagent";
+import { inLoose, LOOSE_LABEL, looseAgent, startMode } from "./loose";
 import {
-  accentFor, acctChecks, activeId, agentDef, agentToolsFor, agentDiscoveryReady, claudeAccts, autoFetchFor, availAgents, backendLive, collapsedRuns, dashMirror, reviewMirror, dirtyByFolder, dirtyStale, dormants, fleetMirror, foundTokens,
+  accentFor, acctChecks, activeId, agentDef, briefClis, installedAgents, agentToolsFor, agentDiscoveryReady, claudeAccts, autoFetchFor, availAgents, backendLive, collapsedRuns, dashMirror, reviewMirror, dirtyByFolder, dirtyStale, dormants, fleetMirror, foundTokens,
   fetchedByRepo,
-  effectiveAgent, engineDef,
+  defaultAgent, effectiveAgent, engineDef, episkoBackend, looseDir, looseDirReady,
   externals, extMirrorId, FAVORITES, ioAll, openReviews, pastMirrorId, permissionModeFor,
   fleetDir, fleetDirReady, sessions, setActiveId, setBackendLive, setDormants, setStageGroup, spawnPrefs, stageGroup, termEngine,
   termFontSize, termScrollback, termSplit, titlePrefs, worktreesByRepo, wtSig,
 } from "./state";
-import { providerPermissionMode } from "./providers";
+import { providerAskMode, providerPermissionMode } from "./providers";
+import { CODEX_ID } from "./providers/ids";
 import { acctReady, pickAcct } from "./accounts";
 import { acctReading, TOKEN_ID } from "./rl";
 
@@ -63,10 +67,12 @@ export function setPanesRenderAll(fn: typeof renderAll) { renderAll = fn; }
 let onPaneClose: (id: string) => void = () => {};
 export function setPanesOnClose(fn: (id: string) => void) { onPaneClose = fn; }
 
-function launchPermission(agent: AgentCli, colorKey: string) {
-  if (!agent.capabilities.includes("launch-permissions")) return { mode: null, def: null };
+// Without a project it always asks, past the global and any project setting (./loose).
+export function launchPermission(agent: AgentCli, colorKey: string, loose: boolean) {
+  if (!agent.capabilities.includes("launch-permissions")) return { mode: null, label: "" };
   const def = providerPermissionMode(agent.id, permissionModeFor(agent.id, colorKey));
-  return { mode: def && def.id !== "default" ? def.id : null, def };
+  const mode = startMode(def?.id ?? null, loose, providerAskMode(agent.id));
+  return { mode, label: loose ? "asks (no project)" : def?.label ?? "" };
 }
 
 // One pane per session, with the caption the tiled stage shows (CSS-hidden otherwise) above the
@@ -152,19 +158,26 @@ export async function typeInto(sid: string, text: string, size = 240, gapMs = 50
 // A fresh Claude REPL draws its prompt, then remounts its input (raw mode off and on) ~0.5s later;
 // text typed across that remount is lost, and a fixed 1.4s raced it. Its first statusLine (`durMs`)
 // lands after the remount, so wait for that. Other providers keep the plain delay.
-const PREFILL_MIN_MS = 1400, PREFILL_SETTLE_MS = 300, PREFILL_CAP_MS = 15000;
-export async function freshReady(sid: string): Promise<void> {
+// Codex names its thread once the TUI has one. False when no such sign came: `untilReady` waits out a
+// folder-trust dialog, which typed keys would answer.
+const PREFILL_MIN_MS = 1400, PREFILL_SETTLE_MS = 300, PREFILL_CAP_MS = 15000, PREFILL_TRUST_MS = 600_000;
+const atPrompt = (s: Sess): boolean => s.adopt !== undefined || (isClaude(s) ? s.durMs != null : s.provider !== CODEX_ID || !!s.threaded);
+export async function freshReady(sid: string, untilReady = false): Promise<boolean> {
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   await wait(PREFILL_MIN_MS);
   const s = sessions.get(sid);
-  if (!s || !isClaude(s)) return;
-  for (let t = PREFILL_MIN_MS; t < PREFILL_CAP_MS && sessions.get(sid) === s && s.durMs == null; t += 100) await wait(100);
+  if (!s || (!isClaude(s) && s.provider !== CODEX_ID)) return true;
+  const cap = untilReady ? PREFILL_TRUST_MS : PREFILL_CAP_MS;
+  for (let t = PREFILL_MIN_MS; t < cap && sessions.get(sid) === s && !isExited(s) && !ptyGone(s) && !atPrompt(s); t += 100) await wait(100);
   await wait(PREFILL_SETTLE_MS);
+  return atPrompt(s) && !ptyGone(s);
 }
 // Typed once the REPL can take it, never sent. A failure is logged: a prefill that silently vanished is this bug's history.
-export function prefillFresh(sid: string, text: string): void {
-  void freshReady(sid).then(() => typeInto(sid, text))
-    .catch((e) => dlog("warn", `prefill ${sid.slice(0, 8)} failed: ${e}`));
+export function prefillFresh(sid: string, text: string, untilReady = false): void {
+  void freshReady(sid, untilReady).then((ok) => {
+    if (ok || !untilReady) return typeInto(sid, text);
+    if (sessions.has(sid)) toast("Your text wasn't typed: the session never reached its prompt");
+  }).catch((e) => dlog("warn", `prefill ${sid.slice(0, 8)} failed: ${e}`));
 }
 
 // A group's pane puts its GROUP on stage, not itself: activating each member as it spawned left
@@ -183,23 +196,71 @@ export function launchAccount(skip?: string): string | null {
 }
 
 // `account`: a label to launch on whatever the pick says (a resume on the next account), null for the login.
-// `prompt`: the first message, passed at spawn (an agent's start_session); embedded Claude only.
+// `prompt`: the first message, passed at spawn (an agent's start_session); embedded, on an agent that `takesBrief`.
+// `embedded`: whatever the engine, for text typed in after the spawn (an external pane has no PTY to write to).
 export interface LaunchOpts {
   colorKey?: string; worktree?: string | null; branch?: string; resume?: string; resumeProvider?: string; agent?: string; account?: string | null;
-  prompt?: string; focus?: boolean; spawnedBy?: string; title?: string; group?: Sess["group"];
+  prompt?: string; embedded?: boolean; focus?: boolean; spawnedBy?: string; title?: string; group?: Sess["group"];
 }
+/** Every session starts here. In the fleet folder it takes the running Fleet agent's place, whichever
+ *  door it came through: the old one goes once the new one is up, so a failed start costs nothing. */
 export async function launch(project: string, workdir: string, opts: LaunchOpts = {}): Promise<string | null> {
-  await agentDiscoveryReady;
   await fleetDirReady;
+  if (!inFleet(workdir, fleetDir)) return start(project, workdir, opts);
+  await rosterLoaded; // until then a reload's running one is an orphan nobody here can see
+  const turn = fleetTurn.then(() => launchFleet(project, workdir, opts));
+  fleetTurn = turn.catch(() => null);
+  return turn;
+}
+let fleetTurn: Promise<unknown> = Promise.resolve(); // one Fleet launch at a time, or two would replace the same pane
+async function launchFleet(project: string, workdir: string, opts: LaunchOpts): Promise<string | null> {
+  fleetAside(ptyGone); // before the start, or a resume's own dead pane would get a second row afterwards
+  const old = fleetSession();
+  if (old) {
+    const same = opts.resume ? opts.resume === old.resumeId : old.blank && (!opts.agent || opts.agent === old.provider);
+    if (same) { setActive(old.id); return old.id; }
+    const plan = await closePlan([old.id]);
+    const loses = fleetAsideText(midWork(old) ? phaseText(old) : old.attention ? "waiting for your answer" : "", sheetOpen(),
+      plan ? planLines(plan, "Putting it aside also ends") : "");
+    if (loses && !(await ask(loses, { title: "Put the running Fleet conversation aside?", kind: "warning", okLabel: "Put it aside", cancelLabel: "Keep it running" }))) return null;
+  }
+  const id = await start(project, workdir, opts);
+  if (id) fleetAside((s) => s.id !== id);
+  return id;
+}
+// Onto the shelf, or closed where a row would hold nothing new: an empty conversation, one that cannot
+// be resumed, or a failed resume whose row is still there.
+function fleetAside(which: (s: Sess) => boolean) {
+  for (const s of [...sessions.values()].filter((x) => x.kind === "agent" && inFleet(x.workdir, fleetDir) && which(x))) {
+    const kept = dormants.some((d) => d.provider === s.provider && d.resumeId === s.resumeId);
+    if (s.blank || kept || !canShelve(s)) closeSession(s.id); else shelveSession(s.id);
+  }
+}
+/** Both Fleet doors start here: nothing is decided before the roster is read and a launch under way is done. */
+async function fleetDoor(): Promise<boolean> {
+  await fleetDirReady;
+  if (!fleetDir) { toast("The fleet folder could not be made; see the debug console"); return false; }
+  if (!rosterReady) toast("The Fleet agent opens as soon as your sessions are back");
+  await Promise.all([rosterLoaded, agentDiscoveryReady]);
+  await fleetTurn;
+  fleetAside(ptyGone); // what ended or never started: the door picks its conversation up again
+  return true;
+}
+async function start(project: string, workdir: string, opts: LaunchOpts): Promise<string | null> {
+  await agentDiscoveryReady;
+  await looseDirReady;
   const id = crypto.randomUUID();
-  const colorKey = opts.colorKey ?? workdir;
-  // The fleet session is told apart by its folder alone, so a restore or a resume is one too.
+  // The fleet session and one without a project are told apart by the folder alone, so a
+  // restore, a resume or a History row is one too.
   const fleet = inFleet(workdir, fleetDir);
+  const loose = !fleet && inLoose(workdir, looseDir);
+  const colorKey = loose ? looseDir : opts.colorKey ?? workdir;
+  if (loose) project = LOOSE_LABEL;
   // The provider first: a resume carries its own, an explicit opts.agent overrides the
-  // project preference, and only Claude uses the hook-backed spawner below.
+  // project preference (the fleet's is its own pick), and only Claude uses the hook-backed spawner below.
   const agent = opts.resume
     ? resumeAgent(opts.resumeProvider, availAgents)
-    : agentDef(fleet ? CLAUDE_CLI.id : opts.agent ?? "") ?? effectiveAgent(colorKey);
+    : agentDef(opts.agent ?? "") ?? (fleet ? fleetCli(episkoBackend(), briefClis()) ?? undefined : undefined) ?? effectiveAgent(colorKey);
   // A restore row's provider is identity, not a preference: refuse before any pane,
   // session or roster mutation rather than open the conversation under Claude.
   if (!agent) {
@@ -208,17 +269,23 @@ export async function launch(project: string, workdir: string, opts: LaunchOpts 
     toast(`Can't resume: ${provider} isn't supported by this build`);
     return null;
   }
-  if (opts.prompt && agent.id !== CLAUDE_CLI.id) {
-    dlog("warn", `launch with a prompt refused for ${agent.id}: only Claude takes one at spawn`);
+  // The fleet's tools are its whole job, and a brief must not be dropped.
+  if (fleet && !takesBrief(agent)) { toast(FLEET_NEEDS); return null; }
+  if (opts.prompt && !takesBrief(agent)) {
+    dlog("warn", `launch with a prompt refused for ${agent.id}: it takes none at spawn`);
     return null;
   }
   if (agent.id !== CLAUDE_CLI.id) {
-    return launchAgent(agent, project, workdir, { colorKey, worktree: opts.worktree, branch: opts.branch, resume: opts.resume, group: opts.group });
+    return launchAgent(agent, project, workdir, {
+      colorKey, worktree: opts.worktree, branch: opts.branch, resume: opts.resume, group: opts.group,
+      prompt: opts.prompt, focus: opts.focus, spawnedBy: opts.spawnedBy, title: opts.title,
+    });
   }
   const accent = accentFor(colorKey);
   probeIcon(colorKey);
   // A started-with-a-prompt pane is embedded whatever the engine: an external one's argv goes through a shell.
-  const engine = opts.prompt || fleet ? "embedded" : termEngine; // the fleet's tools ride on the embedded pane
+  // The fleet's tools ride on the embedded pane; a session without a project opens in the stage.
+  const engine = opts.prompt || opts.embedded || fleet || loose ? "embedded" : termEngine;
   const external = engine !== "embedded";
   const account = external ? null : opts.account !== undefined ? opts.account : launchAccount();
   const eng = engineDef(engine);
@@ -240,7 +307,7 @@ export async function launch(project: string, workdir: string, opts: LaunchOpts 
     curTool: "", curArg: "", todos: [], ctxHist: [], costHist: [], tokenUsage: null, rateLimits: [], rateLimitScope: null, git: null,
     lastEvent: "", activity: [], prompts: [],
     files: [], tally: {}, servers: [], kind: "agent", provider: "claude",
-    capabilities: [...CLAUDE_CLI.capabilities], external, term, fit, pane, ...(account ? { account } : {}), ...(opts.group ? { group: opts.group } : {}),
+    capabilities: [...CLAUDE_CLI.capabilities], external, term, fit, pane, blank: !opts.resume && !opts.prompt, ...(account ? { account } : {}), ...(opts.group ? { group: opts.group } : {}),
     ...(opts.spawnedBy ? { spawnedBy: opts.spawnedBy, spawnDepth: childDepth(sessions.get(opts.spawnedBy)?.spawnDepth) } : {}),
   };
   sessions.set(id, s);
@@ -249,21 +316,23 @@ export async function launch(project: string, workdir: string, opts: LaunchOpts 
   queueRosterSave();
   // "default" is Claude's own ask-me mode, i.e. no flag, so it goes over the wire as null.
   // Read here rather than passed as an opt: it is a preference, like termEngine.
-  const permission = launchPermission(agent, colorKey);
+  const permission = launchPermission(agent, colorKey, loose);
   const mode = permission.mode;
-  dlog("info", `${opts.resume ? "resume" : "launch"} ${project} · ${id.slice(0, 8)} · ${engine}${opts.spawnedBy ? ` · started by ${opts.spawnedBy.slice(0, 8)}` : ""}${mode ? ` · ${permission.def?.label}` : ""}${opts.worktree ? " · worktree" : ""}${opts.resume ? ` · from ${opts.resume.slice(0, 8)}` : ""}${account ? ` · on ${account}` : ""}`);
+  dlog("info", `${opts.resume ? "resume" : "launch"} ${project} · ${id.slice(0, 8)} · ${engine}${opts.spawnedBy ? ` · started by ${opts.spawnedBy.slice(0, 8)}` : ""}${mode ? ` · ${permission.label}` : ""}${opts.worktree ? " · worktree" : ""}${opts.resume ? ` · from ${opts.resume.slice(0, 8)}` : ""}${account ? ` · on ${account}` : ""}`);
 
   let spawned = true;
   try {
     if (engine === "ghostty") await invoke("spawn_ghostty", { sessionId: id, workdir, accent, title: project, resume: opts.resume ?? null, mode });
     else if (external) await invoke("spawn_external_terminal", { sessionId: id, workdir, engine, title: project, resume: opts.resume ?? null, mode });
     else {
-      const tools = fleet || agentToolsFor(colorKey);
+      // No tools without a project: start_session would cut a worktree of the home folder.
+      const tools = fleet || (!loose && agentToolsFor(colorKey));
       const spawn = tools && mayStart(spawnPrefs, s.spawnDepth ?? 0);
       await invoke("spawn_claude", { sessionId: id, workdir, rows: term!.rows || 24, cols: term!.cols || 80, resume: opts.resume ?? null, mode, tools, spawn, fleet, prompt: opts.prompt ?? null, account });
     }
   } catch (e) {
     spawned = false;
+    s.ptyExited = true; // no PTY behind this pane: nothing to type into (`ptyGone`)
     dlog("error", `launch failed (${project} · ${id.slice(0, 8)}): ${e}`);
     toast("launch failed: " + e);
     if (term) term.writeln(`\r\n\x1b[31m[launch error] ${e}\x1b[0m`);
@@ -275,27 +344,74 @@ export async function launch(project: string, workdir: string, opts: LaunchOpts 
   // twice — after the spawn, or a resume that failed has thrown its restorable row away.
   if (spawned && opts.resume) setDormants(dormants.filter((d) => d.resumeId !== opts.resume));
   if (spawned && opts.resume) void seedOutline(s, opts.resume);
-  invoke<string | null>("git_branch", { workdir }).then((b) => {
+  if (!loose) invoke<string | null>("git_branch", { workdir }).then((b) => {
     if (b && !s.branch) { s.branch = b; renderSidebar(); if (activeId === id) renderHeader(s); }
   });
   renderAll();
   return spawned ? id : null;
 }
 
+/** A launch whose first prompt is typed text: in argv when spawn_claude takes it, else typed into
+ *  the prompt once it is up and never sent (an npm shim, a single word, another provider). */
+export async function launchWithText(project: string, workdir: string, opts: LaunchOpts, text: string): Promise<string | null> {
+  await agentDiscoveryReady;
+  const agent = agentDef(opts.agent ?? "") ?? effectiveAgent(opts.colorKey ?? workdir);
+  const t = text.trim();
+  const argv = !!t && agent.id === CLAUDE_CLI.id && await invoke<boolean>("claude_takes_prompt", { prompt: t }).catch(() => false);
+  const typed = !!t && !argv;
+  const id = await launch(project, workdir, { ...opts, agent: agent.id, prompt: argv ? t : undefined, embedded: typed || opts.embedded });
+  // Home is never a trusted folder, so its trust dialog is the likely first screen (RELEASE.md).
+  if (id && typed) prefillFresh(id, t, inLoose(workdir, looseDir));
+  return id;
+}
+
+/** A session without a project (docs/sessions.md): in the home folder, on Episko's model if it is
+ *  a CLI, else the default agent if it can be told to ask, else Claude; it always asks. */
+export async function launchLoose(text = ""): Promise<string | null> {
+  await Promise.all([agentDiscoveryReady, looseDirReady]);
+  if (!looseDir) { toast("The home folder could not be found; see the debug console"); return null; }
+  const agent = looseAgent(episkoBackend(), pickAgent("", defaultAgent, {}, availAgents), providerAskMode,
+    (id) => installedAgents().find((x) => x.id === id));
+  return launchWithText(LOOSE_LABEL, looseDir, { colorKey: looseDir, agent: agent.id }, text);
+}
+
 // A resumed pane starts blind: its questions are in the provider's transcript, not in the
 // hooks it is about to receive. The questions alone and from the whole file, since a tail read
 // of a day's work holds none of them (docs/sessions.md); ./outline refuses a second seeding.
 const SEED_READ = 200; // what the outline would keep anyway (PROMPT_CAP)
-/** The fleet session (docs/mcp.md § Fleet): the one already open, else a new one in Episko's folder. */
-export async function openFleetAgent(): Promise<void> {
-  if (!fleetDir) { toast("The fleet folder could not be made; see the debug console"); return; }
-  const open = [...sessions.values()].find((x) => x.kind === "agent" && inFleet(x.workdir, fleetDir));
-  if (open) { setActive(open.id); return; }
-  await launch("Fleet", fleetDir, { colorKey: fleetDir, agent: CLAUDE_CLI.id, title: "Fleet" });
+/** The fleet session (docs/mcp.md § Fleet): the one already open, else its last conversation picked
+ *  back up, else a new one in Episko's folder. `prompt` is typed into its prompt and never sent. */
+export async function openFleetAgent(prompt?: string): Promise<void> {
+  if (!await fleetDoor()) return;
+  const open = fleetSession();
+  if (open) {
+    setActive(open.id);
+    if (!prompt) return;
+    // Still starting, maybe behind a folder-trust dialog, which typed keys would answer too.
+    if (!atPrompt(open)) { prefillFresh(open.id, prompt, true); return; }
+    // Keys typed into a permission prompt would answer it.
+    if (open.attention || open.phase === "ended") { toast(open.attention ? "The Fleet agent is waiting on your answer first" : "The Fleet agent has ended"); return; }
+    void typeInto(open.id, prompt).catch((e) => dlog("warn", `fleet prefill failed: ${e}`));
+    return;
+  }
+  // Never a prompt at spawn: a resume takes none, and an npm shim refuses any (prompt_arg_safe).
+  const last = fleetDormant();
+  const cli = last ? null : fleetCli(episkoBackend(), briefClis());
+  if (!last && !cli) { toast(`${FLEET_NEEDS}; Settings › Model shows what Episko can use`); return; }
+  const id = last ? await resumeDormant(last.id) : await launch("Fleet", fleetDir, { colorKey: fleetDir, agent: cli!.id, title: "Fleet" });
+  if (id && prompt) prefillFresh(id, prompt, true);
+}
+
+/** An empty Fleet conversation; `launch` puts the running one on the shelf, or shows it when it is still empty. */
+export async function newFleetAgent(): Promise<void> {
+  if (!await fleetDoor()) return;
+  const cli = fleetCli(episkoBackend(), briefClis());
+  if (!cli) { toast(`${FLEET_NEEDS}; Settings › Model shows what Episko can use`); return; }
+  await launch("Fleet", fleetDir, { colorKey: fleetDir, agent: cli.id, title: "Fleet" });
 }
 
 async function seedOutline(s: Sess, resumeId: string) {
-  if (!s.provider) return;
+  if (!s.provider || !providerAdapter(s.provider)?.history) return;
   try {
     const msgs = await readProviderAsked(s.provider, resumeId, filedAt(s).workdir, SEED_READ);
     if (sessions.get(s.id) !== s) return; // closed while we read
@@ -309,6 +425,8 @@ async function seedOutline(s: Sess, resumeId: string) {
 // purpose: nothing may be awaited before the dialog is up (a git_branch IPC queues behind
 // the pollers and "+ Session" feels dead). A caller that knows better (the dashboard) passes `known`.
 export function requestLaunch(project: string, path: string, known?: { branch: string } | null) {
+  if (inLoose(path, looseDir)) { void launchLoose(); return; } // no project, so no worktree dialog
+  if (inFleet(path, fleetDir)) { void newFleetAgent(); return; }
   if (known) { openWt(project, path, known.branch); return; }
   // Externals live in their own array and count as "already running here" too.
   const sess = [...sessions.values()].find((s) => s.colorKey === path);
@@ -356,8 +474,12 @@ async function adoptSession(o: { id: string; workdir: string; provider: string; 
   const providerDef = provider === "claude" ? CLAUDE_CLI : agentDef(provider);
   const capabilities = providerDef?.capabilities ?? providerCapabilities(provider);
   // Roster-less only: lets a worktree pane adopt under its repo, not its branch folder (adoptIdentity).
-  const heads = m ? [] : await invoke<WtHead[]>("worktree_heads", { dir: o.workdir }).catch(() => [] as WtHead[]);
-  const { project, colorKey, worktree, branch } = adoptIdentity(o.workdir, m, heads);
+  await looseDirReady;
+  const loose = inLoose(o.workdir, looseDir);
+  const heads = m || loose ? [] : await invoke<WtHead[]>("worktree_heads", { dir: o.workdir }).catch(() => [] as WtHead[]);
+  const ident = adoptIdentity(o.workdir, m, heads);
+  // By folder, as launch() names it: a roster-less orphan in home would take home's basename.
+  const { project, colorKey, worktree, branch } = loose ? { ...ident, project: LOOSE_LABEL, colorKey: looseDir } : ident;
   probeIcon(colorKey);
   const pane = newPane(o.id);
   const { term, fit } = provider === "claude" ? newClaudeTerm(o.id, pane) : newAgentTerm(o.id, pane);
@@ -392,6 +514,7 @@ async function adoptSession(o: { id: string; workdir: string; provider: string; 
     // Most likely the process exited since the listing; no pty-exit reaches a pane that did not exist yet.
     const gone = String(e).includes("no such session");
     if (gone) {
+      s.ptyExited = true;
       setPhase(s, "ended");   // never bare: `phaseSince` is what every "for how long" reads
       term.writeln("\x1b[90m[this session ended while the pane was being reattached]\x1b[0m");
     } else {
@@ -402,7 +525,7 @@ async function adoptSession(o: { id: string; workdir: string; provider: string; 
   }
   s.adopt = null;
   dlog("info", `adopted ${project} · ${o.id.slice(0, 8)}${m ? "" : " · no roster entry"}`);
-  invoke<string | null>("git_branch", { workdir: o.workdir }).then((b) => {
+  if (!loose) invoke<string | null>("git_branch", { workdir: o.workdir }).then((b) => {
     if (b && !s.branch) { s.branch = b; renderSidebar(); if (activeId === o.id) renderHeader(s); }
   });
   queueRosterSave();
@@ -454,34 +577,45 @@ export async function launchShell(project: string, workdir: string, opts: { colo
 }
 
 // Any non-Claude agent; the AgentCli capability set serves integrated and terminal-only providers alike.
-export async function launchAgent(agent: AgentCli, project: string, workdir: string, opts: { colorKey?: string; worktree?: string | null; branch?: string; resume?: string; group?: Sess["group"] } = {}): Promise<string | null> {
+export async function launchAgent(agent: AgentCli, project: string, workdir: string, opts: Pick<LaunchOpts, "colorKey" | "worktree" | "branch" | "resume" | "group" | "prompt" | "focus" | "spawnedBy" | "title"> = {}): Promise<string | null> {
+  await fleetDirReady;
   const id = crypto.randomUUID();
   const colorKey = opts.colorKey ?? workdir;
   const pane = newPane(id);
   const { term, fit } = newAgentTerm(id, pane);
   const s: Sess = {
     id, project, accent: accentFor(colorKey), workdir, colorKey, resumeId: opts.resume ?? id,
-    branch: opts.branch ?? "", worktree: opts.worktree ?? null, title: agent.label,
+    branch: opts.branch ?? "", worktree: opts.worktree ?? null, title: opts.title ?? agent.label,
     phase: "idle", phaseSince: Date.now(), attnAt: 0, seenAt: Date.now(), lastActivity: Date.now(), attention: null, pendingCmd: "", pendingPermId: null, pendRisk: null, pendingPermissions: [], agents: new Map(), fanout: null, queuedPrompt: false, apiErr: null, revive: null, drift: null,
     model: "", effort: null, ctxPct: null, ctxTokens: null, cost: null, durMs: null, apiMs: null, apiMsSince: 0,
     curTool: "", curArg: "", todos: [], ctxHist: [], costHist: [], tokenUsage: null, rateLimits: [], rateLimitScope: null, git: null,
     lastEvent: "", activity: [], prompts: [],
     files: [], tally: {}, servers: [],
-    kind: "agent", provider: agent.id, capabilities: [...agent.capabilities], external: false, term, fit, pane, ...(opts.group ? { group: opts.group } : {}),
+    kind: "agent", provider: agent.id, capabilities: [...agent.capabilities], external: false, term, fit, pane, blank: !opts.resume && !opts.prompt, ...(opts.group ? { group: opts.group } : {}),
+    ...(opts.spawnedBy ? { spawnedBy: opts.spawnedBy, spawnDepth: childDepth(sessions.get(opts.spawnedBy)?.spawnDepth) } : {}),
   };
   sessions.set(id, s);
-  stageNew(s);
-  const permission = launchPermission(agent, colorKey);
-  dlog("info", `${opts.resume ? "resume" : "agent"} ${agent.id} · ${project} · ${id.slice(0, 8)}${permission.mode ? ` · ${permission.def?.label}` : ""}`);
+  if (opts.focus !== false) stageNew(s);
+  const loose = inLoose(workdir, looseDir);
+  const permission = launchPermission(agent, colorKey, loose);
+  // As for Claude: the fleet folder decides the fleet's tools, so a resumed fleet row gets them back.
+  const fleet = inFleet(workdir, fleetDir);
+  const tools = takesBrief(agent) && (fleet || (!loose && agentToolsFor(colorKey)));
+  const spawn = tools && mayStart(spawnPrefs, s.spawnDepth ?? 0);
+  dlog("info", `${opts.resume ? "resume" : "agent"} ${agent.id} · ${project} · ${id.slice(0, 8)}${permission.mode ? ` · ${permission.label}` : ""}`);
   let spawned = true;
   try {
-    await invoke("spawn_agent", { sessionId: id, workdir, agent: agent.id, rows: term.rows || 24, cols: term.cols || 80, resume: opts.resume ?? null, mode: permission.mode });
+    await invoke("spawn_agent", {
+      sessionId: id, workdir, agent: agent.id, rows: term.rows || 24, cols: term.cols || 80, resume: opts.resume ?? null, mode: permission.mode,
+      tools, spawn, fleet, prompt: opts.prompt ?? null,
+    });
     if (opts.resume) {
       setDormants(dormants.filter((d) => d.provider !== agent.id || d.resumeId !== opts.resume));
       void seedOutline(s, opts.resume);
     }
   } catch (e) {
     spawned = false;
+    s.ptyExited = true; // as for Claude: nothing to type into
     dlog("error", `${agent.id} launch failed: ${e}`);
     toast(`${agent.label} failed: ${e}`);
     term.writeln(`\r\n\x1b[31m[${agent.id} error] ${e}\x1b[0m`);
@@ -609,6 +743,7 @@ export function shelveSession(id: string): boolean {
   if (!s) return false;
   if (!canShelve(s)) {
     toast(s.external ? "That session runs in your terminal — Episko can't stop it"
+      : hasAgentCapability(s, "resume") && !hasConversation(s) ? "Nothing to shelve yet: this conversation starts with your first message"
       : isAgent(s) ? `${s.provider ?? "This agent"} can't resume a conversation, so shelving it would lose it`
         : "Only agent sessions can be shelved");
     return false;
@@ -819,7 +954,8 @@ export async function refreshSessionStats(s: Sess) {
 
 // Re-read the label from live HEAD (a checkout's branch can change). True if it changed.
 async function refreshBranch(s: Sess): Promise<boolean> {
-  if (!s.workdir) return false;
+  // Home is no checkout; were it a dotfiles repo, this would read it every 4s for nothing.
+  if (!s.workdir || inLoose(s.workdir, looseDir)) return false;
   const info = await invoke<{ branch: string | null; short: string } | null>("git_head", { workdir: s.workdir }).catch(() => null);
   if (!info) return false; // not a git repo (or gone) — leave the label as-is
   const label = info.branch ?? `(detached @${info.short})`;
@@ -863,7 +999,7 @@ async function refreshWorktrees(): Promise<boolean> {
   const keep = new Set([...live, ...idle]);
   for (const k of [...worktreesByRepo.keys()]) if (!keep.has(k)) worktreesByRepo.delete(k);
   let changed = false;
-  await Promise.all([...roots].map(async (root) => {
+  await Promise.all([...roots].filter((r) => !inLoose(r, looseDir)).map(async (root) => {
     const list = await invoke<WtHead[]>("worktree_heads", { dir: root }).catch(() => null);
     if (!list) return;                                  // not a repo, or it vanished
     const prev = worktreesByRepo.get(root);
@@ -1090,7 +1226,7 @@ export function syncStageButtons() {
 // chip's tooltip. Never concurrent with a button: `gitBusy` is the one lock.
 export async function tickAutoFetch(): Promise<void> {
   const s = activeId ? sessions.get(activeId) : null;
-  if (!s || gitBusy || !hasSessionState(s) || s.external || !s.workdir) return;
+  if (!s || gitBusy || !hasSessionState(s) || s.external || !s.workdir || inLoose(s.workdir, looseDir)) return;
   // Read once and found not to be a repo; an unread folder still gets its chance.
   if (dirtyByFolder.has(s.workdir) && !dirtyByFolder.get(s.workdir)) return;
   const key = s.colorKey || s.workdir;

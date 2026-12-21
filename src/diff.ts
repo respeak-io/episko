@@ -182,7 +182,7 @@ function lineSim(a: string, b: string): number {
 }
 
 // Which deletion became which addition: order-preserving alignment by similarity, with a
-// gap where nothing matches. Never positional; CLAUDE.md's diff-overlay rule says why.
+// gap where nothing matches. Never positional; .claude/rules/diff.md says why.
 function alignRuns(dels: DiffLine[], adds: DiffLine[]): [DiffLine | null, DiffLine | null][] {
   const n = dels.length, m = adds.length;
   const out: [DiffLine | null, DiffLine | null][] = [];

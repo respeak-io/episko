@@ -10,6 +10,7 @@ import { $, actToast, dashOnMaint, foldDashNext, holdNav, IS_MAC, toast } from "
 import { ask, askOpt } from "./confirm";
 import { closePlan, closePreviewOff, oneAtATime, planLines, PREVIEW_OPT_OUT, PREVIEW_OPT_OUT_MERGED } from "./closepreview";
 import type { PaneKill } from "./closeplan";
+import type { ProcWatch } from "./servers";
 import { basename, nfcPath } from "./format";
 import { glyphIcon } from "./svgicons";
 import { probeIcon } from "./icons";
@@ -24,7 +25,7 @@ import {
   checkDeploy, checkMaintCfg, deployPrompt, deployText, isEmptyDeploy, maintCfgLosses, maintCfgText, maintPrompt, narrowDeploy,
   isEmptyMaintCfg, narrowMaintCfg, NO_FILE, type DeployCfg, type DeployProposal, type MaintCfgProposal,
 } from "./deploy";
-import { coverRows, SESSION_EXTERNAL, sessionDone, type SessionLaunch } from "./maint";
+import { coverRows, SESSION_EXTERNAL, sessionDone, type SessionLaunch, type SessionsStarted } from "./maint";
 import { queueRosterSave } from "./mirror";
 import { filedAfterFollow, sameCheckout } from "./gitwatch";
 import {
@@ -35,7 +36,7 @@ import {
   projGroups, projOrder, saveProjOrder, setProjOrder,
   saveFavorites, saveProjGroups, sessions, termEngine,
   setAttnPrefs as setAttnPrefsState,
-  setFavorites, setFootPrefs, setKeyPrefs as setKeyPrefsState,
+  setFavorites, setFootPrefs, setRowPrefs as setRowPrefsState, setKeyPrefs as setKeyPrefsState,
   agentByProject, agentDef, defaultAgent, effectiveAgent,
   ghAccountByProject, setGhLogins, setGhOutdated, setProjectGhAccount as setProjectGhAccountState,
   setDefaultAgent as setDefaultAgentState, setProjectAgent as setProjectAgentState,
@@ -50,9 +51,11 @@ import {
   closeAskIdle, setCloseAskIdle as setCloseAskIdleState,
   paneLow, setPaneLow as setPaneLowState, quitKills, setQuitKills as setQuitKillsState,
   paneKill, setPaneKill as setPaneKillState, setClosePreview as setClosePreviewState,
+  setProcWatch as setProcWatchState, setCpuPerCore as setCpuPerCoreState,
   outlinePrefs, setOutlinePrefs as setOutlinePrefsState,
   mdPrefs, setMdPrefs as setMdPrefsState,
   termScrollback, setTermScrollback as setTermScrollbackState,
+  setLoosePlace as setLoosePlaceState, type LoosePlace,
   sortMode, setWtGroup as setWtGroupState, wtGroup,
   cmpBase, setCmpBase as setCmpBaseState,
   motionPrefs, setMotionPrefs as setMotionPrefsState, winFocused, setWinFocused as setWinFocusedState,
@@ -62,13 +65,17 @@ import {
   projPrefs, setProjPrefs, permissionModeFor,
   claudeAccts, setClaudeAccts, acctChecks, foundTokens, setFoundTokens,
   maintTokens, setMaintTokens, maintTokenChecks, type MaintToken,
-  proposals, whereAnswering, whereQueued,
+  episkoModel, setEpiskoModel as setEpiskoModelState, episkoApis, episkoBackend, setEpiskoApis, episkoCodex, setEpiskoCodex as setEpiskoCodexState, apiKeys, setApiKeys, apiTests, setClaudeFound, type ApiTest,
+  proposals, whereAnswering, whereQueued, looseDir,
   type SortMode, type WtGroup,
 } from "./state";
+import { inLoose } from "./loose";
 import { addStep, startProposing, stepOf, type ProposeKind } from "./proposing";
+import { API_PREFIX, backendLabel, entryProblem, MAX_APIS, NO_MODEL, sameServer, specOf, TEST_PROMPT, type ApiEntry, type ApiWindow, type CodexModels, type ModelChoice } from "./eskmodel";
 import { addAcct, hitUntil, quotaHit, tokenFromLines, validLabel, type ClaudeAcct } from "./accounts";
 import { acctReading, applyAccountReadings, limitHits, loginAcct, rlAccts, saveAccts, showAccount, TOKEN_ID, tokenAccount } from "./rl";
 import { footPrefsJson, toggleFootSeg, type FootSeg } from "./footprefs";
+import { rowPrefsJson, type RowPrefs } from "./rowprefs";
 import type { GhAccount, GhAccounts } from "./ghwork";
 import { ALL_FX_CLASSES, motionPrefsJson, rootFxClasses, toggleFx, type VisualFx } from "./motion";
 import { vitalsPrefsJson, type VitalsPrefs } from "./perf";
@@ -84,7 +91,7 @@ import type { AttnPrefs } from "./attn";
 import type { PeekPrefs } from "./peek";
 import { cleanTitle, type TitlePrefs } from "./format";
 import type { SoundPrefs } from "./sound";
-import { canShelve, CLAUDE_CLI, filedAt, isAgent, midWork, phaseText, type Sess } from "./types";
+import { canMove, canShelve, CLAUDE_CLI, filedAt, isAgent, midWork, phaseText, type Sess } from "./types";
 import { resolveProviderPermission } from "./providers/control";
 import { removePermission } from "./permissions";
 import { providerAdapter, providerPermissionMode } from "./providers";
@@ -109,10 +116,9 @@ export function setGhReload(fn: typeof ghReload) { ghReload = fn; }
 
 // One pane per row, tiled as one group, each prefilled and never sent: Enter stays the person's.
 // Roots run in parallel and one root's rows in turn, since git holds a repo's worktree lock.
-export async function launchTogether(label: string, rows: readonly SessionLaunch[], notes: readonly string[] = []): Promise<void> {
-  if (termEngine !== "embedded") { toast(SESSION_EXTERNAL); return; }
-  const id = crypto.randomUUID(), fails: string[] = [];
-  let started = 0;
+export async function launchTogether(label: string, rows: readonly SessionLaunch[], notes: readonly string[] = []): Promise<SessionsStarted> {
+  if (termEngine !== "embedded") { toast(SESSION_EXTERNAL); return { started: [], failed: rows.map((_, n) => ({ n, why: SESSION_EXTERNAL })) }; }
+  const id = crypto.randomUUID(), failed: SessionsStarted["failed"] = [], started: SessionsStarted["started"] = [];
   const one = async (row: SessionLaunch, n: number) => {
     const w = row.where;
     try {
@@ -122,18 +128,22 @@ export async function launchTogether(label: string, rows: readonly SessionLaunch
         colorKey: row.root, worktree: dir === row.root ? null : row.branch, branch: row.branch ?? undefined,
         group: { id, label, what: row.what, n },
       });
-      if (typeof sid !== "string") { fails.push(`${row.project}: it did not start`); return; }
-      started++;
-      prefillFresh(sid, row.text);
-    } catch (e) { fails.push(`${row.project}: worktree: ${e}`); }
+      if (typeof sid !== "string") {
+        failed.push({ n, why: `${row.project}: it did not start${w.kind === "new" ? `; its worktree stays at ${dir}` : ""}` });
+        return;
+      }
+      started.push({ n, sid });
+      prefillFresh(sid, row.text, true);
+    } catch (e) { failed.push({ n, why: `${row.project}: worktree: ${e}` }); }
   };
   const byRoot = new Map<string, number[]>();
   rows.forEach((r, n) => byRoot.set(r.root, [...(byRoot.get(r.root) ?? []), n]));
   await Promise.all([...byRoot.values()].map(async (ns) => { for (const n of ns) await one(rows[n], n); }));
   void refreshGitViews();
-  const said = sessionDone(started, rows.length, fails, notes);
+  const said = sessionDone(started.length, rows.length, failed.map((f) => f.why), notes);
   // What failed or was left out names somewhere to go and look, so it outlives the plain toast's two seconds.
-  if (started < rows.length || notes.length) actToast(said); else toast(said);
+  if (started.length < rows.length || notes.length) actToast(said); else toast(said);
+  return { started, failed };
 }
 
 export function openTerminalIn(project: string, dir: string) {
@@ -176,6 +186,7 @@ export async function addProject() {
 }
 export function addProjectPath(picked: string) {
   const dir = nfcPath(picked); // the folder dialog's spelling is not Claude's (./format)
+  if (inLoose(dir, looseDir)) { toast("Your home folder is where sessions without a project run, so it can't be a project"); return; }
   if (FAVORITES.some((f) => f.path === dir)) { toast("Already a project"); return; }
   FAVORITES.push({ name: basename(dir), path: dir });
   saveFavorites();
@@ -422,6 +433,21 @@ export function syncPaneKill() {
   invoke("set_pane_kill", { mode: paneKill }).catch((e) => dlog("warn", `pane kill: ${e}`));
 }
 
+/** The caller polls at once (./main's host): the next 4s tick would leave old figures standing. */
+export function setProcWatch(m: ProcWatch) {
+  setProcWatchState(m);
+  localStorage.setItem("cc-proc-watch", m);
+  renderAll();
+  renderSettings();
+}
+
+/** Like `setProcWatch`, the caller polls at once: the divisor is applied as the poll lands. */
+export function setCpuPerCore(on: boolean) {
+  setCpuPerCoreState(on);
+  localStorage.setItem("cc-cpu-core", on ? "1" : "0");
+  renderSettings();
+}
+
 export function setClosePreview(on: boolean) {
   setClosePreviewState(on);
   localStorage.setItem("cc-close-preview", on ? "1" : "0");
@@ -446,6 +472,13 @@ export function setPrLinks(on: boolean) {
   setPrLinksInAppState(on);
   localStorage.setItem("cc-pr-links", on ? "1" : "0");
   renderSettings();
+}
+
+export function setLoosePlace(m: LoosePlace) {
+  setLoosePlaceState(m);
+  localStorage.setItem("cc-loose-place", m);
+  renderSettings();
+  renderAll();
 }
 
 export function setShelvedTree(on: boolean) {
@@ -786,6 +819,11 @@ export function setFootSeg(id: FootSeg) {
   localStorage.setItem("cc-foot", footPrefsJson(footPrefs));
   renderAll();
 }
+export function setRowPrefs(p: RowPrefs) {
+  setRowPrefsState(p);
+  localStorage.setItem("cc-row-tags", rowPrefsJson(p));
+  renderAll();
+}
 
 export function setFx(id: VisualFx) {
   setMotionPrefsState(toggleFx(motionPrefs, id));
@@ -886,7 +924,7 @@ export async function followSessionDrift(id: string, mode: "follow" | "track" | 
     toast(`Back in ${branch}`);
     return;
   }
-  if (mode === "track") {
+  if (mode === "track" || !canMove(s)) {
     const home = s.home ?? { workdir: s.workdir, branch: s.branch, worktree: s.worktree };
     s.home = home;
     adoptCheckout(s, dir, branch);
@@ -925,7 +963,7 @@ export async function followSessionDrift(id: string, mode: "follow" | "track" | 
       // Drifting into the repo's main checkout is not a worktree; `colorKey` is the repo root.
       worktree: moved ? (dir === colorKey ? null : branch) : wasWt,
       branch: moved ? branch : wasBranch,
-      resume: resumeId,
+      resume: resumeId, resumeProvider: s.provider ?? undefined,
     });
   } finally {
     release();
@@ -962,6 +1000,9 @@ export function applyHandoffCaps() {
 // One headless read per project, on screen while it runs (./proposing): the card or row that
 // started it draws its steps and a Stop. Cleared before the review dialog, which is no longer a read.
 async function watchProposal<T>(root: string, kind: ProposeKind, said: string, read: () => Promise<T>): Promise<T | null> {
+  // Every door to a headless read and an `.episko` write: home holds no project to describe.
+  if (inLoose(root, looseDir)) { toast("Your home folder is no project, so there is nothing to describe"); return null; }
+  if (!episkoBackend()) { toast(NO_MODEL); return null; }
   if (proposals.has(root)) { toast("Already reading this project"); return null; }
   proposals.set(root, startProposing(kind, Date.now()));
   renderAll();
@@ -987,14 +1028,17 @@ export function stopProposal(root: string) {
   void invoke<boolean>("stop_propose", { dir: root }).catch(() => false);
 }
 
+/** Who reads a project: Episko's model, an API through Episko's own read-only tools (docs/headless.md). */
+const reader = (): string => backendLabel(episkoBackend(), episkoApis);
+
 // deploy.rs's STOPPED: the person ended the read, so there is nothing to report but that.
 const proposeFailed = (what: string, e: unknown) => toast(String(e) === "stopped" ? "Stopped. Nothing was written" : `No ${what} proposal: ${e}`);
 
-// Headless and read-only, like the day summary: `propose_stack` runs `claude -p` in the project
-// with nothing but Read/Glob/Grep. Nothing is written until the dialog's Apply (docs/stack.md).
+// Headless and read-only, like the day summary: `propose_stack` runs Episko's model in the project
+// with nothing but reading and searching. Nothing is written until the dialog's Apply (docs/stack.md).
 export async function proposeStack(root: string): Promise<void> {
   try {
-    const got = await watchProposal(root, "stack", "Claude is reading the project to describe its tasks. This can take a minute or two", async () => {
+    const got = await watchProposal(root, "stack", `${reader()} is reading the project to describe its tasks. This can take a minute or two`, async () => {
       const [cfg, before, found] = await Promise.all([
         invoke<StackCfg>("stack_config", { dir: root }).catch(() => ({}) as StackCfg),
         invoke<Record<string, RunInfo>>("run_infos", { dir: root }).catch(() => ({}) as Record<string, RunInfo>),
@@ -1002,7 +1046,7 @@ export async function proposeStack(root: string): Promise<void> {
       ]);
       const real = found.filter((r) => !r.blocked);
       const tasks = real.map((r) => ({ id: r.id, cmd: taskCmd(r), background: r.background }));
-      const p = await invoke<StackProposal>("propose_stack", { dir: root, prompt: describePrompt(cfg, tasks) });
+      const p = await invoke<StackProposal>("propose_stack", { dir: root, prompt: describePrompt(cfg, tasks), backend: episkoBackend() });
       return { before, real, tasks, p };
     });
     if (!got) return;
@@ -1153,6 +1197,99 @@ export async function removeMaintToken(kind: string, host: string): Promise<void
   void listMaintTokens();
 }
 
+// ---------- Episko's model (docs/headless.md): the choice, its APIs, their keys sealed in Rust ----------
+
+// Read by the next job; nothing running changes.
+export function setEpiskoModel(c: ModelChoice) {
+  setEpiskoModelState(c);
+  localStorage.setItem("cc-episko-model", episkoModel);
+  renderSettings();
+}
+
+/** Codex's two model ids, blank for its own default; read by the next job. */
+export function setEpiskoCodex(m: CodexModels) {
+  setEpiskoCodexState(m);
+  localStorage.setItem("cc-episko-codex", JSON.stringify(episkoCodex));
+  renderSettings();
+}
+
+function saveEpiskoApis(list: ApiEntry[]) {
+  setEpiskoApis(list);
+  localStorage.setItem("cc-episko-apis", JSON.stringify(episkoApis));
+  renderSettings();
+}
+
+/** Whether a claude is there for Auto to take; asked once at boot, and Settings repaints on the answer. */
+export async function probeClaude(): Promise<void> {
+  setClaudeFound(await invoke<boolean>("claude_found").catch(() => null));
+  renderSettings();
+}
+
+/** The entry ids with a key saved. A failed listing keeps the last one. */
+export async function listApiKeys(): Promise<string[]> {
+  const found = await invoke<string[]>("api_keys").catch(() => null);
+  if (found) setApiKeys(found);
+  renderSettings();
+  return found ?? apiKeys ?? [];
+}
+
+/** Asks the entry's quick model for one word: the address, the key and the model in one go. Then
+ *  what its strong model reads at once, which `api_window` loads first if it has to. */
+export async function testEpiskoApi(id: string): Promise<void> {
+  const entry = episkoApis.find((a) => a.id === id);
+  if (!entry) return;
+  const was = apiTests[id];
+  apiTests[id] = { ok: was?.ok ?? false, text: was?.text ?? "", at: was?.at ?? 0, busy: true, window: was?.window };
+  renderSettings();
+  let test: ApiTest;
+  try {
+    const a = await invoke<{ text: string }>("episko_ask", { backend: specOf(entry), tier: "quick", prompt: TEST_PROMPT, schema: null });
+    test = { ok: true, text: a.text, at: Date.now() };
+  } catch (e) {
+    test = { ok: false, text: String(e), at: Date.now() };
+  }
+  const window = await invoke<ApiWindow>("api_window", { backend: specOf(entry) }).catch(() => null);
+  apiTests[id] = { ...test, window };
+  renderSettings();
+}
+
+/** An entry added or changed: its key sealed first when one was typed (dropped when the server moved), then listed and tested. */
+export async function saveEpiskoApi(entry: ApiEntry, key: string): Promise<boolean> {
+  const problem = entryProblem(entry);
+  if (problem) { toast(problem); return false; }
+  const old = episkoApis.find((a) => a.id === entry.id);
+  if (!old && episkoApis.length >= MAX_APIS) { toast("There is no room for another API: remove one first"); return false; }
+  // The key is filed under the entry, so a new server would get the old one's key unasked.
+  const moved = !key && !!old && !sameServer(old.baseUrl, entry.baseUrl) && (apiKeys?.includes(entry.id) ?? true);
+  try {
+    if (key) await invoke("api_key_save", { id: entry.id, key });
+    else if (moved) await invoke("api_key_forget", { id: entry.id });
+  } catch (e) {
+    toast(String(e));
+    return false;
+  }
+  saveEpiskoApis(old ? episkoApis.map((a) => (a.id === entry.id ? entry : a)) : [...episkoApis, entry]);
+  delete apiTests[entry.id];
+  await listApiKeys();
+  if (moved) toast(`The base URL moved to another server, so ${entry.name}'s saved key was deleted: type it again to test`);
+  else void testEpiskoApi(entry.id);
+  return true;
+}
+
+export async function removeEpiskoApi(id: string): Promise<void> {
+  const entry = episkoApis.find((a) => a.id === id);
+  if (!entry) return;
+  const chosen = episkoModel === API_PREFIX + id;
+  const ok = await ask(`Remove ${entry.name}?\n\nIts key is deleted from this machine's keychain too.${chosen ? " Episko's model goes back to Auto." : ""}`,
+    { title: "Remove API", kind: "warning", okLabel: "Remove", cancelLabel: "Cancel" });
+  if (!ok) return;
+  await invoke("api_key_forget", { id }).catch((e) => toast(String(e)));
+  delete apiTests[id];
+  if (chosen) setEpiskoModel("auto");
+  saveEpiskoApis(episkoApis.filter((a) => a.id !== id));
+  void listApiKeys();
+}
+
 // A pane's text with xterm's soft wraps joined back; a hard wrap is ./accounts' to undo.
 function paneLines(s: Sess): string[] {
   const b = s.term?.buffer.active;
@@ -1255,7 +1392,7 @@ export async function proposeDeploy(root: string): Promise<void> {
   if (whereAnswering.has(root)) { toast(`${basename(root)}: its proposal is waiting for your answer`); return; }
   dequeueWhere(root); // asked here, so the fleet's queue must not read it a second time
   try {
-    const got = await readDeploy(root, "Claude is reading the project to find where it runs. This can take a minute or two");
+    const got = await readDeploy(root, `${reader()} is reading the project to find where it runs. This can take a minute or two`);
     if (got) await answering(root, applyDeploy(root, got));
   } catch (e) {
     proposeFailed("deploy", e);
@@ -1273,7 +1410,7 @@ async function answering(root: string, apply: Promise<void>): Promise<void> {
 type DeployRead = { current: DeployCfg | null; p: DeployProposal };
 const readDeploy = (root: string, said: string) => watchProposal(root, "deploy", said, async (): Promise<DeployRead> => {
   const current = await invoke<unknown>("deploy_config", { dir: root }).then(narrowDeploy, () => null);
-  return { current, p: await invoke<DeployProposal>("propose_deploy", { dir: root, prompt: deployPrompt(current) }) };
+  return { current, p: await invoke<DeployProposal>("propose_deploy", { dir: root, prompt: deployPrompt(current), backend: episkoBackend() }) };
 });
 
 async function applyDeploy(root: string, { current, p }: DeployRead): Promise<void> {
@@ -1296,10 +1433,11 @@ async function applyDeploy(root: string, { current, p }: DeployRead): Promise<vo
 const WHERE_AT_ONCE = 2;
 let whereLive = 0;
 export function proposeDeploys(roots: readonly string[]): void {
-  const fresh = roots.filter((r) => !whereQueued.includes(r) && !proposals.has(r) && !whereAnswering.has(r));
+  if (!episkoBackend()) { toast(NO_MODEL); return; }
+  const fresh = roots.filter((r) => !inLoose(r, looseDir) && !whereQueued.includes(r) && !proposals.has(r) && !whereAnswering.has(r));
   if (!fresh.length) return;
   whereQueued.push(...fresh);
-  toast(`Claude reads ${fresh.length === 1 ? "1 project" : `${fresh.length} projects`}, two at a time, to find where each runs. Each answer asks before it writes`);
+  toast(`${reader()} reads ${fresh.length === 1 ? "1 project" : `${fresh.length} projects`}, two at a time, to find where each runs. Each answer asks before it writes`);
   pumpWhere();
   renderAll();
 }
@@ -1324,11 +1462,11 @@ function pumpWhere(): void {
 // own; only those keys are written, and only after Apply (docs/maintenance.md).
 export async function proposeMaint(root: string): Promise<void> {
   try {
-    const got = await watchProposal(root, "maint", "Claude is reading the project's branches, releases and scanners. This can take a minute or two", async () => {
+    const got = await watchProposal(root, "maint", `${reader()} is reading the project's branches, releases and scanners. This can take a minute or two`, async () => {
       const current = await invoke<unknown>("maint_setup", { dir: root }).then(narrowMaintCfg, () => null);
       const inp = maintInput(root);
       const asks = inp ? coverRows(inp).filter((r) => r.cfg).map((r) => `${r.label}: ${r.text}`) : [];
-      return { current, p: await invoke<MaintCfgProposal>("propose_maint", { dir: root, prompt: maintPrompt(current, asks) }) };
+      return { current, p: await invoke<MaintCfgProposal>("propose_maint", { dir: root, prompt: maintPrompt(current, asks), backend: episkoBackend() }) };
     });
     if (!got) return;
     const { current, p } = got;

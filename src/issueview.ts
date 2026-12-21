@@ -34,7 +34,8 @@ const labels = (names: string[]): string =>
 
 // The two verbs the row already had, at the size the decision is: start an agent on it (the
 // same sheet, so a claim is still shown before it is written) and open it on GitHub.
-function verbs(i: GhIssueRead, held: Holder | null): string {
+function verbs(i: GhIssueRead, claim: Holder | null): string {
+  const held = claim?.mine && claim.via === "assignee" ? null : claim; // assigned to you is no rival agent
   const go = held
     ? `${icon("playSolid")}Start anyway${held.mine ? "" : ` · ${esc(held.who)} is on it`}`
     : `${icon("playSolid")}${i.kind === "pr" ? "Agent on it" : "Start an agent"}`;

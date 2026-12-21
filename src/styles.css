@@ -75,7 +75,9 @@ body { overflow: hidden; font-family: var(--font-ui); color: var(--text); backgr
 [hidden] { display: none !important; }
 
 /* top bar */
-.top { grid-area: top; display: flex; align-items: center; gap: 11px; padding: 0 12px; background: linear-gradient(180deg, var(--lift), transparent 60%), var(--panel); border-bottom: 1px solid var(--hair); }
+/* Equal outer columns put ⌘K in the middle of the WINDOW, whatever stands beside it. Once one side needs
+   more than its half the bar gives way, then shrinks; the sides never wrap or push a button out. */
+.top { grid-area: top; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(60px, min(380px, 40vw)) minmax(max-content, 1fr); align-items: center; gap: 11px; padding: 0 12px; background: linear-gradient(180deg, var(--lift), transparent 60%), var(--panel); border-bottom: 1px solid var(--hair); }
 /* The logo IS the way home (data-fleet): every stage can be left, so the all-projects screen
    needs no button of its own beside the sidebar's ＋. `.on` says you are already there. */
 .brand { display: flex; align-items: center; gap: 8px; border: 1px solid transparent; background: none; color: inherit; font: inherit; cursor: pointer; padding: 2px 7px 2px 5px; margin-left: -4px; border-radius: var(--radius-sm); }
@@ -84,19 +86,26 @@ body { overflow: hidden; font-family: var(--font-ui); color: var(--text); backgr
 .brand.on b { color: var(--accent-ink); }
 .logo { width: 17px; height: 17px; border-radius: 6px; background: conic-gradient(from 210deg, #a78bfa, #38bdf8, #fb923c, #a78bfa); box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); }
 .brand b { font-weight: 700; letter-spacing: -.01em; font-size: 12.5px; }
-.top-mid { margin: 0 auto; display: flex; align-items: center; gap: 8px; }
-.kbar { width: min(380px, 40vw); height: 26px; border-radius: 999px; cursor: text; display: flex; align-items: center; gap: 7px; padding: 0 5px 0 11px; background: var(--surface); border: 1px solid var(--hair); color: var(--muted-2); box-shadow: inset 0 1px 0 var(--lift); }
+.top-left { display: flex; align-items: center; gap: 11px; }
+.kbar { min-width: 0; overflow: hidden; white-space: nowrap; height: 26px; border-radius: 999px; cursor: text; display: flex; align-items: center; gap: 7px; padding: 0 5px 0 11px; background: var(--surface); border: 1px solid var(--hair); color: var(--muted-2); box-shadow: inset 0 1px 0 var(--lift); }
 .kbar:hover { border-color: var(--hair-strong); }
 .kbar span { font-size: 11px; }
 .kbd { margin-left: auto; display: flex; gap: 3px; }
 .kbd kbd, .shortpop kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; line-height: 1; font-family: var(--font-mono); font-size: 9.5px; border-radius: 5px; background: var(--bg-2); border: 1px solid var(--hair); color: var(--muted-2); }
 .kbar > span:first-child { display: inline-flex; align-items: center; justify-content: center; width: 14px; }
+/* The fleet session's door (./grouping fleetDot): one still dot, never a pulse or a count. */
+.kbar-ic { position: relative; color: var(--muted); }
+.kbar.f-done .kbar-ic, .kbar.f-working .kbar-ic, .kbar.f-waiting .kbar-ic { color: var(--accent-ink); }
+.kbar .kdot { display: none; position: absolute; right: -3px; top: 2px; width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 0 2px var(--surface); }
+.kbar.f-done .kdot { display: block; background: var(--st-done); }
+.kbar.f-working .kdot { display: block; background: var(--st-working); }
+.kbar.f-waiting .kdot { display: block; background: var(--st-attention); }
 /* Back/forward (./nav): a pair, so it sits tighter than the verbs and matches the ⌘K bar's height. */
-.top-nav { flex: none; display: flex; gap: 3px; }
+.top-nav { flex: none; display: flex; gap: 3px; margin: 0 -3px 0 auto; }
 .top-nav .act.icon { width: 24px; height: 26px; }
 .top-nav .act .ic { --ic: 15px; }
 .kbar > span:first-child .ic { --ic: 13px; }
-.top-right { display: flex; align-items: center; gap: 7px; }
+.top-right { align-self: stretch; display: flex; align-items: center; justify-content: flex-end; gap: 7px; }
 /* --rc follows the fleet's most-urgent state via the react-* class renderAttn sets */
 .attn-badge { display: none; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; cursor: pointer; font-size: 11px; font-weight: 650; color: var(--rc, var(--st-attention)); background: color-mix(in srgb, var(--rc, var(--st-attention)) 13%, transparent); border: 1px solid color-mix(in srgb, var(--rc, var(--st-attention)) 32%, transparent); }
 .attn-badge.show { display: flex; }
@@ -116,9 +125,9 @@ body { overflow: hidden; font-family: var(--font-ui); color: var(--text); backgr
 /* The title bar is this header; there is no native one (lib.rs). macOS floats its traffic lights
    over it and only needs room (they end at x=68, plus a gutter; html.fs takes them away). Windows
    has no frame, so #winCtl draws the buttons flush into the corner; only .wclose gets the OS red. */
-html.mac .top { padding-left: 94px; }
-html.mac.fs .top { padding-left: 12px; }
-.wctl { display: none; align-self: stretch; margin-right: -12px; }
+html.mac .top-left { padding-left: 82px; }
+html.mac.fs .top-left { padding-left: 0; }
+.wctl { display: none; align-self: stretch; margin: 0 -12px 0 4px; }
 html.win .wctl { display: flex; }
 .wctl .wc { width: 42px; padding: 0; border: 0; cursor: pointer; display: grid; place-items: center; color: var(--muted); background: transparent; }
 .wctl .wc svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
@@ -268,6 +277,8 @@ html.win .wctl { display: flex; }
 .phead:hover { background: var(--surface); }
 .pdot { width: 8px; height: 8px; border-radius: 3px; flex: none; box-shadow: 0 0 7px -1px currentColor; cursor: pointer; }
 .pdot:hover, .rm-dot:hover { outline: 2px solid var(--hair-strong); outline-offset: 2px; }
+/* Centred over the rows' guide line (.psessions' border, 10px in), as the dot is. */
+.phead > .picon { margin-left: -4px; }
 /* repo favicon/logo shown in place of the colour dot when one was found */
 .picon { width: 15px; height: 15px; border-radius: 4px; object-fit: cover; flex: none; background: var(--surface); box-shadow: 0 0 0 1px var(--hair); }
 .phead.empty-p .picon { opacity: .55; }
@@ -816,7 +827,7 @@ html.win .wctl { display: flex; }
 @media (max-width: 620px) { .exp-keys { display: none; } }
 
 /* --- working-set diff viewer (modal): a pull request's shape, an index always on screen and file
-   headers that stick, both answering "which file am I in" (CLAUDE.md, the diff-overlay rule) --- */
+   headers that stick, both answering "which file am I in" (.claude/rules/diff.md) --- */
 .diffdlg { position: fixed; top: 6vh; left: 50%; transform: translateX(-50%) translateY(-8px) scale(.985); width: min(1340px, 95vw); max-height: 87vh; z-index: 41; display: flex; flex-direction: column; border-radius: var(--radius-lg); overflow: hidden; opacity: 0; pointer-events: none; transition: opacity .16s, transform .16s; background: color-mix(in srgb, var(--panel) 92%, transparent); backdrop-filter: blur(24px) saturate(1.4); border: 1px solid var(--hair-strong); box-shadow: 0 40px 100px -30px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.06); }
 .diffdlg.show { opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0) scale(1); }
 .diff-head { display: flex; align-items: center; gap: 8px; padding: 10px 13px; border-bottom: 1px solid var(--hair); flex: none; }
@@ -1060,6 +1071,8 @@ html.win .wctl { display: flex; }
 .mdr .mdr-img { max-width: 100%; border-radius: 6px; vertical-align: middle; }
 .mdr .mdr-img:not([src]) { min-width: 40px; min-height: 24px; background: var(--bg-2); }
 .mdr .mdr-miss, .mdr .mdr-imgref { font-size: .88em; color: var(--muted-2); }
+.mdr .mdr-miss[data-mdfile] { cursor: pointer; }
+.mdr .mdr-miss[data-mdfile]:hover { color: var(--text); }
 .mdr kbd { padding: .1em .45em; border-radius: 5px; font: .82em var(--font-mono); background: var(--bg-2); border: 1px solid var(--hair-strong); border-bottom-width: 2px; }
 .mdr summary { cursor: pointer; }
 .mdr mark { background: color-mix(in srgb, var(--accent) 30%, transparent); color: inherit; }
@@ -1067,6 +1080,61 @@ html.win .wctl { display: flex; }
 .mdr .mdr-note { margin-bottom: 1em; padding: 7px 11px; border-radius: 7px; font-size: 12px; color: var(--muted); background: var(--surface); border: 1px solid var(--hair); }
 .mdr .mdr-err, .mdr .mdr-empty { padding: 40px 0; text-align: center; color: var(--muted); }
 .mdr .mdr-err span { font: 11.5px var(--font-mono); color: var(--muted-2); }
+.mddlg.img-zoomable .mdr-img[data-mdimg][src] { cursor: zoom-in; }
+
+/* --- the image viewer (modal, imgviewer.ts): one picture on a stage, transformed, never reflowed ---
+   z 43: it opens over the markdown reader. The picture is laid out at its own size, centred, and
+   ./imgview's transform does the rest. */
+.imgdlg { position: fixed; inset: 3vh 2vw; z-index: 43; display: flex; flex-direction: column; border-radius: var(--radius-lg); overflow: hidden; outline: none; opacity: 0; pointer-events: none; transform: scale(.985); transition: opacity .16s, transform .16s; background: color-mix(in srgb, var(--panel) 96%, transparent); backdrop-filter: blur(24px) saturate(1.4); border: 1px solid var(--hair-strong); box-shadow: 0 40px 100px -30px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.06); }
+.imgdlg.show { opacity: 1; pointer-events: auto; transform: none; }
+.img-tools { align-items: center; }
+.img-gap { width: 8px; flex: none; }
+.img-zoom { min-width: 46px; text-align: center; font: 11px var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.img-stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; cursor: grab; touch-action: none; user-select: none; }
+.img-stage.grabbing { cursor: grabbing; }
+.img-stage[data-bg="dark"] { background: #0e0e10; }
+.img-stage[data-bg="light"] { background: #f4f4f5; }
+.img-stage[data-bg="checker"] { background: repeating-conic-gradient(color-mix(in srgb, var(--text) 9%, transparent) 0 25%, transparent 0 50%) 0 0 / 16px 16px, var(--bg-2); }
+.img-pic { position: absolute; left: 50%; top: 50%; max-width: none; transform-origin: center; display: none; }
+.img-stage.drawn .img-pic[src] { display: block; }
+.img-pic.px { image-rendering: pixelated; }
+.img-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; text-align: center; color: var(--muted); font-size: 13px; pointer-events: none; }
+.img-msg:empty { display: none; }
+.img-msg span { margin-top: 6px; font: 11.5px var(--font-mono); color: var(--muted-2); max-width: 70%; overflow-wrap: anywhere; }
+.img-nav { position: absolute; top: 50%; width: 38px; height: 54px; margin-top: -27px; border-radius: 10px; border: 1px solid var(--hair); background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--muted); cursor: pointer; opacity: .55; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.img-nav[hidden] { display: none; }
+.img-nav > .ic { --ic: 18px; }
+.img-nav:hover { opacity: 1; color: var(--text); }
+.img-nav.prev { left: 12px; }
+.img-nav.next { right: 12px; }
+.img-foot { flex: none; display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 14px; border-top: 1px solid var(--hair); font: 11px var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+.img-dot { color: var(--muted-2); }
+.img-px { margin-left: auto; color: var(--muted-2); }
+.img-info { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.img-stripbtn { margin-left: -6px; }
+.img-stripbtn[hidden] { display: none; }
+.img-cv { display: none; }
+.img-stage.drawn.anim .img-cv { display: block; }
+.img-stage.drawn.anim #imgPic { display: none; }
+.img-cv.px { image-rendering: pixelated; }
+.img-msg.err { pointer-events: auto; cursor: default; }
+.img-open { margin-top: 14px; display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--hair-strong); background: var(--panel); color: var(--text); font-size: 12px; cursor: pointer; }
+.img-open:hover { border-color: var(--accent-line); background: var(--accent-wash); }
+/* The frame player: under the stage, only while an animation is held whole. */
+.img-anim { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 10px; border-top: 1px solid var(--hair); }
+.img-anim[hidden] { display: none; }
+.img-scrub { flex: 1 1 auto; min-width: 80px; margin: 0 8px; accent-color: var(--accent); cursor: pointer; }
+.img-ftime { min-width: 150px; text-align: right; font: 11px var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.img-speed { min-width: 40px; font: 11px var(--font-mono); }
+/* The thumbnail strip folds to nothing; the stage grows into the room and refits. */
+.img-strip { flex: none; height: 0; display: flex; align-items: center; gap: 6px; padding: 0 12px; overflow-x: auto; overflow-y: hidden; border-top: 1px solid transparent; transition: height .18s ease, border-color .18s; scrollbar-width: none; }
+.imgdlg.strip .img-strip { height: 86px; border-top-color: var(--hair); }
+.img-th { position: relative; flex: none; width: 96px; height: 64px; padding: 0; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 6px; border: 1px solid var(--hair); cursor: pointer; opacity: .62; background: repeating-conic-gradient(color-mix(in srgb, var(--text) 7%, transparent) 0 25%, transparent 0 50%) 0 0 / 8px 8px, var(--bg-2); transition: opacity .12s, border-color .12s; }
+.img-th:hover { opacity: 1; }
+.img-th.on { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.img-th img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+.img-th img:not([src]) { display: none; }
+.img-th.none::after { content: attr(data-kind); font: 10px var(--font-mono); color: var(--muted-2); }
 
 /* --- the call sheet (modal): one tool call, in full ---
    Sized like Settings > Usage: every payload is an 80-120 column artifact the 296px rail cannot hold.
@@ -1446,13 +1514,14 @@ html.win .wctl { display: flex; }
 /* ⌘K palette */
 .scrim { position: fixed; inset: 0; background: rgba(6,5,10,.5); backdrop-filter: blur(3px); opacity: 0; pointer-events: none; transition: opacity .16s; z-index: 40; }
 .scrim.show { opacity: 1; pointer-events: auto; }
-.palette { position: fixed; top: 13vh; left: 50%; transform: translateX(-50%) translateY(-8px) scale(.98); width: min(540px, 92vw); z-index: 41; border-radius: var(--radius-lg); overflow: hidden; opacity: 0; pointer-events: none; transition: opacity .16s, transform .16s; background: linear-gradient(180deg, rgba(255,255,255,.06), transparent 40%), color-mix(in srgb, var(--panel) 82%, transparent); backdrop-filter: blur(24px) saturate(1.4); border: 1px solid var(--hair-strong); box-shadow: 0 40px 100px -30px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.08); }
+.palette { position: fixed; top: 13vh; left: 50%; transform: translateX(-50%) translateY(-8px) scale(.98); width: min(720px, 92vw); z-index: 41; border-radius: var(--radius-lg); overflow: hidden; opacity: 0; pointer-events: none; transition: opacity .16s, transform .16s; background: linear-gradient(180deg, rgba(255,255,255,.06), transparent 40%), color-mix(in srgb, var(--panel) 82%, transparent); backdrop-filter: blur(24px) saturate(1.4); border: 1px solid var(--hair-strong); box-shadow: 0 40px 100px -30px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.08); }
 .palette.show { opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0) scale(1); }
 #palInput { width: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font: 14px var(--font-ui); padding: 14px 16px; border-bottom: 1px solid var(--hair); }
 #palInput::placeholder { color: var(--muted-2); }
 .pal-list { max-height: 44vh; overflow-y: auto; padding: 6px; }
 .pal-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius-sm); cursor: pointer; }
-.pal-item.on { background: var(--accent-wash); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.pal-item[data-i]:hover { background: var(--lift); }
+.pal-item.on, .pal-item.on:hover { background: var(--accent-wash); box-shadow: inset 0 0 0 1px var(--accent-line); }
 .pal-ic { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; flex: none; background: var(--surface); border: 1px solid var(--hair); color: var(--muted); }
 /* NOT .sw: that is the settings toggle, whose ::after knob would spill out of an 8px swatch */
 .pal-sw { display: block; width: 8px; height: 8px; border-radius: 3px; }
@@ -1470,6 +1539,62 @@ html.win .wctl { display: flex; }
 .pal-sh .k { font: 9px var(--font-mono); color: var(--muted); border: 1px solid var(--hair-strong); border-radius: 4px; padding: 2px 5px; min-width: 14px; text-align: center; }
 .pal-sh.actions { opacity: 0; transition: opacity .1s; }
 .pal-item.on .pal-sh.actions { opacity: 1; }
+/* The empty palette's Fleet group: the head's right-hand figures, the waiting cleanup, the last answer */
+.pal-gh .gm { margin-left: auto; font-size: 9.5px; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.pal-item.pal-card { margin: 4px 0 2px; border: 1px solid color-mix(in srgb, var(--st-attention) 45%, transparent); background: color-mix(in srgb, var(--st-attention) 8%, transparent); }
+.pal-item.pal-card.on { box-shadow: inset 0 0 0 1px var(--st-attention); }
+.pal-card .pal-go { margin-left: auto; flex: none; padding: 3px 10px; border-radius: 6px; font: 650 11px var(--font-ui); color: var(--bg); background: var(--st-attention); }
+.pal-card .pal-go + .pal-sh { margin-left: 8px; }
+.pal-item.pal-card.pal-accent { border-color: var(--accent-line); background: var(--accent-wash); }
+.pal-item.pal-card.pal-accent.on { box-shadow: inset 0 0 0 1px var(--accent); }
+.pal-card.pal-accent .pal-go { background: var(--accent); }
+.pal-said { margin: 4px 10px 6px; padding: 1px 0 1px 10px; border-left: 2px solid var(--accent-line); font-size: 11.5px; line-height: 1.5; color: var(--text); }
+.pal-said .when { color: var(--muted-2); }
+/* The opening page: the Fleet agent, its questions as chips, then sessions beside projects and commands */
+.palette.home .pal-list { max-height: 74vh; }
+.pal-cols { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 0 14px; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--hair); }
+.pal-cols .pal-gh { padding: 8px 8px 4px; }
+.pal-item.pal-hero { padding: 9px 10px; gap: 11px; }
+.pal-hero .pal-ic { width: 28px; height: 28px; border-radius: 8px; color: var(--accent-ink); }
+.pal-hero .pal-ic .ic { --ic: 16px; }
+.pal-end { flex: none; font: 10px var(--font-mono); color: var(--muted); }
+.pal-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 5px 10px 8px; }
+.pal-item.pal-chip { padding: 4px 11px 4px 8px; gap: 6px; border-radius: 999px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--hair); }
+.pal-item.pal-line, .pal-item.pal-tile { padding: 4px 8px; gap: 8px; min-height: 28px; }
+.pal-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 2px 4px; }
+.pal-line .pal-ic, .pal-tile .pal-ic, .pal-chip .pal-ic { width: 18px; height: 18px; border: 0; background: none; }
+.pl { display: flex; align-items: baseline; gap: 7px; min-width: 0; flex: 1; }
+.pl-t { font-size: 12px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-t .hit { color: var(--accent-ink); font-weight: 750; }
+.pl-p { flex: 0 2 auto; min-width: 34px; font-size: 10.5px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-s { flex: none; font: 10px var(--font-mono); animation: none; } /* a word, so it does not pulse like the glyph */
+.pal-item.pal-all .pl-t { color: var(--muted); font-weight: 500; }
+@media (max-width: 680px) { .pal-cols { grid-template-columns: minmax(0, 1fr); } }
+/* Ask Episko's answer page (docs/ask.md): prose first, the offers as ordinary rows. */
+.palette.asking .pal-list { max-height: 56vh; }
+.ask-ans { padding: 4px 10px 8px; font-size: 13px; line-height: 1.6; color: var(--text); }
+.ask-ans p { margin: 0 0 8px; }
+.ask-ans code { font: 11.5px var(--font-mono); background: var(--surface-2); border: 1px solid var(--hair); border-radius: 4px; padding: 0 4px; }
+.ask-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.ask-chip { font: 11px var(--font-ui); color: var(--accent-ink); background: var(--accent-wash); border: 1px solid var(--accent-line); border-radius: 999px; padding: 2px 9px; cursor: pointer; }
+.ask-chip:hover { color: var(--text); }
+.ask-live > :last-child::after { content: ""; display: inline-block; width: 7px; height: 13px; margin-left: 3px; vertical-align: -2px; border-radius: 1px; background: var(--accent); }
+.ask-dots { display: inline-flex; gap: 3px; margin-right: 8px; }
+.ask-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .ask-live > :last-child::after { animation: pulse 1s ease-in-out infinite; }
+  .ask-dots i { animation: pulse 1.2s ease-in-out infinite; }
+  .ask-dots i:nth-child(2) { animation-delay: .2s; }
+  .ask-dots i:nth-child(3) { animation-delay: .4s; }
+}
+.ask-read { list-style: none; margin: 0 10px 10px; padding: 0 0 0 10px; border-left: 2px solid var(--accent-line); font-size: 11.5px; line-height: 1.7; color: var(--muted-2); }
+.ask-read li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ask-read b { font-weight: 600; color: var(--muted); margin-right: 5px; }
+.ask-wait, .ask-note { margin: 2px 10px 8px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.pal-follow { display: none; margin: 0 12px 10px; border: 1px solid var(--hair-strong); border-radius: var(--radius-sm); background: var(--surface); }
+.pal-follow.show { display: block; }
+#palFollowIn { width: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font: 13px var(--font-ui); padding: 8px 10px; }
+#palFollowIn::placeholder { color: var(--muted-2); }
 .pal-foot { display: flex; gap: 14px; align-items: center; padding: 7px 13px; border-top: 1px solid var(--hair); font: 9.5px var(--font-mono); color: var(--muted-2); }
 .pal-foot .sp { flex: 1; }
 .pal-foot .pf-mode { color: var(--st-done); }
@@ -2127,6 +2252,14 @@ select.in-ctl { cursor: pointer; }
    spaces to wrap at. Over every overlay a control with a tip can sit in; only ./confirm's is higher. */
 .tip { white-space: pre-line; overflow-wrap: break-word; position: fixed; z-index: 90; pointer-events: none; max-width: 320px; background: var(--panel); border: 1px solid var(--hair-strong); border-radius: 8px; padding: 6px 9px; font: 11px var(--font-ui); line-height: 1.45; color: var(--text); box-shadow: 0 12px 30px -12px rgba(0,0,0,.6); }
 .tip[hidden] { display: none; }
+/* A session row's card (./sesstip): a heading, its status, then label/value pairs in two columns. */
+.tip.tipcard { white-space: normal; max-width: 340px; min-width: 200px; padding: 8px 10px; }
+.tipcard .tc-h { font-weight: 600; font-size: 11.5px; line-height: 1.35; }
+.tipcard .tc-st { color: var(--muted); margin-top: 1px; }
+.tipcard .tc-warn { margin-top: 5px; color: var(--st-attention); }
+.tipcard .tc-l { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 2px 10px; margin: 7px 0 0; padding-top: 6px; border-top: 1px solid var(--hair); }
+.tipcard dt { color: var(--muted-2); white-space: nowrap; }
+.tipcard dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: no-preference) { .tip { animation: tip-in .12s ease-out; } }
 @keyframes tip-in { from { opacity: 0; transform: translateY(2px); } }
 .u-tip { position: fixed; z-index: 60; pointer-events: none; transform: translate(-50%, -100%); background: var(--panel); border: 1px solid var(--hair-strong); border-radius: 8px; padding: 7px 9px; font-size: 11px; line-height: 1.5; white-space: nowrap; box-shadow: 0 12px 30px -12px rgba(0,0,0,.6); font-variant-numeric: tabular-nums; }
@@ -2250,6 +2383,7 @@ select.in-ctl { cursor: pointer; }
 .syncbox .acct-f { margin-top: 2px; font-size: 11px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .syncbox .acct-f b { font-weight: 650; }
 .syncbox .acct-bad { color: var(--st-error); }
+.syncbox .acct-warn { white-space: normal; color: var(--st-working); }
 .syncbox .acct-tag { font-size: 10px; font-weight: 600; padding: 0 6px; border-radius: 999px; color: var(--muted); border: 1px solid var(--hair); }
 .syncbox .acct-tag.next { color: var(--accent); border-color: var(--accent-line); }
 .syncbox .acct-tag.full { color: var(--st-error); border-color: color-mix(in srgb, var(--st-error) 40%, transparent); }
@@ -2352,6 +2486,9 @@ select.in-ctl { cursor: pointer; }
 /* Settings' named switches (Maintenance's public services) take the sound row's shape; `.off` is one that decides nothing now. */
 .set-sws { margin-top: 11px; }
 .set-sws .sndev-s { max-width: 64ch; }
+.set-swchips { flex: none; flex-wrap: nowrap; }
+.set-swchips .chip-opt { padding: 3px 8px; }
+.set-swchips .chip-opt .ic { --ic: 11px; }
 .set-swidle { font-style: italic; }
 .set-swlogo { width: 17px; align-self: flex-start; margin-top: 1px; color: var(--muted); }
 .sndev-g.set-swlogo .ic { --ic: 15px; }
@@ -2421,9 +2558,9 @@ select.in-ctl { cursor: pointer; }
 /* The app's own confirmation dialog (./confirm): z-index 90/91, above everything, with its OWN
    backdrop, since it opens over #wtDlg / #mgrDlg and must not take #scrim from them. Darker so the
    two never read as one. */
-.cfm-scrim { position: fixed; inset: 0; background: rgba(6,5,10,.62); backdrop-filter: blur(4px); opacity: 0; pointer-events: none; transition: opacity .14s; z-index: 90; }
+.cfm-scrim { position: fixed; inset: 0; background: rgba(6,5,10,.62); backdrop-filter: blur(4px); opacity: 0; pointer-events: none; transition: opacity .14s; z-index: 92; }
 .cfm-scrim.show { opacity: 1; pointer-events: auto; }
-.cfm { visibility: hidden; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(.97); width: min(420px, 92vw); z-index: 91; opacity: 0; pointer-events: none; transition: opacity .14s, transform .14s cubic-bezier(.32,.72,0,1), visibility 0s .14s; border-radius: var(--radius-lg); padding: 17px 18px 15px; background: linear-gradient(180deg, rgba(255,255,255,.06), transparent 40%), color-mix(in srgb, var(--panel) 96%, transparent); backdrop-filter: blur(24px) saturate(1.4); border: 1px solid var(--hair-strong); box-shadow: 0 40px 100px -30px rgba(0,0,0,.85), inset 0 1px 0 rgba(255,255,255,.08); }
+.cfm { visibility: hidden; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(.97); width: min(420px, 92vw); z-index: 93; opacity: 0; pointer-events: none; transition: opacity .14s, transform .14s cubic-bezier(.32,.72,0,1), visibility 0s .14s; border-radius: var(--radius-lg); padding: 17px 18px 15px; background: linear-gradient(180deg, rgba(255,255,255,.06), transparent 40%), color-mix(in srgb, var(--panel) 96%, transparent); backdrop-filter: blur(24px) saturate(1.4); border: 1px solid var(--hair-strong); box-shadow: 0 40px 100px -30px rgba(0,0,0,.85), inset 0 1px 0 rgba(255,255,255,.08); }
 /* visibility, not just opacity: a closed dialog at opacity 0 is still in the tab order. The 0s
    delay on the way out lets the fade finish before it goes non-visible. */
 .cfm.show { visibility: visible; opacity: 1; pointer-events: auto; transform: translate(-50%, -50%) scale(1); transition: opacity .14s, transform .14s cubic-bezier(.32,.72,0,1), visibility 0s; }
@@ -2431,6 +2568,12 @@ select.in-ctl { cursor: pointer; }
 .cfm-head { display: flex; align-items: center; gap: 9px; }
 /* the sync review: a list of settings, so wider than a question */
 .cfm.srv, .cfm.wide { width: min(560px, 94vw); }
+/* The sheets stand under a question: one can be asked while they are open. */
+#srvScrim, #cuScrim { z-index: 90; }
+.cfm.srv { z-index: 91; }
+.cfm:focus { outline: none; }
+.cfm.unasked .cfm-enter { display: none; }
+.cfm-quote { margin: 8px 0 0; padding: 9px 11px; font: 11px/1.5 var(--font-mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border-radius: 8px; }
 .srv-body { display: flex; flex-direction: column; gap: 6px; }
 .srv-item { display: flex; flex-direction: column; gap: 2px; padding: 6px 9px; border-radius: 8px; background: var(--surface); border: 1px solid var(--hair); }
 .srv-item.off { opacity: .55; }
@@ -2443,10 +2586,10 @@ select.in-ctl { cursor: pointer; }
 .srv-body .sync-del { color: var(--st-error); text-decoration: line-through; opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .srv-body .sync-add { color: var(--st-done); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .srv-body .sync-dim { color: var(--muted-2); font-size: 10.5px; }
-/* The cleanup sheet (./cleanupui) borrows the review list above. */
+/* The proposal sheet (./cleanupui) borrows the review list above. */
 .cu-item .srv-h b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cu-act { flex: none; font: 600 9.5px var(--font-mono); text-transform: uppercase; letter-spacing: .04em; padding: 1px 5px; border-radius: 4px; color: var(--muted); background: var(--surface-2); }
-.cu-act.cu-remove_worktree, .cu-act.cu-close { color: var(--st-error); background: color-mix(in srgb, var(--st-error) 12%, transparent); }
+.cu-act.cu-risk { color: var(--st-error); background: color-mix(in srgb, var(--st-error) 12%, transparent); }
 .cu-why { padding-left: 21px; font-size: 10.5px; color: var(--muted); }
 .cu-no { padding-left: 21px; font-size: 10.5px; color: var(--st-working); }
 #cuGo:disabled { opacity: .45; cursor: default; filter: none; }
@@ -2861,6 +3004,12 @@ select.in-ctl { cursor: pointer; }
 .pcount.ext { color: var(--accent-ink); background: var(--accent-wash); }
 .phead.ext-only { cursor: grab; }
 .phead.ext-only .pname { color: var(--muted); font-weight: 600; }
+/* "No project" (./loose): at one end of the projects behind a rule, never dragged */
+.pgroup.ploose { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--hair); }
+.pgroup.ploose.attop { margin: 0 0 8px; padding: 0 0 6px; border-top: 0; border-bottom: 1px solid var(--hair); }
+.phead.ploose-h { cursor: default; }
+.phead.ploose-h > .ic { --ic: 14px; margin-left: -3.5px; color: var(--muted-2); flex: none; }
+.phead.ploose-h .pname { color: var(--muted); font-weight: 600; }
 .rm-proj.ext .rm-dot, .rm-proj.ext .rm-icon { opacity: .7; outline: 1px dashed var(--hair-strong); outline-offset: 2px; border-radius: 5px; }
 
 /* header chip for an external session */
@@ -3272,6 +3421,29 @@ select.in-ctl { cursor: pointer; }
 .fl-mrow .nm { flex: 1; min-width: 0; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fl-mrow .tk { font-size: 11px; color: var(--muted); }
 .fl-mrow .usd { flex: none; width: 52px; text-align: right; font-size: 11px; }
+/* Processes: a project per row until opened; figures are patched slots, so hot and warm are
+   classes the tick toggles rather than markup a paint would rewrite. */
+.fl-load .fl-rows { gap: 2px; }
+.fl-lp, .fl-ls, .fl-lw { display: flex; align-items: center; gap: 7px; min-width: 0; height: 25px; padding: 0 8px; border-radius: 8px; }
+.fl-lp { cursor: pointer; background: var(--panel); }
+.fl-lp:hover, .fl-ls:hover { background: var(--surface); }
+.fl-lp .chev { flex: none; display: flex; --ic: 11px; color: var(--muted-2); transition: transform .12s; }
+.fl-lp.open .chev { transform: rotate(90deg); }
+.fl-lp .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.fl-lp .nm { flex: none; max-width: 45%; font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fl-lp .sm { flex: 1; min-width: 0; font-size: 10px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fl-ls { cursor: pointer; padding-left: 22px; }
+.fl-ls .sglyph { flex: none; width: 12px; }
+.fl-ls .ti, .fl-lw .ti { flex: 1; min-width: 0; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fl-lw { padding-left: calc(40px + var(--d, 0) * 10px); }
+.fl-lw .ti { font-size: 10.5px; color: var(--muted); }
+.fl-lw.left { padding-left: 22px; background: color-mix(in srgb, var(--st-working) 9%, transparent); }
+.fl-lf { flex: none; font-size: 10px; color: var(--muted-2); white-space: nowrap; }
+.fl-lf.warm { color: var(--st-working); }
+.fl-lf.hot { color: var(--st-error); font-weight: 700; }
+.fl-lx { flex: none; display: flex; padding: 2px; border: 0; background: none; color: var(--muted-2); --ic: 10px; cursor: pointer; opacity: 0; border-radius: 4px; }
+.fl-lw:hover .fl-lx, .fl-lw.left .fl-lx { opacity: 1; }
+.fl-lx:hover { color: var(--st-error); background: var(--surface-2); }
 .fl-crow { display: flex; align-items: center; gap: 9px; min-width: 0; height: 21px; }
 .fl-crow .nm { flex: none; width: 74px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fl-crow .track { flex: 1; height: 7px; border-radius: 4px; background: var(--surface); overflow: hidden; }
@@ -4724,13 +4896,13 @@ span.mt-chip.res:hover { color: var(--muted); border-color: var(--hair-strong); 
 .attn-note.revive { color: var(--accent-ink); font-weight: 600; }
 
 /* ===== Visual effects — Settings › Appearance, and the background pause =====
-   An infinite animation and a backdrop-filter each cost a GPU frame at rest (CLAUDE.md). The
+   An infinite animation and a backdrop-filter each cost a GPU frame at rest (.claude/rules/css.md). The
    switches are ./motion's table, put on <html> by applyFx. */
 
 /* ---- a closed dialog is not a backdrop ----------------------------------
    Unconditional: eighteen dialogs stay mounted at opacity: 0 so they can fade, and a backdrop-filter
    on a transparent layer still keeps a blur surface alive. Gated on :not(.show), not visibility: hidden. */
-.expdlg:not(.show), .diffdlg:not(.show), .calldlg:not(.show), .mddlg:not(.show), .graphdlg:not(.show),
+.expdlg:not(.show), .diffdlg:not(.show), .calldlg:not(.show), .mddlg:not(.show), .imgdlg:not(.show), .graphdlg:not(.show),
 .scrim:not(.show), .palette:not(.show), .runpop:not(.show), .indlg:not(.show),
 .mgrdlg:not(.show), .wtdlg:not(.show), .setdlg:not(.show), .usagedlg:not(.show), .projdlg:not(.show), .cfm-scrim:not(.show),
 .cfm:not(.show), .ovl:not(.show), .dsh-scrim:not(.show), .dsh:not(.show),
@@ -4745,7 +4917,7 @@ span.mt-chip.res:hover { color: var(--muted); border-color: var(--hair-strong); 
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
-:root.fx-flat .expdlg, :root.fx-flat .diffdlg, :root.fx-flat .calldlg, :root.fx-flat .mddlg,
+:root.fx-flat .expdlg, :root.fx-flat .diffdlg, :root.fx-flat .calldlg, :root.fx-flat .mddlg, :root.fx-flat .imgdlg,
 :root.fx-flat .graphdlg, :root.fx-flat .palette, :root.fx-flat .runpop,
 :root.fx-flat .indlg, :root.fx-flat .mgrdlg, :root.fx-flat .wtdlg,
 :root.fx-flat .setdlg, :root.fx-flat .usagedlg, :root.fx-flat .projdlg, :root.fx-flat .cfm, :root.fx-flat .ovl,

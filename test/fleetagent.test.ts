@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
-  applyOrder, askArgs, askKey, cleanupArgs, cleanupGoText, closesText, fleetText, gitFacts, inFleet, outcomeText, pathKey, repoMatches,
+  applyOrder, askArgs, askKey, cleanupArgs, cleanupGoText, closesText, fleetAsideText, fleetCli, fleetMeta, fleetText, gitFacts, inFleet, lastAnswer,
+  outcomeText, pathKey, repoMatches, sessCounts,
   type CleanupRow, type FleetCheckout, type FleetRepo,
 } from "../src/fleetagent";
+import { CODEX_ID } from "../src/providers/ids";
 
 const NOW = Date.UTC(2026, 11, 12, 12);
 const co = (o: Partial<FleetCheckout> = {}): FleetCheckout => ({
@@ -87,6 +89,10 @@ describe("cleanupArgs", () => {
     const items = [{ target: "s1", action: "close", reason: " merged  in #9 " }, { target: "s1", action: "close", reason: "again" }];
     expect(cleanupArgs({ items })).toEqual([{ target: "s1", action: "close", reason: "merged in #9" }]);
   });
+  it("refuses two actions on one target", () => {
+    const items = [{ target: "s1", action: "close", reason: "x" }, { target: "s1", action: "shelve", reason: "x" }];
+    expect(cleanupArgs({ items })).toContain("twice");
+  });
   it("refuses an empty list, an unknown action, a missing reason, and too many at once", () => {
     expect(typeof cleanupArgs({})).toBe("string");
     expect(typeof cleanupArgs({ items: [] })).toBe("string");
@@ -108,6 +114,8 @@ describe("the sheet", () => {
     expect(closesText(1, 0)).toBe("Also closes the session in it");
     expect(closesText(1, 1)).toBe("Also closes the session in it, which is still working");
     expect(closesText(3, 2)).toBe("Also closes the 3 sessions in it, 2 of them still working");
+    expect(closesText(1, 0, 2)).toBe("Also closes the session in it. 2 sessions shelved from it cannot be resumed afterwards");
+    expect(closesText(0, 0, 1)).toBe("A session shelved from it cannot be resumed afterwards");
   });
   it("closes sessions before removing the worktrees they may sit in", () => {
     expect([...rows].sort(applyOrder).map((r) => r.action)).toEqual(["close", "shelve", "remove_worktree", "forget"]);
@@ -119,5 +127,54 @@ describe("the sheet", () => {
     expect(t).toContain("(refused: cannot be resumed)");
     expect(t).toContain("- Forget epi · Fix (unticked)");
     expect(outcomeText(null, rows)).toBe("The user closed the sheet without cleaning anything up.");
+  });
+});
+
+describe("fleetCli", () => {
+  const claude = { id: "claude" }, codex = { id: CODEX_ID };
+  const api = { kind: "api" }, onClaude = { kind: "claude" }, onCodex = { kind: CODEX_ID };
+  it("starts on Episko's model when it is a CLI, else the first installed, else nothing", () => {
+    const table: [{ kind: string } | null, { id: string }[], string | null][] = [
+      [onClaude, [claude, codex], "claude"],
+      [onCodex, [claude, codex], CODEX_ID],
+      [onCodex, [claude], "claude"],            // chosen but gone: the other one, never a dead end
+      [onClaude, [codex], CODEX_ID],
+      [api, [claude, codex], "claude"],         // an API cannot run a pane: the first CLI
+      [api, [codex], CODEX_ID],
+      [null, [claude, codex], "claude"],
+      [api, [], null],
+      [null, [], null],
+      [onCodex, [], null],
+    ];
+    for (const [backend, clis, want] of table) expect(fleetCli(backend, clis)?.id ?? null, JSON.stringify([backend, clis])).toBe(want);
+  });
+});
+
+describe("the palette's Fleet group", () => {
+  it("asks before another conversation only when the running one would lose something", () => {
+    expect(fleetAsideText("", false)).toBeNull();
+    expect(fleetAsideText("", false, "Putting it aside also ends:\n\n• `vite`")).toContain("also ends:\n\n• `vite`");
+    expect(fleetAsideText("working", false)).toContain("still going (working)");
+    expect(fleetAsideText("", true)).toContain("ends as declined");
+    expect(fleetAsideText("working", true)).toMatch(/not finish\. Its proposal/);
+  });
+  it("counts sessions in plain words, leaving out a zero", () => {
+    expect(sessCounts({ open: 7, external: 2, shelved: 9 })).toBe("7 open · 2 outside Episko · 9 shelved");
+    expect(sessCounts({ open: 0, external: 3, shelved: 0 })).toBe("3 outside Episko");
+    expect(sessCounts({ open: 0, external: 0, shelved: 0 })).toBe("");
+  });
+  it("leaves out a figure nobody reported", () => {
+    expect(fleetMeta("Claude Code", 18.4, 0.8412)).toBe("Claude Code · 18% ctx · $0.84");
+    expect(fleetMeta("Codex", null, null)).toBe("Codex");
+  });
+  it("takes the last answer's first line, skipping a compaction and a question still open", () => {
+    const at = NOW - 12 * 60_000;
+    expect(lastAnswer([
+      { at, answer: "\n  billing-api is done, PR #41 waits.\nMore below." },
+      { at: NOW - 60_000, answer: "summary", compact: true },
+      { at: NOW - 30_000 },
+    ], NOW)).toEqual({ when: "12m ago", text: "billing-api is done, PR #41 waits." });
+    expect(lastAnswer([{ at, answer: "   " }], NOW)).toBeNull();
+    expect(lastAnswer([], NOW)).toBeNull();
   });
 });

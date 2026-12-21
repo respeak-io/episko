@@ -3,9 +3,9 @@ import {
   applyBg, applyBgLog, applyBgMiss, BG_RETIRE_MS, bgBlind, bgKind, bgLogPath, bgOutcome,
   bgPeekEmpty, bgRetire, bgSentinel, bgStopId, bgTaskId, bgTimedOut, cmdLabel, endBg,
   failedServers, forgetServer, isJob, markKilled, liveServers, logLines, logTail, serverUrl,
-  foldPages, pageName, portOf, reconcilePorts, servingUrls, shownServers, usefulPort,
+  foldPages, joinWraps, pageName, portOf, reconcilePorts, servingUrls, shownServers, usefulPort,
   AT_LAUNCH_S, branchLabels, isDaemon, LEFT_GRACE_MS, leftLead, leftMem, leftShown, nameList, newlyLeft, procLabel, procRows, splitLaunch,
-  cpuText, isPlumbing, loadText, paneLoad, procStat,
+  cpuText, isPlumbing, loadPartText, loadText, paneLoad, procStat, procWatchMode,
   type BgRead, type LeftBehind, type PaneProcs, type ProcInfo,
 } from "../src/servers";
 import type { BgMissReason, BgServer } from "../src/types";
@@ -418,6 +418,20 @@ describe("a server Episko itself ran (just / VS Code task / npm script)", () => 
       "  VITE v8.1.5  ready in 1114 ms",
       "  ➜  Local:   http://localhost:5555/",
     ])).toBe("http://localhost:5555");
+  });
+
+  it("reads a URL whole when ConPTY breaks the row it wrapped on", () => {
+    // Captured from the inbox ConPTY: wrangler's ready line in a scrolling 80-column pane.
+    const raw = "[wrangler:info] \x1b[mReady on \x1b[32mhttp://127.0.0.1:87\x1b[m\r\n\x1b[32m\x1b[23;80H787\r\x1b[m\ntransforming";
+    const lines = joinWraps(raw).replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "").split(/\r?\n/);
+    expect(feed(lines)).toBe("http://127.0.0.1:8787");
+  });
+
+  it("joins only on the retyped character, so a real line end stays one", () => {
+    const moved = "listening on :87\r\n\x1b[23;80Hnext";
+    expect(joinWraps(moved)).toBe(moved);
+    const skippedRows = "  ^\x1b[5;1HError\r\nr\r\n\x1b[9;1Hr"; // blank rows skipped by a jump to column 1
+    expect(joinWraps(skippedRows)).toBe(skippedRows);
   });
 
   it("KEEPS it once the banner has scrolled out of the tail", () => {
@@ -896,6 +910,8 @@ describe("paneLoad", () => {
     expect(l.cpu).toBe(25); // (4 + 196) of one core, over 8
     expect(l.mem).toBe(305e6);
     expect(loadText(l)).toBe("1 · 25%");
+    expect([loadPartText(l, true, true), loadPartText(l, true, false), loadPartText(l, false, true), loadPartText(l, false, false)])
+      .toEqual(["1 · 25%", "1", "25%", ""]);
   });
 
   it("is null while only the agent's own MCP servers run", () => {
@@ -922,5 +938,13 @@ describe("procStat", () => {
   });
   it("says no runtime for a process the OS gave no start time, rather than 56 years", () => {
     expect(procStat(proc(1, "node.exe", [], 512 * 1048576, null, 0, 50), 4, Date.now())).toBe("13% · 512 MiB");
+  });
+});
+
+describe("procWatchMode", () => {
+  it("keeps the two lesser modes and reads anything else as watching everything", () => {
+    expect(procWatchMode("nofigures")).toBe("nofigures");
+    expect(procWatchMode("off")).toBe("off");
+    for (const v of ["full", null, undefined, "", "OFF", "0"]) expect(procWatchMode(v)).toBe("full");
   });
 });

@@ -2,7 +2,8 @@
 // deep, what a call may ask for, and what the three session tools answer. ./mcp drives it;
 // docs/mcp.md § Sessions.
 
-import type { Phase } from "./types";
+import { CODEX_ID } from "./providers/ids";
+import type { AgentCli, Phase } from "./types";
 
 // `ask` puts each start to the user first. depth 0 is no limit; 1 lets only a session a
 // person started start others.
@@ -24,9 +25,23 @@ export const childDepth = (parentDepth: number | undefined): number => (parentDe
 export const mayStart = (p: SpawnPrefs, depth: number): boolean =>
   p.on && (p.depth === 0 || depth < p.depth);
 
-export interface StartArgs { prompt: string; title: string; where: string; branch: string; named: boolean; base: string }
+export interface StartArgs { prompt: string; title: string; where: string; branch: string; named: boolean; base: string; agent: string }
 
-const PROMPT_MAX = 24_000; // spawn_claude's own cap: the prompt rides in argv
+const PROMPT_MAX = 24_000; // spawn_claude's own cap, where the prompt rides in argv; Codex takes the same
+/** What `agent` may name, as mcp.rs's enum spells it. */
+const AGENT_NAMES = new Map<string, string>([["claude", "Claude Code"], [CODEX_ID, "Codex"]]);
+
+/** Whether a provider's pane takes Episko's tools and starts on a brief (manifest `episko-tools`). */
+export const takesBrief = (a: Pick<AgentCli, "capabilities">): boolean => a.capabilities.includes("episko-tools");
+
+/**
+ * The agent a started session runs on: the one asked for, else the project's own, else the first
+ * of `clis` (installed and taking a brief, Claude first). A string says why none can.
+ */
+export function childAgent(want: string, projectAgent: AgentCli, clis: readonly AgentCli[]): AgentCli | string {
+  if (want) return clis.find((a) => a.id === want) ?? `${AGENT_NAMES.get(want) ?? want} is not installed on this machine.${clis[0] ? ` Leave out \`agent\` to use ${clis[0].label}.` : ""}`;
+  return clis.find((a) => a.id === projectAgent.id) ?? clis[0] ?? "Neither Claude Code nor Codex is installed on this machine.";
+}
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
 /** A branch name from a title: what `git` and a folder name both take, never empty. */
@@ -58,8 +73,10 @@ export function startArgs(a: Record<string, unknown>): StartArgs | string {
   const where = str(a.where) || "new";
   const branch = str(a.branch);
   if (where !== "new" && branch) return "`branch` names the branch of a new worktree; with where: \"here\" or a path the session works on whatever is checked out there.";
+  const agent = str(a.agent).toLowerCase();
+  if (agent && !AGENT_NAMES.has(agent)) return "`agent` is claude or codex; leave it out for the project's own agent.";
   // `named`: the caller's own branch is taken as it is; only a derived name is numbered past others.
-  return { prompt, title, where, branch: where === "new" ? safeBranch(branch) || slugBranch(title) : "", named: !!safeBranch(branch), base: str(a.base) };
+  return { prompt, title, where, branch: where === "new" ? safeBranch(branch) || slugBranch(title) : "", named: !!safeBranch(branch), base: str(a.base), agent };
 }
 
 /** What `session_status` and `list_sessions` say about one session. */

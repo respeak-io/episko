@@ -29,16 +29,17 @@ import { openDiff } from "./diffview";
 import { dirtyCount } from "./inspectorview";
 import { extWorking, GCLASS, GLYPH, pastLabel, rowGlyph, rowLabel } from "./sidebarview";
 import {
-  agentCapabilitySummary, canShelve, isAgent, isClaude, isClaudeRow, isExited, midFlight, midWork, paneDir,
+  agentCapabilitySummary, canMove, canShelve, isAgent, isClaude, isClaudeRow, isExited, midFlight, midWork, paneDir,
   type ExtSession, type Restorable, type Sess,
 } from "./types";
 import { agentLogo } from "./providers/logos";
 import {
   accentFor, activeId, agentByProject, allAgents, colorOverrides, defaultAgentDef, dirtyByFolder,
   dormants, effectiveAgent, engineDef, externals, FAVORITES, ghAccountFor, ghLogins, handoffs, isDirty,
-  missingAgents, projGroups, sessions, termEngine,
+  looseDir, missingAgents, projGroups, sessions, termEngine,
   shareModeOf, type ShareMode,
 } from "./state";
+import { inLoose } from "./loose";
 import { ghPickable, ghWho } from "./ghwork";
 import { overrideCount } from "./projsettings";
 import { handoffBusy } from "./handoff";
@@ -507,9 +508,9 @@ function liveRows(s: Sess): (CtxRow | null)[] {
       ? { act: "", ic: "⇄", label: "Switch branch…", sub: `waiting: ${busy} session${busy > 1 ? "s" : ""} still working here`, cls: "dis" }
       : { act: "sswitch", ic: "⇄", label: "Switch branch…", sub: `${basename(s.workdir)}/ is on ${s.branch}` }] : []),
     // The two drifts cost different things to repair, so they are not one row (docs/worktrees.md).
-    ...(d ? [d.via === "cwd"
-      ? { act: "sdrift", ic: "⤳", label: `Follow it to ${d.branch}`, sub: "it moved itself; Episko catches up" }
-      : { act: "sdrift", ic: "⤳", label: `Move it to ${d.branch}`, sub: "ends it, takes the conversation, resumes there" },
+    ...(d ? [...(d.via === "cwd"
+      ? [{ act: "sdrift", ic: "⤳", label: `Follow it to ${d.branch}`, sub: "it moved itself; Episko catches up" }]
+      : canMove(s) ? [{ act: "sdrift", ic: "⤳", label: `Move it to ${d.branch}`, sub: "ends it, takes the conversation, resumes there" }] : []),
     ...(d.via === "write" ? [{ act: "sdrifttrack", ic: "⤳", label: `Show ${d.branch} here`, sub: "no restart; the agent keeps running where it is" }] : [])] : []),
     null,
     // Only an agent's folder is measured (./mirror's dirty sweep), so a shell or task has no
@@ -1062,7 +1063,8 @@ document.addEventListener("contextmenu", (e) => {
     return;
   }
   const el = (e.target as HTMLElement).closest<HTMLElement>("[data-key]");
-  if (!el || !el.dataset.key) return;
+  // "No project" has no project menu: no settings, pin, group or worktree for the home folder.
+  if (!el || !el.dataset.key || inLoose(el.dataset.key, looseDir)) return;
   e.preventDefault();
   openCtxMenu(el.dataset.key, e.clientX, e.clientY);
 });

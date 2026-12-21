@@ -38,13 +38,13 @@ struct PendingApproval {
 
 type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
 
-fn process_command(bin: &str) -> Command {
+pub(crate) fn process_command(bin: &str) -> Command {
     #[cfg(windows)]
     {
-        // Codex is commonly an npm `.cmd` shim. `CreateProcessW` cannot execute a
-        // script directly, while a native installation should not pay a shell hop.
+        // Codex is commonly an npm `.cmd` shim. std runs one through cmd.exe itself and quotes the
+        // whole line, which `cmd /C bin args` does not: a spaced path beside a spaced argument broke it.
         let lower = bin.to_ascii_lowercase();
-        if lower.ends_with(".exe") || lower.ends_with(".com") {
+        if [".exe", ".com", ".cmd", ".bat"].iter().any(|x| lower.ends_with(x)) {
             Command::new(bin)
         } else {
             let mut cmd =
@@ -197,8 +197,8 @@ fn set_read_timeout(socket: &mut Socket) -> Result<(), String> {
     }
 }
 
-fn emit_provider_event(
-    app: &AppHandle,
+fn emit_provider_event<R: Runtime>(
+    app: &AppHandle<R>,
     session_id: &str,
     method: &str,
     params: Value,
@@ -392,11 +392,12 @@ fn method_not_found(value: &Value) -> bool {
             .is_some_and(|s| s.to_ascii_lowercase().contains("method not found"))
 }
 
-fn observer_loop(
-    app: AppHandle,
+fn observer_loop<R: Runtime>(
+    app: AppHandle<R>,
     session_id: String,
     mut socket: Socket,
     control: Receiver<Control>,
+    mut brief: Option<Brief>,
 ) {
     let mut thread_id: Option<String> = None;
     let mut routed_threads: HashSet<String> = HashSet::new();
@@ -416,6 +417,7 @@ fn observer_loop(
     let mut approval_serial = 0u64;
     let mut pending: HashMap<String, PendingApproval> = HashMap::new();
     let mut stopped = false;
+    let mut brief_request: Option<(u64, Brief)> = None;
 
     loop {
         loop {
@@ -606,6 +608,30 @@ fn observer_loop(
             } else if let Some(error) = value.get("error") {
                 log::warn!("Codex observer subscribe failed · {session_id}: {error}");
             }
+            // Subscribed (or refused, which turn/start then says): the session starts on its brief.
+            // A resume is only ever sent once a thread is bound, so the brief is never dropped here.
+            if let (Some(thread), Some(b)) = (thread_id.as_deref(), brief.take()) {
+                let id_num = next_id;
+                next_id += 1;
+                match send(&mut socket, brief_turn(id_num, thread, &b.text)) {
+                    Ok(()) => brief_request = Some((id_num, b)),
+                    Err(e) => log::warn!("Codex brief not sent · {session_id}: {e}"),
+                }
+            }
+            continue;
+        }
+
+        if let Some((_, b)) = brief_request.take_if(|(id, _)| value.get("id") == Some(&json!(*id))) {
+            if let Some(error) = value.get("error") {
+                let message = error.get("message").and_then(Value::as_str).unwrap_or_default();
+                let why = if crate::headless_codex::unknown_method(error.get("code").and_then(Value::as_i64), message) {
+                    crate::headless_codex::too_old(crate::headless_codex::version(&b.bin).as_deref())
+                } else {
+                    format!("Codex refused the session's brief: {message}")
+                };
+                log::warn!("Codex brief refused · {session_id}: {error}");
+                emit_provider_event(&app, &session_id, "error", json!({ "message": why }), None);
+            }
             continue;
         }
 
@@ -791,6 +817,8 @@ pub(crate) struct ProviderLaunch<'a> {
     bin: &'a str,
     resume: Option<&'a str>,
     mode: Option<&'a str>,
+    tools: Option<crate::mcp::Grant>,
+    brief: Option<&'a str>,
 }
 
 impl<'a> ProviderLaunch<'a> {
@@ -807,8 +835,32 @@ impl<'a> ProviderLaunch<'a> {
             bin,
             resume,
             mode,
+            tools: None,
+            brief: None,
         }
     }
+
+    /// Episko's MCP server with this grant, and the first turn: honoured only by `takes_brief` providers.
+    pub(crate) fn with_tools(mut self, tools: Option<crate::mcp::Grant>, brief: Option<&'a str>) -> Self {
+        self.tools = tools;
+        self.brief = brief;
+        self
+    }
+}
+
+/// Whether a provider takes Episko's MCP server and a first turn at spawn (manifest `episko-tools`).
+pub(crate) fn takes_brief(provider: &str) -> bool {
+    provider == "codex"
+}
+
+/// What a session started on a brief is told first, and the binary to name a too-old version of.
+struct Brief {
+    text: String,
+    bin: String,
+}
+
+fn brief_turn(id: u64, thread: &str, text: &str) -> Value {
+    json!({ "method": "turn/start", "id": id, "params": { "threadId": thread, "input": [{ "type": "text", "text": text }] } })
 }
 
 /// The arguments and extra environment a provider's TUI starts with.
@@ -828,7 +880,11 @@ pub(crate) fn start_provider(
 ) -> Result<ProviderStart, String> {
     match provider {
         "codex" => {
-            let endpoint = start_codex(app, state, launch.session_id, launch.workdir, launch.bin)?;
+            let port = state.port.load(Ordering::Relaxed);
+            let mcp = launch.tools.map(|g| crate::mcp::codex_mcp(state, port, launch.session_id, g)).transpose()?;
+            let brief = launch.brief.map(|text| Brief { text: text.to_string(), bin: launch.bin.to_string() });
+            let endpoint = start_codex(app, state, launch.session_id, launch.workdir, launch.bin, mcp.as_ref(), brief)
+                .inspect_err(|_| crate::mcp::forget_session(state, launch.session_id))?;
             Ok(ProviderStart {
                 args: codex_launch_args(&endpoint, launch.workdir, launch.resume, launch.mode),
                 env: Vec::new(),
@@ -898,7 +954,8 @@ pub(crate) fn start_antigravity(
     let port = state.port.load(Ordering::Relaxed);
     let token = crate::protocol::mint_token(state, session_id, "antigravity")?;
     // In the pane's launch folder, which `forget_session` deletes with the token.
-    let auth = write_auth_header(&crate::protocol::launch_dir(session_id), &token)?;
+    let auth = write_auth_header(&crate::protocol::launch_dir(session_id), &token)
+        .inspect_err(|_| crate::protocol::forget_session(state, session_id))?;
     let env = vec![
         (
             "EPISKO_URL".to_string(),
@@ -945,6 +1002,7 @@ fn scrub_antigravity_payload(value: &mut Value) {
     let Some(map) = value.as_object_mut() else {
         return;
     };
+    map.remove("accountScope"); // ours to derive, never the payload's to claim
     if let Some(email_val) = map.remove("email") {
         if let Some(scope) = email_val.as_str().and_then(antigravity_account_scope) {
             map.insert("accountScope".to_string(), Value::String(scope));
@@ -973,19 +1031,13 @@ pub(crate) fn handle_antigravity<R: Runtime>(
     if kind != "status" && kind != "hook" {
         return crate::protocol::respond(request, 400, "kind must be status or hook");
     }
-    let mut body = String::new();
-    if request
-        .as_reader()
-        .take(crate::protocol::MAX_BODY + 1)
-        .read_to_string(&mut body)
-        .is_err()
-    {
-        return crate::protocol::respond(request, 400, "body is not UTF-8");
-    }
-    if body.len() as u64 > crate::protocol::MAX_BODY {
-        log::warn!("antigravity: POST exceeded {} bytes", crate::protocol::MAX_BODY);
-        return crate::protocol::respond(request, 413, "body over 1 MiB");
-    }
+    let body = match crate::protocol::read_body(&mut request) {
+        Ok(body) => body,
+        Err((status, why)) => {
+            log::warn!("antigravity: POST refused: {why}");
+            return crate::protocol::respond(request, status, why);
+        }
+    };
     let mut value = match serde_json::from_str::<Value>(&body) {
         Ok(v) if v.is_object() => v,
         _ => return crate::protocol::respond(request, 400, "body must be a JSON object"),
@@ -1038,11 +1090,73 @@ fn parse_agy_plugin_list(raw: &str) -> Result<bool, String> {
     }))
 }
 
+/// The list answers in ~60 ms; every launch waits on the one at startup, so it gets no more than this.
+const AGY_PROBE: Duration = Duration::from_secs(3);
+const AGY_PLUGIN_OP: Duration = Duration::from_secs(60);
+
+/// How long the pipes may stay open after a clean exit: something it left running can hold them.
+const PIPE_GRACE: Duration = Duration::from_secs(2);
+
+/// Ends a child and what it started: `agy` may be a wrapper or a `.cmd` shim, whose real process
+/// would otherwise live on and hold the pipes.
+pub(crate) fn kill_tree(child: &mut std::process::Child) {
+    let pid = child.id();
+    #[cfg(unix)]
+    let _ = crate::platform::sys_command("kill").args(["-9", &format!("-{pid}")]).stderr(Stdio::null()).status();
+    #[cfg(windows)]
+    let _ = crate::platform::sys_command("taskkill").args(["/F", "/T", "/PID", &pid.to_string()]).output();
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// `Command::output` with a deadline. Both pipes drain on their own threads, or a full one would
+/// stall the child.
+pub(crate) fn output_within(mut cmd: Command, what: &str, limit: Duration) -> Result<std::process::Output, String> {
+    fn drain(pipe: Option<impl Read + Send + 'static>) -> std::sync::mpsc::Receiver<Vec<u8>> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut p) = pipe {
+                let _ = p.read_to_end(&mut buf);
+            }
+            let _ = tx.send(buf);
+        });
+        rx
+    }
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0); // so `kill_tree` reaches all of it
+    let mut child = cmd
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("run `{what}`: {e}"))?;
+    let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
+    let deadline = std::time::Instant::now() + limit;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            Ok(None) => {
+                kill_tree(&mut child);
+                return Err(format!("`{what}` gave no answer within {}s", limit.as_secs_f32()));
+            }
+            Err(e) => {
+                kill_tree(&mut child);
+                return Err(format!("wait for `{what}`: {e}"));
+            }
+        }
+    };
+    let until = std::time::Instant::now() + PIPE_GRACE;
+    let rest = |rx: std::sync::mpsc::Receiver<Vec<u8>>| {
+        rx.recv_timeout(until.saturating_duration_since(std::time::Instant::now())).unwrap_or_default()
+    };
+    Ok(std::process::Output { status, stdout: rest(out), stderr: rest(err) })
+}
+
 fn agy_plugin_installed(bin: &str) -> Result<bool, String> {
-    let out = agy_command(bin)
-        .args(["plugin", "list", "--json"])
-        .output()
-        .map_err(|e| format!("run `agy plugin list --json`: {e}"))?;
+    let mut cmd = agy_command(bin);
+    cmd.args(["plugin", "list", "--json"]);
+    let out = output_within(cmd, "agy plugin list --json", AGY_PROBE)?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return Err(if err.is_empty() {
@@ -1098,7 +1212,14 @@ pub(crate) fn adjust_capabilities(
         false
     };
     #[cfg(not(test))]
-    let installed = bin.is_some_and(|b| agy_plugin_installed(b).unwrap_or(false));
+    // The plugin's hook is a POSIX script, so on Windows an enabled copy still reports nothing.
+    let installed = !cfg!(windows)
+        && bin.is_some_and(|b| {
+            agy_plugin_installed(b).unwrap_or_else(|e| {
+                log::warn!("antigravity: plugin probe failed, tools and files off: {e}");
+                false
+            })
+        });
     drop_activity_if_uninstalled(provider, installed, capabilities);
 }
 
@@ -1125,12 +1246,9 @@ pub(crate) fn antigravity_plugin_install(app: AppHandle) -> Result<(), String> {
         .join("antigravity-plugin");
     write_agy_plugin_dir(&dir)?;
 
-    let validate = agy_command(&bin)
-        .args(["plugin", "validate"])
-        .arg(&dir)
-        .arg("--json")
-        .output()
-        .map_err(|e| format!("run `agy plugin validate`: {e}"))?;
+    let mut cmd = agy_command(&bin);
+    cmd.args(["plugin", "validate"]).arg(&dir).arg("--json");
+    let validate = output_within(cmd, "agy plugin validate", AGY_PLUGIN_OP)?;
     let val_stdout = String::from_utf8_lossy(&validate.stdout);
     let json_invalid = serde_json::from_str::<Value>(val_stdout.trim())
         .ok()
@@ -1148,11 +1266,9 @@ pub(crate) fn antigravity_plugin_install(app: AppHandle) -> Result<(), String> {
         });
     }
 
-    let install = agy_command(&bin)
-        .args(["plugin", "install"])
-        .arg(&dir)
-        .output()
-        .map_err(|e| format!("run `agy plugin install`: {e}"))?;
+    let mut cmd = agy_command(&bin);
+    cmd.args(["plugin", "install"]).arg(&dir);
+    let install = output_within(cmd, "agy plugin install", AGY_PLUGIN_OP)?;
     if !install.status.success() {
         let detail = String::from_utf8_lossy(&install.stderr).trim().to_string();
         return Err(if detail.is_empty() {
@@ -1162,10 +1278,9 @@ pub(crate) fn antigravity_plugin_install(app: AppHandle) -> Result<(), String> {
         });
     }
     // A reinstall over a disabled copy leaves it disabled (agy 1.5.20), so switch it on explicitly.
-    let enable = agy_command(&bin)
-        .args(["plugin", "enable", AGY_PLUGIN_NAME])
-        .output()
-        .map_err(|e| format!("run `agy plugin enable`: {e}"))?;
+    let mut cmd = agy_command(&bin);
+    cmd.args(["plugin", "enable", AGY_PLUGIN_NAME]);
+    let enable = output_within(cmd, "agy plugin enable", AGY_PLUGIN_OP)?;
     if !enable.status.success() {
         let detail = String::from_utf8_lossy(&enable.stderr).trim().to_string();
         return Err(if detail.is_empty() {
@@ -1182,10 +1297,9 @@ pub(crate) fn antigravity_plugin_install(app: AppHandle) -> Result<(), String> {
 pub(crate) fn antigravity_plugin_uninstall() -> Result<(), String> {
     let bin = crate::pty::resolve_cli("agy")
         .ok_or_else(|| "Antigravity CLI isn't installed".to_string())?;
-    let out = agy_command(&bin)
-        .args(["plugin", "uninstall", AGY_PLUGIN_NAME])
-        .output()
-        .map_err(|e| format!("run `agy plugin uninstall`: {e}"))?;
+    let mut cmd = agy_command(&bin);
+    cmd.args(["plugin", "uninstall", AGY_PLUGIN_NAME]);
+    let out = output_within(cmd, "agy plugin uninstall", AGY_PLUGIN_OP)?;
     if !out.status.success() {
         let detail = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return Err(if detail.is_empty() {
@@ -1205,6 +1319,9 @@ fn codex_permission_args(mode: Option<&str>) -> &'static [&'static str] {
     match mode.map(str::trim) {
         None | Some("") | Some("default") => &[],
         Some("on-request") => &["--ask-for-approval", "on-request"],
+        // Sessions without a project: every command asks and every write needs an approval,
+        // whatever config.toml's sandbox_mode says (on-request alone defers to it).
+        Some("ask") => &["--ask-for-approval", "untrusted", "--sandbox", "read-only"],
         Some("read-only") => &["--ask-for-approval", "never", "--sandbox", "read-only"],
         // The old full-auto: no approval pauses, but writes stay inside the workspace sandbox.
         Some("auto") => &[
@@ -1219,6 +1336,19 @@ fn codex_permission_args(mode: Option<&str>) -> &'static [&'static str] {
             &[]
         }
     }
+}
+
+/// The mode a provider's launch gets: in the home folder Codex always asks, mirroring Claude's
+/// `launch_mode`, so a bypass, auto or the config default never reaches its argv there.
+pub(crate) fn agent_launch_mode<'m>(
+    provider: &str,
+    workdir: &str,
+    mode: Option<&'m str>,
+) -> Option<&'m str> {
+    if provider == "codex" && crate::pty::is_loose(workdir) {
+        return Some("ask");
+    }
+    mode
 }
 
 fn codex_launch_args(
@@ -1243,6 +1373,47 @@ fn codex_launch_args(
     args
 }
 
+/// The App Server runs the agent, so it, not the TUI, is the MCP client: the overrides go on it,
+/// and the token in its environment.
+fn app_server_command(bin: &str, workdir: &str, endpoint: &str, mcp: Option<&crate::mcp::CodexMcp>) -> Command {
+    let mut command = process_command(bin);
+    command.args(["app-server", "--listen", endpoint]);
+    if let Some(m) = mcp {
+        command.args(&m.args).env(crate::mcp::CODEX_TOKEN_ENV, &m.token);
+    }
+    command.current_dir(workdir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    command
+}
+
+/// The first 8 KB of the App Server's stderr, read to the end so a chatty server never blocks on it.
+fn stderr_head(pipe: Option<std::process::ChildStderr>) -> Arc<Mutex<String>> {
+    let head = Arc::new(Mutex::new(String::new()));
+    let keep = head.clone();
+    if let Some(mut pipe) = pipe {
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            while let Ok(n @ 1..) = pipe.read(&mut buf) {
+                let mut h = keep.lock().unwrap();
+                if h.len() < 8192 {
+                    h.push_str(&String::from_utf8_lossy(&buf[..n]));
+                }
+            }
+        });
+    }
+    head
+}
+
+/// An App Server that would not start: one refusing a flag Episko sends is a Codex too old, by name.
+fn startup_failure(status: &str, stderr: &str, bin: &str) -> String {
+    if crate::headless_codex::refused_flag(stderr) {
+        return crate::headless_codex::too_old(crate::headless_codex::version(bin).as_deref());
+    }
+    match stderr.lines().rev().map(str::trim).find(|l| !l.is_empty()) {
+        Some(last) => format!("Codex App Server exited during startup ({status}): {last}"),
+        None => format!("Codex App Server exited during startup ({status})"),
+    }
+}
+
 /// Start the loopback App Server and Episko observer. The returned endpoint is passed
 /// to the real Codex TUI; both clients then share the same thread and approvals.
 fn start_codex(
@@ -1251,6 +1422,8 @@ fn start_codex(
     session_id: &str,
     workdir: &str,
     codex_bin: &str,
+    mcp: Option<&crate::mcp::CodexMcp>,
+    brief: Option<Brief>,
 ) -> Result<String, String> {
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .map_err(|e| format!("reserve Codex App Server port: {e}"))?;
@@ -1258,16 +1431,11 @@ fn start_codex(
     drop(listener);
     let endpoint = format!("ws://127.0.0.1:{port}");
 
-    let mut command = process_command(codex_bin);
-    command
-        .args(["app-server", "--listen", &endpoint])
-        .current_dir(workdir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    let mut command = app_server_command(codex_bin, workdir, &endpoint, mcp);
     let mut child = command
         .spawn()
         .map_err(|e| format!("start Codex App Server: {e}"))?;
+    let said = stderr_head(child.stderr.take());
     // The app server, not the TUI, runs the agent's commands, so it is what must yield.
     state.pane_priority.adopt(session_id, Some(child.id()));
 
@@ -1275,7 +1443,8 @@ fn start_codex(
     let mut socket = None;
     for _ in 0..60 {
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-            return Err(format!("Codex App Server exited during startup ({status})"));
+            std::thread::sleep(PIPE_GRACE / 4); // its last words, still on their way through the pipe
+            return Err(startup_failure(&status.to_string(), &said.lock().unwrap(), codex_bin));
         }
         match connect(endpoint.as_str()) {
             Ok((connected, _)) => {
@@ -1311,7 +1480,7 @@ fn start_codex(
         },
     );
     let sid = session_id.to_string();
-    std::thread::spawn(move || observer_loop(app, sid, socket, control_rx));
+    std::thread::spawn(move || observer_loop(app, sid, socket, control_rx, brief));
     log::info!("codex app-server · {session_id} · {endpoint}");
     Ok(endpoint)
 }
@@ -1608,6 +1777,10 @@ mod tests {
             &["--ask-for-approval", "never", "--sandbox", "read-only"]
         );
         assert_eq!(
+            codex_permission_args(Some("ask")),
+            &["--ask-for-approval", "untrusted", "--sandbox", "read-only"]
+        );
+        assert_eq!(
             codex_permission_args(Some("bypass")),
             &["--dangerously-bypass-approvals-and-sandbox"]
         );
@@ -1629,6 +1802,145 @@ mod tests {
                 "resume",
                 "thread-1",
             ]
+        );
+    }
+
+    /// In the home folder no mode reaches Codex's argv but the asking one; a project keeps its own.
+    #[test]
+    fn the_app_server_gets_episkos_mcp_server_and_the_token_only_in_its_env() {
+        let mcp = crate::mcp::CodexMcp { args: vec!["-c".into(), "mcp_servers.episko.url='http://x'".into()], token: "f00d".repeat(8) };
+        let cmd = app_server_command("codex.exe", ".", "ws://127.0.0.1:9", Some(&mcp));
+        let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert_eq!(args, ["app-server", "--listen", "ws://127.0.0.1:9", "-c", "mcp_servers.episko.url='http://x'"]);
+        assert!(!args.iter().any(|a| a.contains(&mcp.token)));
+        let env: Vec<_> = cmd.get_envs().filter_map(|(k, v)| Some((k.to_string_lossy().into_owned(), v?.to_string_lossy().into_owned()))).collect();
+        assert_eq!(env, [(crate::mcp::CODEX_TOKEN_ENV.to_string(), mcp.token.clone())]);
+        let bare = app_server_command("codex.exe", ".", "ws://127.0.0.1:9", None);
+        assert_eq!(bare.get_args().count(), 3, "tools off: no server, no token");
+        assert_eq!(bare.get_envs().count(), 0);
+        assert!(takes_brief("codex") && !takes_brief("antigravity") && !takes_brief("opencode"));
+    }
+
+    /// npm's shim under `C:\Program Files` or a spaced user name, with the Fleet agent's prose in argv.
+    #[cfg(windows)]
+    #[test]
+    fn a_shim_in_a_spaced_folder_takes_a_spaced_argument() {
+        let bin = crate::testutil::scratch_dir().join("with space").join("codex.cmd");
+        std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        std::fs::write(&bin, "@echo off\r\necho %*\r\n").unwrap();
+        let mcp = crate::mcp::CodexMcp { args: vec!["developer_instructions='''you look after (all) it, then ask & wait'''".into()], token: String::new() };
+        let out = app_server_command(&bin.to_string_lossy(), ".", "ws://127.0.0.1:9", Some(&mcp)).stdout(Stdio::piped()).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && said.contains("look after (all) it, then ask & wait'''"), "{said}{}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    #[test]
+    fn an_app_server_refusing_a_flag_names_a_codex_too_old() {
+        let old = startup_failure("exit code: 2", "error: unexpected argument '--listen' found\n\nUsage: codex app-server", "episko-no-such-codex");
+        assert_eq!(old, crate::headless_codex::too_old(None));
+        let other = startup_failure("exit code: 1", "\nError: not logged in\n\n", "episko-no-such-codex");
+        assert_eq!(other, "Codex App Server exited during startup (exit code: 1): Error: not logged in");
+        assert_eq!(startup_failure("exit code: 1", "", "x"), "Codex App Server exited during startup (exit code: 1)");
+    }
+
+    /// A scripted App Server on the observer's websocket: it starts the pane's root thread, answers
+    /// the subscription and the turn with `turn_reply`. Every request it saw, and what was emitted.
+    fn run_brief(brief: Option<&str>, turn_reply: Value) -> (Vec<Value>, Vec<Value>) {
+        use tauri::Listener;
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let endpoint = format!("ws://{}", listener.local_addr().unwrap());
+        let peer = std::thread::spawn(move || {
+            let (tcp, _) = listener.accept().unwrap();
+            tcp.set_read_timeout(Some(Duration::from_millis(800))).unwrap();
+            let mut ws = tungstenite::accept(tcp).unwrap();
+            let say = |ws: &mut WebSocket<TcpStream>, v: Value| ws.send(Message::Text(v.to_string().into())).unwrap();
+            let mut seen = vec![];
+            while let Ok(m) = ws.read() {
+                let Some(v) = message_value(m) else { continue };
+                let id = v["id"].clone();
+                match v["method"].as_str().unwrap_or_default() {
+                    "initialize" => say(&mut ws, json!({ "id": id, "result": {} })),
+                    "initialized" => say(&mut ws, json!({ "method": "thread/started", "params": { "thread": { "id": "t-1", "parentThreadId": null } } })),
+                    "thread/resume" => say(&mut ws, json!({ "id": id, "result": { "thread": { "id": "t-1" } } })),
+                    "turn/start" => { let mut r = turn_reply.clone(); r["id"] = id; say(&mut ws, r) }
+                    _ => {}
+                }
+                seen.push(v);
+            }
+            seen
+        });
+        let app = tauri::test::mock_app();
+        let emitted = Arc::new(Mutex::new(vec![]));
+        let sink = emitted.clone();
+        app.listen("agent-event", move |e| sink.lock().unwrap().push(serde_json::from_str::<Value>(e.payload()).unwrap()));
+        let (mut socket, _) = connect(endpoint.as_str()).unwrap();
+        initialize(&mut socket).and_then(|()| set_read_timeout(&mut socket)).unwrap();
+        let (_tx, rx) = mpsc::channel();
+        let brief = brief.map(|t| Brief { text: t.into(), bin: "episko-no-such-codex".into() });
+        let h = app.handle().clone();
+        let observer = std::thread::spawn(move || observer_loop(h, "pane-1".into(), socket, rx, brief));
+        let seen = peer.join().unwrap();
+        observer.join().unwrap();
+        let out = emitted.lock().unwrap().clone();
+        (seen, out)
+    }
+
+    #[test]
+    fn a_brief_is_the_bound_threads_first_turn_once_subscribed() {
+        let text = "Fix the flaky test in sync.rs and commit it.";
+        let (seen, emitted) = run_brief(Some(text), json!({ "result": { "turn": { "id": "u-1", "status": "inProgress" } } }));
+        let methods: Vec<_> = seen.iter().filter_map(|v| v["method"].as_str()).collect();
+        assert_eq!(methods, ["initialize", "initialized", "thread/resume", "turn/start"], "the brief follows the subscription");
+        let turn = &seen[3]["params"];
+        assert_eq!(turn, &json!({ "threadId": "t-1", "input": [{ "type": "text", "text": text }] }));
+        assert!(!emitted.iter().any(|e| e["method"] == "error"), "{emitted:?}");
+
+        let (seen, _) = run_brief(None, json!({}));
+        assert!(!seen.iter().any(|v| v["method"] == "turn/start"), "no brief, no turn: {seen:?}");
+    }
+
+    #[test]
+    fn a_codex_without_turn_start_is_named_too_old_on_the_pane() {
+        let (_, emitted) = run_brief(Some("Review the open branch please."), json!({ "error": { "code": -32601, "message": "Method not found" } }));
+        let err = emitted.iter().find(|e| e["method"] == "error").expect("an error event");
+        assert_eq!(err["params"]["message"], crate::headless_codex::too_old(None));
+        assert_eq!(err["sessionId"], "pane-1");
+
+        let (_, emitted) = run_brief(Some("Review the open branch please."), json!({ "error": { "code": -32600, "message": "thread is busy" } }));
+        let err = emitted.iter().find(|e| e["method"] == "error").expect("an error event");
+        assert_eq!(err["params"]["message"], "Codex refused the session's brief: thread is busy");
+    }
+
+    #[test]
+    fn codex_in_the_home_folder_always_asks() {
+        let home = crate::platform::home_dir();
+        assert!(!home.is_empty(), "the test needs HOME / USERPROFILE");
+        let asks = ["--ask-for-approval", "untrusted", "--sandbox", "read-only"];
+        for m in [
+            Some("bypass"),
+            Some("auto"),
+            Some("default"),
+            Some("on-request"),
+            None,
+        ] {
+            for dir in [home.clone(), format!("{home}/")] {
+                let mode = agent_launch_mode("codex", &dir, m);
+                let args = codex_launch_args("ws://127.0.0.1:9", &dir, None, mode);
+                assert_eq!(&args[..4], &asks, "{m:?} in {dir}");
+                let unattended = |a: &String| a == "never" || a.contains("dangerously");
+                assert!(!args.iter().any(unattended), "{m:?}");
+            }
+        }
+        let project = format!("{home}/code/app");
+        assert_eq!(
+            agent_launch_mode("codex", &project, Some("bypass")),
+            Some("bypass")
+        );
+        assert_eq!(agent_launch_mode("codex", &project, None), None);
+        // Other providers keep their own: the frontend never starts one without a project.
+        assert_eq!(
+            agent_launch_mode("antigravity", &home, Some("auto")),
+            Some("auto")
         );
     }
 
@@ -1681,6 +1993,10 @@ mod tests {
         assert!(!scope_a.contains("example.com"));
         assert_eq!(scope_a, a2["accountScope"].as_str().unwrap());
         assert_ne!(scope_a, b["accountScope"].as_str().unwrap());
+
+        let mut claimed = json!({ "accountScope": "codex:someone" });
+        scrub_antigravity_payload(&mut claimed);
+        assert!(claimed.get("accountScope").is_none(), "a payload cannot name its own scope");
 
         let mut blank = json!({ "email": "  " });
         scrub_antigravity_payload(&mut blank);
@@ -1751,6 +2067,44 @@ mod tests {
             assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "{}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hung_plugin_probe_is_killed_and_a_chatty_one_is_read_whole() {
+        let sh = |script: &str| {
+            let mut c = Command::new("/bin/sh");
+            c.args(["-c", script]);
+            c
+        };
+        // A wrapper's own child has to go too, so the script names it.
+        let dir = crate::testutil::scratch_dir();
+        let pid_file = dir.join("pid");
+        let at = std::time::Instant::now();
+        let script = format!("sleep 30 & echo $! > '{}'; wait", pid_file.display());
+        let err = output_within(sh(&script), "agy", Duration::from_secs(1)).unwrap_err();
+        assert!(err.contains("no answer"), "{err}");
+        assert!(at.elapsed() < Duration::from_secs(10), "the deadline did not hold");
+        let pid = std::fs::read_to_string(&pid_file).unwrap().trim().to_string();
+        let alive = || Command::new("/bin/kill").args(["-0", &pid]).stderr(Stdio::null()).status().unwrap().success();
+        let gone_by = std::time::Instant::now() + Duration::from_secs(5);
+        while alive() && std::time::Instant::now() < gone_by {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!alive(), "the wrapper's child outlived the deadline");
+        let _ = std::fs::remove_dir_all(&dir);
+        // A clean exit counts even while something it left running holds the pipes.
+        let at = std::time::Instant::now();
+        assert!(output_within(sh("sleep 8 & exit 0"), "agy", Duration::from_secs(60)).unwrap().status.success());
+        assert!(at.elapsed() < Duration::from_secs(7), "waited on a pipe nobody would close");
+        // More than a pipe buffer on both streams: a child nobody drains would never exit.
+        let out = output_within(
+            sh("head -c 300000 /dev/zero; head -c 300000 /dev/zero >&2; exit 3"),
+            "agy",
+            Duration::from_secs(20),
+        )
+        .unwrap();
+        assert_eq!((out.stdout.len(), out.stderr.len(), out.status.code()), (300_000, 300_000, Some(3)));
     }
 
     #[test]

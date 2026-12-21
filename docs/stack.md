@@ -64,7 +64,7 @@ hash = "1f3a9c0e"    # cmdHash of the command it described
 
 Two doors, one agent. The **▶ Run picker** carries a *Dev stack* strip, since that is where you go to start one: it shows the table, offers **▶ Start stack** when `up` names a task this checkout has (that row is tagged *stack*), and otherwise offers the agent. Project settings › *The team's* › **Dev stack** shows the same and adds *Open file*.
 
-**The agent is headless, like the day summary** (`propose_stack`): `claude -p` in the project, with no PTY and no session, `--restricted --tools Read,Glob,Grep --strict-mcp-config`. It can read and search the project and nothing else: no shell, no edits, no web, no MCP, and none of the user's settings files, whose allow rules could otherwise reopen Bash. It is handed the ids discovery found (`stackPrompt`), so it never guesses a slug, and answers with one fenced `toml` block plus a `WHY` line per value naming the file and lines it read. Measured on a real repo: about 13 seconds; the budget is 300.
+**The agent is headless, like the day summary** (`propose_stack`), and runs on Episko's model (docs/headless.md § `read_agent`; Codex and an API read the same way with their own tools). On Claude it is `claude -p` in the project, with no PTY and no session, `--restricted --tools Read,Glob,Grep --strict-mcp-config`. It can read and search the project and nothing else: no shell, no edits, no web, no MCP, and none of the user's settings files, whose allow rules could otherwise reopen Bash. It is handed the ids discovery found (`stackPrompt`), so it never guesses a slug, and answers with one fenced `toml` block plus a `WHY` line per value naming the file and lines it read. Measured on a real repo: about 13 seconds; the budget is 300.
 
 **A read somebody started is shown while it runs.** `propose_toml` asks for `--output-format stream-json`, so each tool call reaches the webview as a `propose-step` event (the tool and its input, nothing worded) and ./proposing turns it into the line that replaces the button: what it is working out, the files read and searches run, the last three steps, and a Stop. Stop is `stop_propose`, which kills the one run registered for that folder and makes it answer `stopped`, which the frontend reports as nothing written rather than as a failure. The maintenance sweep's per-project checks pass no watcher, so they are neither shown nor stoppable. Two `#[ignore]`d tests in deploy.rs drive the real CLI, because the stream is its format, not ours.
 
@@ -97,12 +97,16 @@ The same poll lists what every live pane is running now, as a table per pane wit
 The poll also puts each pane's tree on its session (`Sess.procs`, with the machine's core count),
 so the session's own row and inspector say what it runs without opening the popover.
 
-- **The sidebar chip** (`sload`) appears only while the pane runs work (`paneLoad`: the same
-  `splitLaunch` as above, so an agent's MCP servers never light it) and reads `2 · 14%`:
-  processes doing work, and their CPU as a share of the whole machine, as Task Manager shows it.
-  Each process's figure is a percent of one core (Activity Monitor's column), so the chip sums
-  them and divides by the logical CPUs, sysinfo's count read once (`logical_cpus`), since
-  `available_parallelism` follows affinity and cgroups. Its tooltip names the branches oldest
+- **The sidebar chip** (`sload`) has two halves, processes and CPU, each shown per kind of row
+  (Settings › Sidebar › *What a session row shows beside its name*, ./rowprefs). CPU is hidden on
+  every row by default, since a figure moving on each is noise to most. The chip appears only while
+  the pane runs work (`paneLoad`: the same `splitLaunch` as above, so an agent's MCP servers never
+  light it) and reads `2 · 14%`: processes doing work, and their CPU.
+- **Every CPU figure is percent of one core by default** (Activity Monitor's and `top`'s column,
+  `cc-cpu-core`), so one busy core reads 100% and agrees with the red it turns. Off, the figures
+  divide by the logical CPUs as Task Manager does, sysinfo's count read once (`logical_cpus`, since
+  `available_parallelism` follows affinity and cgroups). The poll applies the choice as it lands:
+  `cores` on `s.procs` and in `procSnapshot` is the divisor, 1 per core. Its tooltip names the branches oldest
   first, each after its topmost worker (`branchLabels`). It sits in guarded markup, so an order
   by memory would rewrite the row on every poll.
 - **The Processes card** in the inspector (agent, shell and task panes) lists the session's own
@@ -129,6 +133,25 @@ so the session's own row and inspector say what it runs without opening the popo
   the next poll is up to four seconds away and every one of them carries a ✕. `isExited` cannot
   do this: SessionEnd marks a Claude pane `ended` on `/clear` and `/compact` while its REPL runs on.
 
+## On the home stage: Processes, by project
+
+The fleet screen's right column opens with the same poll, for every project at once (`./fleetload`
+the rules, `fleetview`'s `loadSec` the markup). It exists because a busy pane in a project you are not
+looking at shows on no surface you can see: the sidebar chip is on that project's row, the inspector
+is on that session.
+
+- **A project is one row until opened**, and its figure counts everything its panes hold: the agent,
+  its MCP servers and its work, since a spinning MCP server is as much the machine's problem as a test
+  run. Opened, it lists each pane (click opens it) and the pane's work as `procRows` with ✕
+  (`killProc`, confirm included). A left-behind tree is never folded away; it is the one row nothing
+  else on screen still points at.
+- **Order is by name, never by a figure**, for the same guard as the sidebar chip. A hog is found by
+  colour instead: the tick marks a slot warm from 30% of one core and hot from 80% (`loadHeat`),
+  summed per row, so one pegged core reads hot whichever way the figure counts.
+- **It is drawn only while the poll reads CPU** (Settings › *Watch what sessions run*, below).
+- **Figures are `data-lcpu` slots** keyed `all`, `p:<project>`, `s:<pane>`, `l:<tree>` or a pid.
+  `tickFleetLoad` fills them after each paint and on main.ts's one-second tick from `procSnapshot()`.
+
 ## Toasts
 
 - **Closing or shelving a pane** says what went with it, from the last poll's view of its tree (`paneClosing`, before `kill_session`). Only work started since the pane opened is named; the agent's MCP servers are expected to go.
@@ -137,6 +160,20 @@ so the session's own row and inspector say what it runs without opening the popo
 ## One poll, off the main thread
 
 `process_poll` takes one process snapshot for the ports, the pane trees and the left-behind trees. On Windows the snapshot costs ~45ms, the socket table ~30ms and the command/memory read ~30ms, measured. It is `#[tauri::command(async)]`: a plain `#[tauri::command]` runs on the main thread, which on Windows is the one that drags and paints the window, and `session_ports` used to run there every 4s.
+
+## Turning it down (`cc-proc-watch`)
+
+Settings › Launching › *Watch what sessions run* has three steps, one row because the lower two only
+make sense against the first (`procWatchMode`, ./servers):
+
+- **Everything** (the default) reads all of the above.
+- **Without CPU** passes `figures: false`: `poll_kind` drops `with_cpu`, the CPU book is cleared so a
+  switch back reads 0 before a real figure rather than a burst, and `s.procs` is never set, so the
+  sidebar chip, the inspector card and the home section go. Ports, left-behind trees and the close
+  toasts keep working; memory is still read, since those name what a tree holds.
+- **Off** never calls `process_poll` (`dropProcs` clears what the last one found). What is lost is
+  real: a server nobody announced, every left-behind warning, and `kill_plan`'s `seen_procs`, so a
+  close can miss a process whose parent had already exited. The Settings row's *why* says so.
 
 ## Not yet
 

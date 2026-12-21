@@ -1,5 +1,5 @@
 // The call sheet: one tool call in full, at a width its payloads were written for (the rail
-// is ~38 mono columns; see CLAUDE.md). Owns #callDlg on the ./diffview pattern. The detail
+// is ~38 mono columns; see .claude/rules/inspector.md). Owns #callDlg on the ./diffview pattern. The detail
 // pane is the only scroller, and `overflow-wrap` stays default so a line is never cut mid-token.
 
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";

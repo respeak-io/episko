@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/respeak-io/episko/discussions
+    about: Ask how something works or float an idea before it is a concrete request.
+  - name: Security problem
+    url: https://github.com/respeak-io/episko/security/advisories/new
+    about: Report a vulnerability privately instead of in a public issue.

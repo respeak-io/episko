@@ -75,6 +75,12 @@ export function logLines(text: string): string[] {
   });
 }
 
+// Once a pane scrolls, ConPTY ends a wrapped row with a real `\r\n`, then jumps back to its last
+// column and retypes that character. The retyped character is the proof; without the join a URL
+// is cut at the pane's width (`:8787` latched as `:87`).
+const CONPTY_WRAP = /([^\r\n])((?:\x1b\[[\d;]*m)*)\r\n((?:\x1b\[[\d;]*m)*)\x1b\[\d+;\d{2,}H\1/gu;
+export const joinWraps = (raw: string): string => raw.replace(CONPTY_WRAP, "$1$2$3");
+
 // A third ending exists (`[exited with code unknown]`), and it must not read as a kill.
 export type BgEndSignal = { kind: "exit"; code: number } | { kind: "killed" } | { kind: "unknown" };
 
@@ -278,7 +284,7 @@ export function isJob(b: BgServer): boolean {
 }
 
 // What a session said against what it is listening on; returns the ports nothing accounts for.
-// The ladder in CLAUDE.md: a port a record names is that record's; ONE silent record and ONE loose
+// The ladder in .claude/rules/servers.md: a port a record names is that record's; ONE silent record and ONE loose
 // port are each other (fail closed on any ambiguity; a job is never a candidate); the rest get rows.
 export function reconcilePorts(
   records: BgServer[], taskUrl: string | undefined, ports: readonly number[],
@@ -388,6 +394,12 @@ export function cmdLabel(cmd: string, max = 52): string {
 /** `sessionId` null: no poll saw it under a pane; it was found by the folder it runs in (`root`). */
 export interface LeftBehind { pid: number; started: number; sessionId: string | null; root: string | null; procs: ProcInfo[] }
 export interface ProcPoll { ports: SessionPort[]; panes: PaneProcs[]; left: LeftBehind[]; cores: number }
+
+/** How much the poll watches (Settings › Watch what sessions run): everything, no CPU readings
+ *  nor process lists, or no poll at all. Anything unknown reads as the default. */
+export type ProcWatch = "full" | "nofigures" | "off";
+export const procWatchMode = (v: string | null | undefined): ProcWatch =>
+  v === "nofigures" || v === "off" ? v : "full";
 
 export const LEFT_GRACE_MS = 8_000; // a closing pane's tree takes a beat to die; never flash it
 // An agent starts its MCP servers with itself: measured up to 35s after the agent on a busy
@@ -575,6 +587,9 @@ export function paneLoad(pane: PaneProcs, agent: boolean, cores: number): PaneLo
 
 /** The sidebar chip: how many processes and what they burn. */
 export const loadText = (l: PaneLoad) => `${l.n} · ${cpuText(l.cpu)}`;
+/** The process chip's figures with either half left out (Settings › Sidebar). */
+export const loadPartText = (l: PaneLoad, procs: boolean, cpu: boolean) =>
+  procs && cpu ? loadText(l) : procs ? String(l.n) : cpu ? cpuText(l.cpu) : "";
 
 /** One process's live figures: how long it has run (unless the OS gave no start), its CPU share, its memory. */
 export function procStat(p: ProcInfo, cores: number, now: number): string {

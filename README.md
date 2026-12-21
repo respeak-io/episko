@@ -2,7 +2,9 @@
 
 ![Episko running several coding-agent sessions, each in its own terminal, with live state in the sidebar and inspector](docs/shot-cockpit.png)
 
-Episko is a desktop app for running a lot of coding agents at once. Every session is the agent's own TUI in a real terminal, and beside each one Episko shows what that agent is doing right now: thinking, editing a file, waiting on your permission, done or failed. Whatever needs you floats to the top of the sidebar, so with eight sessions across four repos you still know which one to look at next.
+Episko is a desktop workspace for developing with coding agents. Every session is the agent's own TUI in a real terminal, and around it sits the rest of the work on a project: its git worktrees, the diff the agent wrote, pull requests and their reviews, the dev servers that are running, and a maintenance view of CI, dependencies and advisories.
+
+Beside each session Episko shows what that agent is doing right now: thinking, editing a file, waiting on your permission, done or failed. Whatever needs you floats to the top of the sidebar, so with eight sessions across four repos you still know which one to look at next.
 
 Claude Code and Codex are integrated: Episko reads their live state, answers their permission prompts and tracks their usage. Twenty more agent CLIs (OpenCode, Gemini, Cursor, Copilot, Amp, Qwen, Kimi and others) run in the same panes as plain terminals. The name is the Greek *episkopos*, the one who watches over.
 
@@ -78,7 +80,7 @@ Episko finds the tasks a repo already defines: `.vscode/tasks.json` and `launch.
 
 [Tauri v2](https://tauri.app/) with a Rust backend and a vanilla TypeScript frontend, no framework. PTYs come from [portable-pty](https://crates.io/crates/portable-pty) (forkpty on macOS, ConPTY on Windows), the telemetry listener is [tiny_http](https://crates.io/crates/tiny_http), and terminals render with [xterm.js](https://xtermjs.org/). CI runs over 2,000 frontend tests and over 400 Rust tests on macOS and Windows. There is no Episko cloud: the only server is the optional sync server you host.
 
-[`CLAUDE.md`](./CLAUDE.md) is the architecture document, with the module maps and the invariants that keep the app working. The per-area design notes in [`docs/`](./docs/) include the bugs that shaped each rule. [`SPIKE.md`](./SPIKE.md) is the original single-session prototype, kept as history.
+[`CLAUDE.md`](./CLAUDE.md) is the architecture document, with the invariants that keep the app working; the module maps are in [`src/CLAUDE.md`](./src/CLAUDE.md) and [`src-tauri/CLAUDE.md`](./src-tauri/CLAUDE.md), and each area's rules in [`.claude/rules/`](./.claude/rules/). The per-area design notes in [`docs/`](./docs/) include the bugs that shaped each rule. [`SPIKE.md`](./SPIKE.md) is the original single-session prototype, kept as history.
 
 ## Install
 
@@ -87,6 +89,12 @@ Grab the latest build from the [Releases page](https://github.com/respeak-io/epi
 ### macOS (Apple silicon)
 
 Open the `.dmg`, drag **Episko** into Applications, and launch it. The app is signed by Respeak GmbH and notarized by Apple, so there is nothing to clear by hand.
+
+Or install it with Homebrew:
+
+```sh
+brew install --cask respeak-io/tap/episko
+```
 
 ### Windows (10 / 11)
 
@@ -161,6 +169,10 @@ Start a session on any branch or worktree, or create one on the spot, with a pre
 Where the money and tokens went: a year of daily spend, tokens by model, and how much of it was cache reads.
 
 ![Usage and spend window with a daily spend heatmap for the last twelve months, daily tokens by model, the model mix and the token composition](docs/shot-usage.png)
+
+## Contributing
+
+Bug reports and pull requests are welcome; [`CONTRIBUTING.md`](./CONTRIBUTING.md) has the setup and the checks a PR must pass. Questions and ideas go in [Discussions](https://github.com/respeak-io/episko/discussions).
 
 ## License
 

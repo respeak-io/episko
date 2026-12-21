@@ -937,9 +937,9 @@ fn parse_maint_proposal(out: &str) -> Result<MaintProposal, String> {
 }
 
 #[tauri::command]
-pub(crate) async fn propose_maint(app: tauri::AppHandle, dir: String, prompt: String) -> Result<MaintProposal, String> {
+pub(crate) async fn propose_maint(app: tauri::AppHandle, dir: String, prompt: String, backend: Option<crate::headless::BackendSpec>) -> Result<MaintProposal, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        parse_maint_proposal(&crate::deploy::propose_toml(&dir, &prompt, Some(&crate::deploy::step_to(&app, &dir)))?)
+        parse_maint_proposal(&crate::deploy::propose_toml(&dir, &prompt, backend.as_ref(), Some(&crate::deploy::step_to(&app, &dir)))?)
     })
         .await
         .map_err(|e| e.to_string())?

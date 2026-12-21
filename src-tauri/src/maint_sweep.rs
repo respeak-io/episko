@@ -473,10 +473,10 @@ pub(crate) async fn sweep_match(roots: Vec<String>, packages: Vec<SweepAsk>) -> 
     .map_err(|e| e.to_string())
 }
 
-/// `deploy::propose_toml`'s agent in one project: Read, Glob and Grep, nothing else.
+/// `deploy::propose_toml`'s agent in one project: it reads and searches, nothing else.
 #[tauri::command]
-pub(crate) async fn sweep_check(dir: String, prompt: String) -> Result<SweepCheck, String> {
-    tauri::async_runtime::spawn_blocking(move || parse_check(&crate::deploy::propose_toml(&dir, &prompt, None)?))
+pub(crate) async fn sweep_check(dir: String, prompt: String, backend: Option<crate::headless::BackendSpec>) -> Result<SweepCheck, String> {
+    tauri::async_runtime::spawn_blocking(move || parse_check(&crate::deploy::propose_toml(&dir, &prompt, backend.as_ref(), None)?))
         .await
         .map_err(|e| e.to_string())?
 }

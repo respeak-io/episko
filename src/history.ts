@@ -3,7 +3,9 @@
 // the restore roster forgets a closed session and never knew ones started elsewhere.
 
 import { basename } from "./format";
-import { backendLive, dormants, externals, FAVORITES, handoffs, sessions } from "./state";
+import { backendLive, dormants, externals, FAVORITES, handoffs, looseDir, sessions } from "./state";
+import { fleetOver } from "./grouping";
+import { inLoose, LOOSE_LABEL } from "./loose";
 import { handoffBusy } from "./handoff";
 import { providerSessionKey } from "./types";
 
@@ -20,6 +22,8 @@ export const histLabel = (h: HistEntry) => h.title || h.last_prompt || "untitled
 // The colorKey the row would have if it were open: what ◧ filters on and a resume launches
 // with. `repo_root` is needed because a worktree usually lives beside its repo, not inside.
 export function histProject(h: HistEntry): { project: string; colorKey: string; worktree: string | null } {
+  // By the folder alone, like a launch; a dotfiles repo at home must not make it a worktree.
+  if (inLoose(h.cwd, looseDir)) return { project: LOOSE_LABEL, colorKey: looseDir, worktree: null };
   const known = knownAt(h.cwd);
   if (known) return { project: known.project, colorKey: known.colorKey, worktree: known.worktree };
   const root = h.repo_root || h.cwd;
@@ -44,6 +48,7 @@ const favFor = (path: string) => FAVORITES.find((f) => f.path === path)
 export function histBusy(h: HistEntry): boolean {
   const id = h.session_id.toLowerCase();
   for (const s of sessions.values()) {
+    if (fleetOver(s)) continue;
     if (s.provider === h.provider && (s.resumeId.toLowerCase() === id || s.id.toLowerCase() === id)) return true;
   }
   if (backendLive.has(providerSessionKey(h.provider, id))) return true;
@@ -59,6 +64,8 @@ export function histBusy(h: HistEntry): boolean {
 // On the resolved colorKey so every worktree counts. The path test is the fallback, except that
 // a repo, pane or favourite nested inside `root` owns its rows, or a parent folder lists them all.
 export function histInProject(h: HistEntry, root: string): boolean {
+  // Home holds every project: scoped to it, the path test would list them all.
+  if (inLoose(root, looseDir)) return inLoose(h.cwd, looseDir);
   if (histProject(h).colorKey === root) return true;
   if (!under(h.cwd, root)) return false;
   const owners = [h.repo_root, knownAt(h.cwd)?.colorKey, favFor(h.cwd)?.path];

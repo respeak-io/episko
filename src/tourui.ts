@@ -3,6 +3,7 @@
 // on its own z-index tier, never joins SCRIM_DLGS, and never takes Escape (docs/tour.md).
 
 import { $, IS_MAC } from "./dom";
+import { esc } from "./format";
 import { glyphIcon, icon, keyCap } from "./svgicons";
 import { toggleInsp } from "./actions";
 import { dlog } from "./debug";
@@ -326,12 +327,13 @@ function resolve(sel: string): HTMLElement | null {
 /** Put the hole on the anchor and the card beside it. Idempotent; called every pass. */
 function paint() {
   const s = step();
+  if (!s) { centreHole($("tourHole")); return; }
+  place(s.anchor ? resolve(s.anchor) : null);
+}
+
+function place(el: HTMLElement | null) {
   const card = $("tourCard");
   const hole = $("tourHole");
-  if (!s) { centreHole(hole); return; }
-
-  const el = s.anchor ? resolve(s.anchor) : null;
-
   if (!el) { centreHole(hole); centreCard(card); return; }
   const r = el.getBoundingClientRect();
   const x = r.left - PAD, y = r.top - PAD, w = r.width + PAD * 2, h = r.height + PAD * 2;
@@ -382,12 +384,13 @@ const NEXT = icon("chevronRight", "solo");
 // Guarded like every innerHTML surface on renderAll's path: an assignment drops the
 // click under the pointer (docs/architecture.md).
 let cardHtml = "";
-const shell = (cls: string, eyebrow: string, count: string, inner: string) => {
+const shell = (cls: string, eyebrow: string, count: string, inner: string, close = "end") => {
   const card = $("tourCard");
   card.className = `tour-card show ${cls}`;
+  const tip = close === "end" ? "End the tour" : "Close";
   const html = `<div class="tc-top"><span class="tc-ch">${eyebrow}</span>`
     + (count ? `<span class="tc-count">${count}</span>` : "")
-    + `<button class="tc-x" data-tour="end" title="End the tour" aria-label="End the tour">${icon("x", "solo")}</button></div>${inner}`;
+    + `<button class="tc-x" data-tour="${close}" title="${tip}" aria-label="${tip}">${icon("x", "solo")}</button></div>${inner}`;
   if (html === cardHtml) return;
   cardHtml = html;
   card.innerHTML = html;
@@ -472,6 +475,41 @@ function renderStep(w: TourWorld = world()) {
   paint();
 }
 
+// ---------- one spotlight, outside any chapter ----------
+// Ask Episko's `point`: the tour's veil and card on one control, with no chapter behind it, so
+// closing it writes nothing to `cc-tour`. Showing is not clicking: any click past the card ends it.
+/** One control to light. `open` marks one whose click only opens something, so the card offers it. */
+export interface Spot { sel: string; title: string; body: string; needs?: readonly TourNeed[]; open?: boolean }
+let spot: { sel: string; back?: () => void } | null = null;
+
+/** Light `p.sel` with a card saying `title` and `body` (plain text); false while a chapter runs. */
+export function spotlight(p: Spot, back?: () => void): boolean {
+  if (ci >= 0) return false;
+  const { sel, title, body } = p;
+  for (const n of p.needs ?? []) host.ensure(n);
+  spot = { sel, back };
+  show();
+  const gone = `<div class="tc-wait">It is not on screen right now.</div>`;
+  const draw = () => {
+    const el = resolve(sel);
+    shell("", "Episko shows", "", `
+      <div class="tc-t">${esc(keys(title))}</div>
+      <div class="tc-b">${esc(keys(body))}</div>${el ? "" : gone}
+      <div class="tc-foot">${el && p.open ? `<button class="tour-btn go" data-tour="spotopen">Open</button>` : ""}
+        ${back ? `<button class="tour-btn" data-tour="spotback">Back to the answer</button>` : ""}<span class="tc-sp"></span>
+        <button class="tour-btn ${p.open ? "ghost" : "go"}" data-tour="spotend">Got it</button></div>`, "spotend");
+    place(el);
+  };
+  requestAnimationFrame(() => { if (spot?.sel === sel) draw(); });
+  return true;
+}
+
+export function endSpot() {
+  if (!spot) return;
+  spot = null;
+  if (ci < 0) hide();
+}
+
 // ---------- acts ----------
 const FIRST_PROMPT = "Run git status and tell me what's uncommitted.";
 function runAct(id: TourActId) {
@@ -493,6 +531,10 @@ function wire() {
       return;
     }
     switch (b.dataset.tour) {
+      case "spotend": endSpot(); return;
+      case "spotback": { const back = spot?.back; endSpot(); back?.(); return; }
+      // The person's click, passed on: only a Spot marked `open` draws this button.
+      case "spotopen": { const el = spot && resolve(spot.sel); endSpot(); el?.click(); return; }
       case "end":     endTour(); break;
       case "welcome": openWelcome(); break;
       case "picker":  renderPicker(); break;
@@ -517,6 +559,9 @@ function wire() {
   for (const ev of ["click", "contextmenu", "keydown"]) {
     document.addEventListener(ev, pokeTick, true);
   }
+  document.addEventListener("pointerdown", (e) => {
+    if (spot && !(e.target as HTMLElement).closest("#tourCard")) endSpot();
+  }, true);
   // A resize moves anchors with no state change, so renderAll cannot catch it.
-  window.addEventListener("resize", () => { if (ci >= 0) paint(); });
+  window.addEventListener("resize", () => { if (ci >= 0) paint(); else if (spot) place(resolve(spot.sel)); });
 }

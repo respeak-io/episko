@@ -147,7 +147,7 @@ export interface PurgeResult { gone: boolean; stranded: Stranded | null }
 export type SessKind = "agent" | "shell" | "task";
 export const AGENT_CAPABILITIES = [
   "session-state", "activity", "context", "usage", "permissions", "resume",
-  "history", "external-terminal", "launch-permissions",
+  "history", "external-terminal", "launch-permissions", "episko-tools",
 ] as const; // user-facing capabilities, not transport names: any protocol may produce session-state
 export type AgentCapability = typeof AGENT_CAPABILITIES[number];
 
@@ -265,7 +265,12 @@ export const midFlight = (s: Sess) =>
 // Shelve = stop now, keep a row that resumes later. Needs resume, a workdir (a resume runs in the original
 // dir) and an embedded pane: kill_session cannot reach an external one.
 export const canShelve = (s: Sess) =>
-  isAgent(s) && !s.external && !!s.workdir && hasAgentCapability(s, "resume");
+  isAgent(s) && !s.external && !!s.workdir && hasAgentCapability(s, "resume") && hasConversation(s);
+// Only Claude takes the id we launch it with; any other provider's resumeId is still the pane's own
+// until its first thread names one, and a row for that would resume nothing.
+export const hasConversation = (s: Sess) => isClaude(s) || s.resumeId !== s.id;
+// Moving a session to another checkout relocates Claude's transcript; no other provider's can follow.
+export const canMove = isClaude;
 // ---------- background fan-outs: a session whose agents are still working is not waiting on you ----------
 
 // A workflow's stage boundaries (barrier, dedupe, next parallel()) leave the live count at 0 while the
@@ -444,7 +449,9 @@ export interface Sess {
   files: FileTouch[]; tally: Record<string, number>;
   servers: BgServer[]; // background shells still up, from PostToolUse; display-only like files
   procs?: { pane: PaneProcs; cores: number }; // what the pane runs, as of the servers poll (every 4s)
-  ptyExited?: boolean; // set by pty-exit alone; SessionEnd's "ended" also fires on /clear (`ptyGone`)
+  ptyExited?: boolean; // set by pty-exit, or a spawn that failed; SessionEnd's "ended" also fires on /clear (`ptyGone`)
+  threaded?: boolean; // Codex named its conversation, so the TUI is past every startup dialog (`atPrompt`)
+  blank?: boolean; // known to hold no question yet; an adopted pane cannot know, so it never says so
   kind: SessKind; external: boolean; term?: Terminal; fit?: FitAddon; gl?: WebglAddon; pane: HTMLElement;
   // ./terminal's; xterm disposes an entry when its line scrolls out, so a jump expires here.
   promptMarks?: Map<string, IMarker>;
@@ -480,7 +487,7 @@ export interface Sess {
 // Claude Code sessions started outside Episko, from ~/.claude/sessions/<pid>.json; read-only rows.
 export interface ExtSession {
   pid: number; session_id: string; cwd: string; name: string;
-  status: string; status_updated_at?: number | null; started_at?: number | null; version: string;
+  status: string; status_updated_at?: number | null /* ms */; started_at?: number | null; version: string;
   // repo_root is the main worktree, so all worktrees of one repo group under it
   repo_root?: string | null; branch?: string | null;
 }

@@ -2,30 +2,35 @@
 // dispatcher. Adding a setting means adding a descriptor, not markup. It owns nothing it
 // changes: every setter arrives through the SettingsHost object main.ts hands over.
 
-import { $, dropScrim, FILE_MANAGER, IS_MAC, IS_WIN, toast } from "./dom";
+import { $, actToast, dropScrim, FILE_MANAGER, IS_MAC, IS_WIN, toast } from "./dom";
 import { glyphIcon, icon, keyCap, type IconName } from "./svgicons";
 import {
   basename, cleanTitle, esc, escAttr, tccLabel, tilde, TITLE_DEFAULTS, titleExtra, TITLE_EXTRA_MAX,
   type TitlePrefs,
 } from "./format";
-import { agentCapabilitySummary, CLAUDE_CLI, type Engine } from "./types";
+import { agentCapabilitySummary, CLAUDE_CLI, type Engine, type SessKind } from "./types";
 import {
   highlight, isSearching, matchRow, parseQuery, SEARCH_FILTERS, type SearchHit, type SearchRow,
 } from "./setsearch";
 import { agentLogo } from "./providers/logos";
 import {
-  allAgents, attnPrefs, autoFetchPrefs, availEngines, defaultAgentDef, engineDef, footPrefs,
+  allAgents, attnPrefs, autoFetchPrefs, availEngines, briefClis, defaultAgentDef, engineDef, footPrefs,
   installedAgents, motionPrefs,
   keyPrefs, missingAgents,
-  mdPrefs, outlinePrefs, peekPrefs, permissionModeFor, revivePrefs, sessions, termScrollback, titlePrefs, vitalsPrefs,
+  mdPrefs, outlinePrefs, peekPrefs, permissionModeFor, revivePrefs, rowPrefs, sessions, termScrollback, titlePrefs, vitalsPrefs,
   setTermFontSize, TERM_FONT_DEFAULT,
-  SORT_META, SORT_MODES, sortMode, soundPrefs, termEngine, termFontSize, termSplit, driftAuto, prLinksInApp, copyChord, closeAskIdle, paneLow, quitKills, paneKill, closePreview, wtGroup, shelvedInTree,
-  type SortMode, type WtGroup,
+  SORT_META, SORT_MODES, sortMode, soundPrefs, termEngine, termFontSize, termSplit, driftAuto, prLinksInApp, copyChord, closeAskIdle, paneLow, quitKills, paneKill, procWatch, cpuPerCore, closePreview, wtGroup, shelvedInTree, loosePlace,
+  type LoosePlace, type SortMode, type WtGroup,
   FAVORITES, projOrder, shareModeOf, agentByProject, projPrefs, agentTools, spawnPrefs,
   claudeAccts, acctChecks, foundTokens, maintTokens, maintTokenChecks,
+  episkoModel, episkoApis, apiKeys, apiTests, claudeFound, episkoBackend, episkoCodex, codexState,
 } from "./state";
 import { acctFull, acctReady, addAcct, moveAcct, pickAcct, toggleAcct, validLabel, type ClaudeAcct } from "./accounts";
-import { accountsPanelHtml, maintTokensHtml } from "./accountsview";
+import { accountsPanelHtml, apisPanelHtml, codexPanelHtml, maintTokensHtml, type ApiDraft } from "./accountsview";
+import {
+  API_PREFIX, backendLabel, codexModelsText, codexProblem, contextOf, entryProblem, formatOf, FORMATS, modelOptions, newEntryId,
+  type ApiEntry, type ApiFormat, type CodexModels, type ModelChoice,
+} from "./eskmodel";
 import {
   ATTN_DEFAULTS, ATTN_HIGHLIGHT_RANGE, ATTN_HIGHLIGHT_STEP, ATTN_ORDERS,
   isDefaultAttnPrefs, type AttnOrder, type AttnPrefs,
@@ -40,6 +45,7 @@ import {
 } from "./revive";
 import { LIT_COLOR } from "./sidebarview";
 import { DEFAULT_FOOT, FOOT_SEGS, footShown, type FootSeg } from "./footprefs";
+import { DEFAULT_ROWS, ROW_CELLS, ROW_KINDS, ROW_TAGS, isDefaultRows, isRowCell, rowShown, toggleRowCell, type RowPrefs } from "./rowprefs";
 import { DEFAULT_MOTION, fxOn, VISUAL_FX, type VisualFx } from "./motion";
 import {
   driftVerdict, fmtPerHour, fmtSpanShort, leakSuspects, SCROLLBACK_DEFAULT, SCROLLBACK_OPTS, VITALS,
@@ -47,6 +53,7 @@ import {
 } from "./perf";
 import { OUTLINE_DEFAULTS, OUTLINE_LINES, type OutlinePrefs } from "./outline";
 import { MD_DEFAULTS, MD_SIZES, MD_WIDTHS, type MdPrefs, type MdSize, type MdWidth } from "./markdown";
+import { IMG_BGS, type ImgBg } from "./imgview";
 import {
   bindKey, bindableCombo, comboKeys, comboOf, comboText, parseCombo, defaultKeyBinds, defaultKeyPrefs,
   isDefaultBind, isDefaultKeyPrefs, keyActionDef, KEY_GROUPS, resetKey, unbindKey,
@@ -89,6 +96,8 @@ import { CHANNEL, updateChannel } from "./channelhook";
 import { isGroupToken } from "./projgroups";
 import type { Channel } from "./channel";
 import { paneKillMode, type PaneKill } from "./closeplan";
+import { procWatchMode, type ProcWatch } from "./servers";
+import { checkSet, registryOf, valueLabel, type SetEntry, type SetOutcome } from "./setreg";
 
 // What this dialog changes but does not own; main.ts fills it at startup, no-ops until then.
 export interface SettingsHost {
@@ -100,11 +109,14 @@ export interface SettingsHost {
   setDriftAuto: (on: boolean) => void;
   setPrLinks: (on: boolean) => void;
   setShelvedTree: (on: boolean) => void;
+  setLoosePlace: (m: LoosePlace) => void;
   setCopyChord: (on: boolean) => void;
   setCloseAskIdle: (on: boolean) => void;
   setPaneLow: (on: boolean) => void;
   setQuitKills: (on: boolean) => void;
   setPaneKill: (m: PaneKill) => void;
+  setProcWatch: (m: ProcWatch) => void;
+  setCpuPerCore: (on: boolean) => void;
   setClosePreview: (on: boolean) => void;
   bumpFont: (d: number) => void;
   applyFontSize: () => void;
@@ -127,6 +139,7 @@ export interface SettingsHost {
   setMaintOn: (on: boolean) => void;
   openMaintSetup: () => void;
   setFootSeg: (id: FootSeg) => void;
+  setRowPrefs: (p: RowPrefs) => void;
   setFx: (id: VisualFx) => void;
   setRevivePrefs: (p: RevivePrefs) => void;
   setVitalsPrefs: (p: VitalsPrefs) => void;
@@ -167,6 +180,13 @@ export interface SettingsHost {
   addMaintToken: (kind: string, host: string, token: string) => Promise<boolean>;
   checkMaintToken: (kind: string, host: string) => Promise<void>;
   removeMaintToken: (kind: string, host: string) => Promise<void>;
+  // Episko's model and its APIs (docs/headless.md): a key is sealed in Rust and never read back here.
+  setEpiskoModel: (c: ModelChoice) => void;
+  setEpiskoCodex: (m: CodexModels) => void;
+  listApiKeys: () => Promise<unknown>;
+  saveEpiskoApi: (entry: ApiEntry, key: string) => Promise<boolean>;
+  testEpiskoApi: (id: string) => Promise<void>;
+  removeEpiskoApi: (id: string) => Promise<void>;
   // Keeps the choice and checks at once (./update), so a switch is offered from here.
   setUpdateChannel: (c: Channel) => void;
   // Re-probe the agent catalogue after installing/removing a provider plugin so capabilities update.
@@ -180,6 +200,9 @@ function agentMore(): string {
     + (missing ? `, which also lists the ${missing} agents Episko supports that are not on your PATH` : "")
     + ". Each row lists what its provider integrates, and one with no adapter still gets a real terminal, worktree and project tools.";
 }
+// Codex never opens externally, so an external engine silences the tool rows only when no such agent is installed.
+const toolsInert = (): boolean =>
+  termEngine !== "embedded" && !briefClis().some((a) => !a.capabilities.includes("external-terminal"));
 function permissionControl(): SetControl {
   const agent = defaultAgentDef();
   const provider = providerAdapter(agent.id);
@@ -205,11 +228,11 @@ function permissionControl(): SetControl {
 
 let host: SettingsHost = {
   startTour: () => {},
-  setSort: () => {}, setEngine: () => {}, setTermSplit: () => {}, setDriftAuto: () => {}, setPrLinks: () => {}, setShelvedTree: () => {}, setCopyChord: () => {}, setCloseAskIdle: () => {}, setPaneLow: () => {}, setQuitKills: () => {}, setPaneKill: () => {}, setClosePreview: () => {},
+  setSort: () => {}, setEngine: () => {}, setTermSplit: () => {}, setDriftAuto: () => {}, setPrLinks: () => {}, setShelvedTree: () => {}, setLoosePlace: () => {}, setCopyChord: () => {}, setCloseAskIdle: () => {}, setPaneLow: () => {}, setQuitKills: () => {}, setPaneKill: () => {}, setProcWatch: () => {}, setCpuPerCore: () => {}, setClosePreview: () => {},
   bumpFont: () => {}, applyFontSize: () => {},
   setWtGroup: () => {}, setPermMode: () => {}, setDefaultAgent: () => {}, setPeekPrefs: () => {}, setSoundPrefs: () => {},
   setTitlePrefs: () => {},
-  setKeyPrefs: () => {}, setAttnPrefs: () => {}, setAutoFetchPrefs: () => {}, setAgentTools: () => {}, setSpawnPrefs: () => {}, setMaintOn: () => {}, openMaintSetup: () => {}, setFootSeg: () => {}, setFx: () => {}, setRevivePrefs: () => {},
+  setKeyPrefs: () => {}, setAttnPrefs: () => {}, setAutoFetchPrefs: () => {}, setAgentTools: () => {}, setSpawnPrefs: () => {}, setMaintOn: () => {}, openMaintSetup: () => {}, setFootSeg: () => {}, setRowPrefs: () => {}, setFx: () => {}, setRevivePrefs: () => {},
   setVitalsPrefs: () => {}, setOutlinePrefs: () => {}, setMdPrefs: () => {}, setScrollback: () => {}, openDevtools: () => {}, reloadUi: () => {}, resetCompositor: () => {},
   fullDiskAccess: () => Promise.resolve(false), openPrivacyPane: () => Promise.resolve(),
   resetAppDataPrompts: () => Promise.resolve(), privacyAsks: () => Promise.resolve([]),
@@ -222,6 +245,8 @@ let host: SettingsHost = {
   addClaudeToken: () => Promise.resolve(false), setupClaudeToken: () => Promise.resolve(), removeClaudeAcct: () => Promise.resolve(),
   listMaintTokens: () => Promise.resolve([]), addMaintToken: () => Promise.resolve(false), checkMaintToken: () => Promise.resolve(),
   removeMaintToken: () => Promise.resolve(),
+  setEpiskoModel: () => {}, setEpiskoCodex: () => {}, listApiKeys: () => Promise.resolve([]), saveEpiskoApi: () => Promise.resolve(false),
+  testEpiskoApi: () => Promise.resolve(), removeEpiskoApi: () => Promise.resolve(),
   setUpdateChannel: () => {},
   refreshAgents: () => Promise.resolve(),
 };
@@ -251,7 +276,7 @@ interface SetMeta {
 type SetShape =
   | { kind: "seg"; set: string; active: () => string; segs: () => SetSeg[] }
   | { kind: "font" }
-  | { kind: "wtpreview"; active: () => string }
+  | { kind: "wtpreview"; active: () => string; segs: () => SetSeg[] }
   // peek, sound, attn, revive, keys and title are each one control with a panel under it:
   // they are one decision, and the panel folds behind its summary.
   | { kind: "peek" } | { kind: "sound" } | { kind: "keys" } | { kind: "attn" } | { kind: "revive" } | { kind: "title" }
@@ -262,12 +287,16 @@ type SetShape =
   | { kind: "sync" }
   | { kind: "accounts" }
   | { kind: "maintTokens"; token: TokenDef }
+  | { kind: "eskApis" }
+  | { kind: "eskCodex" }
   | { kind: "multi"; set: string; on: () => string[]; segs: () => SetSeg[]; empty?: string }
   // Named switches behind one fold, each with the sentence that decides it; `data-val` is the item, and toggles.
   | { kind: "switches"; set: string; items: () => SetSwitch[] }
   // A verb rather than a stored choice, on the same data-set/data-val join; `danger` is the confirm dialog's red.
   | { kind: "action"; set: string; btn: string; danger?: boolean; preview?: () => string };
-interface SetSwitch { value: string; label: string; sub: string; on: boolean; logo?: string; idle?: string } // `logo`: trusted markup; `idle`: why it decides nothing now
+interface SetSwitch { value: string; label: string; sub: string; on: boolean; logo?: string; idle?: string; chips?: SetSwChip[] } // `logo`: trusted markup; `idle`: why it decides nothing now
+// In place of the switch: one toggle per thing the item applies to (a tag per kind of row); `value` is what `data-val` carries.
+interface SetSwChip { value: string; label: string; on: boolean; ic?: IconName }
 type SetControl = SetMeta & SetShape;
 type SetGroupId = "look" | "work" | "app";
 // `when`: a section about an OS the app is not running on is worse than none; `os` tags its rows for `@mac`.
@@ -285,12 +314,21 @@ const MD_WIDTH_LABEL: Record<MdWidth, { label: string; glyph: string; sub: strin
 const SET_IC: Record<string, IconName> = { "▤": "squareTerminal", "⧉": "appWindow", "◎": "circleUser", "🔧": "wrench" };
 const setIcon = (g?: string) => (!g ? "" : SET_IC[g] ? icon(SET_IC[g], "solo") : glyphIcon(g));
 const MD_SIZE_LABEL: Record<MdSize, string> = { s: "Small", m: "Medium", l: "Large" };
+const kindLabel = (k: SessKind) => ROW_KINDS.find((r) => r.id === k)?.label ?? k;
+const KIND_IC: Record<SessKind, IconName> = { agent: "bot", task: "playSolid", shell: "squareTerminal" };
+const IMG_BG_LABEL: Record<ImgBg, string> = { checker: "Checkerboard", dark: "Dark", light: "Light" };
 const SORT_SHORT: Record<SortMode, string> = { manual: "Manual", active: "Active", attention: "Attention" };
 const WT_GROUP_SEGS: SetSeg[] = [
   { value: "off",       label: "Off",       glyph: "≡", sub: "Flat rows; branch shown only as a fallback label" },
   { value: "subheader", label: "Subheader", glyph: "⑃", sub: "A branch header per worktree, sessions nested beneath" },
   { value: "toplevel",  label: "Top level", glyph: "⊞", sub: "Each worktree becomes its own top-level project group" },
   { value: "chip",      label: "Chip",      glyph: "◆", sub: "Flat rows; each worktree row carries a colour-coded chip" },
+];
+
+const LOOSE_SEGS: SetSeg[] = [
+  { value: "bottom", label: "Bottom", sub: "After every project" },
+  { value: "top",    label: "Top",    sub: "Before every project" },
+  { value: "hidden", label: "Hidden", sub: "Only while one of them asks you something" },
 ];
 
 // ---- Settings > Footer: what each switch controls, drawn ----
@@ -389,6 +427,10 @@ function footPreview(id: FootSeg): string {
 }
 
 const onOff = (b: boolean) => (b ? "on" : "off");
+const swChips = (set: string, it: SetSwitch) => `<div class="chips set-swchips">${it.chips!.map((ch) =>
+  `<button class="chip-opt ${ch.on ? "on" : ""}" data-set="${set}" data-val="${escAttr(ch.value)}" aria-pressed="${ch.on}"`
+  + ` title="${escAttr(`${it.label} on ${ch.label.toLowerCase()}: ${ch.on ? "shown, click to hide" : "hidden, click to show"}`)}">`
+  + `${ch.ic ? icon(ch.ic, "solo") : ""}${esc(ch.label)}</button>`).join("")}</div>`;
 const fxDefault = (id: VisualFx) => fxOn(motionPrefs, id) === fxOn(DEFAULT_MOTION, id);
 const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
@@ -419,7 +461,7 @@ const SET_TABS: SetTab[] = [
         segs: () => SORT_MODES.map((m) => ({ value: m, label: SORT_SHORT[m], sub: SORT_META[m].label, glyph: SORT_META[m].glyph })) },
       { kind: "wtpreview", id: "wtgroup", key: "cc-worktree-group", label: "Worktree grouping", hint: "How a repo's other checkouts sit inside its project group.",
         more: "Four layouts, each previewed on the same demo roster.", aliases: ["checkout", "branch", "worktree", "nested", "layout"],
-        active: () => wtGroup, summary: () => WT_GROUP_SEGS.find((s) => s.value === wtGroup)?.label ?? wtGroup,
+        active: () => wtGroup, segs: () => WT_GROUP_SEGS, summary: () => WT_GROUP_SEGS.find((s) => s.value === wtGroup)?.label ?? wtGroup,
         lines: () => WT_GROUP_SEGS.map((s) => ({ label: s.label, value: s.sub ?? "" })),
         isDefault: () => wtGroup === "subheader", reset: () => host.setWtGroup("subheader") },
       { kind: "toggle", set: "shelvedtree", key: "cc-shelved-tree", label: "Shelved sessions under their checkout",
@@ -427,6 +469,22 @@ const SET_TABS: SetTab[] = [
         more: "Only when Worktree grouping is set to Subheader. A shelved session whose checkout is gone stays below the project.",
         aliases: ["shelved", "dormant", "branch", "worktree", "nested", "tree"], since: "0.38.0", dim: () => wtGroup !== "subheader",
         on: () => shelvedInTree, isDefault: () => !shelvedInTree, reset: () => host.setShelvedTree(false) },
+      // One question, so one row: each tag keeps its sentence, and its chips name the rows it can show on.
+      { kind: "switches", set: "rowtag", key: "cc-row-tags", label: "What a session row shows beside its name",
+        hint: "Every tag shown takes room from the name. Each chip is a kind of row the tag shows on; a hidden one is still in the row's hover card.",
+        more: "Processes and CPU appear only while a pane runs something beyond itself, and need Watch what sessions run, in Launching, set to Everything.",
+        aliases: ["tags", "chips", "row", "name", "cpu", "load", "busy", "usage", "processes", "context", "branch", "checkout", "truncated", "narrow", "agent", "task", "shell"], since: "0.43.0",
+        summary: () => { const n = rowPrefs.hidden.length; return !n ? "everything" : n === ROW_CELLS.length ? "only the name" : `${n} hidden`; },
+        lines: () => ROW_TAGS.map((t) => ({ label: t.label, value: t.kinds.filter((k) => rowShown(rowPrefs, t.id, k)).map(kindLabel).join(", ") || "hidden" })),
+        items: () => ROW_TAGS.map((t) => ({ value: t.id, label: t.label, sub: t.sub, on: t.kinds.some((k) => rowShown(rowPrefs, t.id, k)),
+          chips: t.kinds.map((k) => ({ value: `${t.id}:${k}`, label: kindLabel(k), on: rowShown(rowPrefs, t.id, k), ic: KIND_IC[k] })) })),
+        isDefault: () => isDefaultRows(rowPrefs), reset: () => host.setRowPrefs({ hidden: [...DEFAULT_ROWS.hidden] }) },
+      { kind: "seg", set: "looseplace", key: "cc-loose-place", label: "Sessions without a project",
+        hint: "Where the sidebar lists sessions that run in your home folder, under No project.",
+        more: "Hidden leaves the group out until one of its sessions asks you something. ⌘K, Needs you and the tray still list them.",
+        aliases: ["no project", "home", "loose", "hide", "top", "bottom"], since: "0.43.0",
+        active: () => loosePlace, isDefault: () => loosePlace === "bottom", reset: () => host.setLoosePlace("bottom"),
+        segs: () => LOOSE_SEGS },
       { kind: "peek", id: "peek", key: "cc-peek", label: "Reveal idle checkouts on hover", hint: "Idle checkouts stay hidden until you rest on the project.",
         more: "Off lists them all the time. The preview runs the real timings, so what you set is what you will feel.",
         aliases: ["hover", "idle", "peek", "slide", "collapse", "delay"],
@@ -467,7 +525,7 @@ const SET_TABS: SetTab[] = [
     ],
   },
   {
-    id: "reader", label: "Reader", glyph: "¶", group: "look", sub: "Markdown files and pull requests, read in the app",
+    id: "reader", label: "Reader", glyph: "¶", group: "look", sub: "Markdown files, images and pull requests, read in the app",
     controls: () => {
       const off = () => !mdPrefs.enabled;
       const put = (p: Partial<MdPrefs>) => () => host.setMdPrefs({ ...mdPrefs, ...p });
@@ -498,8 +556,17 @@ const SET_TABS: SetTab[] = [
           more: "Off by default: drawing one fetches it, which tells that server you opened the file. Off, each is a link you can open in your browser.",
           aliases: ["badges", "shields", "network", "privacy", "tracking", "remote"], dim: off,
           on: () => mdPrefs.remote, isDefault: () => mdPrefs.remote === MD_DEFAULTS.remote, reset: put({ remote: MD_DEFAULTS.remote }) },
+        { kind: "toggle", set: "md:img", key: "cc-markdown", label: "Open images in Episko",
+          hint: "An image in a pane, the Context card, ⌘P or a document opens in a viewer here instead of your default app.",
+          more: "Zoom with the wheel or a pinch, drag to move, turn and mirror it, and use ← and → for the other images in its folder. Off, an image goes to whatever your OS opens it with.",
+          aliases: ["image", "picture", "photo", "png", "jpg", "svg", "screenshot", "viewer", "zoom"], since: "0.43.0",
+          on: () => mdPrefs.imgOpen, isDefault: () => mdPrefs.imgOpen === MD_DEFAULTS.imgOpen, reset: put({ imgOpen: MD_DEFAULTS.imgOpen }) },
+        { kind: "seg", set: "md:imgbg", key: "cc-markdown", label: "Behind transparent images", hint: "What the image viewer shows where a picture has no pixels.",
+          aliases: ["transparency", "alpha", "checkerboard", "background"], dim: () => !mdPrefs.imgOpen,
+          active: () => mdPrefs.imgBg, isDefault: () => mdPrefs.imgBg === MD_DEFAULTS.imgBg, reset: put({ imgBg: MD_DEFAULTS.imgBg }),
+          segs: () => IMG_BGS.map((b) => ({ value: b, label: IMG_BG_LABEL[b] })) },
         { kind: "toggle", set: "prlinks", key: "cc-pr-links", label: "Open pull request links in Episko",
-          hint: "A github.com pull request link in a pane opens on the review stage instead of your browser.",
+          hint: "A github.com pull request link in a pane, a conversation's questions or the reader opens on the review stage instead of your browser.",
           more: "Only when one of your projects is that repository; any other link still goes to the browser. The review's GitHub button still opens it in the browser.",
           aliases: ["github", "pr", "pull request", "review", "browser", "link", "url"], since: "0.35.0",
           on: () => prLinksInApp, isDefault: () => prLinksInApp, reset: () => host.setPrLinks(true) },
@@ -543,17 +610,17 @@ const SET_TABS: SetTab[] = [
         on: () => termSplit, isDefault: () => termSplit, reset: () => host.setTermSplit(true) },
       permissionControl(),
       { kind: "toggle", set: "agenttools", key: "cc-agent-tools", label: "Let agents run tasks through Episko",
-        hint: "A new Claude session can list this project's tasks and run one in its own pane, rather than in Bash.",
-        more: "It starts with a small tool server of Episko's: the run gets a pane you can watch, your PATH, overrides and remembered inputs, and the agent gets its exit code and output back. Each run still asks through the usual permission prompt. A session already running keeps what it started with. Embedded Claude sessions only, and only one-shot tasks; a dev server is still yours to start.",
+        hint: "A new Claude Code or Codex session can list this project's tasks and run one in its own pane, rather than in Bash.",
+        more: "It starts with a small tool server of Episko's: the run gets a pane you can watch, your PATH, overrides and remembered inputs, and the agent gets its exit code and output back. It can also read what Maintenance last found in its own project, and in no other. Each run still asks through the usual permission prompt. A session already running keeps what it started with. Claude Code in an embedded pane and Codex only, and only one-shot tasks; a dev server is still yours to start.",
         aliases: ["mcp", "tools", "run_task", "tasks", "runnables", "agent", "scripts", "tool server"], since: "0.35.0",
-        dim: () => termEngine !== "embedded",
+        dim: toolsInert,
         on: () => agentTools, elsewhere: () => overriders(projPrefs, "tools"),
         isDefault: () => !agentTools, reset: () => host.setAgentTools(false) },
       { kind: "toggle", set: "spawn:on", key: "cc-agent-spawn", label: "Let agents start sessions of their own",
-        hint: "A Claude session with Episko's tools can hand work to a new session: its own pane, row and worktree, which you can watch and talk to.",
+        hint: "A session with Episko's tools can hand work to a new Claude Code or Codex session: its own pane, row and worktree, which you can watch and talk to.",
         more: "The agent writes the brief and Episko starts it as a session like any other, by default in a new worktree on its own branch, with this project's permission mode rather than one the agent picks. The agent can wait for its answer and read what it changed. Depth counts sessions started by sessions, so 1 lets only the ones you started do it. Needs the task tools above. Turning it on reaches sessions started from now on; turning it off also stops the ones already running.",
         aliases: ["start_session", "subagent", "sub-agent", "orchestrator", "spawn", "delegate", "worktree", "fleet", "depth", "recursion"], since: "0.42.0",
-        dim: () => termEngine !== "embedded" || !agentTools,
+        dim: () => toolsInert() || !agentTools,
         on: () => spawnPrefs.on,
         isDefault: () => spawnPrefs.on === SPAWN_DEFAULTS.on && spawnPrefs.depth === SPAWN_DEFAULTS.depth,
         reset: () => host.setSpawnPrefs({ ...spawnPrefs, on: SPAWN_DEFAULTS.on, depth: SPAWN_DEFAULTS.depth }),
@@ -569,7 +636,7 @@ const SET_TABS: SetTab[] = [
         hint: "Each start shows you the agent's brief and where it will work, and waits for your yes.",
         more: "Off, it starts at once, the way Claude's own subagents do; you see it arrive in the sidebar and can close it. A no is passed back to the agent as a refusal.",
         aliases: ["confirm", "approve", "start_session", "spawn", "permission"], since: "0.42.0",
-        dim: () => termEngine !== "embedded" || !agentTools || !spawnPrefs.on,
+        dim: () => toolsInert() || !agentTools || !spawnPrefs.on,
         on: () => spawnPrefs.ask,
         isDefault: () => spawnPrefs.ask === SPAWN_DEFAULTS.ask, reset: () => host.setSpawnPrefs({ ...spawnPrefs, ask: SPAWN_DEFAULTS.ask }) },
       ...providerPluginControls(),
@@ -578,6 +645,21 @@ const SET_TABS: SetTab[] = [
         more: "They still get every core nothing else wants, so on an idle machine nothing runs slower; only while you work alongside them do builds and tests wait their turn. On Windows a change reaches sessions already running; on macOS it applies to the next one started, since only an administrator can raise a process back. A Docker container or a system service a command talks to keeps its own priority.",
         aliases: ["cpu", "priority", "nice", "below normal", "slow", "freeze", "frozen", "unresponsive", "load", "100%", "background", "throttle", "limit", "tests"], since: "0.41.0",
         on: () => paneLow, isDefault: () => paneLow, reset: () => host.setPaneLow(true) },
+      { kind: "seg", set: "procwatch", key: "cc-proc-watch", label: "Watch what sessions run",
+        hint: "Every 4 seconds Episko looks at the processes its sessions started: what they cost the CPU, which servers they opened, and what a closed one left running.",
+        more: "Everything shows the CPU and memory in the sidebar, the inspector and the home screen's Processes. Without CPU keeps finding servers nobody announced and what a closed session left behind, and stops reading the CPU. Off reads no processes at all: the servers list then shows only what an agent or task announced, nothing warns about a process a closed session left behind, and closing a session can miss one whose parent had already exited. A Docker container is listed either way.",
+        aliases: ["cpu", "process", "processes", "monitor", "monitoring", "poll", "load", "memory", "ram", "left behind", "ports", "servers", "overhead", "performance"], since: "0.43.0",
+        active: () => procWatch, isDefault: () => procWatch === "full", reset: () => host.setProcWatch("full"),
+        segs: () => [
+          { value: "full", label: "Everything", sub: "CPU and memory in the sidebar, the inspector and on the home screen" },
+          { value: "nofigures", label: "Without CPU", sub: "Servers and what a closed session left behind, with no CPU reading" },
+          { value: "off", label: "Off", sub: "No process is read; only announced servers are listed" },
+        ] },
+      { kind: "toggle", set: "cpucore", key: "cc-cpu-core", label: "Count CPU per core",
+        hint: "A process keeping one core busy reads 100%, as Activity Monitor and top count it.",
+        more: "Off, it reads its share of the whole machine instead, as Windows Task Manager counts: one busy core on a 16-core machine is about 6%. Either way a busy core turns red, so the colour says the same thing. Applies to the sidebar, the inspector and the home screen.",
+        aliases: ["cpu", "core", "percent", "task manager", "top", "activity monitor", "machine", "share"], since: "0.43.0", dim: () => procWatch !== "full",
+        on: () => cpuPerCore, isDefault: () => cpuPerCore, reset: () => host.setCpuPerCore(true) },
       { kind: "seg", set: "panekill", key: "cc-pane-kill", label: "When a session closes",
         hint: "How much of what a session started ends when you close or shelve it.",
         more: "Its own work ends either way: the servers, watchers and builds it ran, including one whose parent already exited, which is how a watcher outlives its script. Spare windows leaves anything with a window of its own, such as an editor started from its shell or a browser a login opened, the build daemons other sessions share (Gradle, turbo, nx, sccache), and everything those started. Everything ends the whole tree, editor and browser included. On Windows, while sessions run below your other apps, an app kept this way stays at that lower priority until you restart it.",
@@ -612,6 +694,30 @@ const SET_TABS: SetTab[] = [
         more: "Each account is a long-lived token from claude setup-token, kept in this machine's keychain and handed to one session at a time, so nothing is logged in or out. A running session keeps its account; when one hits its limit, Episko offers to resume it on the next. The usage probe answers nothing for a token, so a model's own weekly window (Fable's) shows only for the account you're logged in to.",
         aliases: ["subscription", "login", "logout", "max", "pro", "token", "setup-token", "fallback", "limit", "quota", "oauth", "keychain", "second account"], since: "0.39.0",
         summary: () => acctSummary() },
+    ],
+  },
+  {
+    // A plain word: a tab label with an apostrophe could never be named by a tour card.
+    id: "model", label: "Model", glyph: "◈", group: "work", sub: "Who answers when Episko itself asks",
+    controls: () => [
+      { kind: "seg", set: "eskmodel", key: "cc-episko-model", label: "Episko's model",
+        hint: "What answers when Episko asks a model something of its own, such as the Trail's one sentence about a day.",
+        more: "Asking a running session, as the fleet's ask_session and a handoff brief do, always uses that session's own agent, Claude Code or Codex, whatever this says. Reading a project (Describe, Propose, the sweep's checks) runs on this too; an API reads it through Episko's own read-only tools, confined to the project. Auto takes Claude Code when it is installed, then Codex, then the first API below. Each job asks for a quick model or a strong one; Codex and each API name their own model for each.",
+        aliases: ["llm", "ai", "api", "provider", "summary", "summaries", "trail", "haiku", "sonnet", "openai", "anthropic", "ollama", "local model", "auto", "gpt"], since: "0.43.0",
+        active: activeModel, isDefault: () => activeModel() === "auto", reset: () => host.setEpiskoModel("auto"),
+        segs: () => modelOptions(episkoApis, claudeFound, codexState()) },
+      // Only while Codex is installed: a field for an agent that is not there decides nothing.
+      ...(codexState().found ? [{ kind: "eskCodex" as const, id: "eskcodex", key: "cc-episko-codex", label: "Codex models",
+        hint: "The Codex models Episko's own jobs use when Episko's model is Codex. Blank uses Codex's own default.",
+        more: "One model for quick jobs, such as the Trail's sentence, and one for the rest, such as Ask Episko. Each job runs in a thread Codex does not keep, read-only and never asking. These never change what a Codex session of yours runs on. Asking a Codex session (ask_session) uses the quick one, or the strong one when the Fleet agent asks for sonnet.",
+        aliases: ["gpt", "model id", "openai"], since: "0.43.0",
+        summary: () => codexModelsText(episkoCodex),
+        isDefault: () => !episkoCodex.quick && !episkoCodex.strong, reset: () => { cxDraft = { quick: "", strong: "" }; host.setEpiskoCodex(cxDraft); } }] : []),
+      { kind: "eskApis", id: "eskapis", key: "cc-episko-apis", label: "Model APIs",
+        hint: "APIs Episko's model can be, OpenAI-compatible or Anthropic, each with a model for quick jobs and one for the rest.",
+        more: "A key is kept in this machine's keychain and never shown again once saved. It goes only to its API's base URL, and over plain http only to a server on this machine; a local server such as Ollama or LM Studio needs none. Nothing here syncs. Test asks the quick model for one word, then how much the other reads at once; on Ollama or LM Studio that loads it.",
+        aliases: ["api", "api key", "key", "openai", "anthropic", "ollama", "lm studio", "openrouter", "vllm", "llm", "base url", "endpoint", "local model", "keychain"], since: "0.43.0",
+        summary: apiSummary },
     ],
   },
   {
@@ -932,6 +1038,7 @@ export function openSettings() {
   $("scrim").classList.add("show"); $("setDlg").classList.add("show"); refreshAccess(); refreshProviderPlugins(); renderSettings();
   void host.listClaudeTokens(); // a token added by hand since shows up without a restart
   void host.listMaintTokens();
+  void host.listApiKeys();
   $("setQ").focus(); // typing filters at once
 }
 // `setTab` is a module `let` and an ESM import of it is read-only, so this is the seam.
@@ -963,6 +1070,7 @@ export function closeSettings() {
   // A token pasted and never saved is not written back on the next open: the fields are write-only.
   acctDraft.token = "";
   for (const d of Object.values(tokDrafts)) d.token = "";
+  apiDraft.key = "";
 }
 function setQuery(v: string) {
   query = v;
@@ -994,9 +1102,12 @@ const doorRow = (d: (typeof ELSEWHERE)[number]): SearchRow => ({
 });
 
 /** Every setting, for ⌘K: the label, where it lives, and how to land on it. */
-export function settingsIndex(): { label: string; tab: string; row: string; sub: string }[] {
+export function settingsIndex(): { label: string; tab: string; row: string; sub: string; tabLabel: string; hint: string }[] {
   return tabsShown().flatMap((t) => t.controls().filter((c) => c.kind !== "note")
-    .map((c) => ({ label: c.label, tab: t.id, row: rowId(c), sub: `Setting · ${t.label}` })));
+    .map((c) => ({
+      label: c.label, tab: t.id, row: rowId(c), sub: `Setting · ${t.label}`, tabLabel: t.label,
+      hint: [c.hint, c.more, ...(c.aliases ?? [])].filter(Boolean).join(" "),
+    })));
 }
 
 // One page: every section in order, each under a sticky header, and the rail a table of
@@ -1708,6 +1819,19 @@ function renderSetControl(c: SetControl, hit: SearchHit | null, words: string[])
       always = true;
       break;
     }
+    case "eskCodex":
+      ctl = fold(c.summary!());
+      panel = codexPanelHtml(cxDraft);
+      break;
+    case "eskApis": {
+      ctl = `<span class="set-nil">${esc(c.summary!())}</span>`;
+      const inUse = episkoBackend();
+      panel = apisPanelHtml({ listed: apiKeys !== null, draft: apiDraft, now: Date.now(),
+        rows: episkoApis.map((entry) => ({ entry, keyed: !!apiKeys?.includes(entry.id), test: apiTests[entry.id],
+          chosen: inUse?.kind === "api" && inUse.entryId === entry.id })) });
+      always = true;
+      break;
+    }
     case "sync":
       ctl = `<span class="set-nil">${esc(c.summary!())}</span>`;
       panel = syncPanelHtml({
@@ -1763,7 +1887,8 @@ function renderSetControl(c: SetControl, hit: SearchHit | null, words: string[])
         + `${it.logo ? `<span class="sndev-g set-swlogo">${it.logo}</span>` : ""}`
         + `<div class="sndev-t"><div class="sndev-l">${highlight(it.label, words)}</div><div class="sndev-s">${esc(it.sub)}</div>`
         + `${it.idle ? `<div class="sndev-s set-swidle">${esc(it.idle)}</div>` : ""}</div>`
-        + `${sw(it.on, `data-set="${c.set}" data-val="${escAttr(it.value)}" aria-label="${escAttr(it.label)}"`)}</div></div>`).join("")}</div>`;
+        + (it.chips ? swChips(c.set, it) : sw(it.on, `data-set="${c.set}" data-val="${escAttr(it.value)}" aria-label="${escAttr(it.label)}"`))
+        + `</div></div>`).join("")}</div>`;
       break;
     case "seg": {
       const active = c.active();
@@ -1857,22 +1982,23 @@ export function refreshAccess() {
   void host.fullDiskAccess().then((ok) => { fdaHeld = ok; renderSettings(); });
 }
 
-interface PluginRowState { installed: boolean | null; busy: boolean; verb: string; err: string | null }
+// `gen` moves on every probe and toggle, so an answer that predates either is dropped.
+interface PluginRowState { installed: boolean | null; busy: boolean; verb: string; err: string | null; gen: number }
 const pluginStates = new Map<string, PluginRowState>();
 const pluginState = (id: string): PluginRowState => {
   let st = pluginStates.get(id);
-  if (!st) pluginStates.set(id, st = { installed: null, busy: false, verb: "", err: null });
+  if (!st) pluginStates.set(id, st = { installed: null, busy: false, verb: "", err: null, gen: 0 });
   return st;
 };
 
-function refreshProviderPlugins() {
+export function refreshProviderPlugins() {
   for (const p of installedPluginProviders(installedAgents())) {
     const st = pluginState(p.id);
     if (st.busy) continue;
-    // A toggle started meanwhile owns the row; this answer predates it.
+    const gen = ++st.gen;
     void p.plugin.status()
-      .then((on) => { if (!st.busy) { st.installed = on; st.err = null; } })
-      .catch((e) => { if (!st.busy) st.err = String(e); })
+      .then((on) => { if (st.gen === gen) { st.installed = on; st.err = null; } })
+      .catch((e) => { if (st.gen === gen) st.err = String(e); })
       .finally(() => { if (settingsOpen()) renderSettings(); });
   }
 }
@@ -1895,7 +2021,7 @@ function toggleProviderPlugin(id: string, want: boolean) {
   if (!adapter?.plugin) return;
   const st = pluginState(id);
   if (st.busy) return;
-  st.busy = true; st.verb = want ? "Installing\u2026" : "Removing\u2026"; st.err = null;
+  st.gen++; st.busy = true; st.verb = want ? "Installing\u2026" : "Removing\u2026"; st.err = null;
   renderSettings();
   const op = want ? adapter.plugin.install() : adapter.plugin.uninstall();
   void op
@@ -2038,6 +2164,50 @@ function applyTokSetting(verb: string) {
   }
 }
 
+// Settings › Model's APIs: one form for adding and editing (`id` "" is a new one), its key write-only.
+const blankApi = (format: ApiFormat = "openai"): ApiDraft => ({ id: "", name: "", format, baseUrl: formatOf(format).base, quick: "", strong: "", context: "", key: "" });
+let apiDraft: ApiDraft = blankApi();
+let cxDraft: CodexModels = { ...episkoCodex };
+// The stored choice, or Auto when it names an API since removed: that is what a job runs on.
+function activeModel(): string {
+  return episkoModel.startsWith(API_PREFIX) && !episkoApis.some((a) => API_PREFIX + a.id === episkoModel) ? "auto" : episkoModel;
+}
+function apiSummary(): string {
+  const n = episkoApis.length;
+  return `${n ? `${n} added` : "none added"} · Episko asks ${backendLabel(episkoBackend(), episkoApis)}`;
+}
+function applyEskSetting(verb: string) {
+  const [v, arg = ""] = verb.split("|");
+  if (v === "test") { void host.testEpiskoApi(arg); return; }
+  if (v === "remove") { void host.removeEpiskoApi(arg).then(() => { if (apiDraft.id === arg) apiDraft = blankApi(); renderSettings(); }); return; }
+  if (v === "cxsave") {
+    const m = { quick: cxDraft.quick.trim(), strong: cxDraft.strong.trim() };
+    const problem = codexProblem(m);
+    if (problem) { toast(problem); return; }
+    host.setEpiskoCodex(m);
+    return;
+  }
+  if (v === "cancel") apiDraft = blankApi();
+  else if (v === "edit") {
+    const e = episkoApis.find((a) => a.id === arg);
+    if (e) apiDraft = { ...e, context: e.context ? String(e.context) : "", key: "" };
+  } else if (v === "fmt") {
+    const f = FORMATS.find((x) => x.value === arg);
+    // An address still at the other format's default follows the format; one typed by hand stays.
+    if (f && (!apiDraft.baseUrl.trim() || FORMATS.some((x) => x.base === apiDraft.baseUrl.trim()))) apiDraft.baseUrl = f.base;
+    if (f) apiDraft.format = f.value;
+  } else if (v === "save") {
+    const d = apiDraft, win = contextOf(d.context);
+    const entry: ApiEntry = { id: d.id || newEntryId(episkoApis.map((a) => a.id)), name: d.name.trim(), format: d.format,
+      baseUrl: d.baseUrl.trim(), quick: d.quick.trim(), strong: d.strong.trim(), ...(win.context ? { context: win.context } : {}) };
+    const problem = entryProblem(entry) ?? win.problem;
+    if (problem) { toast(problem); return; }
+    void host.saveEpiskoApi(entry, d.key.replace(/\s+/g, "")).then((ok) => { if (ok) { apiDraft = blankApi(); renderSettings(); } });
+    return;
+  }
+  renderSettings();
+}
+
 function syncProjects(): ProjectSyncRow[] {
   const keys = [...new Set([...projOrder.filter((e) => !isGroupToken(e)), ...FAVORITES.map((f) => f.path)])].filter(Boolean);
   return keys.map((key) => ({ key, name: basename(key), mode: shareModeOf(key) }));
@@ -2068,15 +2238,19 @@ function scanAsks() {
 
 function applySetting(set: string, val: string) {
   if (set === "engine") host.setEngine(val as Engine);
+  else if (set === "eskmodel") host.setEpiskoModel(val);
   else if (set === "termsplit") host.setTermSplit(val === "1");
   else if (set === "driftauto") host.setDriftAuto(val === "1");
   else if (set === "prlinks") host.setPrLinks(val === "1");
   else if (set === "shelvedtree") host.setShelvedTree(val === "1");
+  else if (set === "looseplace") host.setLoosePlace(val as LoosePlace);
   else if (set === "copychord") host.setCopyChord(val === "1");
   else if (set === "closeask") host.setCloseAskIdle(val === "1");
   else if (set === "panelow") host.setPaneLow(val === "1");
   else if (set === "quitkills") host.setQuitKills(val === "1");
   else if (set === "panekill") host.setPaneKill(paneKillMode(val));
+  else if (set === "procwatch") host.setProcWatch(procWatchMode(val));
+  else if (set === "cpucore") host.setCpuPerCore(val === "1");
   else if (set === "closepreview") host.setClosePreview(val === "1");
   else if (set === "sort") host.setSort(val as SortMode);
   else if (set === "channel") host.setUpdateChannel(val as Channel);
@@ -2098,6 +2272,7 @@ function applySetting(set: string, val: string) {
   // `foot:`, `fx:` and `perf:` prefixes: the ids belong to ./footprefs, ./motion and ./perf,
   // so adding one there means no edit here.
   else if (set.startsWith("foot:")) host.setFootSeg(set.slice(5) as FootSeg);
+  else if (set === "rowtag") { if (isRowCell(val)) host.setRowPrefs(toggleRowCell(rowPrefs, val)); }
   else if (set.startsWith("fx:")) host.setFx(set.slice(3) as VisualFx);
   else if (set === "outline:on") host.setOutlinePrefs({ ...outlinePrefs, enabled: val === "1" });
   else if (set === "outline:lines") host.setOutlinePrefs({ ...outlinePrefs, lines: +val });
@@ -2108,6 +2283,8 @@ function applySetting(set: string, val: string) {
   else if (set === "md:outline") host.setMdPrefs({ ...mdPrefs, outline: val === "1" });
   else if (set === "md:images") host.setMdPrefs({ ...mdPrefs, images: val === "1" });
   else if (set === "md:remote") host.setMdPrefs({ ...mdPrefs, remote: val === "1" });
+  else if (set === "md:img") host.setMdPrefs({ ...mdPrefs, imgOpen: val === "1" });
+  else if (set === "md:imgbg") host.setMdPrefs({ ...mdPrefs, imgBg: val as ImgBg });
   else if (set === "agenttools") host.setAgentTools(val === "1");
   else if (set === "spawn:on") host.setSpawnPrefs({ ...spawnPrefs, on: val === "1" });
   else if (set === "spawn:ask") host.setSpawnPrefs({ ...spawnPrefs, ask: val === "1" });
@@ -2132,6 +2309,47 @@ function applySetting(set: string, val: string) {
   else if (set === "untrust") untrustProject(val);
   else if (set === "unstop") clearStopRule(val);
   renderSettings();
+}
+
+// ---------- what an agent may propose (./setreg; docs/settings.md § Agents) ----------
+// A panel's own switch is the one value of it an agent may set, flipped by the panel's own verb.
+const PANEL_SWITCH: Record<string, { on: () => boolean; flip: () => void }> = {
+  peek: { on: () => peekPrefs.enabled, flip: () => applyPeekSetting("toggle") },
+  attn: { on: () => attnPrefs.highlight, flip: () => applyAttnSetting("highlight") },
+  title: { on: () => titlePrefs.scrub, flip: () => applyTitleSetting("toggle") },
+  revive: { on: () => revivePrefs.enabled, flip: () => applyReviveSetting("toggle") },
+  sound: { on: () => soundPrefs.enabled, flip: () => applySoundSetting("toggle") },
+  keys: { on: () => keyPrefs.enabled, flip: () => applyKeySetting("toggle") },
+};
+const PANEL_ON = Object.fromEntries(Object.entries(PANEL_SWITCH).map(([k, p]) => [k, p.on]));
+
+/** Every setting an agent may propose, read from SET_TABS as it stands now. */
+export function settingRegistry(): SetEntry[] { return registryOf(tabsShown(), PANEL_ON); }
+
+// Through the row's own setter, as a click would; several only toggle, hence the compare first.
+function changeSetting(key: string, value: unknown): SetOutcome {
+  const r = checkSet(settingRegistry(), key, value);
+  if (!r.ok) return r;
+  const e = r.entry;
+  const from = e.read();
+  if (from !== r.value) {
+    if (e.panel) PANEL_SWITCH[e.panel]?.flip();
+    else applySetting(e.key, e.kind === "switch" ? (r.value === "on" ? "1" : "0") : r.value);
+  }
+  const to = e.read();
+  return to === r.value ? { ok: true, entry: e, from, to } : { ok: false, miss: false, reason: `${e.label} did not change; Settings › ${e.tabLabel} says why.` };
+}
+
+/** A change the user accepted (an Ask Episko card, the Fleet agent's question), with Undo on its toast. */
+export function applySettingChange(key: string, value: unknown): SetOutcome {
+  const r = changeSetting(key, value);
+  if (!r.ok || r.from === r.to) return r;
+  const e = r.entry;
+  actToast(`${e.label}: ${valueLabel(e, r.from)} → ${valueLabel(e, r.to)}`, [{ label: "Undo", run: () => {
+    const u = changeSetting(key, r.from);
+    toast(u.ok ? `${e.label}: back to ${valueLabel(e, u.to)}` : u.reason);
+  } }]);
+  return r;
 }
 // The switch and Clear. Both repaint: neither owns a live node.
 function applyTitleSetting(cmd: string) {
@@ -2333,6 +2551,8 @@ $("setBody").addEventListener("click", (e) => {
   if (ac) { applyAcctSetting(ac.dataset.setacct!); return; }
   const tk = (e.target as HTMLElement).closest<HTMLElement>("[data-settok]");
   if (tk) { applyTokSetting(tk.dataset.settok!); return; }
+  const ek = (e.target as HTMLElement).closest<HTMLElement>("[data-setesk]");
+  if (ek) { applyEskSetting(ek.dataset.setesk!); return; }
   const rv = (e.target as HTMLElement).closest<HTMLElement>("[data-setrevive]");
   if (rv) { applyReviveSetting(rv.dataset.setrevive!); return; }
   const sd = (e.target as HTMLElement).closest<HTMLElement>("[data-setsound]");
@@ -2364,6 +2584,10 @@ $("setBody").addEventListener("input", (e) => {
   const tf = (e.target as HTMLElement).closest<HTMLInputElement>("[data-tokfield]");
   const def = tf && tokenKinds().find((t) => t.id === tf.dataset.tokkind);
   if (tf && def) tokDraftOf(def)[tf.dataset.tokfield === "host" ? "host" : "token"] = tf.value;
+  const ef = (e.target as HTMLElement).closest<HTMLInputElement>("[data-eskfield]");
+  const en = ef?.dataset.eskfield;
+  if (ef && (en === "name" || en === "baseUrl" || en === "quick" || en === "strong" || en === "context" || en === "key")) apiDraft[en] = ef.value;
+  if (ef && (en === "cxquick" || en === "cxstrong")) cxDraft[en === "cxquick" ? "quick" : "strong"] = ef.value;
 });
 
 // Delegated on the persistent #setBody: renderSettings() replaces the demo DOM on every press.

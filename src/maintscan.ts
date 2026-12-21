@@ -12,9 +12,9 @@ import {
 } from "./maint";
 import { DETECT, scanProgress, scanStale, type ScanProgress } from "./maintbadge";
 import { findSource, MAINT_PREFS_DEFAULT, SOURCES, type MaintPrefs, type Mode } from "./maintsources";
-import { allProjects } from "./grouping";
+import { realProjects } from "./grouping";
 import { maintAnyOn, maintOnFor, type SetupProject } from "./maintsetup";
-import { ghAccountFor, projPrefs } from "./state";
+import { episkoBackend, ghAccountFor, projPrefs } from "./state";
 import { readObj } from "./store";
 
 /** One project's answers so far, keyed by `repoRoot ?? path`. */
@@ -99,7 +99,7 @@ export function setMaintPrefs(p: MaintPrefs): void {
 /** Every key a project setting for this repo may sit under: the root first, then each checkout of it. */
 export function maintKeys(root: string): string[] {
   const keys = new Set([root]);
-  for (const p of allProjects()) if (p.path === root || p.repoRoot === root) { keys.add(p.repoRoot ?? p.path); keys.add(p.path); }
+  for (const p of realProjects()) if (p.path === root || p.repoRoot === root) { keys.add(p.repoRoot ?? p.path); keys.add(p.path); }
   return [...keys];
 }
 /** Whether Maintenance reads this repo at all. Nothing below asks Rust for one it does not. */
@@ -109,7 +109,7 @@ export const maintAny = (): boolean => maintAnyOn(maintPrefs, projPrefs);
 /** One row per repo, as the setup dialog lists them. */
 export function maintProjectList(): SetupProject[] {
   const by = new Map<string, SetupProject>();
-  for (const p of allProjects()) {
+  for (const p of realProjects()) {
     const root = p.repoRoot ?? p.path, row = by.get(root);
     if (row) { if (!row.keys.includes(p.path)) row.keys.push(p.path); }
     else by.set(root, { root, name: p.name, keys: [...new Set([root, p.path])] });
@@ -272,10 +272,12 @@ async function scanOne(root: string, force: boolean, save = true): Promise<void>
 /** One project, as the dashboard's tab and a finding's Fetch ask for it. */
 export const scanProject = (root: string, force: boolean): Promise<void> => scanOne(root, force);
 
-/** Every project; at most six reads in flight across all of them. */
+/** Every project, or the ones named; at most six reads in flight across all of them. */
 export async function scanFleet(roots: readonly string[], force: boolean): Promise<void> {
-  const seq = ++maintSeq;
+  const seq = ++maintSeq, from = Date.now();
   fleetRoots = [...new Set(roots)].filter(maintOn);
+  // The stamp speaks for every project, so a sweep of some leaves it alone unless the others were read just now.
+  const whole = maintProjectList().every(({ root }) => !maintOn(root) || fleetRoots.includes(root) || !maintStale(root, from));
   // The band compares finished sweeps: marks landing one project at a time would count it up mid-check.
   weeksHeld ??= weeks;
   fleetScanning = true;
@@ -285,7 +287,7 @@ export async function scanFleet(roots: readonly string[], force: boolean): Promi
   saveSnaps();
   fleetScanning = false;
   weeksHeld = null;
-  fleetCheckedAt = Date.now();
+  if (whole) fleetCheckedAt = Date.now();
   paint();
 }
 
@@ -384,6 +386,8 @@ export interface SweepRun {
   agents: Record<string, SweepAgent>; // per root: the read-only agent asked about an unsure project
 }
 const SWEEPS_KEPT = 6;
+/** The source whose service maint_sweep.rs asks about an id. */
+export const SWEEP_SOURCE = "osv";
 let sweepN = 0;
 export let sweeps: SweepRun[] = []; // newest first
 let sweepShown = 0; // the run the board draws
@@ -421,7 +425,7 @@ export async function checkSweep(n: number, root: string, prompt: string): Promi
   s.agents[root] = { state: "running" };
   paint();
   try {
-    const check = narrowSweepCheck(await invoke<unknown>("sweep_check", { dir: root, prompt }));
+    const check = narrowSweepCheck(await invoke<unknown>("sweep_check", { dir: root, prompt, backend: episkoBackend() }));
     s.agents[root] = check ? { state: "done", check } : { state: "error", err: "the answer came back in the wrong shape" };
   } catch (e) {
     s.agents[root] = { state: "error", err: String(e) };

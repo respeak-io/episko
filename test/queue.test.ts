@@ -13,7 +13,7 @@ const th = (o: Partial<GhThread> = {}): GhThread => ({
   branch: null, base: null, fork: null, author: null, draft: false, updated_at: ago(0), ...o,
 });
 
-const held = (o: Partial<Holder> = {}): Holder => ({ who: "you", mine: true, stale: false, ...o });
+const held = (o: Partial<Holder> = {}): Holder => ({ who: "you", mine: true, stale: false, via: "ledger", ...o });
 
 const alert = (o: Partial<DepAlert> = {}): DepAlert => ({
   number: 1, state: "open", pkg: "vitest", ecosystem: "npm", manifest: "pnpm-lock.yaml",

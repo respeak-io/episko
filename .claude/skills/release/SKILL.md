@@ -70,10 +70,8 @@ merge the rest locally in order and push `dev` once — GitHub marks each PR mer
 head lands on the base. Merge locally
 (`git fetch origin pull/<n>/head:pr<n> && git merge --no-ff pr<n>`) and expect:
 
-- **`CLAUDE.md`'s frontend module count**, in three places. The true number is
-  `ls src/*.ts src/providers/*.ts | wc -l` **minus one** — `src/emojidata.ts` is generated
-  data, not a module. Both sides of the conflict are stale by construction, so compute it;
-  do not pick a side.
+- **The module maps** (`src/CLAUDE.md`, `src-tauri/CLAUDE.md`): two PRs adding a row to
+  the same table. Keep both rows; there is no count to reconcile.
 - **`CHANGELOG.md`'s `## Unreleased`.** Auto-merge appends one side after the other, which
   breaks the `+` / `~` / `!` grouping. Re-sort the entries by marker, stable within each group.
 
@@ -110,7 +108,7 @@ cargo test --locked -- --show-output read_bg_log_finds_a_log
 #    the env var, not on the feature.
 cargo test --locked -- --ignored --nocapture
 
-# 3. no import cycles (CLAUDE.md requires a sweep after any change that adds an import)
+# 3. no import cycles (src/CLAUDE.md requires a sweep after any change that adds an import)
 ```
 
 A failure in the `--ignored` set is the highest-signal failure in the release: it means a

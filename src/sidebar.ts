@@ -11,19 +11,20 @@ import { statusKey } from "./types";
 import { attnFlash, attnFlashDeadline } from "./attn";
 import { iconFor, projGlyph } from "./icons";
 import { icon } from "./svgicons";
-import { dashHeads, groupedProjects, groupReviews, groupSummary, projectList, railRanks, type ProjGroup, type SidebarSlot } from "./grouping";
+import { dashHeads, groupedProjects, groupReviews, groupSummary, projectList, railProjects, railRanks, type ProjGroup, type SidebarSlot } from "./grouping";
 import {
   PEEK_IDLE, peekEnter, peekLeave, peekLeaveAll, peekNextDeadline, peekTick,
   type PeekState,
 } from "./peek";
 import { expandTo, groupOf, groupToken, MAX_DEPTH } from "./projgroups";
-import { dormantRows, foldEmpty, foldHead, groupBody, LIT_COLOR, peekBody, sessLoad } from "./sidebarview";
-import { loadText } from "./servers";
+import { dormantRows, foldEmpty, foldHead, groupBody, LIT_COLOR, peekBody, rowLabel, sessCardHtml, sessLoad } from "./sidebarview";
+import { sessFacts } from "./sesstip";
+import { loadPartText, loadText } from "./servers";
 import { incomingByProject, rowText, type HandoffRec } from "./handoff";
 import { incomingRowHtml, incomingStripHtml } from "./handoffview";
 import { deviceLabel, pathsOfId } from "./synclink";
 import {
-  activeId, attnPrefs, dashMirror, extMirrorId, FAVORITES, folderDirty, handoffs, keyPrefs, openReviews, peekPrefs,
+  activeId, agentDef, attnPrefs, dashMirror, extMirrorId, FAVORITES, folderDirty, handoffs, keyPrefs, loosePlace, openReviews, peekPrefs,
   projGroups, railHold,
   saveProjGroups, saveProjOrder, sessions, setProjGroups, setProjOrder, setRailHold, sortMode,
   type SortMode,
@@ -54,7 +55,7 @@ const incomingRows = (recs: HandoffRec[] | undefined) =>
 
 // An open review keeps its project on the rail, as an offer handed to this machine does.
 const railList = () =>
-  projectList([...[...incoming.keys()].filter((k): k is string => !!k), ...openReviews.map((r) => r.root)]);
+  railProjects(projectList([...[...incoming.keys()].filter((k): k is string => !!k), ...openReviews.map((r) => r.root)]));
 
 export function renderSidebar() {
   if (draggingProjects) return;
@@ -75,13 +76,27 @@ export function renderSidebar() {
   applyLoads();
 }
 
+/** ./dom's `data-tipcard` provider for a session row ("s:<id>"), read live at hover. */
+export function sessCard(key: string): string | null {
+  const s = key.startsWith("s:") ? sessions.get(key.slice(2)) : undefined;
+  if (!s) return null;
+  const by = s.spawnedBy ? sessions.get(s.spawnedBy) : undefined;
+  const load = sessLoad(s);
+  return sessCardHtml(sessFacts(s, {
+    label: rowLabel(s), agent: s.provider ? agentDef(s.provider)?.label : undefined,
+    startedBy: by && rowLabel(by), load: load ? loadText(load) : undefined,
+    started: [...sessions.values()].filter((x) => x.spawnedBy === s.id).map((x) => rowLabel(x)),
+  }));
+}
+
 /** The process chips' figures, written into markup the guard keeps; main.ts's 1s tick too. */
 export function applyLoads() {
   for (const el of $("projects").querySelectorAll<HTMLElement>("[data-sload]")) {
     const s = sessions.get(el.dataset.sload!);
     const l = s && sessLoad(s);
     const b = el.querySelector("b");
-    if (b) b.textContent = l ? loadText(l) : "";
+    const parts = el.dataset.sparts ?? "pc";
+    if (b) b.textContent = l ? loadPartText(l, parts.includes("p"), parts.includes("c")) : "";
   }
 }
 
@@ -96,7 +111,18 @@ function slotHtml(slot: SidebarSlot, dash: Set<string>): string {
     + `<div class="pfbody"><div class="pfbody-in">${body}</div></div></div>`;
 }
 
+// "No project" (./loose): no dashboard, menu or drag, so no `data-dash`/`data-key`; ＋ starts one more.
+function looseHtml(p: ProjGroup): string {
+  const rows = groupBody(p, []) + dormantRows(p);
+  const live = p.sessions.length + p.externals.length;
+  const count = live ? `<span class="pcount">${live}</span>` : `<span class="pcount ext">${p.dormants.length} shelved</span>`;
+  const head = `<div class="phead ploose-h" title="Sessions in your home folder, ${esc(tilde(p.path))}">${icon("house", "solo")}<span class="pname">${esc(p.name)}<span class="pwt">~</span></span>${count}`
+    + `<span class="padd" data-launch="${esc(p.path)}" data-proj="${esc(p.name)}" title="New session without project">${icon("plus", "solo")}</span></div>`;
+  return `<div class="pgroup ploose${loosePlace === "top" ? " attop" : ""}" data-path="${esc(p.path)}">${head}${rows ? `<div class="psessions">${rows}</div>` : ""}</div>`;
+}
+
 function projectHtml(p: ProjGroup, dash: Set<string>): string {
+  if (p.loose) return looseHtml(p);
   const inbox = incoming.get(p.path);
   const revs = groupReviews(p, onScreen);
   const rows = groupBody(p, revs) + incomingRows(inbox) + dormantRows(p);
@@ -321,7 +347,7 @@ export function initProjectDnD() {
   const atEnd = (top: boolean) => {
     setInto(null);
     armOpen(null);
-    const first = container.querySelector<HTMLElement>(":scope > .pgroup, :scope > .pfold");
+    const first = container.querySelector<HTMLElement>(":scope > .pgroup:not(.ploose), :scope > .pfold");
     if (top && first) container.insertBefore(marker, first); else container.appendChild(marker);
   };
 
@@ -344,7 +370,7 @@ export function initProjectDnD() {
     if (t.closest(".padd, .wtadd, .plaunch, .premove, .pdot, .pdirty")) return;
     // A group header drags the whole group; anything else drags its project (`closest` picks the nearer).
     const g = t.closest<HTMLElement>(".pgroup, .pfold");
-    if (!g) return;
+    if (!g || g.classList.contains("ploose")) return; // "No project" stays at its end, out of any group
     candidate = g;
     startX = e.clientX; startY = e.clientY; pointerId = e.pointerId;
   });
@@ -374,6 +400,7 @@ export function initProjectDnD() {
       return;
     }
     if (target === dragEl || dragEl.contains(target)) return; // over itself
+    if (target.classList.contains("ploose")) { atEnd(loosePlace === "top"); return; }
     const parent = target.parentElement?.closest(".pfold") ?? null;
     const head = target.classList.contains("pfold") ? over.closest<HTMLElement>(".pfhead") : null;
     if (head && head.parentElement === target) {
@@ -438,7 +465,7 @@ function saveSidebarArrangement(container: HTMLElement, keepOpen: string[]) {
       continue;
     }
     const path = el.dataset.path;
-    if (!path) continue;
+    if (!path || el.classList.contains("ploose")) continue;
     order.push(path);
     const gid = el.closest<HTMLElement>(".pfold")?.dataset.fold;
     if (gid) of[path] = gid; else delete of[path];
@@ -490,7 +517,7 @@ function hint(id: KeyAction): string {
 let lastMiniHtml: string | null = null;
 export function renderMini() {
   const activeProj = activeId ? sessions.get(activeId)?.project : null;
-  const list = projectList();
+  const list = railProjects(projectList());
   // The collapsed rail is the only project surface on screen, so a dashboard marks its button here too.
   const dash = dashHeads(list, dashMirror()?.root ?? null);
   const html =

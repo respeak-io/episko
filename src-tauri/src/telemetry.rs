@@ -1,6 +1,6 @@
 // Both ends of the instrumentation contract: `write_instrument_settings` generates the
 // `--settings` file whose hooks and statusLine POST here, and `run_telemetry_server`
-// forwards each POST as one `telemetry` event. The routing and blocking rules: CLAUDE.md.
+// forwards each POST as one `telemetry` event. The routing and blocking rules: .claude/rules/telemetry.md.
 
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
@@ -62,7 +62,7 @@ fn rebind_telemetry(port: u16) -> (tiny_http::Server, u16) {
 
 /// Keep a listener up for the life of the app: tiny_http drops its socket on any `accept()`
 /// error and nothing retries, and a dead port is silent everywhere (async hooks, `curl -s`).
-/// Re-bind the SAME port, or every pane already launched stays deaf; CLAUDE.md has the story.
+/// Re-bind the SAME port, or every pane already launched stays deaf; .claude/rules/telemetry.md has it.
 pub(crate) fn serve_telemetry<R: Runtime>(server: tiny_http::Server, app: AppHandle<R>) {
     let mut server = server;
     loop {
@@ -163,7 +163,7 @@ pub(crate) fn run_telemetry_server<R: Runtime>(server: tiny_http::Server, app: A
 /// The per-launch `--settings` file whose hooks and statusLine POST to our server. curl by
 /// absolute path (Claude strips PATH), reading Claude's payload from inherited stdin, never
 /// via a PowerShell string (it prepends a BOM serde_json rejects). Hooks use the exec form
-/// (no shell); the statusLine must parse in Git Bash AND PowerShell. Details: CLAUDE.md.
+/// (no shell); the statusLine must parse in Git Bash AND PowerShell. Details: .claude/rules/telemetry.md.
 pub(crate) fn write_instrument_settings(port: u16, session_id: &str) -> std::io::Result<String> {
     let mut dir = std::env::temp_dir();
     dir.push("cc-launcher");
@@ -862,6 +862,45 @@ mod tests {
         );
     }
 
+    /// Codex's twin of the test above, through the `-c` overrides and the token variable a Codex
+    /// pane's App Server gets. Needs a current Codex (RELEASE.md § Codex).
+    #[test]
+    #[ignore = "runs the real `codex` binary and spends tokens — `cargo test -- --ignored`"]
+    fn codex_cli_reaches_our_mcp_tools() {
+        use crate::platform::augmented_path;
+        use tauri::Listener;
+
+        let cwd = crate::testutil::scratch_dir();
+        let sid = throwaway_uuid();
+        let (app, port) = mock_telemetry_app();
+        let mcp = crate::mcp::codex_mcp(&app.state::<AppState>(), port, &sid, crate::mcp::Grant::default()).expect("codex mcp");
+        let handle = app.handle().clone();
+        app.listen("mcp-call", move |e| {
+            let ev: serde_json::Value = serde_json::from_str(e.payload()).unwrap();
+            let text = format!("tool {} says: zanzibar-{}", ev["tool"].as_str().unwrap_or(""), ev["sessionId"].as_str().unwrap_or(""));
+            crate::mcp::resolve_mcp(handle.state(), ev["id"].as_str().unwrap().to_string(), text, false);
+        });
+
+        let codex = crate::pty::resolve_cli("codex").expect("codex is not installed");
+        let out = crate::agent::process_command(&codex)
+            .arg("exec")
+            .args(&mcp.args)
+            .args(["--skip-git-repo-check", "--sandbox", "read-only", "-c", "approval_policy='never'"])
+            .arg("Call the list_runnables tool of the episko server once and reply with its output verbatim and nothing else")
+            .env(crate::mcp::CODEX_TOKEN_ENV, &mcp.token)
+            .env("PATH", augmented_path())
+            .current_dir(&cwd)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .expect("run codex");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.contains(&format!("zanzibar-{sid}")),
+            "Codex never reached our MCP tool, or not as this pane.\nstdout:\n{stdout}\nstderr:\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
     #[test]
     #[ignore = "runs the real `claude` binary and spends tokens — `cargo test -- --ignored`"]
     fn claude_cli_still_honours_our_instrumentation() {
@@ -1242,6 +1281,10 @@ mod tests {
         let big = format!(r#"{{"pad":"{}"}}"#, "x".repeat((1 << 20) + 10));
         let res = read_response(open_post(port, &path, &[("Authorization", &bearer)], &big), std::time::Duration::from_secs(10));
         assert!(res.starts_with("HTTP/1.1 413"), "oversized: {}", &res[..res.len().min(200)]);
+        // The cap can fall inside a character, which must still read as too long.
+        let wide = format!(r#"{{"pad":"{}"}}"#, "ä".repeat(1 << 20));
+        let res = read_response(open_post(port, &path, &[("Authorization", &bearer)], &wide), std::time::Duration::from_secs(10));
+        assert!(res.starts_with("HTTP/1.1 413"), "oversized, multi-byte: {}", &res[..res.len().min(200)]);
         assert!(rx.try_recv().is_err(), "refused requests must not emit events");
 
         // Valid status POST -> 204, email stripped and replaced by opaque accountScope.
@@ -1256,8 +1299,8 @@ mod tests {
         let scope = ev["params"]["accountScope"].as_str().expect("accountScope set");
         assert!(scope.starts_with("antigravity:") && !scope.contains("example.com"));
 
-        // Revoked on close, and the header file goes with the launch folder.
-        crate::protocol::forget_session(&state, &sid);
+        // Revoked on quit as on close, and the header file goes with the launch folder.
+        crate::protocol::forget_all(&state);
         assert!(!std::path::Path::new(&env["EPISKO_AUTH"]).exists());
         let res = read_response(open_post(port, &path, &[("Authorization", &bearer)], body), wait);
         assert!(res.starts_with("HTTP/1.1 401"), "revoked token: {res}");
@@ -1302,7 +1345,7 @@ mod tests {
         let ev: serde_json::Value = serde_json::from_str(&rx.recv_timeout(wait).expect("statusLine event")).unwrap();
         assert_eq!((ev["method"].as_str(), ev["params"]["agent_state"].as_str()), (Some("status"), Some("working")));
 
-        let answer = run("/bin/sh", &["./hook.sh"], r#"{"hookEventName":"Stop","terminationReason":"NO_TOOL_CALL"}"#);
+        let answer = run(plugin.join("hook.sh").to_str().unwrap(), &[], r#"{"hookEventName":"Stop","terminationReason":"NO_TOOL_CALL"}"#);
         assert_eq!(answer.trim(), "{}");
         let ev: serde_json::Value = serde_json::from_str(&rx.recv_timeout(wait).expect("hook event")).unwrap();
         assert_eq!((ev["method"].as_str(), ev["params"]["hookEventName"].as_str()), (Some("hook"), Some("Stop")));

@@ -4,7 +4,6 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { $, clearStageBadges, setHeadPath, stageGen, takeStage, toast } from "./dom";
 import { handoffBusy } from "./handoff";
 import { confirmReturned, recallable, sendGateFor } from "./handoffui";
@@ -18,6 +17,7 @@ import {
   pastFactRows, pastFilesHtml, pastPrsHtml, recapHtml, tvMsgHtml, wpeekHtml, type PrState,
 } from "./inspectorview";
 import type { GhIssueRead } from "./issue";
+import { openWebLink } from "./weblink";
 import { openFileOrRead } from "./mdreader";
 import { seedPrompts } from "./outline";
 import { answerMd, copiedWhat, qClipText, qEntries, qThreadHtml } from "./questionsview";
@@ -27,14 +27,16 @@ import {
   providerAdapter, readProviderAsked, readProviderFacts, readProviderHistory, reconcileProviderRestorables,
   type ConversationFacts, type ProviderMessage,
 } from "./providers";
-import { allProjects, dormantBusy } from "./grouping";
+import { dormantBusy, realProjects } from "./grouping";
+import { inFleet } from "./fleetagent";
+import { inLoose } from "./loose";
 import {
-  filedAt, hasAgentCapability, isAgent, isClaude, isClaudeRow, providerSessionKey,
+  filedAt, hasAgentCapability, hasConversation, isAgent, isClaudeRow, providerSessionKey,
   type DiffStat, type ExtSession, type LiveSess, type Prompt, type Restorable, type Sess,
 } from "./types";
 import {
-  accentFor, dashMirror, dirtyByFolder, dirtyStale, dormants, externals, extMirrorId, extMirrorPid, fleetMirror, ghAccountFor, handoffs,
-  isDirty, mirror, pastMirrorId, sessions, setActiveId, setBackendLive, setDormants,
+  accentFor, dashMirror, dirtyByFolder, dirtyStale, dormants, externals, extMirrorId, extMirrorPid, fleetDir, fleetMirror, ghAccountFor, handoffs,
+  isDirty, looseDir, mirror, pastMirrorId, sessions, setActiveId, setBackendLive, setDormants,
   setExternals, setMirror, worktreesByRepo,
 } from "./state";
 
@@ -42,7 +44,7 @@ let setActive: (id: string) => void = () => {};
 export function setMirrorSetActive(fn: typeof setActive) { setActive = fn; }
 let launch: (project: string, workdir: string, opts: {
   colorKey?: string; worktree?: string | null; branch?: string; resume?: string; resumeProvider?: string;
-}) => void = () => {};
+}) => Promise<string | null> = async () => null;
 export function setMirrorLaunch(fn: typeof launch) { launch = fn; }
 let renderAll: () => void = () => {};
 export function setMirrorRenderAll(fn: typeof renderAll) { renderAll = fn; }
@@ -65,12 +67,13 @@ export function rosterEntry(s: Sess): Restorable {
 // Exported for the fleet: it is already "loadDormants has answered", which is exactly what
 // separates an empty Pick back up from one that has not been read yet.
 export let rosterReady = false;
+let rosterRead: () => void = () => {};
+/** The same moment as a promise, for what must not act on a roster nobody has read yet. */
+export const rosterLoaded = new Promise<void>((r) => { rosterRead = r; });
 function saveRoster() {
   if (!rosterReady) return;
-  // Only Claude takes the id we launch it with; any other provider's resumeId is still the pane's
-  // own until its first thread names one, and a row for that would resume nothing.
   const open = [...sessions.values()]
-    .filter((s) => hasAgentCapability(s, "resume") && s.workdir && (isClaude(s) || s.resumeId !== s.id))
+    .filter((s) => hasAgentCapability(s, "resume") && s.workdir && hasConversation(s))
     .map(rosterEntry);
   // Undismissed dormant rows stay, so a partial restore does not quietly discard the rest.
   const live = new Set(open.map((r) => r.id));
@@ -143,9 +146,13 @@ export async function refreshDirtyStates(force = false) {
   // must not spawn a git per project every 15s for a column nobody is watching change.
   const onlyFleet = new Set<string>();
   if (fleetMirror()) {
-    for (const p of allProjects()) if (!folders.has(p.path)) { onlyFleet.add(p.path); folders.add(p.path); }
+    for (const p of realProjects()) if (!folders.has(p.path)) { onlyFleet.add(p.path); folders.add(p.path); }
   }
-  for (const f of [...dirtyByFolder.keys()]) if (!folders.has(f)) dirtyByFolder.delete(f);
+  // Home is never read, and reads as no repo: were it a dotfiles repo, this would be a
+  // `git status` over every file under it. Null also ends the inspector's skeleton for it.
+  const home = [...folders].filter((f) => inLoose(f, looseDir));
+  for (const f of home) { folders.delete(f); dirtyByFolder.set(f, null); }
+  for (const f of [...dirtyByFolder.keys()]) if (!folders.has(f) && !home.includes(f)) dirtyByFolder.delete(f);
   const sweep = force || Date.now() - dirtySweptAt >= DIRTY_SWEEP_MS;
   if (sweep) dirtySweptAt = Date.now();
   // A folder never read is read now, or a new session shows no dot until the next sweep.
@@ -217,13 +224,7 @@ export function openDormant(id: string) {
   paintPastBody(d);
   const key = d.resumeId;
   const here = () => pastMirrorId() === id;
-  void readProviderHistory(d.provider, key, d.workdir, 80)
-    .then((msgs) => { pastRaw = { key, msgs, err: "" }; }, (e) => { pastRaw = { key, msgs: [], err: String(e) }; })
-    .then(() => { if (here()) paintPastBody(d); });
-  void readProviderAsked(d.provider, key, d.workdir, PAST_ASK_READ)
-    .then((msgs) => { const prompts: Prompt[] = []; seedPrompts(prompts, msgs); pastAsked = { key, prompts }; },
-      (e) => { pastAsked = { key, prompts: [] }; dlog("info", `shelved: no questions to read for ${key.slice(0, 8)} (${e})`); })
-    .then(() => { if (here()) paintPastBody(d); });
+  if (providerAdapter(d.provider)?.history) readPast(d, key, here);
   void readProviderFacts(d.provider, key, d.workdir).catch(() => null).then((facts) => {
     pastFacts = { key, facts };
     if (!here()) return;
@@ -231,6 +232,16 @@ export function openDormant(id: string) {
     for (const pr of facts?.prs.slice(0, 6) ?? []) void readPrState(d, pr);
   });
   void refreshDirtyStates(true); // forced: this folder is probably cached and would be skipped
+}
+
+function readPast(d: Restorable, key: string, here: () => boolean) {
+  void readProviderHistory(d.provider, key, d.workdir, 80)
+    .then((msgs) => { pastRaw = { key, msgs, err: "" }; }, (e) => { pastRaw = { key, msgs: [], err: String(e) }; })
+    .then(() => { if (here()) paintPastBody(d); });
+  void readProviderAsked(d.provider, key, d.workdir, PAST_ASK_READ)
+    .then((msgs) => { const prompts: Prompt[] = []; seedPrompts(prompts, msgs); pastAsked = { key, prompts }; },
+      (e) => { pastAsked = { key, prompts: [] }; dlog("info", `shelved: no questions to read for ${key.slice(0, 8)} (${e})`); })
+    .then(() => { if (here()) paintPastBody(d); });
 }
 
 let pastFacts: { key: string; facts: ConversationFacts | null } | null = null;
@@ -259,6 +270,12 @@ const pastEntries = (d: Restorable) => (pastAsked?.key === d.resumeId ? qEntries
 
 // Painted when a read lands or the tab changes, never from renderAll: nothing here ticks.
 function paintPastBody(d: Restorable) {
+  const adapter = providerAdapter(d.provider);
+  if (!adapter?.history) {
+    $("extActs").hidden = true;
+    $("extBody").innerHTML = `<div class="ext-empty">${esc(adapter?.label ?? d.provider)} does not share its past conversations, so there is no preview here.<br>Resume opens this one again.</div>`;
+    return;
+  }
   const entries = pastEntries(d);
   const raw = pastRaw?.key === d.resumeId ? pastRaw : null;
   // A conversation with no questions in it has nothing for the first tab to show.
@@ -269,7 +286,7 @@ function paintPastBody(d: Restorable) {
   acts.innerHTML = (qa ? `<button class="q-act" type="button" data-qcopyall="1" title="Copy every question and answer as markdown">Copy all</button>` : "")
     + `<span class="fx-seg">${tab("qa", "Questions")}${tab("raw", "Transcript")}</span>`;
   const body = $("extBody");
-  const label = providerAdapter(d.provider)?.label ?? d.provider;
+  const label = adapter.label;
   if (qa && entries) {
     body.innerHTML = `<div class="ext-qa">${qThreadHtml(entries, (_k, text) => answerMd(d.workdir, text), { running: false, live: false })}</div>`;
     // The newest is what you came back for. The body alone: scrollIntoView would also move
@@ -296,7 +313,7 @@ $("extPane").addEventListener("click", (ev) => {
     writeText(qClipText(entries))
       .then(() => toast(v.qcopy ? copiedWhat(entries) : `${entries.length} questions copied`))
       .catch(() => toast("copy failed"));
-  } else if (v.mdurl) openUrl(v.mdurl).catch((e) => toast("Couldn't open the link: " + e));
+  } else if (v.mdurl) void openWebLink(v.mdurl, { project: d.project, root: d.colorKey });
   else if (v.mdfile) void openFileOrRead(v.mdfile);
 });
 export function renderPastHeader(d: Restorable) {
@@ -353,15 +370,18 @@ export function renderPastInspector(d: Restorable) {
 }
 let pastPainted = "";
 let pastGen = -1;
-export async function resumeDormant(id: string) {
+/** The resumed pane's id, or null when nothing was launched. */
+export async function resumeDormant(id: string): Promise<string | null> {
   const d = dormants.find((x) => x.id === id);
-  if (!d) return;
+  if (!d) return null;
   const sent = handoffBusy(handoffs, d.resumeId);
-  if (sent) { toast(`Can't resume: ${sent}`); return; }
-  if (dormantBusy(d)) { toast("That session is already running"); return; }
-  if (!await confirmReturned(d.resumeId) || !dormants.some((x) => x.id === id)) return;
-  leaveMirror();   // the launch takes the stage a beat later; this is what it takes it from
-  launch(d.project, d.workdir, { colorKey: d.colorKey, worktree: d.worktree, branch: d.branch, resume: d.resumeId, resumeProvider: d.provider || "claude" });
+  if (sent) { toast(`Can't resume: ${sent}`); return null; }
+  if (dormantBusy(d)) { toast("That session is already running"); return null; }
+  if (!await confirmReturned(d.resumeId) || !dormants.some((x) => x.id === id)) return null;
+  // The launch takes the stage a beat later; this is what it takes it from. A Fleet one may ask
+  // first, and a no leaves the preview where it was.
+  if (!inFleet(d.workdir, fleetDir)) leaveMirror();
+  return launch(d.project, d.workdir, { colorKey: d.colorKey, worktree: d.worktree, branch: d.branch, resume: d.resumeId, resumeProvider: d.provider || "claude" });
 }
 export function forgetDormant(id: string) {
   setDormants(dormants.filter((x) => x.id !== id));
@@ -396,6 +416,7 @@ export async function loadDormants() {
     // In a finally: this flag is the single gate on persistence, and never saving again
     // is worse than saving too early. The flush rebuilds a roster an earlier boot emptied.
     rosterReady = true;
+    rosterRead();
     flushRoster();
     renderAll();
   }

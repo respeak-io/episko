@@ -6,19 +6,27 @@ import { invoke } from "@tauri-apps/api/core";
 import { dlog } from "./debug";
 import { toast } from "./dom";
 import { ask } from "./confirm";
-import { closeSession, launch, shelveSession } from "./panes";
+import { closeSession, launch, launchPermission, shelveSession } from "./panes";
 import { rowLabel } from "./sidebarview";
-import { cmpBase, dormants, FAVORITES, fleetDir, sessions, spawnPrefs, worktreesByRepo } from "./state";
+import { briefClis, cmpBase, dormants, effectiveAgent, episkoCodex, FAVORITES, fleetDir, looseDir, sessions, spawnPrefs, worktreesByRepo } from "./state";
+import { providerAdapter } from "./providers";
+import { inLoose } from "./loose";
 import { forgetDormant } from "./mirror";
+import { closePlan } from "./closepreview";
+import { planShort, type PlannedProc } from "./closeplan";
 import { removeWorktreeAt } from "./worktree";
-import { cleanupOpen, openCleanup, type SheetRow } from "./cleanupui";
+import { cleanupItem, openCleanup, sheetOpen, type SheetRow } from "./cleanupui";
+import { askCheck, maintStatus, openMaintSheet, readCheck, readMaintRows, type Said } from "./maintmcp";
+import { maintItems } from "./maintagent";
+import { applySettingChange, settingRegistry } from "./settings";
+import { allowedText, checkSet, valueLabel } from "./setreg";
 import {
-  askArgs, askKey, cleanupArgs, closesText, fleetText, inFleet, outcomeText, pathKey, repoMatches, type CleanupItem, type FleetCheckout, type FleetRepo, type FleetSess,
+  askArgs, askKey, cleanupArgs, closesText, fleetText, STOPS_TURN, inFleet, outcomeText, pathKey, repoMatches, type CleanupItem, type FleetCheckout, type FleetRepo, type FleetSess,
 } from "./fleetagent";
-import { canShelve, CLAUDE_CLI, midWork, phaseText, type DiffStat, type Restorable } from "./types";
-import type { BranchInfo } from "./branches";
+import { canShelve, CLAUDE_CLI, hasConversation, isClaude, midWork, phaseText, type AgentCli, type DiffStat, type Restorable } from "./types";
+import type { BranchInfo, WtInfo } from "./branches";
 import {
-  freeBranch, mayStart, sessionsText, type LateStart, settled, startArgs, startedText, statusText, type SessFacts, type StartArgs,
+  childAgent, freeBranch, mayStart, sessionsText, type LateStart, settled, startArgs, startedText, statusText, type SessFacts, type StartArgs,
 } from "./spawn";
 import { currentStacks, pollServers, portsOf, refreshStacksNow } from "./serversui";
 import type { Stack } from "./stack";
@@ -115,10 +123,10 @@ async function report(call: McpCall, handle: string, w: Watch, secs: number) {
 // names its checkout in `cwd`; only a checkout of this repo is accepted (docs/mcp.md).
 async function placeOf(s: Sess, cwd: unknown): Promise<{ dir: string; worktree: string | null; branch: string } | string> {
   if (typeof cwd !== "string" || !cwd.trim()) return { dir: s.workdir, worktree: s.worktree, branch: s.branch };
-  const want = cwd.trim().replace(/[\\/]+$/, "");
+  const want = pathKey(cwd.trim());
   const heads = await invoke<WtHead[]>("worktree_heads", { dir: s.workdir }).catch(() => [] as WtHead[]);
-  const inside = (root: string) => want === root || want.startsWith(root + "/") || want.startsWith(root + "\\");
-  const h = heads.filter((x) => x.exists && inside(x.path)).sort((a, b) => b.path.length - a.path.length)[0];
+  const inside = (root: string) => want === root || want.startsWith(root + "/");
+  const h = heads.filter((x) => x.exists && inside(pathKey(x.path))).sort((a, b) => b.path.length - a.path.length)[0];
   if (!h) return `${cwd} is not a checkout of this session's repository, so Episko will not run tasks there.`;
   return { dir: h.path, worktree: h.is_main ? null : h.branch, branch: h.branch };
 }
@@ -188,11 +196,12 @@ const late: LateStart[] = []; // starts whose call was answered before the user 
 let placing: Promise<unknown> = Promise.resolve(); // one new worktree at a time: see placeFor
 
 // What a child is asking its user, if anything: a held permission, or a notice while no turn runs.
-// A Notification's "permission needed" outlives the prompt it named, so it only counts once work stops.
+// Claude's "permission needed" notice outlives the prompt it named, so it only counts once work stops.
 function askingOf(x: Sess): string | null {
   const perm = x.pendingPermissions[0];
   if (perm) return `${perm.tool}${perm.command ? `: ${perm.command}` : ""}`;
-  return x.attention && x.phase !== "working" && x.phase !== "thinking" ? x.attention : null;
+  const running = x.phase === "working" || x.phase === "thinking";
+  return x.attention && !(isClaude(x) && running) ? x.attention : null;
 }
 
 async function commitsOf(x: Sess): Promise<SessFacts["commits"]> {
@@ -255,7 +264,8 @@ function knownRepos(): string[] {
   const keys = new Set<string>([...worktreesByRepo.keys(), ...FAVORITES.map((f) => f.path)]);
   for (const x of sessions.values()) if (x.kind === "agent" && x.colorKey) keys.add(x.colorKey);
   for (const d of dormants) if (d.colorKey) keys.add(d.colorKey);
-  return [...keys].filter((k) => !isFleet({ workdir: k }));
+  // Home is no repository: fleet_status would run git over all of it.
+  return [...keys].filter((k) => !isFleet({ workdir: k }) && !inLoose(k, looseDir));
 }
 const projectName = (key: string): string =>
   [...sessions.values()].find((x) => x.colorKey === key)?.project ?? dormants.find((d) => d.colorKey === key)?.project
@@ -268,7 +278,7 @@ function fleetCaller(s: Sess, a: StartArgs, repoArg: unknown): Sess | string {
   if (a.where === "here") return "The fleet folder holds no project. Pass a checkout's path as `where`, or `new` with `repo`.";
   const at = (key: string, dir?: string): Sess => {
     const heads = worktreesByRepo.get(key) ?? [];
-    const h = (dir ? heads.find((x) => pathKey(dir).startsWith(pathKey(x.path))) : undefined) ?? heads.find((x) => x.is_main);
+    const h = (dir ? heads.find((x) => pathKey(dir) === pathKey(x.path) || pathKey(dir).startsWith(pathKey(x.path) + "/")) : undefined) ?? heads.find((x) => x.is_main);
     return { ...s, project: projectName(key), colorKey: key, workdir: h?.path ?? key, worktree: h && !h.is_main ? h.branch : null, branch: h?.branch ?? "" };
   };
   if (a.where !== "new") {
@@ -295,27 +305,45 @@ async function startSession(call: McpCall) {
   // `s` is where the work is placed from: the caller, or for the fleet session the project it named.
   const s = isFleet(me) ? fleetCaller(me, a, call.args.repo) : me;
   if (typeof s === "string") return answer(call.id, s, true);
-  // A call is cut off at ~60s, and the user may take longer to decide: past ASK_HOLD_MS the agent
-  // is told it waits, and from then on list_sessions carries the outcome instead of this call.
+  // Before the question and any worktree: an agent that is not there cannot start.
+  const agent = childAgent(a.agent, effectiveAgent(s.colorKey), briefClis());
+  if (typeof agent === "string") return answer(call.id, agent, true);
+  // A call is cut off at ~60s, and the user, git or the agent's start may take longer: past ASK_HOLD_MS
+  // the caller is told it waits, and from then on list_sessions carries the outcome instead of this call.
   let held: LateStart | null = null;
+  let waits = spawnPrefs.ask ? "waiting for the user to approve it" : "waiting for its worktree and agent";
+  const hold = setTimeout(() => {
+    held = { caller: me.id, title: a.title, note: waits };
+    late.push(held);
+    answer(call.id, `"${a.title}" is ${waits}. list_sessions shows it once it starts, or says why it did not; do not ask again.`);
+  }, ASK_HOLD_MS);
   const reply = (text: string, isError = false) => {
+    clearTimeout(hold);
     if (!held) return answer(call.id, text, isError);
     if (isError) held.note = text;
     else late.splice(late.indexOf(held), 1); // started: list_sessions shows the session itself
   };
+  try {
+    await startPlaced(call, me, s, a, agent, reply, () => {
+      waits = "waiting for its worktree and agent";
+      if (held) held.note = waits;
+    });
+  } catch (e) {
+    dlog("error", `mcp start_session failed: ${e}`);
+    reply(`Episko failed: ${e}`, true);
+  }
+}
+
+async function startPlaced(call: McpCall, me: Sess, s: Sess, a: StartArgs, agent: AgentCli, reply: (text: string, isError?: boolean) => void, approved: () => void) {
   if (spawnPrefs.ask) {
     const at = a.where === "new" ? `a new worktree on branch \`${a.branch}\`` : a.where === "here" ? "this session's own folder" : `\`${a.where}\``;
-    const brief = a.prompt.length > 700 ? `${a.prompt.slice(0, 700)}…` : a.prompt;
-    const hold = setTimeout(() => {
-      held = { caller: me.id, title: a.title, note: "waiting for the user to approve it" };
-      late.push(held);
-      answer(call.id, `"${a.title}" is waiting for the user to approve it. list_sessions shows it once it starts, or says why it did not; do not ask again.`);
-    }, ASK_HOLD_MS);
-    const yes = await ask(`${rowLabel(me)} wants to start a session in ${s.project}, ${at}, with this brief:\n\n${brief}`, {
-      title: `Start "${a.title}"?`, kind: "info", okLabel: "Start it", cancelLabel: "Refuse",
+    const mode = launchPermission(agent, s.colorKey, false).label;
+    const yes = await ask(`${rowLabel(me)} wants to start a ${agent.label} session in ${s.project}, ${at}${mode ? `. Its permission mode is ${mode}` : ""}. This is its brief:`, {
+      title: `Start "${a.title}"?`, kind: "info", okLabel: "Start it", cancelLabel: "Refuse", unasked: true, quote: a.prompt,
     });
-    clearTimeout(hold);
     if (!yes) return reply("The user refused to start this session.", true);
+    if (!sessions.has(call.sessionId)) return reply("This session closed before the user answered.", true);
+    approved();
   }
   let place: Place | string;
   try {
@@ -325,7 +353,7 @@ async function startSession(call: McpCall) {
   }
   if (typeof place === "string") return reply(place, true);
   const id = await launch(s.project, place.dir, {
-    colorKey: s.colorKey, worktree: place.worktree, branch: place.branch, agent: CLAUDE_CLI.id,
+    colorKey: s.colorKey, worktree: place.worktree, branch: place.branch, agent: agent.id,
     prompt: a.prompt, focus: false, spawnedBy: me.id, title: a.title,
   });
   if (!id) {
@@ -333,7 +361,7 @@ async function startSession(call: McpCall) {
     return reply(`The session did not start; its pane says why.${left}`, true);
   }
   if (place.base) baseOf.set(id, place.base);
-  dlog("info", `mcp start_session ${id.slice(0, 8)} · for ${me.id.slice(0, 8)} · ${place.branch || place.dir}`);
+  dlog("info", `mcp start_session ${id.slice(0, 8)} · ${agent.id} · for ${me.id.slice(0, 8)} · ${place.branch || place.dir}`);
   toast(`${rowLabel(me)} started "${a.title}"`);
   reply(startedText(id, a.title, place.dir, place.branch, place.made));
 }
@@ -366,7 +394,8 @@ function listSessions(call: McpCall) {
 
 // ---------- the fleet session's tools (docs/mcp.md § Fleet) ----------
 
-const lateCleanup = new Map<string, string>(); // caller → what the user did with a sheet its call stopped waiting for
+const lateSaid = new Map<string, string[]>(); // caller → what came of a proposal its call stopped waiting for
+const lateSets = new Map<string, string[]>();   // caller → setting changes decided after its call stopped waiting
 
 function fleetSess(x: Sess): FleetSess {
   const asks = x.prompts.filter((p) => !p.compact);
@@ -416,9 +445,14 @@ async function fleetStatus(call: McpCall) {
   const repos = (await Promise.all(keys.map((k) => fleetRepo(k, call.sessionId))))
     .filter((r) => r.checkouts.length || r.loose.length)
     .sort((a, b) => a.name.localeCompare(b.name));
-  const note = lateCleanup.get(call.sessionId);
-  lateCleanup.delete(call.sessionId);
-  answer(call.id, fleetText(repos, Date.now(), note ? `Your last cleanup, decided after your call stopped waiting:\n${note}` : ""));
+  const notes = lateSaid.get(call.sessionId) ?? [];
+  const sets = lateSets.get(call.sessionId) ?? [];
+  lateSaid.delete(call.sessionId);
+  lateSets.delete(call.sessionId);
+  answer(call.id, fleetText(repos, Date.now(), [
+    ...notes,
+    sets.length ? `Setting changes the user decided after your call stopped waiting:\n${sets.join("\n")}` : "",
+  ].filter(Boolean).join("\n\n")));
 }
 
 // One fork per question: the same question to the same session joins the run already going.
@@ -435,15 +469,18 @@ async function askSession(call: McpCall) {
   const src = x ? { provider: x.provider ?? "", workdir: x.home?.workdir ?? x.workdir, resumeId: x.resumeId, title: rowLabel(x) }
     : d ? { provider: d.provider, workdir: d.workdir, resumeId: d.resumeId, title: d.title || d.branch || "session" } : null;
   if (!src) return answer(call.id, `No session with id "${a.id}"; fleet_status lists them.`, true);
-  if (src.provider !== CLAUDE_CLI.id) return answer(call.id, `"${src.title}" runs ${src.provider || "another agent"}; only a Claude conversation can be asked.`, true);
+  if (!providerAdapter(src.provider)?.forkAsk) return answer(call.id, `"${src.title}" runs ${src.provider || "another agent"}; only a Claude or Codex conversation can be asked.`, true);
+  if (x && !hasConversation(x)) return answer(call.id, `"${src.title}" has no conversation to ask yet.`, true);
+  // A fork runs on the session's own agent; Codex names its own models (Settings › Model), blank its default.
+  const model = src.provider === CLAUDE_CLI.id ? a.model : episkoCodex[a.model === "sonnet" ? "strong" : "quick"] || null;
   for (const [k, v] of asks) if (Date.now() - v.at > ASK_KEEP_MS) asks.delete(k);
-  const key = askKey(a);
+  const key = `${src.resumeId}\n${askKey(a)}`; // a /clear is another conversation
   let run = asks.get(key);
   if (!run) {
     dlog("info", `mcp ask_session ${a.id.slice(0, 8)} · ${a.model}`);
     run = {
       at: Date.now(),
-      p: invoke<string>("ask_fork", { workdir: src.workdir, resumeId: src.resumeId, question: a.question, model: a.model })
+      p: invoke<string>("ask_fork", { workdir: src.workdir, resumeId: src.resumeId, question: a.question, model, provider: src.provider })
         .then((text) => ({ ok: true, text }), (e) => ({ ok: false, text: String(e) })),
     };
     asks.set(key, run);
@@ -451,24 +488,40 @@ async function askSession(call: McpCall) {
   const wait = waitSeconds(call.args.wait_seconds) * 1000;
   const got = await Promise.race([run.p, new Promise<null>((r) => setTimeout(() => r(null), wait))]);
   if (!got) return answer(call.id, `"${src.title}" is still answering. Call ask_session again with the same id and question to keep waiting; it is not asked twice.`);
-  if (!got.ok) asks.delete(key); // a failure is not worth remembering: the next call tries again
-  answer(call.id, got.ok ? `"${src.title}" answers:\n${got.text}` : `Could not ask "${src.title}": ${got.text}`, !got.ok);
+  // Said once: the session works on, so asking again later has to mean asking again.
+  if (asks.get(key) === run) asks.delete(key);
+  const mins = Math.round((Date.now() - run.at) / 60_000);
+  answer(call.id, got.ok ? `"${src.title}" answers${mins > 1 ? ` (asked ${mins} minutes ago)` : ""}:\n${got.text}` : `Could not ask "${src.title}": ${got.text}`, !got.ok);
 }
 
 // What an item is and how it is done, or why it cannot be; nothing here runs before the sheet's yes.
-async function sheetRow(it: CleanupItem, me: string): Promise<SheetRow> {
-  const no = (label: string, refused: string): SheetRow => ({ ...it, label, refused, apply: async () => ({ ok: false, note: refused }) });
+interface SheetCtx { me: string; items: readonly CleanupItem[]; ended: PlannedProc[] }
+async function sheetRows(items: readonly CleanupItem[], me: string): Promise<SheetRow[]> {
+  // One reading of the process table for every session named, as each would otherwise take its own.
+  const ids = items.filter((it) => it.action === "close" || it.action === "shelve").map((it) => it.target);
+  const ctx: SheetCtx = { me, items, ended: (await closePlan(ids))?.ended ?? [] };
+  return Promise.all(items.map(async (it) => ({ ...cleanupItem(it.action), ...await readItem(it, ctx) })));
+}
+const sentences = (...parts: (string | undefined | false)[]): string | undefined =>
+  parts.filter((p): p is string => !!p).map((p) => p[0].toUpperCase() + p.slice(1)).join(". ") || undefined;
+async function readItem(it: CleanupItem, { me, items, ended }: SheetCtx): Promise<Omit<SheetRow, "act" | "tone">> {
+  const no = (label: string, refused: string): Omit<SheetRow, "act" | "tone"> => ({ ...it, label, refused, apply: async () => ({ ok: false, note: refused }) });
   if (it.action === "close" || it.action === "shelve") {
     const x = sessions.get(it.target);
     if (!x) return no(it.target, "no open session has this id");
     const label = `${x.project} · ${rowLabel(x)}`;
     if (x.id === me) return no(label, "that is the fleet session itself");
     if (it.action === "shelve" && !canShelve(x)) return no(label, "this session cannot be resumed, so it cannot be shelved");
+    const working = midWork(x);
     return {
-      ...it, label, refused: null,
+      ...it, label, refused: null, stamp: working ? STOPS_TURN : "",
+      warn: sentences(working && STOPS_TURN, planShort(ended.filter((p) => p.session === x.id))),
       apply: async () => {
-        if (it.action === "shelve") shelveSession(x.id); else closeSession(x.id);
-        return { ok: !sessions.has(x.id), note: "" };
+        if (!sessions.has(x.id)) return { ok: false, note: "it was closed meanwhile" };
+        if (midWork(x) && !working) return { ok: false, note: "it started working again, so it was left alone" };
+        if (it.action === "shelve") return { ok: shelveSession(x.id), note: "" };
+        closeSession(x.id);
+        return { ok: true, note: "" };
       },
     };
   }
@@ -487,9 +540,18 @@ async function sheetRow(it: CleanupItem, me: string): Promise<SheetRow> {
     const ds = h.exists ? await invoke<DiffStat | null>("git_diffstat", { workdir: h.path }).catch(() => null) : null;
     if (ds && ds.dirty > 0) return no(label, `${ds.dirty} uncommitted file${ds.dirty === 1 ? "" : "s"}`);
     // The sheet's yes is the only one asked, so it must name what the removal closes with it.
-    const inside = [...sessions.values()].filter((x) => pathKey(x.workdir) === want);
-    return { ...it, label, refused: null, warn: closesText(inside.length, inside.filter((x) => midWork(x)).length),
-      apply: () => removeWorktreeAt(projectName(key), key, h.path, h.branch, true) };
+    const at = () => [...sessions.values()].filter((x) => pathKey(x.workdir) === want);
+    const inside = at(), ids = new Set(inside.map((x) => x.id));
+    const tree = (await invoke<WtInfo[]>("list_worktrees", { repoDir: key }).catch(() => [] as WtInfo[])).find((w) => pathKey(w.path) === want);
+    if (tree?.locked) return no(label, "it is locked; git worktree unlock frees it");
+    const shelved = dormants.filter((d) => pathKey(d.workdir) === want).length + items.filter((o) => o.action === "shelve" && ids.has(o.target)).length;
+    const closes = closesText(inside.length, inside.filter((x) => midWork(x)).length, shelved);
+    const plan = await closePlan([...ids], h.path);
+    return { ...it, label, refused: null, stamp: [closes, ...ids].join("\n"),
+      warn: sentences(h.exists && !ds && "its uncommitted work could not be read", closes, planShort(plan?.ended ?? [])),
+      apply: async () => at().some((x) => !ids.has(x.id))
+        ? { ok: false, note: "a session was opened there meanwhile" }
+        : removeWorktreeAt(projectName(key), key, h.path, h.branch, true) };
   }
   return no(it.target, "not a checkout of any project Episko knows");
 }
@@ -499,21 +561,79 @@ let building = false; // claimed before the rows are read, or two parallel calls
 async function proposeCleanup(call: McpCall) {
   const items = cleanupArgs(call.args);
   if (typeof items === "string") return answer(call.id, items, true);
-  if (cleanupOpen() || building) return answer(call.id, "A cleanup sheet is already in front of the user; wait for its answer (fleet_status reports it).", true);
-  const me = sessions.get(call.sessionId)!;
+  const read = () => sheetRows(items, call.sessionId);
+  await propose(call, "cleanup", read, async (me, rows) => {
+    const r = await openCleanup(rowLabel(me), rows, { owner: me.id, again: read });
+    return { text: outcomeText(r.done, r.kept) };
+  });
+}
+
+// One sheet at a time across both kinds, since it is one question to one person.
+async function propose<R>(call: McpCall, what: string, read: () => Promise<R[]>, open: (me: Sess, rows: R[]) => Promise<Said>) {
+  if (sheetOpen() || building) return answer(call.id, "Another proposal is still waiting for the user's answer, and they see one at a time. fleet_status reports it once they decide; propose this after that.", true);
   building = true;
-  let sheet: ReturnType<typeof openCleanup>;
-  try {
-    const rows = await Promise.all(items.map((it) => sheetRow(it, me.id)));
-    sheet = openCleanup(rowLabel(me), rows);
-  } finally {
-    building = false;
-  }
-  const wait = waitSeconds(call.args.wait_seconds) * 1000;
-  const got = await Promise.race([sheet, new Promise<null>((r) => setTimeout(() => r(null), wait))]);
-  if (got) return answer(call.id, outcomeText(got.outcomes, got.kept));
-  answer(call.id, "The sheet is in front of the user. fleet_status reports what they did once they have decided.");
-  void sheet.then((r) => lateCleanup.set(me.id, outcomeText(r.outcomes, r.kept)));
+  // Reading the rows counts against the call's time too: git over sixty checkouts can take a while.
+  const work = (async (): Promise<Said> => {
+    let rows: R[];
+    try { rows = await read(); } finally { building = false; }
+    const me = sessions.get(call.sessionId);
+    return me ? open(me, rows) : { text: "This session closed before its proposal was shown.", isError: true };
+  })();
+  await hold(call, work, waitSeconds(call.args.wait_seconds) * 1000, what,
+    () => `The sheet is ${building ? "still being read, then shown to" : "in front of"} the user. fleet_status reports what they did once they have decided.`);
+}
+
+// Answers when `work` does, or with `meanwhile` at the hold's end; what comes after waits for the next fleet_status.
+async function hold(call: McpCall, work: Promise<Said>, ms: number, what: string, meanwhile: () => string) {
+  const got = await Promise.race([work, new Promise<null>((r) => setTimeout(() => r(null), ms))]);
+  if (got) return answer(call.id, got.text, got.isError);
+  answer(call.id, meanwhile());
+  const said = await work.catch((e): Said => ({ text: `Episko failed: ${e}` }));
+  if (sessions.has(call.sessionId)) lateSaid.set(call.sessionId, [...(lateSaid.get(call.sessionId) ?? []), `Your last ${what}, settled after your call stopped waiting:\n${said.text}`]);
+}
+
+async function proposeMaintSession(call: McpCall) {
+  const items = maintItems(call.args);
+  if (typeof items === "string") return answer(call.id, items, true);
+  await propose(call, "maintenance proposal", () => readMaintRows(items), (me, rows) => openMaintSheet(rowLabel(me), me.id, items, rows));
+}
+
+const checking = new Set<string>(); // callers whose question stands: a dialog queues, so a second would pile up
+async function proposeCheck(call: McpCall) {
+  if (checking.has(call.sessionId)) return answer(call.id, "The user has not answered your last check yet. fleet_status reports it; do not ask again.", true);
+  const c = readCheck(call.args);
+  if (typeof c === "string") return answer(call.id, c, true);
+  checking.add(call.sessionId);
+  let running = false;
+  const work = askCheck(c, () => { running = true; checking.delete(call.sessionId); }).finally(() => checking.delete(call.sessionId));
+  await hold(call, work, ASK_HOLD_MS, "check", () => running
+    ? "The user said yes and it is still running. maint_status has the result when it is done, an advisory's verdicts included."
+    : "The user has not answered yet. fleet_status reports what became of it; do not ask again.");
+}
+
+// The user's yes applies it, through the path a click in Settings takes; a miss lists what may change.
+async function setSetting(call: McpCall) {
+  const reg = settingRegistry();
+  const r = checkSet(reg, call.args.key, call.args.value);
+  if (!r.ok) return answer(call.id, r.miss ? `${r.reason}\n\n${allowedText(reg)}` : r.reason, true);
+  const e = r.entry, from = e.read();
+  const change = `${e.label}: ${valueLabel(e, from)} → ${valueLabel(e, r.value)}`;
+  if (from === r.value) return answer(call.id, `${e.label} is already ${valueLabel(e, from)}; nothing changed.`);
+  let held = false;
+  const hold = setTimeout(() => {
+    held = true;
+    answer(call.id, `The user has not answered yet. fleet_status reports whether they changed ${e.label}; do not ask again.`);
+  }, ASK_HOLD_MS);
+  const yes = await ask(`The Fleet agent wants to change ${change}\n\nSettings › ${e.tabLabel}. A toast offers Undo afterwards.`, {
+    title: "Change a setting?", kind: "info", okLabel: "Change it", cancelLabel: "Keep it", unasked: true,
+  });
+  clearTimeout(hold);
+  if (!sessions.has(call.sessionId)) return answer(call.id, "This session closed before the user answered.", true);
+  const done = yes ? applySettingChange(e.key, r.value) : null;
+  const text = !done ? `Declined: the user kept ${e.label} at ${valueLabel(e, from)}.`
+    : done.ok ? `Applied: ${done.entry.label} is now ${valueLabel(done.entry, done.to)}. The user can undo it.` : `Refused: ${done.reason}`;
+  if (!held) return answer(call.id, text, !!done && !done.ok);
+  if (sessions.has(call.sessionId)) lateSets.set(call.sessionId, [...(lateSets.get(call.sessionId) ?? []), text]);
 }
 
 export async function onMcpCall(call: McpCall) {
@@ -545,6 +665,13 @@ export async function onMcpCall(call: McpCall) {
     if (call.tool === "fleet_status") return await fleetStatus(call);
     if (call.tool === "ask_session") return await askSession(call);
     if (call.tool === "propose_cleanup") return await proposeCleanup(call);
+    if (call.tool === "set_setting") return await setSetting(call);
+    if (call.tool === "maint_status") {
+      const r = maintStatus(call.args, isFleet(s) ? null : s.colorKey);
+      return answer(call.id, r.text, r.isError);
+    }
+    if (call.tool === "propose_maint_session") return await proposeMaintSession(call);
+    if (call.tool === "propose_check") return await proposeCheck(call);
     answer(call.id, `Unknown tool "${call.tool}".`, true);
   } catch (e) {
     dlog("error", `mcp ${call.tool} failed: ${e}`);

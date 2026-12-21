@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { $, clearStageBadges, holdMaintPlace, setHeadPath, takeStage } from "./dom";
 import { dlog } from "./debug";
 import { openExternal, refreshDirtyStates, rosterReady } from "./mirror";
-import { basename, fmtDay, fmtDayLong, relTime } from "./format";
+import { basename, fmtDay, fmtDayLong, fmtMb, relTime } from "./format";
 import { projectCost } from "./dash";
 import {
   FLEET_RANGES, fleetCards, fleetSections, fleetSorted, fleetTally, needsSplit,
@@ -20,12 +20,12 @@ import {
   addCoverCaps, cardsShown, clampMaint, comingUp, facetCells, findings, hostRead, hostRows, hostSummary, pastCells, prodChecks, projectBand, projectPicks, rankMaint, sweepRows, sweepTitle,
   sessionGate, sessionKey, sessionLines, sessionPlan, sessionText, sessionTip,
   tabExtras, tabFindings, tabModel, weekDigest,
-  type BoardId, type Cell, type Door, type Finding, type MaintInput, type MaintTab, type SessionLaunch, type TabProject, type WeekPairIn,
+  type BoardId, type Cell, type Door, type Finding, type MaintInput, type MaintTab, type SessionLaunch, type SessionsStarted, type TabProject, type WeekPairIn,
 } from "./maint";
 import { findSource, type Facet, type MaintCap } from "./maintsources";
 import {
   askingFor, fleetCheckedAt, fleetProgress, fleetScanning, maintAny, maintInput, maintOf, maintOn, maintPrefs, maintStale, maintSnap, maintWeek,
-  projectProgress, scanFleet, shownSweep, sweeps, thumbsFor, type SweepRun,
+  projectProgress, scanFleet, shownSweep, SWEEP_SOURCE, sweeps, thumbsFor, type SweepRun,
 } from "./maintscan";
 import { progressText, readingNow, readingSub } from "./maintbadge";
 import { maintClick, maintChip, maintEarlier, maintKey, maintAdv, maintPicked, quietOpen, type MaintHost, type PickRow } from "./maintui";
@@ -34,7 +34,7 @@ import {
   MAINT_SUBS, maintBodyHtml, maintTilesHtml, maintWhenHtml, type MaintCard, type MaintSession, type MaintSub, type MaintSweepView, type MaintView, type ProdAsks,
 } from "./maintview";
 import {
-  allProjects, attnPending, checkoutBusy, needsYouSessions, orderedSessions, reactorState, urgencyRank, type ProjGroup,
+  realProjects, attnPending, checkoutBusy, fleetSession, needsYouSessions, orderedSessions, reactorState, urgencyRank, type ProjGroup,
 } from "./grouping";
 import { iconFor } from "./icons";
 import { ghReadsAs } from "./ghwork";
@@ -43,15 +43,18 @@ import { forecast5h, forecast7d, hasH5Window } from "./rl";
 import { extWorking, GCLASS, GLYPH } from "./sidebarview";
 import {
   accentFor, activeId, dirtyByFolder, dormants, externals, fleetMirror, ghAccountFor, ghLogins, projGroups, proposals, sessions,
-  setActiveId, setMirror, termEngine, whereAnswering, whereQueued, worktreesByRepo,
+  procWatch, setActiveId, setMirror, termEngine, whereAnswering, whereQueued, worktreesByRepo,
 } from "./state";
 import type { TrailCommit } from "./trail";
-import { phaseText, statusKey, type ExtSession, type Sess, type WtHead } from "./types";
+import { isAgent, phaseText, ptyGone, statusKey, type ExtSession, type Sess, type WtHead } from "./types";
 import {
   dayDetail, dayTotal, modelSeries, peerUsage, tokenDays, uDkey, uModels, usage, usageWindow, uSum, type UDay,
 } from "./usage";
 import { idsNamed, teamNow } from "./synclink";
 import { tokenScanning } from "./usageview"; // the transcript scan's own flag, ./usagedlg drives it
+import { killProc, leftProject, procSnapshot } from "./serversui";
+import { cpuText, type LeftBehind } from "./servers";
+import { loadCount, loadHeat, loadProjects, loadSlots, slotFigures, type LoadProject } from "./fleetload";
 
 // What this pane does but does not own; one host object rather than six setters, so nothing
 // here imports main.ts or ./panes (the DashHost precedent).
@@ -61,7 +64,7 @@ export interface FleetHost {
   openDashboard: (project: string, path: string, tab?: "today" | "maint", door?: Door) => void;
   // Launch an agent and type `text` into it with no newline: a person reads it and presses Enter.
   prefill: (project: string, path: string, text: string) => void;
-  session: (label: string, rows: SessionLaunch[], notes?: readonly string[]) => Promise<void>;
+  session: (label: string, rows: SessionLaunch[], notes?: readonly string[]) => Promise<SessionsStarted>;
   // A shell with `cmd` typed in and never sent, as the dashboard's.
   terminal: (project: string, path: string, cmd: string) => void;
   openSettings: (section: string, row?: string) => void; // Maintenance's doors to Settings › Maintenance
@@ -77,7 +80,7 @@ export interface FleetHost {
 }
 let host: FleetHost = {
   setActive: () => {}, closeSession: () => {}, openDashboard: () => {}, openFleetAgent: () => {},
-  prefill: () => {}, session: async () => {}, terminal: () => {}, openSettings: () => {}, pickAccount: () => {}, findDeploys: () => {},
+  prefill: () => {}, session: async () => ({ started: [], failed: [] }), terminal: () => {}, openSettings: () => {}, pickAccount: () => {}, findDeploys: () => {},
   openUsage: () => {}, openHistory: () => {}, refreshUsage: () => {}, renderAll: () => {},
 };
 export function setFleetHost(h: FleetHost) { host = h; }
@@ -134,7 +137,7 @@ export function setFleetView(v: FleetViewKind) {
   renderFleet();
   host.renderAll();   // the pass is what records the switch for back/forward
 }
-const maintRoots = () => [...new Set(allProjects().map((p) => p.repoRoot ?? p.path))].filter(maintOn);
+const maintRoots = () => [...new Set(realProjects().map((p) => p.repoRoot ?? p.path))].filter(maintOn);
 
 /** main.ts, once, after the boot picked its stage: Maintenance on screen re-reads what is older than the window.
  *  Not from `openFleet`, which every exit from the stage runs too. */
@@ -209,7 +212,7 @@ let loadSeq = 0;
 
 async function loadFleet(): Promise<void> {
   const seq = ++loadSeq;
-  const roots = [...new Set(allProjects().map((p) => p.repoRoot ?? p.path))];
+  const roots = [...new Set(realProjects().map((p) => p.repoRoot ?? p.path))];
   const days = fleetRange;
   loading = true;
   renderFleet();
@@ -283,7 +286,7 @@ const extRowOf = (e: ExtSession, project: string): FleetRow => ({
   id: e.session_id, project, accent: accentFor(e.repo_root || e.cwd),
   label: e.name || basename(e.cwd),
   glyph: extWorking(e) ? "●" : "○", cls: extWorking(e) ? "g-work" : "g-idle",
-  note: `outside Episko · claude v${e.version}`, since: (e.status_updated_at ?? 0) * 1000,
+  note: `outside Episko · claude v${e.version}`, since: e.status_updated_at ?? 0,
   ext: true,
 });
 const extGlyph = (e: ExtSession) => ({
@@ -341,9 +344,10 @@ function fleetUsage(cards: FleetCard[], win: UDay[], days: number): FleetUsage {
 }
 
 function buildView(now: number): FleetView {
-  // `allProjects`, not `projectList`: the fleet is one card per project, and the toplevel
+  const load = buildLoad();
+  // `realProjects`, not `projectList`: the fleet is one card per project, and the toplevel
   // grouping splits a repo per worktree while `git_log_days` dedupes it back to one root.
-  const projects = allProjects();
+  const projects = realProjects();
   const days = fleetRange;
   const win = usageWindow(days);
   const cost = new Map<string, number>();
@@ -402,7 +406,8 @@ function buildView(now: number): FleetView {
     needsNote: needsSplit(waiting.map((s) => reactorState(s) as NeedKind)),
     needs: waiting.map((s) => rowOf(s, s.attention || phaseText(s), s.attnAt)),
     live: [
-      ...orderedSessions().map((s) => rowOf(s, liveNote(s), s.phaseSince)),
+      // The fleet session has no sidebar row, so orderedSessions leaves it out; its link heads this list.
+      ...[...orderedSessions(), ...[fleetSession()].filter((f) => !!f)].map((s) => rowOf(s, liveNote(s), s.phaseSince)),
       // Ours first: a pane you can drive outranks a terminal you can only look into.
       ...externals.map((e) => extRowOf(e, projectOf.get(e.repo_root || e.cwd) ?? basename(e.cwd))),
     ],
@@ -410,7 +415,49 @@ function buildView(now: number): FleetView {
     usage: fleetUsage(cards, win, days),
     limits: { h5: hasH5Window() ? forecast5h() : null, d7: forecast7d() },
     team: teamNow(),
+    // Settings › Watch what sessions run: with no CPU read, the section has nothing to say.
+    load: procWatch === "full" ? { projects: load, count: loadCount(load), open: [...loadOpen] } : null,
   };
+}
+
+// ---------- Processes: the servers poll, by project ----------
+// Which projects are unfolded; this screen's own, not persisted. `loadAt` is what the tick reads.
+const loadOpen = new Set<string>();
+let loadAt = new Map<string, number[]>();
+function buildLoad(): LoadProject[] {
+  const { panes, left } = procSnapshot();
+  const paneOf = (sid: string) => {
+    const s = sessions.get(sid);
+    if (!s || ptyGone(s)) return null; // the poll that drops it is up to 4s away
+    return {
+      project: s.project, accent: accentFor(s.colorKey), label: s.title || s.branch || s.kind, agent: isAgent(s),
+      glyph: GLYPH[statusKey(s)] ?? "○", cls: GCLASS[statusKey(s)] ?? "g-idle",
+    };
+  };
+  const leftOf = (g: LeftBehind) => {
+    const s = g.sessionId ? sessions.get(g.sessionId) : undefined;
+    return { name: leftProject(g), accent: s ? accentFor(s.colorKey) : (g.root ? accentFor(g.root) : "var(--muted-2)") };
+  };
+  const out = loadProjects(panes, left, paneOf, leftOf);
+  loadAt = loadSlots(out);
+  return out;
+}
+
+/** The Processes section's figures, written into markup the paint guard keeps; main.ts's 1s tick. */
+export function tickFleetLoad(): void {
+  if (!fleetMirror() || onMaint()) return;
+  const box = document.querySelector<HTMLElement>("#fleetBody .fl-load");
+  if (!box) return;
+  const { panes, left, cores } = procSnapshot();
+  const by = new Map([...panes.flatMap((t) => t.root ? [t.root, ...t.procs] : t.procs), ...left.flatMap((g) => g.procs)]
+    .map((p) => [p.pid, p]));
+  for (const el of box.querySelectorAll<HTMLElement>("[data-lcpu]")) {
+    const f = slotFigures(loadAt.get(el.dataset.lcpu!) ?? [], by, cores);
+    el.textContent = f.gone ? "exited" : `${cpuText(f.cpu)} · ${fmtMb(f.mem / 1048576)}`;
+    const heat = f.gone ? "" : loadHeat(f.core);
+    el.classList.toggle("warm", heat === "warm");
+    el.classList.toggle("hot", heat === "hot");
+  }
 }
 
 // ---------- the Maintenance view: the cache only, never a read ----------
@@ -428,7 +475,7 @@ const busyFacets = (live?: ReadonlySet<string>): Facet[] =>
 // One card per repo: worktrees collapse to their root, the first project of it naming the card.
 function maintProjects(): Map<string, ProjGroup> {
   const byRoot = new Map<string, ProjGroup>();
-  for (const p of allProjects()) if (!byRoot.has(p.repoRoot ?? p.path) && maintOn(p.repoRoot ?? p.path)) byRoot.set(p.repoRoot ?? p.path, p);
+  for (const p of realProjects()) if (!byRoot.has(p.repoRoot ?? p.path) && maintOn(p.repoRoot ?? p.path)) byRoot.set(p.repoRoot ?? p.path, p);
   return byRoot;
 }
 
@@ -453,7 +500,7 @@ function sweepView(projects: number): MaintSweepView {
       hit: rowsOf(s).filter((r) => r.verdict === "affected").length,
     })),
     cur: cur && { n: cur.n, query: cur.query, state: cur.state, err: cur.err, adv: cur.adv, rows: rowsOf(cur), agents: cur.agents },
-    projects, service: findSource("osv")?.label ?? "a public advisory database", // the one maint_sweep.rs asks
+    projects, service: findSource(SWEEP_SOURCE)?.label ?? "a public advisory database",
     tiled: termEngine === "embedded",
   };
 }
@@ -612,6 +659,7 @@ export function renderFleet(): void {
   // One `forecast7d()` for the head tile and the limits meter, so the two cannot disagree.
   paint("fleetHead", fleetHeadHtml(view));
   paint("fleetBody", fleetBodyHtml(view));
+  tickFleetLoad(); // a repaint leaves the figure slots empty until the tick
   const busy = loading || view.tokenWait || view.resumeWait;
   $("fleetPane").setAttribute("aria-busy", busy ? "true" : "false");
 }
@@ -676,7 +724,7 @@ export function closeFleet(): void {
 // ---------- events ----------
 const maintHost: MaintHost = {
   scan: (force) => checkFleet(force),
-  nameOf: (root) => allProjects().find((p) => (p.repoRoot ?? p.path) === root)?.name ?? basename(root),
+  nameOf: (root) => realProjects().find((p) => (p.repoRoot ?? p.path) === root)?.name ?? basename(root),
   prefill: (project, path, text) => host.prefill(project, path, text),
   terminal: (project, path, cmd) => host.terminal(project, path, cmd),
   openDashboard: (name, path, tab, door) => host.openDashboard(name, path, tab, door),
@@ -724,6 +772,15 @@ export function wireFleet(): void {
     // swallows it; the project card is its own whole background, so it is probed last.
     const close = t.closest<HTMLElement>("[data-flclose]");
     if (close) { host.closeSession(close.dataset.flclose!); return; }
+    const kill = t.closest<HTMLElement>("[data-flkill]");
+    if (kill) { void killProc(kill.dataset.flkill!); return; }
+    const fold = t.closest<HTMLElement>("[data-flload]");
+    if (fold) {
+      const name = fold.dataset.flload!;
+      if (!loadOpen.delete(name)) loadOpen.add(name);
+      renderFleet();
+      return;
+    }
     const sel = t.closest<HTMLElement>("[data-flsel]");
     if (sel) { host.setActive(sel.dataset.flsel!); return; }
     const ext = t.closest<HTMLElement>("[data-flext]");

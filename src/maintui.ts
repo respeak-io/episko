@@ -13,7 +13,7 @@ import {
   ADV_FOLDS, BOARD_IDS, boardTab, clampMaint, coverFirst, coverSetups, covText, doorAt, errorPicks, FACET_TAB, facetCell, findingTarget, narrowTrace, offers, prodChecks, prodNone, readsHost, SEV_BUCKETS, sweepReport,
   sourceResult, sweepRows, tabFindings, traceAsk, type Finding, type Level,
   fixBranch, parseSessionKey, sessionGate, sessionKey, sessionKind, sessionLeft, sessionPlan, sweepGate, sweepLine,
-  type AdvFold, type BoardId, type Door, type MaintInput, type MaintTab, type ProjectPick, type SessionLaunch, type SessionLine, type SessionWhere, type SevBucket,
+  type AdvFold, type BoardId, type Door, type MaintInput, type MaintTab, type ProjectPick, type SessionLaunch, type SessionLine, type SessionPlan, type SessionsStarted, type SessionWhere, type SevBucket,
 } from "./maint";
 import { guideHtml, isGuideId } from "./maintguide";
 import { briefFor, sessionBrief, sweepBrief, sweepPrompt, sweepSessionBrief, type MaintBriefCtx } from "./maintbrief";
@@ -47,7 +47,7 @@ export interface MaintHost {
   openCover?: (facet: Facet) => void; // the dashboard's: the facet's tab at its Coverage, which says why
   roots: () => string[]; // the projects this pane shows: what the fleet head's Check prod asks
   lines?: () => { order: string[]; pickable: ReadonlySet<string> }; // the tickable lines on screen; only the fleet draws ticks
-  session?: (label: string, rows: SessionLaunch[], notes?: readonly string[]) => Promise<void>; // one tiled agent per row, each prefilled and never sent; settles once the last has landed
+  session?: (label: string, rows: SessionLaunch[], notes?: readonly string[]) => Promise<SessionsStarted>; // one tiled agent per row, each prefilled and never sent; settles once the last has landed
   openSettings?: (section: string, row?: string) => void; // Settings › Maintenance, at a token kind or the public services' switches
   pickAccount?: (at: HTMLElement, root: string, then: () => void) => void; // the project's forge account picker; `then` after a pick
   findDeploys?: (roots: string[] | null) => void; // the fleet's: an agent asked where each runs, two at a time; null stops them
@@ -94,7 +94,8 @@ async function tracesFor(root: string, f: Finding, inp: MaintInput): Promise<Mai
   }
 }
 
-const lineOf = (root: string, key: string, inp: MaintInput) =>
+/** The live line a key names, as a card or a tab lists it; undefined once its facts have changed. */
+export const lineOf = (root: string, key: string, inp: MaintInput) =>
   [...tabFindings(root, inp, clampMaint(inp.det?.config.thresholds)), ...offers(root, inp), ...coverSetups(root, inp)].find((x) => x.key === key);
 
 // Facts first: a finding whose facts have since changed is gone, and says so rather than guessing.
@@ -238,27 +239,37 @@ async function noteEarlier(tick: string, host: MaintHost): Promise<void> {
   host.render();
 }
 
-// Re-planned from fresh heads and branches: the bar's plan is a paint old and can under-state a busy checkout.
-async function launchLines(label: string, lines: readonly SessionLine[], briefOf: BriefOf, host: MaintHost, run: LineRun = {}): Promise<void> {
-  if (!host.session || !lines.length) return;
-  if (starting) { toast("Still starting the last ones"); return; }
+/** The plan over fresh heads and branches. Reads only: the Fleet agent's proposal shows it before anybody said yes. */
+export async function planLines(lines: readonly SessionLine[], nameOf: (root: string) => string): Promise<SessionPlan> {
+  const roots = [...new Set(lines.map((l) => l.f.root))];
+  const heads = new Map(await Promise.all(roots.map(async (r) =>
+    [r, await invoke<WtHead[]>("worktree_heads", { dir: r }).catch(() => null)] as const)));
+  const headsOf = (r: string) => heads.get(r) ?? [];
+  const earlier = new Set<string>();
+  await Promise.all(lines.filter((l) => sessionKind(l.f) === "branch").map(async ({ f }) => {
+    const b = fixBranch(f);
+    if (await branchExists(f.root, b)) earlier.add(sessionKey({ root: f.root, key: b }));
+  }));
+  return sessionPlan(lines, {
+    heads: headsOf, plain: (r) => heads.get(r)?.length === 0, earlier: (r, b) => earlier.has(sessionKey({ root: r, key: b })),
+    busy: (path, r) => checkoutBusy(path, headsOf(r)), name: nameOf, now: Date.now(),
+  });
+}
+
+/** What a launch came to, for a caller with an agent to tell. `why`: nothing was started at all. */
+export interface LaunchReport { started: { root: string; key: string; sid: string }[]; refused: { root: string; key: string; why: string }[]; why: string | null }
+const nothing = (why: string): LaunchReport => ({ started: [], refused: [], why });
+
+// Re-planned here: the bar's plan is a paint old and can under-state a busy checkout.
+async function launchLines(label: string, lines: readonly SessionLine[], briefOf: BriefOf, host: Pick<MaintHost, "nameOf" | "session">, run: LineRun = {}): Promise<LaunchReport> {
+  if (!host.session || !lines.length) return nothing("nothing to start");
+  if (starting) { toast("Still starting the last ones"); return nothing("Episko is still starting the last ones"); }
   starting = true;
   try {
     const roots = [...new Set(lines.map((l) => l.f.root))];
-    const heads = new Map(await Promise.all(roots.map(async (r) =>
-      [r, await invoke<WtHead[]>("worktree_heads", { dir: r }).catch(() => null)] as const)));
-    const headsOf = (r: string) => heads.get(r) ?? [];
-    const earlier = new Set<string>();
-    await Promise.all(lines.filter((l) => sessionKind(l.f) === "branch").map(async ({ f }) => {
-      const b = fixBranch(f);
-      if (await branchExists(f.root, b)) earlier.add(sessionKey({ root: f.root, key: b }));
-    }));
-    const plan = sessionPlan(lines, {
-      heads: headsOf, plain: (r) => heads.get(r)?.length === 0, earlier: (r, b) => earlier.has(sessionKey({ root: r, key: b })),
-      busy: (path, r) => checkoutBusy(path, headsOf(r)), name: host.nameOf, now: Date.now(),
-    });
+    const plan = await planLines(lines, host.nameOf);
     const why = (run.gate ?? sessionGate)(plan, termEngine === "embedded");
-    if (why) { actToast(why); return; }
+    if (why) { actToast(why); return nothing(why); }
     const verify = new Map(await Promise.all(roots.map(async (r) => [r, await verifyFor(r)] as const)));
     const lineAt = (row: { root: string; key: string }) => lines.find((x) => x.f.root === row.root && x.f.key === row.key);
     // A ticked errors line takes the verb's own trace path, so its pane's brief is the one Fix would prefill.
@@ -266,16 +277,32 @@ async function launchLines(label: string, lines: readonly SessionLine[], briefOf
     // One project at a time, so a tracker most of them share never has more than TRACE_CAP of these out at once.
     const traces: MaintBriefCtx["traces"][] = [];
     for (const row of plan.rows) { const l = lineAt(row); traces.push(l ? await tracesFor(row.root, l.f, l.inp) : undefined); }
-    const rows = plan.rows.flatMap((row, n) => {
-      const l = lineAt(row), project = host.nameOf(row.root);
-      const text = l && briefOf(l, { project, verify: verify.get(row.root) ?? [], traces: traces[n] }, row.where);
-      return text ? [{ root: row.root, project, where: row.where, branch: row.branch, text, what: row.text }] : [];
+    const briefs = plan.rows.map((row, n) => {
+      const l = lineAt(row);
+      return l && briefOf(l, { project: host.nameOf(row.root), verify: verify.get(row.root) ?? [], traces: traces[n] }, row.where);
     });
-    if (!rows.length) { toast("That has changed since the last check. Check again"); return; }
+    const took = plan.rows.filter((_, n) => briefs[n]);
+    const rows = plan.rows.flatMap((row, n) => {
+      const text = briefs[n];
+      return text ? [{ root: row.root, project: host.nameOf(row.root), where: row.where, branch: row.branch, text, what: row.text }] : [];
+    });
+    if (!rows.length) { toast(CHANGED); return nothing(CHANGED); }
     run.begin?.();
-    await host.session(label, rows, [...(run.notes ?? []), ...sessionLeft(plan)]);
+    const got = await host.session(label, rows, [...(run.notes ?? []), ...sessionLeft(plan)]);
+    const at = (n: number) => ({ root: took[n].root, key: took[n].key });
+    return {
+      started: got.started.map(({ n, sid }) => ({ ...at(n), sid })), why: null,
+      refused: [...got.failed.map(({ n, why: w }) => ({ ...at(n), why: w })), ...plan.skipped.map(({ root, key, why: w }) => ({ root, key, why: w })),
+        ...plan.rows.filter((_, n) => !briefs[n]).map(({ root, key }) => ({ root, key, why: CHANGED }))],
+    };
   } finally { starting = false; }
 }
+
+const CHANGED = "That has changed since the last check. Check again";
+const cardBrief: BriefOf = ({ f, inp }, ctx, where) => sessionBrief(f, inp, ctx, where);
+/** *Brief N agents* for lines the Fleet agent proposed and the person ticked: what cannot start is left out and named. */
+export const briefLines = (lines: readonly SessionLine[], host: Pick<MaintHost, "nameOf" | "session">): Promise<LaunchReport> =>
+  launchLines("Maintenance", lines, cardBrief, host, { gate: sweepGate });
 
 async function startSession(host: MaintHost): Promise<void> {
   const ticks = [...maintPicked.picked].map(parseSessionKey);
@@ -287,7 +314,7 @@ async function startSession(host: MaintHost): Promise<void> {
   const notes = gone ? [`${gone} line${gone === 1 ? "" : "s"} changed since the last check`] : [];
   const clear = () => { maintPicked = pickNone(); host.render(); };
   if (!lines.length) { if (gone) toast(notes[0]); clear(); return; }
-  await launchLines("Maintenance", lines, ({ f, inp }, ctx, where) => sessionBrief(f, inp, ctx, where), host, { notes, begin: clear });
+  await launchLines("Maintenance", lines, cardBrief, host, { notes, begin: clear });
 }
 
 // A range over ten lines may tick two, and unsaid that reads as the range not having worked.

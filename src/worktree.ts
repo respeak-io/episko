@@ -20,8 +20,9 @@ import {
 } from "./branches";
 import {
   agentDef, allAgents, cmpBase, effectiveAgent, engineDef, externals, permissionModeFor, removingWt, sessions,
-  termEngine, worktreesByRepo,
+  looseDir, termEngine, worktreesByRepo,
 } from "./state";
+import { inLoose } from "./loose";
 import { openMenu } from "./menu";
 import { providerPermissionMode } from "./providers";
 import { agentLogo } from "./providers/logos";
@@ -222,6 +223,7 @@ function openWtAgentPicker() {
 // `armSwitch` opens onto the root's switch card rather than switching: every guard, the
 // picker and the dirty-tree handoff live in that card.
 export async function openWt(project: string, repoDir: string, knownBranch?: string | null, opts: { manage?: boolean; focusDir?: string; armSwitch?: boolean } = {}) {
+  if (inLoose(repoDir, looseDir)) { toast("A session without a project has no branches or worktrees"); return; }
   wtCtx = { project, repoDir };
   wtSel = 0; wtArmed = ""; wtBusy = false; wtBase = ""; wtSwitchTo = ""; wtFetchedAt = 0; wtAgentPick = null;
   wtRepoBranch = knownBranch || "";   // seeded by requestLaunch, which already asked
@@ -988,7 +990,8 @@ async function closeSessionsIn(list: Sess[], folder: string) {
 // A worktree gone from git whose folder is still on disk. Processes Episko started are
 // killed without asking (the click already decided that); anything else is somebody's
 // editor or build, and a question. No holder means the OS refused for another reason: say so.
-async function strandedFlow(s: Stranded, label: string) {
+// `asked`: no question may follow, so what is left comes back as a note ("" once the folder is gone).
+async function strandedFlow(s: Stranded, label: string, asked = false): Promise<string> {
   const purge = (kill: number[]) =>
     invoke<PurgeResult>("purge_worktree_folder", { path: s.path, kill })
       .catch((e) => { dlog("warn", `purge ${s.path}: ${e}`); return null; });
@@ -997,13 +1000,18 @@ async function strandedFlow(s: Stranded, label: string) {
   const ours = cur.holders.filter((h) => h.ours).map((h) => h.pid);
   if (ours.length) {
     const r = await purge(ours);
-    if (r?.gone) { toast(`Removed ${label}`); return; }
+    if (r?.gone) { toast(`Removed ${label}`); return ""; }
     if (r?.stranded) cur = r.stranded;
   }
   const foreign = cur.holders.filter((h) => !h.ours);
   if (!foreign.length) {
     toast(`${label} removed, but its folder wouldn't delete: ${cur.reason}`);
-    return;
+    return `its folder is still on disk: ${cur.reason}`;
+  }
+  if (asked) {
+    const names = [...new Set(foreign.map((h) => h.name))].join(", ");
+    toast(`${label} removed; its folder stays while ${names} uses it`);
+    return `its folder is still on disk, in use by ${names}`;
   }
   const one = foreign.length === 1;
   const who = foreign
@@ -1015,9 +1023,10 @@ async function strandedFlow(s: Stranded, label: string) {
     + `. An editor loses unsaved work, a build stops.`,
     { title: "Folder still in use", kind: "warning", okLabel: "Terminate & retry", cancelLabel: "Leave it" },
   );
-  if (!ok) { toast(`Folder left at ${basename(cur.path)}/; nothing else of the worktree remains`); return; }
+  if (!ok) { toast(`Folder left at ${basename(cur.path)}/; nothing else of the worktree remains`); return ""; }
   const r = await purge(foreign.map((h) => h.pid));
   toast(r?.gone ? `Removed ${label}` : `${basename(cur.path)}/ still wouldn't delete: ${r?.stranded?.reason ?? "unknown"}`);
+  return "";
 }
 
 // The backend never forces: a dirty tree is refused and its --force command handed to a terminal.
@@ -1115,7 +1124,10 @@ export async function removeWorktreeAt(project: string, repoDir: string, path: s
     // The cluster header is drawn from the ⑃ roster, which only a re-read drops. Unconditional:
     // a stranded removal is `ok: true` and has already changed the roster.
     await refreshGitViews();
-    if (r.stranded) await strandedFlow(r.stranded, label);
+    if (r.stranded) {
+      const left = await strandedFlow(r.stranded, label, asked);
+      if (left) out.note = `${out.note}; ${left}`;
+    }
   } catch (e) {
     dlog("error", `worktree remove failed: ${e}`);
     toast("worktree: " + e);

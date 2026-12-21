@@ -187,6 +187,24 @@ pub(crate) fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+/// One POST's body. Bytes first, so a cut through a multi-byte character still reads as too long.
+pub(crate) fn read_body(request: &mut tiny_http::Request) -> Result<String, (u16, &'static str)> {
+    let mut raw = Vec::new();
+    request.as_reader().take(MAX_BODY + 1).read_to_end(&mut raw).map_err(|_| (400, "body could not be read"))?;
+    if raw.len() as u64 > MAX_BODY {
+        return Err((413, "body over 1 MiB: send less per POST"));
+    }
+    String::from_utf8(raw).map_err(|_| (400, "body is not UTF-8"))
+}
+
+/// Quitting: the reaper that forgets a closed pane does not outlive the app, so this does it for all.
+pub(crate) fn forget_all(state: &AppState) {
+    let ids: Vec<String> = state.agent_tokens.lock().unwrap().keys().cloned().collect();
+    for id in ids {
+        forget_session(state, &id);
+    }
+}
+
 pub(crate) fn respond(request: tiny_http::Request, status: u16, error: &str) {
     let mut res = tiny_http::Response::from_string(if error.is_empty() {
         String::new()
@@ -230,14 +248,13 @@ pub(crate) fn handle<R: Runtime>(mut request: tiny_http::Request, url: &str, app
         log::debug!("agent protocol: 401 for sid {}", sid.get(..8).unwrap_or(&sid));
         return respond(request, 401, "unknown session or token");
     };
-    let mut body = String::new();
-    if request.as_reader().take(MAX_BODY + 1).read_to_string(&mut body).is_err() {
-        return respond(request, 400, "body is not UTF-8");
-    }
-    if body.len() as u64 > MAX_BODY {
-        log::warn!("agent protocol: {provider} sent more than {MAX_BODY} bytes in one POST");
-        return respond(request, 413, "body over 1 MiB: send fewer events per POST");
-    }
+    let body = match read_body(&mut request) {
+        Ok(body) => body,
+        Err((status, why)) => {
+            log::warn!("agent protocol: {provider} POST refused: {why}");
+            return respond(request, status, why);
+        }
+    };
     let events = serde_json::from_str::<Value>(&body)
         .map_err(|_| "body is not JSON")
         .and_then(envelope);

@@ -13,6 +13,157 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
++ *Settings › Sidebar › What a session row shows beside its name* turns each tag on a session row on
+  or off: context used, processes, CPU, the checkout mark, another checkout, background agents,
+  panes started together and agent-started sessions. Each tag has a chip for every kind of row it
+  can show on (agents, tasks, shells), so CPU can stay on a task and leave an agent's row. Each tag
+  shown takes room from the name, and a hidden one is still in the row's hover card.
++ Hovering a session row shows a card instead of one line: the full title, its status and for how
+  long, then project and branch, folder, agent, model and effort, context, cost, what it is doing
+  right now, todos, background agents, uncommitted changes, processes and who started it. An
+  approval or a failed turn sits on top. A task's card has its command, where it came from and how
+  long it ran.
++ The home screen lists every process Episko's panes run, across all projects, in a *Processes*
+  section at the top of the right column. Each project is one row with its CPU and memory; open it
+  to see each session and the processes it started, each with a ✕. A tree a closed pane left running
+  stays visible under its project. A process using a whole core shows in red.
++ Settings › Launching › *Watch what sessions run* turns process watching down: *Without CPU* stops
+  reading the CPU and drops the figures from the sidebar, the inspector and the home screen; *Off*
+  stops reading processes at all, which also turns off finding servers nobody announced and warning
+  about what a closed session left running.
++ Images open in a viewer inside Episko, the way markdown files do. It opens from a picture's path
+  in a pane, the Context card, ⌘P, a link in a document or a screenshot in a README. The wheel or a
+  pinch zooms at the pointer, you drag to move, double-click switches between actual size and fit,
+  and you can turn and mirror the picture. ← and → step through the other images in its folder, or
+  through the document's pictures. The footer shows the pixel size, the file size and the pixel
+  under the pointer. Settings › Reader can turn it off, and picks what shows behind a transparent
+  image.
++ The image viewer has a row of thumbnails along the bottom for the folder or the document. Click
+  one to jump to it; T or the button in the footer folds the row away, and Episko remembers that.
++ An animated GIF, APNG or WebP can be paused, stepped frame by frame, scrubbed and slowed down or
+  sped up in the image viewer. Space plays and pauses, `,` and `.` step a frame, `[` and `]` change
+  the speed.
++ The image viewer opens TIFF, TGA, QOI and PPM/PGM/PBM files too, and on macOS HEIC and JPEG XL.
+  Where a picture can't be shown, it offers to open it in its default app.
++ The markdown reader has a *Copy markdown* button that puts the whole document on the clipboard as
+  written, ready to paste into a prompt or an issue.
++ *Describe tasks…*, the deploy and maintenance proposals and the sweep's checks run on Episko's
+  model, an API included. An API reads the project through Episko's own tools: list a folder, read a
+  file, find files, search them. The tools see only the project's folder, never a file a link leads
+  out of it, never `.git`, `.env` or key files, and stop after 512 KiB read. A small local model
+  works too: Episko has Ollama or LM Studio load the model, asks how much it reads at once and never
+  sends more than half of that. The model picks files from the project's file list, Episko reads
+  them, and only short notes carry over from one request to the next. A model that reads 128,000
+  tokens or more at once looks around by itself instead. *Settings › Model* has a *Context window*
+  field for an API whose server does not say, and *Test* shows what it found and how to raise a
+  window that is too small. With no model at all, the button says so.
++ Codex sessions get Episko's tools, and the Fleet agent and the sessions agents start can run on
+  Codex. With *Let agents run tasks through Episko* on, a Codex pane can run tasks and start
+  sessions like a Claude one; its token reaches Codex in an environment variable, never on the
+  command line. The Fleet agent starts on Episko's model when that is Claude Code or Codex, else on
+  whichever of them is installed; with neither, the empty ⌘K says so and opens *Settings › Model*.
+  `start_session` takes `agent` (`claude` or `codex`), else the project's own agent, and a Codex
+  session starts on its brief as its first turn, nothing typed. If the installed Codex is too old
+  for any of this, Episko says so and names its version.
++ Codex can be Episko's model. *Settings › Model* offers it while Codex is installed, with a model
+  for quick jobs and one for the rest (blank uses Codex's own default), and Auto takes it when
+  Claude Code is missing. Each question runs through Codex's App Server in a thread Codex does not
+  keep, read-only, never asking, and with no shell, web search or MCP server of yours. The Fleet
+  agent's `ask_session` can now ask a Codex session too: a fork of its thread answers and is
+  archived afterwards. A Codex missing something this needs says *Codex <version> is too old for
+  this; update it* instead of failing quietly.
++ *Settings › Model* picks what answers when Episko asks a model something of its own, such as the
+  Trail's sentence about a day: Claude Code, or an API you add there, OpenAI-compatible (OpenAI,
+  OpenRouter, Ollama, LM Studio) or Anthropic, with a model for quick jobs and one for the rest. A
+  key is kept in this machine's keychain and never shown again; *Test* asks the API for one word.
+  Auto uses Claude Code when it is installed. Asking a running session still uses that session's own
+  agent.
++ *Ask Episko* in ⌘K answers questions about Episko itself. Start with `?`, or press Tab on any
+  search: Episko looks through its guide, its design notes, the settings and the commands, asks the
+  model chosen under *Settings › Model*, and answers in a few sentences with its sources and up to
+  three next steps: open a setting or view, light up a control on screen, or run a command that only
+  opens something. Enter opens the best match, or asks Episko when the search finds nothing. While
+  you wait you see which sources are being read, then the answer as it is written; Esc stops it. It
+  also knows what is on screen and which sessions are open, running outside Episko or shelved, so
+  "what is running?" has an answer; their titles go to the model with the question. With no model it
+  lists what it found.
++ Ask Episko and the Fleet agent can propose a setting change, and nothing changes until you say so.
+  Ask "turn off sounds" and the answer shows a card, *Sounds: On → Off*, with *Apply*; the Fleet
+  agent asks you in a dialog first. Either way a toast offers *Undo*. What tools agents get, what
+  they may start, permission modes, sync, accounts and API keys are never changed this way.
++ Episko can start sessions without a project, for work that belongs to no repository, like clearing
+  up a disk. Type anything in ⌘K and pick *New session without project* under the matches and the
+  ask row: it starts a session in your home folder with your text as its first prompt. Where the
+  text cannot go in at launch, it is typed into the prompt for you to send once Claude's
+  folder-trust question is answered. Such a session always asks before it runs a command, whatever
+  your permission settings or Codex's `config.toml` say. It runs on Episko's model when that is
+  Claude Code, stays on this machine, and sits in a *No project* group after your projects while it
+  is open or shelved; *Settings › Sidebar › Sessions without a project* moves that group to the top
+  or hides it. *New session in <project>* does the same in the project on screen. Enter never starts
+  one by itself: it opens the best match, or asks Episko when there is none.
++ The Fleet agent knows what *Maintenance* found. Ask it which projects have unreleased commits,
+  what got worse this week or whether an advisory affects you, and it answers from what Episko last
+  read, naming the projects and areas nobody has checked. Ask it to fix things and it proposes
+  agents in a sheet, one row per finding with its reason and where the agent would work. Untick what
+  should wait; the rest start as *Brief N agents* does, each with its brief typed and not sent. It
+  can also propose a check, and the question says what runs and what leaves your machine. A
+  project's own agent can read its project's state and no other's. The empty search field offers
+  *Fix what Maintenance found* while something needs you.
+~ A session row no longer shows CPU by default, and an agent's row no longer shows its processes
+  either, so the name has the room. The chips under *What a session row shows beside its name* bring
+  them back.
+~ CPU figures count per core, as Activity Monitor and `top` do, so one busy core reads 100%.
+  Settings › Launching › *Count CPU per core* switches back to a share of the machine.
+~ ⌘K opens on a page instead of one long list: the Fleet agent on top, your sessions on the left,
+  projects to start one in and the commands you use most on the right. The arrow keys move between
+  them, and each part leads to all of its own. Typing searches as before.
+~ ⌘K shows the sessions running outside Episko and the shelved ones too, and finds them by name.
+~ The search field in the header now opens the Fleet agent. A dot on its icon says the agent is
+  working, has finished something since you last looked, or is waiting for you. Opened empty, the
+  palette shows at the top a waiting cleanup, the agent's last answer and the questions it typed
+  into its prompt for you to send. The Fleet agent no longer has a sidebar row; opening it after a
+  restart picks its last conversation back up. *Later* on a proposed cleanup puts it aside undecided
+  and checks it again when you come back; *Keep all* declines it. *New conversation* starts the
+  agent over and shelves the old conversation, and *+ Session* does the same while you look at it.
+  There is one Fleet agent at a time.
+! A question an agent raises (start a session, change a setting) no longer takes the Enter you were
+  typing in a terminal as its yes. It ignores the keyboard for a moment, and Enter confirms only
+  once you moved to the button. A started session's brief is shown whole, with the permission mode
+  it will run in.
+! An agent that starts a session always hears what became of it. A slow worktree used to outlast its
+  call, and it was told nothing.
+! A brief from Maintenance waits until the new session is at its prompt. It was typed after 15
+  seconds whatever was on screen, and at once for Codex, so a startup dialog could take it.
+! When a session in a new worktree does not start, the message says where the worktree was left, and
+  trying again works without closing the failed pane first.
+! Reloading Episko's window answers the agents that were waiting on it. Their calls used to hang
+  until they timed out.
+! Project icons in the sidebar sit centred over the line their sessions hang from.
+! The search field in the header sits in the middle of the window, whatever badges stand beside it,
+  and a narrow window shortens the field instead of pushing the close button out of view.
+! Background shells show their address and output again at once. Claude Code moved their logs to a
+  folder with a new kind of name, and Episko found them only after up to a minute, one session at a
+  time.
+! An Antigravity CLI pane waiting for your approval says so, with the badge and the sound; it used
+  to look busy.
+! *Move session here* on an Antigravity CLI pane ended it and opened Claude instead. It now offers
+  only *Just show it here*.
+! An `agy` that hangs can no longer keep Episko from starting or restoring sessions.
+! A failed tool call no longer paints a working Antigravity CLI pane red, and a shelved one says it
+  has no preview instead of showing an error.
+! Antigravity CLI: turns that stayed open, tokens counted twice after a resume, limits shown on
+  another account's pane, and a plugin switch stuck on *Checking…*.
+! On Windows, a file path at the end of a sentence opens again. The full stop no longer becomes part
+  of the link, which had sent `GESAMT.md.` to the system opener instead of the reader.
+! A pull request link in the Questions sheet, a shelved session or the markdown reader now opens on
+  the review stage, as one in a pane already did. They all went straight to the browser.
+! The outline jumps to a short question again. Claude's fullscreen view marks a sent question with
+  `❯`, and a question under twelve characters was never found behind it, so the jump paged to the
+  end.
+! Starting an agent on an issue assigned to you no longer warns as if someone else were already on
+  it. Every account `gh` has logged in on this machine counts as you, so a work and a personal login
+  are one person.
+
 ## 0.42.0 — 2026-12-13
 Maintenance shows what is going stale while nobody looks: CI, advisories, dependencies, releases,
 deployments and production across every project, and it reads nothing until you switch it on.

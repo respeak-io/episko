@@ -1,4 +1,4 @@
-// The one home for reading a `cc-` key. Every read narrows rather than trusts (CLAUDE.md):
+// The one home for reading a `cc-` key. Every read narrows rather than trusts (.claude/rules/storage.md):
 // these run at module scope, where a throw is a blank window before any UI exists to say why,
 // and a stored `"null"` or `"[]"` parses fine and only fails at the first property access,
 // somewhere else entirely. A leaf — it imports nothing, so any module may read through it.

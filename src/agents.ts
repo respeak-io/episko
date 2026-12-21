@@ -9,7 +9,7 @@ import {
 } from "./phase";
 import { noteAnswer } from "./outline";
 import { addAgentTokenUsage, addUsage, costDelta } from "./usage";
-import { queuePermission, removePermission } from "./permissions";
+import { clearPermissionState, queuePermission, removePermission } from "./permissions";
 import type { AgentRateLimit, AgentTokenUsage, Risk, Sess, Todo, TouchKind } from "./types";
 
 export interface ProviderEvent {
@@ -32,6 +32,8 @@ export type AgentEvent =
   | { type: "activity-completed"; id: string; tool: string; input: string; inputData: any; output: string; failed: boolean; files: AgentFileTouch[] }
   | { type: "permission"; id: string; tool: string; command: string; risk: Risk }
   | { type: "permission-resolved"; id: string }
+  // Blocked on an approval only the agent's own terminal can answer: no id, so no buttons.
+  | { type: "blocked"; on: boolean }
   | { type: "plan"; todos: Todo[] }
   | { type: "usage"; usage: AgentTokenUsage }
   | { type: "cost"; totalUsd: number }
@@ -46,7 +48,7 @@ export function applyAgentEvent(s: Sess, event: AgentEvent): void {
   s.lastEvent = event.type;
   switch (event.type) {
     case "thread":
-      if (event.id) s.resumeId = event.id;
+      if (event.id) { s.resumeId = event.id; s.threaded = true; }
       if (event.model) s.model = event.model;
       if (event.title) s.title = event.title;
       break;
@@ -74,6 +76,11 @@ export function applyAgentEvent(s: Sess, event: AgentEvent): void {
       break;
     case "permission": queuePermission(s, event); break;
     case "permission-resolved": removePermission(s, event.id); break;
+    case "blocked":
+      if (s.pendingPermissions.length) break; // a real ask outranks it and clears itself
+      if (event.on) { s.attention ??= "permission needed"; s.pendingCmd ||= "Answer it in the terminal"; }
+      else clearPermissionState(s);
+      break;
     case "plan": s.todos = event.todos; break;
     case "usage": {
       s.tokenUsage = event.usage;
@@ -113,7 +120,8 @@ export function applyAgentEventToFleet(s: Sess, event: AgentEvent, fleet: Iterab
   if (event.type !== "rate-limits") return;
   // A null scope is account/updated clearing the old account before the new one is known;
   // fan that clear through the previous scope, or a stale sibling shows it forever.
-  const fleetScope = event.scope ?? previousScope;
+  // A reading without a scope names no account, so it stays the pane's own.
+  const fleetScope = event.scope ?? (event.windows.length ? null : previousScope);
   if (!fleetScope) return;
   for (const peer of fleet) {
     if (peer !== s && peer.rateLimitScope === fleetScope) applyAgentEvent(peer, event);

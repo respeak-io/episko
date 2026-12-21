@@ -72,6 +72,19 @@ describe("applyHook — the lifecycle state machine", () => {
     hook(s, "PostToolUse", { tool_name: "Read" });
     expect(s).toMatchObject({ lastEvent: "PostToolUse", lastActivity: NOW_MS });
   });
+  it("knows a pane nobody has asked anything, until the first prompt and again after /clear", () => {
+    const s = sess({ blank: true });
+    hook(s, "SessionStart", { source: "startup" });
+    expect(s.blank).toBe(true);
+    hook(s, "UserPromptSubmit", { prompt: "hi" });
+    expect(s.blank).toBe(false);
+    hook(s, "SessionStart", { source: "compact" });
+    expect(s.blank).toBe(false);
+    hook(s, "SessionStart", { source: "clear" });
+    expect(s.blank).toBe(true);
+    hook(s, "SessionStart", { source: "resume" });
+    expect(s.blank).toBe(false);
+  });
   it("names an event-less payload rather than crashing on it", () => {
     const s = sess();
     applyHook(s, {});
@@ -1040,7 +1053,7 @@ describe("a finished turn with a background shell still up", () => {
 
 describe("applyStatusline — the meters, and the proof a session is alive", () => {
   it("un-ends a session that keeps sending statusLines", () => {
-    // The id-rotation backstop (CLAUDE.md): a statusLine only comes from a live REPL.
+    // The id-rotation backstop (.claude/rules/phase.md): a statusLine only comes from a live REPL.
     const s = sess({ phase: "ended", phaseSince: 1 });
     applyStatusline(s, {});
     expect(s).toMatchObject({ phase: "idle", phaseSince: NOW_MS });

@@ -1,6 +1,6 @@
 // The working-set diff viewer: the dialog, its listeners, the scroll spy and the current
 // layout. ./diff parses, ./patchview draws. Shaped like a pull request (an always-on index
-// rail, sticky file headers) and opens as a folded list of files; see CLAUDE.md. It also
+// rail, sticky file headers) and opens as a folded list of files; see .claude/rules/diff.md. It also
 // writes: commit, stash and discard over the ticked files, and the repo's stash (./gitops).
 
 import { invoke } from "@tauri-apps/api/core";
@@ -573,7 +573,7 @@ $("diffBody").addEventListener("click", (e) => {
   if (sec.classList.contains("collapsed")) sec.scrollIntoView({ block: "nearest" });
   spy();
 });
-// Findings as text for a session to act on; the plugin, never `navigator.clipboard` (CLAUDE.md).
+// Findings as text for a session to act on; the plugin, never `navigator.clipboard` (.claude/rules/diff.md).
 $("diffCopy").addEventListener("click", () => {
   const title = `${$("diffTitle").textContent} · ${$("diffSub").textContent}`.trim();
   const text = findingsText(title, files, chips, setChips(files, healthRep, !!$("diffBody").querySelector(".diff-trunc")));

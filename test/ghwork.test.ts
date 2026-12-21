@@ -125,6 +125,14 @@ describe("holderOf — a hint, never a lock", () => {
     expect(holderOf(th({ assignees: ["fred"] }), "tim", [], NOW)).toMatchObject({ who: "fred", mine: false });
     expect(holderOf(th({ assignees: ["tim"] }), "tim", [], NOW)).toMatchObject({ who: "tim", mine: true });
   });
+  it("counts every account gh has logged in here as you, whatever its case", () => {
+    expect(holderOf(th({ assignees: ["FAbrahamDev"] }), "blax", [], NOW, null, ["blax", "fabrahamdev"]))
+      .toMatchObject({ who: "FAbrahamDev", mine: true, via: "assignee" });
+    expect(holderOf(th(), "blax", [], NOW, { who: "Blax", until: NOW + 60_000 })).toMatchObject({ mine: true, via: "lease" });
+  });
+  it("names a colleague among the assignees even when you are listed first", () => {
+    expect(holderOf(th({ assignees: ["tim", "fred"] }), "tim", [], NOW)).toMatchObject({ who: "fred", mine: false });
+  });
   it("reads an agent label as a machine, which cannot say whose", () => {
     expect(holderOf(th({ labels: ["agent: running"] }), "tim", [], NOW)).toMatchObject({ who: "an agent", mine: false });
   });

@@ -8,7 +8,7 @@ import {
   ADV_PEEK, advFix, advFold, advVerbs, boardDoor, boardTab, cardsShown, CI_STRIP as CI_RUNS, coverByKind, coverFirst, fixIsCommand, fixPicksAccount, FACET_TAB, findingTarget, HOST_READ, MAINT_TABS, majorsText, peekNames, prodTip, relName, rtName, sourceCover, span, traceAsk, unplacedWhy, upSpan, type AdvFold, type AdvRow, type Band,
   type BoardCol, type BoardId, type Boards, type Cell, type CiBoardRow, type CiStatus, type CoverGroup, type CoverKind, type CoverResult, type CoverRow, type DeployRow, type DomainState, type Door, type ErrIssueRow, type ErrRow, type ErrSummary, type Finding, type FlowRow, type HostBoardRow, type HostDisk, type HostFacts, type HostState, type HostSummary, type HygCount,
   type Level, type MaintSnap, type MaintTab, type PkgState, type ProbeBoardRow, type ProbeRow, type RelRow, type RunDot, type SevBucket, type SevGroup, type SnapFinding, type TabModel, type TokenDoor, type Verb,
-  affectedText, sweepTitle, SWEEP_VERDICTS, type SweepAdvisory, type SweepAgent, type SweepCheck, type SweepRow, type SweepState, type SweepVerdict,
+  affectedText, SWEEP_READS, sweepSends, VERB, weekHead, sweepTitle, SWEEP_VERDICTS, type SweepAdvisory, type SweepAgent, type SweepCheck, type SweepRow, type SweepState, type SweepVerdict,
   WEEK_LINES, weekFigs, weekNotCompared, weekSummary, type WeekDigest,
   SESSION_MAX, SESSION_OVER, sessionKey, sessionPickable,
 } from "./maint";
@@ -221,20 +221,6 @@ function cellHtml(c: Cell, card: MaintCard, go = `Click: ${TAB_TEXT[FACET_TAB[c.
     + `<span class="fk">${busy ? `<span class="u-spin"></span>` : ""}${esc(label)}</span><span class="mt-v ${LEVEL_CLS[c.level]}">${v}</span></button>`;
 }
 
-const VERB: Record<Verb, [string, string]> = {
-  fix: ["Fix", "agent"],
-  patch: ["Patch", "agent"],
-  rotate: ["Rotate", "agent"],
-  upgrade: ["Upgrade", "agent"],
-  release: ["Draft release", "agent"],
-  deploy: ["Plan deploy", "agent"],
-  push: ["Push", "agent"],
-  tidy: ["Tidy", "agent"],
-  setup: ["Set up", "agent"],
-  review: ["Review", "Open this project to review them"],
-  fetch: ["Fetch", "git fetch here, then check this project again"],
-  run: ["Run", "Run this check once, on this machine"],
-};
 const AGENT_TIP = "Start an agent with a brief written from these facts. It is prefilled, never sent: you press Enter";
 
 // A click-only check names what it runs, and a public one says what leaves the machine, on the row.
@@ -334,7 +320,7 @@ function coverChips(v: MaintTabView, g: CoverGroup): string {
 // What a [maintenance] key would answer: an agent proposes it, or a person edits the file.
 const setupHtml = (root: string, p: Proposing | null | undefined) => p?.kind === "maint"
   ? liveHtml(p, `data-mtcfg="stop" data-mtroot="${escAttr(root)}"`, true) : [["propose", "Propose with an agent",
-  "Claude reads the repository in the background, read-only, and proposes [maintenance]'s trunk, tag pattern, SARIF paths and bots for you to apply or discard"],
+  "Episko's model reads the repository in the background, read-only, and proposes [maintenance]'s trunk, tag pattern, SARIF paths and bots for you to apply or discard"],
 ["file", "Open file", "Open .episko/episko.toml"]].map(([what, label, tip]) =>
   `<button class="aslink" data-mtcfg="${what}" data-mtroot="${escAttr(root)}" data-tip="${escAttr(tip)}">${esc(label)}</button>`).join(" · ");
 
@@ -508,7 +494,6 @@ function clearHtml(v: MaintView): string {
 
 // ---------- since last week ----------
 
-const weekHead = (d: WeekDigest) => d.span === "week" ? "Since last week" : d.span === "long" ? `Since ${fmtDay(d.since)}` : "Since the first check here";
 
 // The dashboard's since-band, over the marks finished scans left: it asks nothing. A line is a card
 // line's door (its name is plain text, since the row's own door is probed first), never a verb.
@@ -1062,7 +1047,7 @@ function nowhereHtml(v: MaintTabView, b: Boards): string {
     const st = v.where.reading.includes(r) ? "reading…" : v.where.answering.includes(r) ? "your answer" : v.where.queued.includes(r) ? "waiting" : "";
     return projChip(v, r, ` data-mtproj="${escAttr(r)}" data-mtname="${escAttr(nameOf(v, r))}"`, `Open ${nameOf(v, r)}`, st ? `<span class="st">${st}</span>` : "");
   }).join("");
-  const tip = "Claude reads each project's deploy scripts, compose files and CI in the background, read-only, two at a time, and proposes"
+  const tip = "Episko's model reads each project's deploy scripts, compose files and CI in the background, read-only, two at a time, and proposes"
     + " [deploy]: its addresses, ssh host and error tracker. Each answer asks before it writes. One agent run per project, so it costs tokens";
   const go = idle.length ? `<button class="mt-verb" data-mtwhere="go" data-mtroot="${escAttr(idle.join("\n"))}" data-tip="${escAttr(tip)}">${icon("sparkle")}`
     + `${esc(idle.length === 1 ? "Find where it runs" : `Find where these ${idle.length} run`)}</button>` : "";
@@ -1103,7 +1088,7 @@ function sweepRowHtml(v: MaintTabView, b: Boards, run: NonNullable<MaintSweepVie
   const verb = r.verdict === "affected" ? sweepBtn("patch", "Patch", AGENT_TIP, r.root, "agent")
     : r.verdict === "unsure" && a?.state !== "running"
       ? sweepBtn("check", a ? "Ask again" : "Check with an agent",
-        "Claude reads this project in the background, read-only (Read, Glob, Grep), and says whether it is affected. Its answer is shown here and changes nothing", r.root)
+        "Episko's model reads this project in the background, read-only (reading and searching only), and says whether it is affected. Its answer is shown here and changes nothing", r.root)
       : "";
   return `<tr>${projTd(v, b, r.root)}` + td(`<span class="mt-n ${SWEEP_CLS[r.verdict]}">${esc(r.word)}</span>`)
     + td(r.evidence.map(esc).join("<br>") + agentHtml(a), "mt-sw-ev mono")
@@ -1146,7 +1131,7 @@ function sweepHtml(v: MaintTabView, b: Boards, s: MaintSweepView): string {
   const ask = `<div class="mt-sw-ask"><input class="mt-sweepq mono" type="text" spellcheck="false" autocomplete="off"`
     + ` aria-label="An advisory id, or a package and its range" placeholder="CVE-2021-23337 · GHSA-… · RUSTSEC-… · lodash@&lt;4.17.21 · npm:next &gt;=15.0.0 &lt;15.5.6" />`
     + `<button class="mt-sw-go" data-mtsweep="run" data-tip="${escAttr(SWEEP_TIP)}">Sweep</button></div>`
-    + `<p class="mt-sw-hint">${esc(`An id is looked up on ${s.service}, which receives that id and nothing else (for a record naming no package, also the ids it lists beside it). A package and its range sends nothing. Lockfiles are read here and never run.`)}</p>`;
+    + `<p class="mt-sw-hint">${esc(`An id is looked up on ${sweepSends(s.service)}. A package and its range sends nothing. ${SWEEP_READS}`)}</p>`;
   const recent = s.runs.length > 1 ? `<div class="mt-sw-recent"><span class="mt-note mono">this session</span>` + s.runs.map((r) =>
     `<button class="mt-sw-past${r.n === s.cur?.n ? " on" : ""}" data-mtsweep="open" data-mtkey="${r.n}" data-tip="${escAttr(`${r.query}, ${relTime(r.at)}`)}">`
     + `<span class="mt-n ${r.hit ? "l-bad" : "l-muted"}">${r.state === "done" ? `${r.hit} hit` : r.state === "error" ? "failed" : "…"}</span>${esc(r.title)}</button>`).join("") + `</div>` : "";

@@ -1361,6 +1361,22 @@ export interface Finding {
   busy?: boolean; // a Run row whose read is out, so a second click cannot start it again
 }
 
+/** Each verb as its button says it, and who answers. */
+export const VERB: Record<Verb, [string, string]> = {
+  fix: ["Fix", "agent"],
+  patch: ["Patch", "agent"],
+  rotate: ["Rotate", "agent"],
+  upgrade: ["Upgrade", "agent"],
+  release: ["Draft release", "agent"],
+  deploy: ["Plan deploy", "agent"],
+  push: ["Push", "agent"],
+  tidy: ["Tidy", "agent"],
+  setup: ["Set up", "agent"],
+  review: ["Review", "Open this project to review them"],
+  fetch: ["Fetch", "git fetch here, then check this project again"],
+  run: ["Run", "Run this check once, on this machine"],
+};
+
 /** A facet's reports a card may judge: detected, not off, read, and not skipped here. */
 export const okFacts = (inp: MaintInput, facet: Facet): { source: string; truncated: boolean; gaps: string[]; facts: Facts }[] =>
   inp.det?.config.off.includes(facet) ? [] : (inp.det?.sources ?? [])
@@ -3631,6 +3647,8 @@ export function weekSummary(d: WeekDigest): string[] {
   ].filter(Boolean);
 }
 
+/** What the week's figures are measured from. */
+export const weekHead = (d: WeekDigest) => d.span === "week" ? "Since last week" : d.span === "long" ? `Since ${fmtDay(d.since)}` : "Since the first check here";
 /** The band's *Not compared* line and its tip: a source asked only on a click is named in the tip alone. */
 export function weekNotCompared(d: WeekDigest, names: Readonly<Record<string, string>>): { line: string; tip: string[] } | null {
   const nameOf = (r: string) => names[r] ?? r, said = d.gaps.filter((g) => !g.click);
@@ -3715,6 +3733,8 @@ export interface SessionRow { root: string; key: string; text: string; asks: str
 export interface SessionSkip { root: string; key: string; why: string; open: boolean }
 export interface SessionPlan { rows: SessionRow[]; skipped: SessionSkip[]; over: number }
 export interface SessionLaunch { root: string; project: string; where: SessionWhere; branch: string | null; text: string; what: string }
+/** What a launch came to: each row by its place in the list, with its session or why it has none. */
+export interface SessionsStarted { started: { n: number; sid: string }[]; failed: { n: number; why: string }[] }
 export interface SessionCtx {
   heads: (root: string) => WtHead[];
   plain: (root: string) => boolean; // known to be no repo, so there is no branch to cut
@@ -3798,12 +3818,13 @@ export function sessionText(plan: SessionPlan, hidden = 0): string {
     stuck && `${stuck} can't start`,
   ].filter(Boolean).join(" · ");
 }
+/** Where one row's agent works, as the bar's tip and the Fleet agent's proposal say it. */
+export const sessionDest = (r: SessionRow): string => r.where.kind === "new" ? `${r.where.branch} from ${r.from}`
+  : r.where.kind === "wt" ? `${r.branch}, its earlier checkout` : r.where.kind === "old" ? `${r.branch}, its earlier branch`
+  : r.branch ? `${r.branch}, in its folder` : "in its folder";
 /** One line per row, naming where it lands and what its brief asks past this machine before the pane opens. */
 export function sessionTip(plan: SessionPlan, name: (root: string) => string): string {
-  const dest = (r: SessionRow) => r.where.kind === "new" ? `${r.where.branch} from ${r.from}`
-    : r.where.kind === "wt" ? `${r.branch}, its earlier checkout` : r.where.kind === "old" ? `${r.branch}, its earlier branch`
-    : r.branch ? `${r.branch}, in its folder` : "in its folder";
-  return [...plan.rows.flatMap((r) => [`${name(r.root)} · ${r.text} → ${dest(r)}`, ...(r.asks ? [`  ${r.asks}`] : [])]), ...plan.skipped.map((s) => s.why)].join("\n");
+  return [...plan.rows.flatMap((r) => [`${name(r.root)} · ${r.text} → ${sessionDest(r)}`, ...(r.asks ? [`  ${r.asks}`] : [])]), ...plan.skipped.map((s) => s.why)].join("\n");
 }
 /** The toast a session ends on: what started, the first thing that did not, and what was noted before it began. */
 export function sessionDone(started: number, total: number, fails: readonly string[], notes: readonly string[] = []): string {
@@ -3944,6 +3965,11 @@ export const sweepRows = (adv: SweepAdvisory, facts: readonly SweepFacts[], root
 /** The advisory as one line: its id and first aliases, or the package and range typed. */
 export const sweepTitle = (adv: SweepAdvisory): string =>
   adv.id ? `${adv.id}${adv.aliases.length ? ` (${adv.aliases.slice(0, 3).join(", ")})` : ""}` : adv.summary;
+
+/** What a sweep sends, said beside its box and in the question an agent's check asks. */
+export const sweepSends = (service: string, id = "that id"): string =>
+  `${service}, which receives ${id} and nothing else (for a record naming no package, also the ids it lists beside it)`;
+export const SWEEP_READS = "Lockfiles are read here and never run.";
 
 /** *Copy report*: the advisory, a line per project that uses it worst first, and the rest named once. */
 export function sweepReport(adv: SweepAdvisory, rows: readonly SweepRow[], names: Readonly<Record<string, string>>,

@@ -17,6 +17,12 @@ pub(crate) fn home_dir() -> String {
     }
 }
 
+/// The folder sessions without a project run in: the home folder, spelled as `norm_path` does.
+#[tauri::command]
+pub(crate) fn loose_dir() -> String {
+    norm_path(&home_dir())
+}
+
 /// Canonical spelling for a path the frontend compares by exact string equality: on
 /// Windows git, the folder dialog and VS Code each spell one folder differently, and on
 /// macOS the folder dialog hands back a decomposed umlaut (`o` + U+0308) where Claude and
@@ -682,6 +688,13 @@ pub(crate) fn reveal_path(dir: String, rel: String) -> Result<(), String> {
 /// proposed last, is the one that usually wins.
 const LINK_PROBE_BUDGET: usize = 1024;
 
+/// Win32 drops a trailing `.` or space from the last component, so `GESAMT.md.` "exists" and the
+/// sentence's full stop rides into the link. `.` and `..` are spelled that way on purpose.
+fn win32_trims_tail(c: &str) -> bool {
+    let last = c.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or("");
+    (last.ends_with('.') || last.ends_with(' ')) && last != "." && last != ".."
+}
+
 /// Which of the paths a terminal printed exists: the backend half of src/termlinks.ts.
 /// `cands` arrives longest-first and the first that resolves wins; `bases` is tried in
 /// order for a relative one. No globbing or fuzzy match: this is what keeps links off
@@ -694,7 +707,7 @@ pub(crate) fn resolve_link_path(bases: Vec<String>, cands: Vec<String>) -> Optio
         let c = raw.trim();
         // `.`/`..` resolve against every base; one character is leftover punctuation.
         // Counted in chars, not bytes: `ä` is two bytes and still one character.
-        if c.chars().nth(1).is_none() || c == ".." {
+        if c.chars().nth(1).is_none() || c == ".." || (cfg!(windows) && win32_trims_tail(c)) {
             continue;
         }
         let cand = match c.strip_prefix("~/") {
@@ -731,9 +744,8 @@ pub(crate) fn resolve_link_path(bases: Vec<String>, cands: Vec<String>) -> Optio
 /// A second list rather than trust in the caller: this is a read of any path the UI names.
 const MD_EXTS: &[&str] = &["md", "markdown", "mdown", "mkd", "mkdn", "mdx"];
 const MD_READ_CAP: u64 = 4 * 1024 * 1024;
-const MD_IMAGE_CAP: u64 = 12 * 1024 * 1024;
 
-fn ext_of(p: &std::path::Path) -> String {
+pub(crate) fn ext_of(p: &std::path::Path) -> String {
     p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase()
 }
 
@@ -758,35 +770,6 @@ pub(crate) fn read_markdown(path: String) -> Result<MdText, String> {
     let truncated = buf.len() as u64 > MD_READ_CAP;
     buf.truncate(MD_READ_CAP as usize);
     Ok(MdText { path: norm_path(&path), text: String::from_utf8_lossy(&buf).into_owned(), truncated })
-}
-
-fn image_mime(ext: &str) -> Option<&'static str> {
-    Some(match ext {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "svg" => "image/svg+xml",
-        "bmp" => "image/bmp",
-        "ico" => "image/x-icon",
-        "avif" => "image/avif",
-        _ => return None,
-    })
-}
-
-/// An image a markdown document shows, as a data URI: the webview has no asset protocol,
-/// and an `<img>` never runs an SVG's scripts, so a data URI is the whole trust story.
-#[tauri::command(async)]
-pub(crate) fn read_md_image(path: String) -> Result<String, String> {
-    use base64::Engine as _;
-    let p = std::path::Path::new(&path);
-    let mime = image_mime(&ext_of(p)).ok_or_else(|| format!("not an image: {path}"))?;
-    let len = std::fs::metadata(p).map_err(|e| format!("{path}: {e}"))?.len();
-    if len > MD_IMAGE_CAP {
-        return Err(format!("{path}: {} MiB is more than the reader draws", len / (1024 * 1024)));
-    }
-    let bytes = std::fs::read(p).map_err(|e| format!("{path}: {e}"))?;
-    Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
 /// Open a file with the OS handler (primary click on a Context row). Separate from
@@ -1798,6 +1781,23 @@ C:\Users\a\.local\bin\claude.exe";
         assert!(hit.ends_with("Reinickendorf"), "resolved to {hit}");
     }
 
+    /// A path that ends a sentence: the full stop is never part of the link, on either OS.
+    #[test]
+    fn resolve_link_path_leaves_a_sentence_full_stop_out() {
+        let root = crate::testutil::scratch_dir();
+        std::fs::write(root.join("GESAMT.md"), b"x").unwrap();
+        let abs = root.join("GESAMT.md").to_string_lossy().to_string();
+        let (i, hit) = resolve_link_path(vec![], vec![format!("{abs}."), abs]).expect("the file resolves");
+        assert_eq!(i, 1, "the underline stops before the dot");
+        assert!(hit.ends_with("GESAMT.md"), "resolved to {hit}");
+
+        assert!(win32_trims_tail(r"C:\x\GESAMT.md."));
+        assert!(win32_trims_tail("a/b /"));
+        for keep in ["GESAMT.md", "..", "../..", r"C:\x\.", ".hidden"] {
+            assert!(!win32_trims_tail(keep), "{keep} must stay a candidate");
+        }
+    }
+
     /// Nothing is a link until disk says so; an absolute candidate skips the bases.
     #[test]
     fn resolve_link_path_answers_nothing_for_what_is_not_there() {
@@ -1826,16 +1826,6 @@ C:\Users\a\.local\bin\claude.exe";
         assert!(!md.truncated);
         assert!(read_markdown(root.join("secret.env").to_string_lossy().to_string()).is_err());
         assert!(read_markdown(root.join("gone.md").to_string_lossy().to_string()).is_err());
-    }
-
-    #[test]
-    fn read_md_image_answers_a_data_uri_for_images_only() {
-        let root = crate::testutil::scratch_dir();
-        std::fs::write(root.join("a.png"), [0x89, b'P', b'N', b'G']).unwrap();
-        std::fs::write(root.join("a.md"), "x").unwrap();
-        let uri = read_md_image(root.join("a.png").to_string_lossy().to_string()).unwrap();
-        assert!(uri.starts_with("data:image/png;base64,"), "{uri}");
-        assert!(read_md_image(root.join("a.md").to_string_lossy().to_string()).is_err());
     }
 
     // Real `log show` output: the shape this parser is a join with.

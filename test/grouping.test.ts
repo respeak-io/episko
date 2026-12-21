@@ -6,7 +6,7 @@ import {
 import { store } from "./localstorage"; // must precede the subject imports
 import {
   accentFor, colorOverrides, dirtyByFolder, sessions, setActiveId, setAttnPrefs,
-  setBackendLive, setDormants, setHandoffs,
+  setBackendLive, setDormants, setFleetDir, setHandoffs, setLooseDir, setLoosePlace,
   setExternals, setFavorites, setOpenReviews, setProjGroups, setProjOrder, setRailHold, setSortMode, setWtGroup,
   worktreesByRepo,
 } from "../src/state";
@@ -15,10 +15,10 @@ import { ATTN_DEFAULTS } from "../src/attn";
 import {
   adoptIdentity,
   allProjects, attnPending, checkoutOf, clusterByWorktree, clusterIsLive, dashHeads, dormantBusy,
-  checkoutBusy, foldRunGroups, groupFocus, groupKey, holdOrder, inStageGroup, memberTakesStage, paneCapName, railRanks, splitAnchorFor, splitShells,
+  checkoutBusy, foldRunGroups, groupFocus, groupKey, holdOrder, inStageGroup, memberTakesStage, paneCapName, railProjects, railRanks, splitAnchorFor, splitShells,
   stageKeyOf, stageMembers,
-  groupedProjects, groupPhase, groupSummary, needsYou, needsYouSessions,
-  nextAfterClose, nextInGroup, orderedSessions, orphanAdoptions, placeDormants, placeReviews, projectList,
+  fleetDormant, fleetDot, fleetSession, groupedProjects, groupPhase, groupSummary, needsYou, needsYouSessions,
+  nextAfterClose, nextInGroup, orderedSessions, orphanAdoptions, placeDormants, placeReviews, projectList, realProjects,
   groupReviews, reactorLabel, reactorState, reviewCheckout, shellElsewhere, splitByWorktree, syncAttn, urgencyRank,
   type ProjGroup, type SidebarSlot,
 } from "../src/grouping";
@@ -79,6 +79,8 @@ beforeEach(() => {
   taskPrefs.attention = true; // needsYou reads it; restore the shipped default
   setAttnPrefs(ATTN_DEFAULTS); // ditto for the reactor's queue (./attn)
   setActiveId(null);
+  setFleetDir("");
+  setLooseDir("");
   store.clear();
 });
 afterEach(() => { vi.useRealTimers(); });
@@ -614,11 +616,116 @@ describe("allProjects — the one set the sidebar and the launch palette share",
     expect(l[0].accent).toBe("#abcdef");
     expect(l[1].accent).toBe(accentFor("/w/two")); // the rest stay on the path hash
   });
+  it("leaves the fleet session out, live or shelved: the header's search field is its door", () => {
+    setFleetDir("/app/fleet");
+    open(sess({ id: "f", project: "Fleet", workdir: "/app/fleet", colorKey: "/app/fleet", phase: "done" }), sess({ id: "a" }));
+    setDormants([dorm({ id: "d1", project: "Fleet", workdir: "/app/fleet", colorKey: "/app/fleet" })]);
+    expect(names(allProjects())).toEqual(["/w/epi"]);
+    expect(orderedSessions().map((s) => s.id)).toEqual(["a"]); // ⌘1-9 and the tray agree
+    expect(ids(needsYouSessions())).toEqual(["f"]); // the badge still counts it
+  });
+  it("keeps a project of the user's that happens to be called Fleet", () => {
+    setFleetDir("/app/fleet");
+    setFavorites([{ name: "Fleet", path: "/w/fleet" }]);
+    open(sess({ id: "f", project: "Fleet", workdir: "/app/fleet", colorKey: "/app/fleet" }));
+    const l = allProjects();
+    expect(names(l)).toEqual(["/w/fleet"]);
+    expect(l[0].sessions).toEqual([]);
+  });
   it("returns fresh arrays each call — a caller may sort them in place", () => {
     open(sess({ id: "a" }));
     const first = allProjects();
     first[0].sessions.length = 0;
     expect(allProjects()[0].sessions).toHaveLength(1);
+  });
+});
+
+describe("the No project group: sessions in the home folder (./loose)", () => {
+  const HOME = "/home/me";
+  const home = (o: Partial<Sess> = {}) => sess({ project: "No project", workdir: HOME, colorKey: HOME, ...o });
+  beforeEach(() => { setLoosePlace(null); setLooseDir(HOME); setFleetDir("/home/me/.local/share/episko/fleet"); });
+
+  it("is there only while it holds a live, shelved or external session", () => {
+    open(sess({ id: "a" }));
+    expect(allProjects().some((p) => p.loose)).toBe(false);
+    setDormants([dorm({ id: "d1", project: "No project", workdir: HOME, colorKey: HOME })]);
+    expect(allProjects().find((p) => p.loose)?.dormants.map((d) => d.id)).toEqual(["d1"]);
+    setDormants([]);
+    setExternals([ext({ cwd: "/home/me/" })]);
+    expect(allProjects().find((p) => p.loose)?.externals).toHaveLength(1);
+    setExternals([]);
+    open(home({ id: "h" }));
+    const l = allProjects();
+    expect(l.map((p) => [p.name, p.path, !!p.loose])).toEqual([["epi", "/w/epi", false], ["No project", HOME, true]]);
+    expect(ids(l[1].sessions)).toEqual(["h"]);
+  });
+  it("takes home by folder, whatever name a roster-less reload gave the session", () => {
+    open(home({ id: "h", project: "me" }), sess({ id: "x", project: "No project" }));
+    const l = allProjects();
+    expect(l.find((p) => p.loose)?.sessions.map((s) => s.id)).toEqual(["h"]);
+    expect(l.find((p) => p.path === "/w/epi")?.sessions.map((s) => s.id)).toEqual(["x"]); // a project of that name stays one
+  });
+  it("never holds the fleet session, though its folder is under home", () => {
+    open(sess({ id: "f", project: "Fleet", workdir: "/home/me/.local/share/episko/fleet", colorKey: "/home/me/.local/share/episko/fleet" }));
+    expect(allProjects()).toEqual([]);
+  });
+  it("leaves a project under home its own group", () => {
+    open(sess({ id: "p", project: "app", workdir: "/home/me/code/app", colorKey: "/home/me/code/app" }), home({ id: "h" }));
+    const l = allProjects();
+    expect(names(l)).toEqual(["/home/me/code/app", HOME]);
+    expect(ids(l[0].sessions)).toEqual(["p"]);
+  });
+  it("makes no project of home even when it was added as one", () => {
+    setFavorites([{ name: "me", path: HOME }]);
+    expect(allProjects()).toEqual([]);
+  });
+  it("sits after the projects under every sort, so ⌘1–9 number its sessions last", () => {
+    open(home({ id: "h", lastActivity: 9, phase: "done" }), sess({ id: "a", lastActivity: 1 }));
+    for (const mode of ["manual", "active", "attention"] as const) {
+      setSortMode(mode);
+      expect(names(projectList()), mode).toEqual(["/w/epi", HOME]);
+      expect(ids(orderedSessions()), mode).toEqual(["a", "h"]);
+    }
+    setProjOrder([HOME, "/w/epi"]);
+    setSortMode("manual");
+    expect(names(projectList())).toEqual(["/w/epi", HOME]);
+  });
+  it("sits before the projects when Settings says so, groups included", () => {
+    setLoosePlace("top");
+    open(sess({ id: "a" }), home({ id: "h" }));
+    expect(names(projectList())).toEqual([HOME, "/w/epi"]);
+    expect(ids(orderedSessions())).toEqual(["h", "a"]);
+    setProjGroups({ groups: [{ id: "g", name: "Work", parent: null, collapsed: false }], of: { "/w/epi": "g" } });
+    expect(groupedProjects().map((s) => s.kind)).toEqual(["project", "group"]);
+  });
+  it("leaves the rail when hidden, except while one of its sessions asks something", () => {
+    setLoosePlace("hidden");
+    const h = home({ id: "h", phase: "done" });
+    open(sess({ id: "a" }), h);
+    expect(names(railProjects(projectList()))).toEqual(["/w/epi"]);
+    expect(ids(orderedSessions())).toEqual(["a", "h"]); // the tray, the fleet view and ⌘1–9 keep it
+    h.attention = "permission";
+    expect(names(railProjects(projectList()))).toEqual(["/w/epi", HOME]);
+  });
+  it("falls back to the bottom on a value it does not know", () => {
+    setLoosePlace("left");
+    open(home({ id: "h" }), sess({ id: "a" }));
+    expect(names(projectList())).toEqual(["/w/epi", HOME]);
+  });
+  it("stays out of the user's groups and after them", () => {
+    setProjGroups({ groups: [{ id: "g", name: "Work", parent: null, collapsed: false }], of: { "/w/epi": "g", [HOME]: "g" } });
+    open(home({ id: "h" }), sess({ id: "a" }));
+    const top = groupedProjects();
+    expect(top.map((s) => (s.kind === "group" ? `group:${s.group.id}` : s.project.path))).toEqual(["group:g", HOME]);
+  });
+  it("never becomes a project row through a finished send or a kept checkout", () => {
+    setHandoffs([{ id: "h", dir: "out", state: "done", settled: true, colorKey: HOME, resumeId: "d1", peer: { user: "ben" }, at: 0 }]);
+    open(sess({ id: "a" }));
+    expect(names(projectList([HOME]))).toEqual(["/w/epi"]);
+  });
+  it("is no project for the fleet dashboard, Maintenance or the palette's Launch rows", () => {
+    open(home({ id: "h" }), sess({ id: "a" }));
+    expect(names(realProjects())).toEqual(["/w/epi"]);
   });
 });
 
@@ -1611,6 +1718,12 @@ describe("canShelve — which panes can be stopped and kept", () => {
     expect(canShelve(sess({ kind: "agent" }))).toBe(false);
   });
 
+  it("refuses another provider's pane until its conversation has an id of its own", () => {
+    const agy = { provider: "antigravity", capabilities: ["session-state", "resume"] as Sess["capabilities"] };
+    expect(canShelve(sess({ ...agy, id: "pane", resumeId: "pane" }))).toBe(false);
+    expect(canShelve(sess({ ...agy, id: "pane", resumeId: "conv-1" }))).toBe(true);
+  });
+
   it("refuses a session running in the user's own terminal", () => {
     // `kill_session` cannot reach it, so the row would go while the agent ran on in Ghostty.
     expect(canShelve(sess({ external: true }))).toBe(false);
@@ -1928,6 +2041,8 @@ describe("an agent group: a maintenance session's panes on one stage", () => {
     it("answers for a live agent in that checkout, a subfolder of it included", () => {
       expect(checkoutBusy("/wt/maint-ci", heads, [sess({ workdir: "/wt/maint-ci", phase: "working" })], [])).toBe(true);
       expect(checkoutBusy("/wt/maint-ci", heads, [sess({ workdir: "/wt/maint-ci/src", phase: "idle" })], [])).toBe(true);
+      // One whose spawn failed holds nothing, or the retry would be refused until its pane is closed.
+      expect(checkoutBusy("/wt/maint-ci", heads, [sess({ workdir: "/wt/maint-ci", phase: "idle", ptyExited: true })], [])).toBe(false);
     });
     it("does not count another checkout, an exited agent, or a shell", () => {
       expect(checkoutBusy("/wt/maint-ci", heads, [sess({ workdir: "/w/epi" })], [])).toBe(false);
@@ -1941,5 +2056,64 @@ describe("an agent group: a maintenance session's panes on one stage", () => {
     it("still knows a checkout by its exact path when the roster has not caught up", () => {
       expect(checkoutBusy("/wt/maint-ci", [], [sess({ workdir: "/wt/maint-ci" })], [])).toBe(true);
     });
+  });
+});
+
+describe("fleetDot — the fleet session's dot on the header's search field", () => {
+  const fleetSess = (o: Partial<Sess> = {}) => sess({ id: "f", project: "Fleet", workdir: "/app/fleet", colorKey: "/app/fleet", ...o });
+  beforeEach(() => setFleetDir("/app/fleet"));
+  it("shows nothing when the fleet session is not running and nothing finished", () => {
+    open(sess({ id: "a", phase: "working" }));
+    expect(fleetSession()).toBeUndefined();
+    expect(fleetDot(false, 0)).toBe("");
+  });
+  it("is waiting for a cleanup, or a fleet session blocked on you, before anything else", () => {
+    expect(fleetDot(true, 0)).toBe("waiting");
+    open(fleetSess({ phase: "working", attention: "Bash" }));
+    expect(fleetDot(false, 0)).toBe("waiting");
+  });
+  it("is working while the fleet session works", () => {
+    open(fleetSess({ phase: "thinking" }));
+    expect(fleetSession()?.id).toBe("f");
+    expect(fleetDot(false, 0)).toBe("working");
+  });
+  it("is done for a turn that ended after the palette was last opened, and not before", () => {
+    const [a] = open(sess({ id: "a", phase: "done" }));
+    syncAttn(NOW_MS);
+    expect(a.attnAt).toBe(NOW_MS);
+    expect(fleetDot(false, NOW_MS - 1)).toBe("done");
+    expect(fleetDot(false, NOW_MS)).toBe("");
+  });
+  it("forgets a finished turn you have already been to", () => {
+    const [a] = open(sess({ id: "a", phase: "done" }));
+    syncAttn(NOW_MS);
+    a.seenAt = NOW_MS + 1;
+    expect(fleetDot(false, 0)).toBe("");
+  });  it("does not take a fleet pane whose PTY is gone, or never spawned, for the running one", () => {
+    open(fleetSess({ phase: "idle", ptyExited: true }));
+    expect(fleetSession()).toBeUndefined();
+    expect(fleetDot(false, 0)).toBe("");
+    open(fleetSess({ id: "g", phase: "ended" })); // /clear "ends" a REPL that still runs
+    expect(fleetSession()?.id).toBe("g");
+  });
+  it("leaves no neighbour to jump to when it closes, and gives a terminal beside it a row", () => {
+    const [f] = open(fleetSess(), sess({ id: "a" }));
+    expect(nextAfterClose(f)).toBeNull();
+    open(sess({ id: "sh", kind: "shell", workdir: "/app/fleet", colorKey: "/app/fleet" }));
+    expect(allProjects().find((p) => p.loose)?.sessions.map((s) => s.id)).toEqual(["sh"]);
+  });
+  it("picks the fleet's newest shelved conversation back up, never a project's or a running one", () => {
+    setDormants([
+      dorm({ id: "p", workdir: "/w/epi", lastActivity: 9 }),
+      dorm({ id: "old", resumeId: "old", workdir: "/app/fleet", colorKey: "/app/fleet", lastActivity: 1 }),
+      dorm({ id: "new", resumeId: "new", workdir: "/app/fleet", colorKey: "/app/fleet", lastActivity: 5 }),
+    ]);
+    expect(fleetDormant()?.id).toBe("new");
+    open(sess({ id: "x", resumeId: "new", workdir: "/app/fleet", ptyExited: true }));
+    expect(fleetDormant()?.id).toBe("new"); // its pane is over, or its resume failed: nothing holds it
+    open(sess({ id: "y", resumeId: "new", workdir: "/app/fleet" }));
+    expect(fleetDormant()?.id).toBe("old");
+    setDormants([dorm({ id: "p", workdir: "/w/epi" })]);
+    expect(fleetDormant()).toBeUndefined();
   });
 });

@@ -21,11 +21,15 @@ import { clampScrollback, clampVitalsPrefs, type VitalsPrefs } from "./perf";
 import { agentInstalled, CLAUDE_CLI, pickAgent } from "./types";
 import type { AgentCli, DiffStat, Engine, ExtSession, Res, Restorable, Sess, WtHead } from "./types";
 import { parseFootPrefs, type FootPrefs } from "./footprefs";
+import { parseRowPrefs, type RowPrefs } from "./rowprefs";
 import type { GhAccount } from "./ghwork";
 import { parseMotionPrefs, type MotionPrefs } from "./motion";
 import { clampAccts, type ClaudeAcct } from "./accounts";
 import { paneKillMode, type PaneKill } from "./closeplan";
+import { procWatchMode, type ProcWatch } from "./servers";
 import { clampSpawnPrefs, type SpawnPrefs } from "./spawn";
+import { clampApis, clampChoice, clampCodex, resolveBackend, type ApiEntry, type ApiWindow, type BackendSpec, type CodexModels, type CodexState, type ModelChoice } from "./eskmodel";
+import { CODEX_ID } from "./providers/ids";
 import type { Proposing } from "./proposing";
 
 export interface Favorite { name: string; path: string }
@@ -126,6 +130,15 @@ export function setFleetDir(d: string) {
   finishFleetDir?.();
   finishFleetDir = null;
 }
+// The home folder (loose_dir), where sessions without a project run (./loose); launches wait for it like fleetDir.
+export let looseDir = "";
+let finishLooseDir: (() => void) | null = null;
+export const looseDirReady = new Promise<void>((resolve) => { finishLooseDir = resolve; });
+export function setLooseDir(d: string) {
+  looseDir = d;
+  finishLooseDir?.();
+  finishLooseDir = null;
+}
 export function setSpawnPrefs(p: SpawnPrefs) { spawnPrefs = clampSpawnPrefs(p); }
 // Settings › Accounts: setup-token accounts in priority order; empty launches on the login (./accounts).
 export let claudeAccts: ClaudeAcct[] = clampAccts(safeParse(localStorage.getItem("cc-claude-accounts")));
@@ -141,6 +154,21 @@ export interface MaintTokenCheck { ok: boolean; who: string | null; missing: str
 export let maintTokens: MaintToken[] | null = null;
 export function setMaintTokens(l: MaintToken[] | null) { maintTokens = l; }
 export const maintTokenChecks: Record<string, MaintTokenCheck> = {};
+// Episko's model (./eskmodel): the choice, the APIs, and in memory which have a key, the last Test
+// per entry, and whether a claude was found (null until the probe answers).
+export let episkoModel: ModelChoice = clampChoice(localStorage.getItem("cc-episko-model"));
+export function setEpiskoModel(c: ModelChoice) { episkoModel = clampChoice(c); }
+export let episkoApis: ApiEntry[] = clampApis(safeParse(localStorage.getItem("cc-episko-apis")));
+export function setEpiskoApis(l: ApiEntry[]) { episkoApis = clampApis(l); }
+export let apiKeys: string[] | null = null;
+export function setApiKeys(l: string[] | null) { apiKeys = l; }
+export interface ApiTest { ok: boolean; text: string; at: number; busy?: boolean; window?: ApiWindow | null }
+export const apiTests: Record<string, ApiTest> = {};
+export let claudeFound: boolean | null = null;
+export function setClaudeFound(f: boolean | null) { claudeFound = f; }
+export let episkoCodex: CodexModels = clampCodex(safeParse(localStorage.getItem("cc-episko-codex")));
+export function setEpiskoCodex(m: CodexModels) { episkoCodex = clampCodex(m); }
+export const episkoBackend = (): BackendSpec | null => resolveBackend(episkoModel, episkoApis, claudeFound, codexState());
 // Keyed by repo, not by checkout: one fetch moves every worktree's behind count at once.
 export const fetchedByRepo = new Map<string, FetchState>();
 
@@ -187,7 +215,7 @@ export const sessions = new Map<string, Sess>();
 export let activeId: string | null = null;
 export function setActiveId(id: string | null) { activeId = id; }
 // The stage shows exactly one thing: `activeId` and `mirror` are mutually exclusive
-// (CLAUDE.md). "ext" carries the pid because Claude's session_id rotates on
+// (.claude/rules/stage.md). "ext" carries the pid because Claude's session_id rotates on
 // /clear, /compact and /resume; `refreshExternals` re-binds through the pid.
 export let mirror:
   | { kind: "ext"; id: string; pid: number }
@@ -263,16 +291,24 @@ export let availAgents: AgentCli[] = [];
 let finishAgentDiscovery: (() => void) | null = null;
 /** Launches wait for the startup probe, or a persisted non-Claude choice would fall back to Claude. */
 export const agentDiscoveryReady = new Promise<void>((resolve) => { finishAgentDiscovery = resolve; });
+let agentsListed = false;
 export function setAvailAgents(l: AgentCli[]) {
   availAgents = l;
+  agentsListed = true;
   finishAgentDiscovery?.();
   finishAgentDiscovery = null;
 }
 export function installedAgents(): AgentCli[] { return availAgents.filter(agentInstalled); }
+/** Codex for Episko's model: installed per the agent list, null until that list answers. */
+export const codexState = (): CodexState =>
+  ({ ...episkoCodex, found: agentsListed ? installedAgents().some((a) => a.id === CODEX_ID) : null });
 export function agentDef(id: string): AgentCli | undefined {
   return id === CLAUDE_CLI.id ? CLAUDE_CLI : availAgents.find((a) => a.id === id);
 }
 export function allAgents(): AgentCli[] { return [CLAUDE_CLI, ...installedAgents()]; }
+/** What a started session or the Fleet agent can run on: installed and taking Episko's tools, Claude first. */
+export const briefClis = (): AgentCli[] =>
+  [...(claudeFound === false ? [] : [CLAUDE_CLI]), ...installedAgents()].filter((a) => a.capabilities.includes("episko-tools"));
 export function missingAgents(): AgentCli[] { return availAgents.filter((a) => !agentInstalled(a)); }
 // --- which agent a new session runs -------------------------------------------
 // Resolution order and the uninstalled fallback: `pickAgent` in ./types.
@@ -319,12 +355,18 @@ export function setTermEngine(e: Engine) { termEngine = e; }
 // ⌘T beside the session on stage (on) or in a pane of its own (off); only ever read as "0" or not.
 export let termSplit: boolean = localStorage.getItem("cc-term-split") !== "0";
 export function setTermSplit(on: boolean) { termSplit = on; }
-// A github.com PR link in a pane opens the review stage when a project here is that repo.
+// A github.com PR link clicked anywhere (./weblink) opens the review stage when a project here is that repo.
 export let prLinksInApp: boolean = localStorage.getItem("cc-pr-links") !== "0";
 export function setPrLinksInApp(on: boolean) { prLinksInApp = on; }
 // Settings › Sidebar: shelved rows under their checkout's ⑃ header rather than below the project.
 export let shelvedInTree: boolean = localStorage.getItem("cc-shelved-tree") === "1";
 export function setShelvedInTree(on: boolean) { shelvedInTree = on; }
+// Settings › Sidebar: where the "No project" group (./loose) sits, or that it is left out.
+export type LoosePlace = "bottom" | "top" | "hidden";
+const LOOSE_PLACES: LoosePlace[] = ["bottom", "top", "hidden"];
+export let loosePlace: LoosePlace = "bottom";
+export function setLoosePlace(m: string | null) { loosePlace = LOOSE_PLACES.find((x) => x === m) ?? "bottom"; }
+setLoosePlace(localStorage.getItem("cc-loose-place"));
 // ✕ on a live agent that is NOT mid-turn asks first (on) or closes at once; mid-turn always asks.
 export let closeAskIdle: boolean = localStorage.getItem("cc-close-ask") !== "0";
 export function setCloseAskIdle(on: boolean) { closeAskIdle = on; }
@@ -337,6 +379,12 @@ export function setQuitKills(on: boolean) { quitKills = on; }
 // How much of what a pane started its close ends; the backend applies it (./closeplan).
 export let paneKill: PaneKill = paneKillMode(localStorage.getItem("cc-pane-kill"));
 export function setPaneKill(m: PaneKill) { paneKill = m; }
+// What the process poll watches; ./serversui reads it before every poll.
+export let procWatch: ProcWatch = procWatchMode(localStorage.getItem("cc-proc-watch"));
+export function setProcWatch(m: ProcWatch) { procWatch = m; }
+// CPU as percent of one core (top, Activity Monitor) or of the machine (Task Manager).
+export let cpuPerCore: boolean = localStorage.getItem("cc-cpu-core") !== "0";
+export function setCpuPerCore(on: boolean) { cpuPerCore = on; }
 // Before a close that ends more than the pane itself, list what goes and what is kept.
 export let closePreview: boolean = localStorage.getItem("cc-close-preview") !== "0";
 export function setClosePreview(on: boolean) { closePreview = on; }
@@ -386,6 +434,9 @@ export const ioAll: Res = { readBps: 0, writeBps: 0, readMb: 0, writtenMb: 0, pr
 
 export let footPrefs: FootPrefs = parseFootPrefs(localStorage.getItem("cc-foot"));
 export function setFootPrefs(p: FootPrefs) { footPrefs = p; }
+
+export let rowPrefs: RowPrefs = parseRowPrefs(localStorage.getItem("cc-row-tags"));
+export function setRowPrefs(p: RowPrefs) { rowPrefs = p; }
 
 export let motionPrefs: MotionPrefs = parseMotionPrefs(localStorage.getItem("cc-motion"));
 export function setMotionPrefs(p: MotionPrefs) { motionPrefs = p; }

@@ -4,6 +4,7 @@
 
 import { barRow, esc, escAttr, fmtUntil, relTime, tilde, uTok, uUsd, uUsd2 } from "./format";
 import { chord } from "./dom"; // a platform-spelled chord, not DOM access: the *view rule allows it
+import type { LoadProject } from "./fleetload";
 import { FLEET_RANGES, type FleetCard, type FleetSection, type FleetSort, type FleetTally } from "./fleet";
 import type { Forecast } from "./rl";
 import type { DiffStat } from "./types";
@@ -62,7 +63,10 @@ export interface FleetView {
   usage: FleetUsage;
   limits: { h5: Forecast | null; d7: Forecast }; // h5 null: the account has no 5-hour window
   team: TeamRow[] | null;            // null: sync is not set up, so the section is not drawn
+  load: FleetLoad | null;          // null: process watching is off or reads no CPU
 }
+/** What Episko's panes run, by project. Names only: ./fleetui patches every `data-lcpu` slot. */
+export interface FleetLoad { projects: LoadProject[]; count: number; open: string[] }
 
 const DASH = `<span class="dim">—</span>`;
 // To the cent while a figure is small enough to have cents worth reading; `uUsd` past that,
@@ -336,6 +340,39 @@ function projectsSec(v: FleetView): string {
     + `</section>`;
 }
 
+// ---------- the right, first: what it all costs the machine ----------
+
+const killX = (pid: number, started: number, tip: string) =>
+  `<button class="fl-lx" data-flkill="${pid}:${started}" data-tip="${escAttr(tip)}">${icon("x", "solo")}</button>`;
+const fig = (key: string) => `<span class="fl-lf mono" data-lcpu="${escAttr(key)}"></span>`;
+
+// A project is one row until opened; a tree its pane left behind is never folded away, since
+// that is the process nothing else on screen still points at.
+function loadProject(g: LoadProject, open: boolean): string {
+  const bits = [g.panes.length ? plural(g.panes.length, "session") : "", g.left.length ? `${g.left.length} left behind` : ""]
+    .filter(Boolean).join(" · ");
+  const head = `<div class="fl-lp${open ? " open" : ""}" data-flload="${escAttr(g.name)}"
+    data-tip="${escAttr(`${g.name} · ${bits}. Everything its panes run, MCP servers included.`)}">
+    <span class="chev">${icon("chevronRight", "solo")}</span><i class="dot" style="background:${escAttr(g.accent)}"></i>
+    <span class="nm">${esc(g.name)}</span><span class="sm">${esc(bits)}</span>${fig(`p:${g.name}`)}</div>`;
+  const panes = open ? g.panes.map((p) =>
+    `<div class="fl-ls" data-flsel="${escAttr(p.sid)}" data-tip="${escAttr(`Open ${p.label}${p.mcp ? ` · its figure counts the agent and its ${p.mcp} MCP process${p.mcp === 1 ? "" : "es"}` : ""}`)}">
+      <span class="sglyph ${esc(p.cls)}">${glyphIcon(p.glyph)}</span><span class="ti">${esc(p.label)}</span>${fig(`s:${p.sid}`)}</div>`
+    + p.work.map((w) => `<div class="fl-lw" style="--d:${w.depth}" data-tip="${escAttr(w.tip)}">
+      <span class="ti mono">${esc(w.label)}</span>${fig(String(w.pid))}${killX(w.pid, w.started, `Kill pid ${w.pid} and everything it started`)}</div>`).join("")).join("") : "";
+  const left = g.left.map((l) => `<div class="fl-lw left" data-tip="${escAttr(`pid ${l.pid}: nothing in Episko is attached to it any more`)}">
+      <span class="ti mono">${esc(l.label)}</span><span class="tag warn">left behind</span>${fig(`l:${l.key}`)}${killX(l.pid, l.started, `Kill pid ${l.pid} and its tree`)}</div>`).join("");
+  return head + panes + left;
+}
+
+function loadSec(l: FleetLoad | null): string {
+  if (!l) return "";
+  const open = new Set(l.open);
+  return sec("Processes", l.projects.length ? String(l.count) : "", fig("all"),
+    l.projects.map((g) => loadProject(g, open.has(g.name))).join(""),
+    "Nothing Episko started is running.", "fl-load");
+}
+
 // ---------- the right: what it all cost ----------
 
 function spendSec(u: FleetUsage): string {
@@ -419,14 +456,14 @@ const limitsSec = (l: FleetView["limits"]) =>
 
 export function fleetBodyHtml(v: FleetView): string {
   const history = `<button class="aslink" data-flopen="history" data-tip="Every session this machine has had">History ${icon("arrowUpRight", "solo")}</button>`;
-  const agentLink = `<button class="aslink" data-flopen="agent" data-tip="A Claude session that sees every project: ask it what is still open, and to clean up">Fleet agent ${icon("arrowUpRight", "solo")}</button>`;
+  const agentLink = `<button class="aslink" data-flopen="agent" data-tip="An agent that sees every project: ask it what is still open, and to clean up. The search field in the header opens it too">Fleet agent ${icon("arrowUpRight", "solo")}</button>`;
   const colA = sec("Needs you", String(v.needs.length), "", v.needs.map(needRow).join(""),
       "Nothing is waiting on you.", v.needs.length ? "waiting" : "")
     + sec("Live now", String(v.live.length), agentLink, v.live.map(liveRow).join(""), "No sessions running.")
     + (v.team ? sec("Team now", String(v.team.length), "", v.team.map(teamRow).join(""), "Nobody else has a session open.") : "")
     + sec("Pick back up", v.resumeWait ? "" : String(v.resume.length), history,
       v.resumeWait ? resumeSkel() : v.resume.map(resumeRow).join(""), "Nothing left open.");
-  const colC = spendSec(v.usage) + modelSec(v.usage, v.tokenWait)
+  const colC = loadSec(v.load) + spendSec(v.usage) + modelSec(v.usage, v.tokenWait)
     + costSec(v.usage.projects) + limitsSec(v.limits);
   return `<div class="fl-cols">
     <div class="fl-col fl-col-a">${colA}</div>

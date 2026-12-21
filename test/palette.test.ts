@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { store } from "./localstorage"; // must precede the subject import
 import {
-  bumpFrec, forgetFrec, frecency, frecScore, fuzzy, parsePal, scoreItem, type PalItem,
+  askLeads, askOnEnter, bumpFrec, defaultSel, forgetFrec, frecency, frecScore, fuzzy, goodMatch, homeRows, parsePal, scoreItem, startRows, stepSel,
+  type Box, type PalItem,
 } from "../src/palette";
+import { ASK_WORDS } from "../src/askepisko";
 
 const NOW_MS = 1800000000000; // 2027-01-15T08:00:00Z
 const DAY = 86400000;
@@ -148,6 +150,35 @@ describe("scoreItem — matching a row's label, then its subtitle", () => {
   });
 });
 
+describe("homeRows — the opening page's few sessions", () => {
+  it("puts what needs you first, then the latest within a rank, and stops at the limit", () => {
+    const rows = [{ id: "old", rank: 4, at: 1 }, { id: "new", rank: 4, at: 9 }, { id: "open", rank: 2, at: 2 }, { id: "asks", rank: 0, at: 0 }];
+    expect(homeRows(rows, 3).map((r) => r.id)).toEqual(["asks", "open", "new"]);
+    expect(rows[0].id).toBe("old"); // the caller's array is left alone
+  });
+});
+
+describe("stepSel — arrows over rows side by side", () => {
+  // 0 the wide agent row · 1, 2 chips · 3, 4, 5 the left column · 6, 7 tiles · 8 a command under them
+  const at = (x: number, y: number, w: number, h = 20): Box => ({ x, y, w, h });
+  const page = [at(0, 0, 700), at(0, 30, 120), at(130, 30, 120), at(0, 80, 380), at(0, 104, 380), at(0, 128, 380), at(400, 80, 140), at(550, 80, 140), at(400, 128, 290)];
+  it("goes down a column and stops at its end", () => {
+    expect([0, 1, 3, 4, 5].map((i) => stepSel(page, i, "down"))).toEqual([1, 3, 4, 5, 5]);
+  });
+  it("goes up to the row above, past what does not sit over it", () => {
+    expect([8, 7, 4, 3].map((i) => stepSel(page, i, "up"))).toEqual([6, 0, 3, 1]);
+    expect(stepSel(page, 0, "up")).toBe(0);
+  });
+  it("crosses to the nearest row beside it and back", () => {
+    expect([1, 3, 6, 5].map((i) => stepSel(page, i, "right"))).toEqual([2, 6, 7, 8]);
+    expect([7, 6, 8].map((i) => stepSel(page, i, "left"))).toEqual([6, 3, 5]);
+    expect(stepSel(page, 7, "right")).toBe(7);
+  });
+  it("starts over when the selection is gone", () => {
+    expect(stepSel(page, 99, "down")).toBe(0);
+  });
+});
+
 describe("parsePal — the prefixes that scope the search", () => {
   it("reads a bare query as searching everything", () => {
     expect(parsePal("respeak")).toEqual({ mode: "all", term: "respeak" });
@@ -171,6 +202,50 @@ describe("parsePal — the prefixes that scope the search", () => {
   });
   it("only reads a sigil at the front", () => {
     expect(parsePal("a>b")).toEqual({ mode: "all", term: "a>b" });
+    expect(parsePal("why?")).toEqual({ mode: "all", term: "why?" });
+  });
+  it("asks Episko with ?", () => {
+    expect(parsePal("? where is the fleet agent")).toEqual({ mode: "ask", term: "where is the fleet agent" });
+    expect(parsePal("?")).toEqual({ mode: "ask", term: "" });
+  });
+});
+
+describe("askLeads — where the Ask Episko row goes", () => {
+  const best = (label: string, term: string) => fuzzy(label, term)?.score ?? null;
+  it("trails a setting's name, so ⌘K with it still offers the setting first (RELEASE.md)", () => {
+    expect(askLeads("theme", best("Theme", "theme"), ASK_WORDS)).toBe(false);
+    expect(askLeads("let agents", best("Let agents start sessions of their own", "let agents"), ASK_WORDS)).toBe(false);
+  });
+  it("leads a question of three words or more, matched or not", () => {
+    const t = "main agent for worktrees";
+    expect(askLeads(t, best("Let agents start sessions of their own", t), ASK_WORDS)).toBe(true);
+  });
+  it("leads when nothing matched, or nothing matched well", () => {
+    expect(askLeads("worktree", null, ASK_WORDS)).toBe(true);
+    expect(askLeads("ure", best("Reveal the current folder", "ure"), ASK_WORDS)).toBe(true);
+  });
+  it("counts a run inside a word as a good match and scattered letters as none", () => {
+    expect(goodMatch(best("Toggle the inspector", "insp")!, "insp")).toBe(true);
+    expect(goodMatch(best("xaxbxcxd", "abcd") ?? 0, "abcd")).toBe(false);
+  });
+});
+
+describe("askOnEnter: whether Enter asks", () => {
+  const best = (label: string, term: string) => fuzzy(label, term)?.score ?? null;
+  it("does when nothing matched, one word or many", () => {
+    expect(askOnEnter("qqxzv", null, ASK_WORDS)).toBe(true);
+    expect(askOnEnter("wie räume ich auf", null, ASK_WORDS)).toBe(true);
+  });
+  it("does for a sentence that matched only as scattered letters", () => {
+    const t = "is it on", weak = best("fish with salmon", t);
+    expect(weak).not.toBeNull();
+    expect(askOnEnter(t, weak, ASK_WORDS)).toBe(true);
+  });
+  it("leaves Enter on a match: a name typed out, or an abbreviation", () => {
+    const label = "Let agents start sessions of their own";
+    expect(askOnEnter("let agents start", best(label, "let agents start"), ASK_WORDS)).toBe(false);
+    expect(goodMatch(best("Reveal the current folder", "ure")!, "ure")).toBe(false);
+    expect(askOnEnter("ure", best("Reveal the current folder", "ure"), ASK_WORDS)).toBe(false);
   });
 });
 
@@ -252,5 +327,55 @@ describe("forgetFrec — dropping one thing's history", () => {
     forgetFrec("task:never");
     expect(frecency).toEqual({});
     expect(store.get("cc-frecency")).toBeUndefined();
+  });
+});
+
+describe("startRows: typed text can start a session on it", () => {
+  const run = () => {};
+  it("offers one without a project, and one in the project on screen", () => {
+    const rows = startRows("wie räume ich C auf?", "all", "episko", run);
+    expect(rows.map((r) => [r.kind, r.label])).toEqual([
+      ["new", "New session without project"], ["new", "New session in episko"],
+    ]);
+    expect(rows[0].sub).toContain("asks before every command");
+    expect(rows[0].sub).toContain("“wie räume ich C auf?”");
+    expect(rows[1].labelHtml).toBe("New session in <b>episko</b>");
+  });
+  it("offers only the one without a project when nothing on screen is a project", () => {
+    expect(startRows("hallo", "all", null, run).map((r) => r.label)).toEqual(["New session without project"]);
+  });
+  it("needs free text: nothing for an empty term, a ? question or a prefix", () => {
+    expect(startRows("", "all", "episko", run)).toEqual([]);
+    for (const mode of ["ask", "cmd", "sess", "filter"] as const) expect(startRows("hallo", mode, "episko", run), mode).toEqual([]);
+  });
+  it("escapes the project's name in the label", () => {
+    expect(startRows("x y", "all", "<b>", run)[1].labelHtml).toBe("New session in <b>&lt;b></b>");
+  });
+  it("runs with where it was asked to start", () => {
+    const got: string[] = [];
+    for (const r of startRows("x y", "all", "epi", (w) => got.push(w))) r.run();
+    expect(got).toEqual(["loose", "here"]);
+  });
+});
+
+describe("defaultSel: where Enter lands before you move", () => {
+  const ask = item({ kind: "ask", label: "Ask" });
+  const fresh = item({ kind: "new", label: "New session without project" });
+  it("is the best match, past a leading ask row and never a new-session row", () => {
+    expect(defaultSel([ask, item({ label: "Setting" }), fresh, fresh])).toBe(1);
+    expect(defaultSel([item(), ask, fresh])).toBe(0);
+  });
+  it("is the ask row when it holds the lead, over a weak match or Add a project", () => {
+    const none = item({ kind: "fallback", label: "Add a project folder…" });
+    expect(defaultSel([{ ...ask, lead: true }, none, fresh, fresh])).toBe(0);
+    expect(defaultSel([{ ...ask, lead: false }, item({ label: "Setting" }), fresh])).toBe(1);
+  });
+  it("skips a change waiting for Apply", () => {
+    expect(defaultSel([item({ accent: true }), item({ label: "Open" })])).toBe(1);
+  });
+  it("asks when the ask row is all there is besides new-session rows", () => {
+    expect(defaultSel([fresh, ask, fresh])).toBe(1);
+    expect(defaultSel([ask])).toBe(0);
+    expect(defaultSel([])).toBe(0);
   });
 });

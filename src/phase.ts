@@ -29,6 +29,7 @@ export function setOnPrompt(fn: typeof onPrompt) { onPrompt = fn; }
 // Every provider's prompts enter here, so the anchor is taken at the one moment the pane
 // is showing the question; adapters reach it through ./agents rather than pushing directly.
 export function recordPrompt(s: Sess, raw: unknown) {
+  s.blank = false;
   const p = notePrompt(s.prompts, raw, Date.now());
   if (p) onPrompt(s, p);
 }
@@ -73,7 +74,7 @@ export function toolArg(tool: string, input: any): string {
   return abbr(v, 64);
 }
 export const ACT_CAP = 12; // timeline rows kept per session; bounds the call sheet's memory
-// Pre/Post pair by `tool_use_id`; the name match is only the fallback for a payload with no id (CLAUDE.md).
+// Pre/Post pair by `tool_use_id`; the name match is only the fallback for a payload with no id (.claude/rules/inspector.md).
 export function openActivity(s: Sess, tool: string, arg: string, id: string, inp: string, desc: string) {
   const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   s.activity.unshift({ tool, arg, time, startMs: Date.now(), durMs: null, id, inp, desc, out: "", failed: false });
@@ -284,7 +285,8 @@ export function applyHook(s: Sess, data: any) {
     // A fresh REPL loses everything in flight, including the SubagentStops still owed.
     case "SessionStart":
       setPhase(s, "idle"); clearPending(s); newTurn(s); s.agents.clear(); s.fanout = null; s.queuedPrompt = false; s.intrAt = 0;
-      if (clearsOutline(data.source)) s.prompts = [];
+      if (clearsOutline(data.source)) { s.prompts = []; s.blank = true; }
+      else if (data.source === "resume") s.blank = false; // /resume in the TUI: another conversation now
       break;
     // A prompt typed mid-turn is queued, so the next Stop is the old turn's; read before setPhase.
     // Not one Claude submits for you (a background task's notice): the running turn answers it

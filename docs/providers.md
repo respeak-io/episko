@@ -25,6 +25,10 @@ as terminal-only. Never infer trusted state by scraping a TUI's text.
 - `src/providers/manifest.json` is the single capability matrix consumed by the
   frontend and Rust's `list_agents`. A capability is a user-visible promise, not a
   transport detail.
+- `episko-tools` promises that a pane takes Episko's MCP server and starts on a brief
+  at spawn (Claude: `--mcp-config` and argv; Codex: `-c` overrides on its App Server and
+  a first `turn/start`). `start_session` and the Fleet agent run only on such a provider
+  (`takesBrief`; docs/mcp.md), and `agent::takes_brief` refuses both for any other.
 - `src/providers/index.ts` is the frontend registry for normalized event/history
   adapters and provider-owned launch-policy choices. Shared modules call the registry
   rather than importing `codex.ts` or a future vendor module.
@@ -161,4 +165,15 @@ root or an installed plugin:
    The statusLine and the hooks are separate POSTs, so the adapter takes either order: a
    turn opens on the first `PreInvocation` or `working`, ends on an `idle` statusLine only
    after a `working` one or a `Stop`, and a tool or a failed `Stop` reported after that
-   `idle` changes no phase it cannot close again.
+   `idle` changes no phase it cannot close again. If that `idle` came before either and
+   nothing followed it, the `Stop` ends the turn itself. A `Stop` with `fullyIdle: false` ends
+   nothing.
+
+`agent_state` says `tool_use` while an approval is on screen and `working` while a tool runs
+(measured on 1.5.20; auto mode never shows `tool_use`), so `tool_use` raises the pane's
+attention with no buttons: the answer belongs to agy's TUI. The plugin probe behind
+`list_agents` has a 3 s deadline, because every provider's launch waits on that list.
+
+Two things only Claude can do are withheld here: *Move session here* relocates Claude's
+transcript (a drifted agy pane gets *Just show it here*), and a shelved row has no preview,
+since agy offers no `history`.

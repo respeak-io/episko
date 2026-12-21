@@ -447,7 +447,7 @@ fn scan_history_in(base: &Path, limit: usize) -> Vec<HistorySession> {
 
     // The Trail summariser's own transcripts (one `claude -p` per day) are skipped by directory
     // in pass 1, not filtered later: newest on disk, they would take the `limit` slots.
-    let summariser = crate::summarize::scratch_cwd();
+    let summariser = crate::headless::scratch_cwd();
     let summariser_dir = project_transcript_dir(base, &summariser.to_string_lossy());
 
     // Pass 1: metadata only. Ranking by mtime here keeps the expensive pass off the old 95%.
@@ -1837,7 +1837,7 @@ pub(crate) fn current_account() -> Option<ClaudeAccount> {
 /// than the child killed: on EOF it exits 0 and removes its own `~/.claude/sessions/<pid>.json`,
 /// where a kill leaves a stale one for the external-session list to filter.
 fn run_usage_probe() -> Result<String, String> {
-    let cwd = crate::summarize::scratch_cwd();
+    let cwd = crate::headless::scratch_cwd();
     let _ = std::fs::create_dir_all(&cwd); // `scratch_cwd` only names it
     let mut child = sys_command(resolve_claude())
         .env("PATH", augmented_path())
@@ -2623,7 +2623,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The skip keys on `summarize::scratch_cwd()`, which resolves `$TMPDIR` first. Encode the
+    /// The skip keys on `headless::scratch_cwd()`, which resolves `$TMPDIR` first. Encode the
     /// unresolved spelling and the first assertion still passes on Linux while missing every
     /// real transcript on a Mac, where `/var/folders` is a symlink.
     #[test]
@@ -2632,7 +2632,7 @@ mod tests {
         let base = dir.join("claude");
         let root = base.join("projects");
 
-        let scratch = crate::summarize::scratch_cwd();
+        let scratch = crate::headless::scratch_cwd();
         let scratch_s = scratch.to_string_lossy().replace('\\', "\\\\");
         let enc: String = scratch
             .to_string_lossy()

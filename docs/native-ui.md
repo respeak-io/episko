@@ -13,7 +13,7 @@ The app draws its own header, so the native bar is gone on both platforms, by di
 Easy to get wrong:
 
 - **The window is built in `setup()` rather than by the config** (`"create": false`): `decorations` is not a per-platform config key, and a `tauri.windows.conf.json` would replace the whole `windows` array. **Flipping it after creation behaves differently**: tauri attaches its undecorated-resize child window only when the webview is created over an *already* undecorated window; a late flip yields edges that cannot be dragged. (tao does not drop `WS_CAPTION`; it zeroes the non-client area, keeping shadow/corners/snap, so a style-bit check reads "decorated" either way; measure `GetClientRect` vs `GetWindowRect` instead: 1px inset here, 30 with a bar.)
-- **Dragging is `data-tauri-drag-region="deep"`** on the header, which excludes only what the DOM calls clickable. `#kbar` is a `<div>` with a click listener, so it opts out explicitly (`="false"`), or the drag swallows its mouseup and ⌘K stops opening with nothing logged.
+- **Dragging is `data-tauri-drag-region="deep"`** on the header, which excludes only what the DOM calls clickable. `#kbar` (the search field, also the Fleet agent's door) is a `<div>` with a click listener, so it opts out explicitly (`="false"`), or the drag swallows its mouseup and ⌘K stops opening with nothing logged. `renderKbar` sets only its class, so the opt-out attribute survives every paint.
 - **Close goes through the OS close request** (`win.close()`), giving the same `quit-requested` confirm as Ctrl+Q, never around the guard.
 - **Maximize is only asked for**; the glyph flips on the `onResized` that comes back (also catching Win+↑, snap, and the drag region's own double-click; the same listener tells macOS it entered fullscreen).
 
@@ -36,8 +36,14 @@ site changes only its import.
   other, in any module.
 - **It has its own backdrop, not `#scrim`.** These open *over* `#wtDlg` and `#mgrDlg`,
   so sharing would mean pulling the backdrop out from under the dialog that asked, or
-  teaching `dropScrim` about a dialog that outranks everything it lists. z-index 90/91,
-  above every other overlay; the contract test asserts nothing outranks it.
+  teaching `dropScrim` about a dialog that outranks everything it lists. z-index 92/93,
+  above every other overlay; the contract test asserts nothing outranks it. The sheets that
+  share its look (`.cfm.srv`) stand at 90/91, so a question raised while one is open is on top.
+- **A question an agent raised (`unasked`) does not take the keys you are typing.** It opens over
+  whatever pane you are in, so for 0.7 s no key counts, the focus goes to the box rather than the
+  button, and ⏎ confirms only once ⇥ moved to the button. No click counts for as long, and one
+  beside the box never answers. A held ⏎ or space answers nothing in any
+  dialog. `quote` shows the agent's own text (a brief) whole and set apart from the app's words.
 - **A modal has to actually own the keyboard**, and one capture listener is not enough
   to do it. `confirm.ts` registers its `keydown` at module scope so it runs before
   main.ts's (added later, same target, same phase), and calls
@@ -72,6 +78,10 @@ late, and sits wherever the cursor happened to be. Every tooltip is the app's `.
 - **A repaint's twin keeps the tip**: a node with the same words replaces the hovered one
   without a blink or a second wait. A click, a key or the wheel puts it away until the pointer
   moves on, and within 500ms of one tip the next opens at once.
+- **A card, not words: `data-tipcard="<key>"`.** The tip asks the provider registered with
+  `setTipCard` for trusted markup when the pointer arrives, so live figures stay out of the host's
+  markup (an `innerHTML` guard would repaint on every one). A session row's is ./sesstip's facts,
+  drawn by `sessCardHtml`; a child with a `title` of its own still shows that instead.
 - **A surface with a tooltip of its own uses its own attribute.** The usage heatmap's follows
   the cursor and reads `data-utip`; while it read `data-tip`, both were drawn.
 - **It sits at z-index 90**, over every overlay but `confirm.ts`'s, which holds no tips and must

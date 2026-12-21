@@ -1,7 +1,7 @@
 [package]
 name = "episko"
 version = "0.1.0"
-description = "A launcher/manager for many coding-agent sessions"
+description = "Desktop workspace for developing with coding agents"
 authors = ["Respeak"]
 edition = "2021"
 
@@ -47,6 +47,8 @@ episko-proto = { path = "../episko-proto" }
 portable-pty = "0.9.0"
 tiny_http = "0.12.0"
 base64 = "0.22.1"
+# The image viewer's thumbnails and animation frames, and the formats no webview draws (imaging.rs).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico", "tiff", "tga", "qoi", "pnm"] }
 # A handoff blob's checksum, checked by the server against the same digest (docs/handoff.md).
 sha2 = "0.10"
 # The MCP endpoint's per-launch bearer token (mcp.rs); already in the tree through tauri.
@@ -55,6 +57,12 @@ getrandom = "0.3"
 url = "2"
 tauri-plugin-dialog = "2.7.1"
 tauri-plugin-updater = "2"
+# Episko's model over an HTTP API (headless_api.rs); both already in the tree through the updater,
+# with its features. `rustls-no-provider` means one must be installed: ring, the one the updater uses.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# The API read-agent's grep (headless_tools.rs); already in the tree through tauri-utils. Linear time, so a model's pattern cannot hang it.
+regex = "1"
 # A channel switch compares versions itself (updates.rs); already in the tree through the updater.
 semver = "1"
 tauri-plugin-process = "2"
