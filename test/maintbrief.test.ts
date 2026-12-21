@@ -3,6 +3,7 @@ import { ERR_BRIEF, FIX, branchNote, briefFor, sessionBrief, sweepBrief, sweepPr
 import {
   FACT_FACET, MAINT_DEFAULTS, TRACE_PICKS, VERB_KIND, findings, sessionKind, sweepLine, sweepVerdict, type Deployed, type ErrIssue, type ErrTrace, type Facts, type Finding, type MaintInput, type PkgLatest, type RerunJob, type SourceReport, type SweepAdvisory, type SweepFacts, type Verb,
 } from "../src/maint";
+import { NO_COMMIT } from "../src/deps";
 import { SOURCES } from "../src/maintsources";
 import { typable } from "../src/format";
 
@@ -48,6 +49,8 @@ const inp = input(
 const fs = findings("/r", inp, MAINT_DEFAULTS, NOW);
 const by = (key: string) => fs.find((f) => f.key === key)!;
 const brief = (key: string) => briefFor(by(key), inp, ctx)!;
+// A brief as a checkout of its own gets it: without the folder's rule against committing.
+const inOwn = (b: string) => b.replace(`\n${NO_COMMIT}`, "");
 
 describe("deploying: a plan and a diagnosis, never a deploy", () => {
   const env = (o: Partial<Deployed> = {}): Deployed => ({
@@ -665,8 +668,9 @@ describe("a session's briefs", () => {
 
   it("ends a new checkout's brief on where it stands: the branch, the base, install first, no push", () => {
     const b = sessionBrief(by("ci"), inp, ctx, fresh)!;
-    expect(b.startsWith(briefFor(by("ci"), inp, ctx)!)).toBe(true);
-    const note = b.slice(briefFor(by("ci"), inp, ctx)!.length);
+    const alone = inOwn(briefFor(by("ci"), inp, ctx)!);
+    expect(b.startsWith(alone)).toBe(true);
+    const note = b.slice(alone.length);
     expect(note).toContain("a new checkout on maint/ci, cut from origin/main for this work alone");
     expect(note).toMatch(/Install the project's dependencies before running the checks/);
     expect(note).toMatch(/Pushing and opening a pull request are a person's call: do neither/);
@@ -683,7 +687,7 @@ describe("a session's briefs", () => {
   it("sends a flaky job's Fix to its own branch, on its own brief", () => {
     const f = lineIn(later, "ci:flaky"), branch = "maint/ci-flaky";
     expect(sessionKind(f)).toBe("branch");
-    const alone = briefFor(f, later, ctx)!, b = sessionBrief(f, later, ctx, { kind: "new", branch, base: "origin/main" })!;
+    const alone = inOwn(briefFor(f, later, ctx)!), b = sessionBrief(f, later, ctx, { kind: "new", branch, base: "origin/main" })!;
     expect(b.startsWith(alone)).toBe(true);
     expect(b.slice(alone.length)).toContain(`a new checkout on ${branch}, cut from origin/main`);
   });
@@ -704,13 +708,30 @@ describe("a session's briefs", () => {
     }
   });
 
+  it("never forbids and asks for a commit in one brief, wherever it runs", () => {
+    const all = [inp, later].flatMap((i) => findings("/r", i, MAINT_DEFAULTS, NOW).map((f) => [f, i] as const));
+    let dropped = 0;
+    for (const [f, i] of all) {
+      const alone = briefFor(f, i, ctx);
+      if (!alone) continue;
+      if (alone.includes(NO_COMMIT)) dropped++;
+      expect(sessionBrief(f, i, ctx, { kind: "here" }), f.key).toBe(alone);
+      for (const w of [fresh, wt, old]) {
+        const b = sessionBrief(f, i, ctx, w)!;
+        expect(b, f.key).not.toMatch(/commit nothing/i);
+        expect(b, f.key).toContain("Commit your work here.");
+      }
+    }
+    expect(dropped, "the shared verify block still carries the rule").toBeGreaterThan(2);
+  });
+
   it("sends a package line to its own branch, on the packages brief", () => {
     const pk = input(ok("npm-registry", { kind: "packages", current: 0, items: [
       { name: "react", ecosystem: "npm", importers: ["."], installed: ["17.0.2"], latest: "19.2.0", dev: false, url: null, why: null },
     ] }));
     const f = lineIn(pk, "deps:packages"), branch = "maint/deps-packages";
     expect(VERB_KIND[f.verb]).toBe("branch");
-    const alone = briefFor(f, pk, ctx)!, b = sessionBrief(f, pk, ctx, { kind: "new", branch, base: "origin/main" })!;
+    const alone = inOwn(briefFor(f, pk, ctx)!), b = sessionBrief(f, pk, ctx, { kind: "new", branch, base: "origin/main" })!;
     expect(alone).toMatch(/^Bring 1 direct dependenc/);
     expect(b.startsWith(alone)).toBe(true);
     expect(b.slice(alone.length)).toContain(`a new checkout on ${branch}, cut from origin/main`);
@@ -769,6 +790,6 @@ describe("a session's briefs", () => {
     const plain = sweepBrief(adv, facts, ctx);
     const noted = sweepSessionBrief(adv, facts, f, inp, ctx, where);
     if (plain === null) expect(noted).toBeNull();
-    else expect(noted).toContain(`${plain}\n\nYou are in a new checkout on maint/cve-2021-23337`);
+    else expect(noted).toContain(`${inOwn(plain)}\n\nYou are in a new checkout on maint/cve-2021-23337`);
   });
 });

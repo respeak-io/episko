@@ -572,6 +572,8 @@ export function compatBlock(): string[] {
   ];
 }
 
+/** The last line of a brief run in the user's own folder; ./maintbrief drops it for a checkout of its own. */
+export const NO_COMMIT = "Commit nothing and push nothing.";
 export function verifyBlock(verify: string[]): string[] {
   return [
     "## Verify",
@@ -580,7 +582,8 @@ export function verifyBlock(verify: string[]): string[] {
       : [`This project declares no test or check task, so say how you verified it instead.`]),
     "",
     "Report per item: what you changed, what you read, what you ran, and anything you could",
-    "not verify. Commit nothing and push nothing.",
+    "not verify.",
+    NO_COMMIT,
   ];
 }
 
