@@ -3,6 +3,8 @@
 // Personal and local-only — every field here changes what runs or what is permitted.
 import { AUTOFETCH_EVERY, type AutoFetchPrefs } from "./autofetch";
 import { nfcPath } from "./format";
+import { isShipLevel, isTidy, NOTE_MAX, type ShipLevel, type ShipRule, type Tidy } from "./shiplevel";
+import { FLEET_FLAGS, type FleetFlag } from "./fleetauto";
 
 /** An absent field is "follow Settings"; there is no stored value meaning the same thing. */
 export interface ProjPref {
@@ -10,6 +12,14 @@ export interface ProjPref {
   fetch?: boolean;
   fetchEvery?: number;
   tools?: boolean;                 // the Episko MCP tools in a new Claude or Codex session (docs/mcp.md)
+  unasked?: boolean;               // the Fleet agent starts sessions here without a question (./fleetauto)
+  autoMode?: boolean;              // and what it starts here runs in auto mode
+  notify?: boolean;                // and reports back to it
+  ship?: ShipLevel;                // how far finished work goes here, and when its session is shelved (./ship)
+  tidy?: Tidy;
+  shipInto?: string;               // the branch it goes into; the trunk without one
+  shipDeploy?: string;             // the task that deploys
+  shipNote?: string;               // what a release means here, in the user's words
   maint?: boolean;                 // whether Maintenance reads this project (docs/maintenance.md § Switching it on)
 }
 export type ProjPrefStore = Record<string, ProjPref>;
@@ -28,6 +38,10 @@ function clampOne(v: unknown): ProjPref | null {
   if (isEvery(o.fetchEvery)) out.fetchEvery = o.fetchEvery;
   if (typeof o.tools === "boolean") out.tools = o.tools;
   if (typeof o.maint === "boolean") out.maint = o.maint;
+  if (isShipLevel(o.ship)) out.ship = o.ship;
+  if (isTidy(o.tidy)) out.tidy = o.tidy;
+  for (const f of ["shipInto", "shipDeploy", "shipNote"] as const) if (typeof o[f] === "string" && (o[f] as string).trim()) out[f] = (o[f] as string).trim().slice(0, NOTE_MAX);
+  for (const f of FLEET_FLAGS) if (typeof o[f] === "boolean") out[f] = o[f] as boolean;
   return Object.keys(out).length ? out : null;
 }
 
@@ -93,13 +107,34 @@ export function withMaint(s: ProjPrefStore, key: string, on: boolean | null): Pr
   return put(s, key, next);
 }
 
-export type OverrideKind = "perm" | "fetch" | "tools" | "maint";
+export function withFleetFlag(s: ProjPrefStore, key: string, f: FleetFlag, on: boolean | null): ProjPrefStore {
+  const next: ProjPref = { ...s[key] };
+  if (on === null) delete next[f]; else next[f] = on;
+  return put(s, key, next);
+}
+
+export type ShipPatch = { [K in "ship" | "tidy" | "shipInto" | "shipDeploy" | "shipNote"]?: ProjPref[K] | null };
+export function withShip(s: ProjPrefStore, key: string, patch: ShipPatch): ProjPrefStore {
+  const next = Object.fromEntries(Object.entries({ ...s[key], ...patch }).filter(([, v]) => v !== null && v !== undefined));
+  return put(s, key, next);
+}
+export const shipRule = (g: Pick<ShipRule, "level" | "tidy">, s: ProjPrefStore, key: string): ShipRule => {
+  const p = s[key];
+  return { level: p?.ship ?? g.level, tidy: p?.tidy ?? g.tidy, into: p?.shipInto ?? "", deploy: p?.shipDeploy ?? "", note: p?.shipNote ?? "" };
+};
+
+/** Auto mode for what the Fleet agent starts here, unless the project pinned a mode and did not ask for auto itself. */
+export const fleetRunsAuto = (global: boolean, s: ProjPrefStore, key: string, provider: string): boolean =>
+  s[key]?.autoMode ?? (global && !permOverride(s, key, provider));
+
+export type OverrideKind = "perm" | "fetch" | "tools" | "maint" | "ship" | "tidy" | FleetFlag;
 
 /** The projects that answer this one themselves, so a global row can say who ignores it. */
 export function overriders(s: ProjPrefStore, kind: OverrideKind, provider = ""): string[] {
   return Object.entries(s).filter(([, p]) => kind === "perm" ? !!p.perm?.[provider]
     : kind === "tools" ? p.tools !== undefined
     : kind === "maint" ? p.maint !== undefined
+    : kind !== "fetch" ? p[kind] !== undefined
     : p.fetch !== undefined || p.fetchEvery !== undefined).map(([k]) => k);
 }
 

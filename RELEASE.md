@@ -689,6 +689,15 @@ in CI runs a real Codex. These need Codex installed and signed in.
 - [ ] **Stop ends it.** Ask a long question on Codex and press Esc while it is still asking: the
       row says it stopped, and Task Manager / `ps` shows no `codex` process left from it.
 
+### Runs at once
+
+The line itself is unit-tested (`runline.test.ts`). With *Settings › Tasks › Runs at once* on 1:
+
+- [ ] Ask two sessions to run a test of a minute or so through Episko: one pane opens, the second agent
+      says it waits, and its pane opens by itself when the first is done. ▶ Run by hand starts at once.
+- [ ] Close the first pane mid-run: the waiting one starts. Close a session that waits: nothing of it starts.
+- [ ] A dev server an agent started does not hold up a test after it.
+
 ### Codex panes with Episko's tools
 
 The overrides, the token in env, the brief as the first `turn/start` and the too-old messages are
@@ -707,6 +716,29 @@ Codex recent enough for `app-server --listen` and `--remote` (0.92 is not), sign
       model it starts on Claude Code, or Codex when Claude is missing.
 - [ ] **Neither CLI.** With Claude Code and Codex both missing (rename them off PATH), the empty
       ⌘K shows *The Fleet agent needs Claude Code or Codex*; its row opens Settings › Model.
+- [ ] **The Fleet agent on its own.** Switch on all three rows in Settings › Fleet agent and start a
+      new Fleet conversation: its footer says auto mode. Ask it to start a session in some project
+      that writes a haiku into a file: no question from Claude or Episko, the child is in auto mode.
+      Leave the Fleet agent idle: within seconds of the child finishing it starts a turn by itself
+      and quotes the answer. Ask it to have the child change a word: the child gets a turn, nothing
+      is typed in its prompt, and the Fleet agent hears back again. Its Questions list shows only
+      what you typed.
+- [ ] **Its limits.** With *Rounds without you* at 5, let two sessions keep reporting: at the fifth it
+      asks for you, once, and any prompt lets it go on. In a project's settings switch *starts work
+      here unasked* off: the next start there asks. Close and reopen Episko with a child still
+      shelved and resume both: the child still names the Fleet agent under *Started by*. Close every
+      session: no `episko --wake` process is left (Task Manager, `ps`).
+- [ ] **Green work goes as far as allowed.** In a throwaway GitHub repository with a test task and a CI,
+      set *When work here is green* to *Merge* and *Put its finished sessions here away* to *After the
+      merge*, write a line under *What a release means here*, and start a new Fleet conversation. Ask
+      for a small change there: the session commits it, the tests run in their own panes, a pull
+      request appears, it merges only once the CI is green, the row moves to the shelf and the Fleet
+      agent reports it by itself. Repeat with a failing test: it runs twice and nothing is pushed.
+      With *Pull request*, nothing is merged.
+- [ ] **The deploy task.** Set *Deploy* and pick a harmless task: it runs once in the main checkout
+      after the merge. With the main checkout on another branch it does not, and the answer says so.
+- [ ] **Its fields.** Type into *What a release means here* and press another row's button straight
+      away: the text is kept and the button works. Narrow the window: no row overflows.
 - [ ] **start_session on Codex.** From a Claude or Codex session with the session tools, ask for
       `start_session` with `agent: "codex"` and a short brief: a Codex pane opens unfocused in a
       new worktree, its first turn is the brief (nothing typed into the TUI, no Enter), and

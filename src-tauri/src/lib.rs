@@ -21,6 +21,7 @@ mod headless_tools;
 mod headless_window;
 mod health;
 mod icons;
+mod land;
 mod imaging;
 mod lockfile;
 mod maint;
@@ -51,6 +52,9 @@ mod telemetry;
 mod testutil;
 mod updates;
 mod usage;
+mod wake;
+
+pub use wake::wait_if_asked;
 
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
@@ -123,6 +127,8 @@ pub(crate) struct AppState {
     agent_tokens: Mutex<HashMap<String, protocol::AgentToken>>,
     /// Held-open MCP `tools/call` requests and their JSON-RPC ids, answered by `resolve_mcp`.
     mcp_pending: Mutex<HashMap<String, (tiny_http::Request, serde_json::Value)>>,
+    /// Pane id → what an idle Claude pane is still to be told, and the hook that waits (wake.rs).
+    wakes: Mutex<HashMap<String, wake::Wake>>,
     /// The `caffeinate` child; started with `-w <our pid>` so it dies with Episko.
     #[cfg(not(windows))]
     caffeinate: Mutex<Option<std::process::Child>>,
@@ -357,6 +363,7 @@ pub fn run() {
                 mcp_tokens: Mutex::new(HashMap::new()),
                 agent_tokens: Mutex::new(HashMap::new()),
                 mcp_pending: Mutex::new(HashMap::new()),
+                wakes: Mutex::new(HashMap::new()),
                 caffeinate: Mutex::new(None),
                 // On until the webview says otherwise: its setting ships on.
                 pane_priority: priority::PanePriority::new(true),
@@ -544,6 +551,7 @@ pub fn run() {
             platform::play_wav,
             telemetry::resolve_permission,
             mcp::resolve_mcp,
+            wake::wake_session,
             mcp::drop_mcp_calls,
             mcp::fleet_dir,
             platform::loose_dir,
@@ -631,6 +639,9 @@ pub fn run() {
             review::pr_resolve,
             review::pr_comment,
             review::pr_merge,
+            land::land_state,
+            land::land_push,
+            land::land_pr,
             review::pr_ready,
             notes::list_shared_notes,
             notes::set_shared_note,

@@ -6,9 +6,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { dlog } from "./debug";
 import { toast } from "./dom";
 import { ask } from "./confirm";
-import { closeSession, launch, launchPermission, shelveSession } from "./panes";
+import { closeSession, fleetModeFor, launch, launchPermission, refreshGitViews, shelveSession } from "./panes";
+import { settledText, lineageOf, messageArgs, messageText, parentOf } from "./fleetauto";
+import { report as reportTo, sendTo, standOn } from "./notices";
+import { finishArgs, shipBrief, shipLine } from "./ship";
+import { finishing, finishSession, type RunResult, type ShipHost } from "./shiprun";
 import { rowLabel } from "./sidebarview";
-import { briefClis, cmpBase, dormants, effectiveAgent, episkoCodex, FAVORITES, fleetDir, looseDir, sessions, spawnPrefs, worktreesByRepo } from "./state";
+import { briefClis, cmpBase, dormants, effectiveAgent, episkoCodex, FAVORITES, fleetAutoFor, fleetDir, fleetFlagAnywhere, looseDir, sessions, shipRuleFor, spawnPrefs, worktreesByRepo } from "./state";
 import { providerAdapter } from "./providers";
 import { inLoose } from "./loose";
 import { forgetDormant } from "./mirror";
@@ -16,7 +20,7 @@ import { closePlan } from "./closepreview";
 import { planShort, type PlannedProc } from "./closeplan";
 import { removeWorktreeAt } from "./worktree";
 import { cleanupItem, openCleanup, sheetOpen, type SheetRow } from "./cleanupui";
-import { askCheck, maintStatus, openMaintSheet, readCheck, readMaintRows, type Said } from "./maintmcp";
+import { askCheck, maintStatus, openMaintSheet, readCheck, readMaintRows, startMaintRows, type Said } from "./maintmcp";
 import { maintItems } from "./maintagent";
 import { applySettingChange, settingRegistry } from "./settings";
 import { allowedText, checkSet, valueLabel } from "./setreg";
@@ -30,10 +34,12 @@ import {
 } from "./spawn";
 import { currentStacks, pollServers, portsOf, refreshStacksNow } from "./serversui";
 import type { Stack } from "./stack";
-import type { Sess, WtHead } from "./types";
-import { discoverTasks, execCmd, launchWithDeps, rememberedInput } from "./tasks";
+import type { Runnable, Sess, WtHead } from "./types";
+import { discoverTasks, execCmd, launchWithDeps, rememberedInput, taskPrefs, type TaskLaunchOpts } from "./tasks";
+import { runLine, takeTurn } from "./taskrun";
+import type { Turn } from "./runline";
 import {
-  appendOutput, fillInputs, missingText, otherRunsText, refuseRun, reportText, runnablesText, runsOn, stacksText, upText, waitSeconds,
+  appendOutput, fillInputs, missingText, otherRunsText, queuedText, refuseRun, reportText, runnablesText, runsOn, stacksText, upText, waitSeconds,
 } from "./mcptools";
 
 interface McpCall { id: string; sessionId: string; tool: string; args: Record<string, unknown> }
@@ -42,6 +48,9 @@ interface Watch {
   caller: string; taskId: string; cmd: string; startedAt: number;
   output: string; cut: boolean; exit: number | null; endedAt: number;
   waiters: Set<() => void>;
+  turn?: Turn; // its place in the line; still waiting while `startedAt` is 0
+  pane?: string; // its pane once it started; the handle may be the call's id, given out while it waited
+  failed?: string; // it never started, and why
   upKey?: string; // a server or app: the stack key its "up" is judged on, so task_status asks the same
 }
 
@@ -57,7 +66,7 @@ function answer(id: string, text: string, isError = false) {
 }
 
 function prune(now = Date.now()) {
-  for (const [id, w] of runs) if (w.exit != null && now - w.endedAt > KEEP_MS) runs.delete(id);
+  for (const [id, w] of runs) if ((w.exit != null || w.failed) && now - w.endedAt > KEEP_MS) runs.delete(id);
 }
 
 function watchFor(paneId: string): Watch | undefined {
@@ -105,16 +114,20 @@ async function reportUp(call: McpCall, handle: string, key: string, w: Watch, se
 }
 
 async function report(call: McpCall, handle: string, w: Watch, secs: number) {
-  if (w.exit == null && secs > 0) {
+  if (w.exit == null && !w.failed && secs > 0) {
     await new Promise<void>((resolve) => {
       const wake = () => { clearTimeout(timer); w.waiters.delete(wake); resolve(); };
       const timer = setTimeout(wake, secs * 1000);
       w.waiters.add(wake);
     });
   }
+  if (w.failed) return answer(call.id, w.failed, true);
+  if (w.turn && !w.startedAt) {
+    return answer(call.id, queuedText(w.taskId, handle, runLine.ahead(w.turn), runLine.running().map((t) => t.label), taskPrefs.atOnce));
+  }
   if (w.exit == null) await pollServers(); // a fresh port reading: the address of whatever it started
   answer(call.id, reportText({
-    id: w.taskId, cmd: w.cmd, handle, exit: w.exit, output: w.output, cut: w.cut, ports: portsOf(handle),
+    id: w.taskId, cmd: w.cmd, handle, exit: w.exit, output: w.output, cut: w.cut, ports: portsOf(w.pane ?? handle),
     elapsedMs: (w.exit == null ? Date.now() : w.endedAt) - w.startedAt,
   }), w.exit != null && w.exit !== 0);
 }
@@ -156,26 +169,58 @@ async function runTask(call: McpCall) {
     return answer(call.id, `${spec.id} is already running in this checkout (handle "${live.id}"); it was not started again. Pass again: true to start another.\n\n${upText(spec.id, live.run!.cmd, live.id, Date.now() - live.run!.startedAt, st, "")}`);
   }
   const w: Watch = {
-    caller: s.id, taskId: spec.id, cmd: execCmd(filled.ready), startedAt: Date.now(),
+    caller: s.id, taskId: spec.id, cmd: execCmd(filled.ready), startedAt: long ? Date.now() : 0,
     output: "", cut: false, exit: null, endedAt: 0, waiters: new Set(),
   };
   launching.set(tag, w);
   dlog("info", `mcp run_task ${spec.id} · for ${s.id.slice(0, 8)}`);
+  const opts: TaskLaunchOpts = {
+    colorKey: s.colorKey, worktree: place.worktree, branch: place.branch,
+    discoveredIn: place.dir, forSession: s.id, tag, focus: false, ...(spec.compound ? { groupId: tag } : {}),
+  };
+  if (!long) {
+    const until = Date.now() + waitSeconds(call.args.wait_seconds) * 1000;
+    const going = startInTurn(w, tag, filled.ready, s, opts);
+    if (w.startedAt) await going; // a place was free: its own pane is the handle, as ever
+    return report(call, w.pane ?? tag, w, Math.max(0, (until - Date.now()) / 1000));
+  }
   try {
     // A compound's panes are its dependencies; minting the group id is how its stack is found.
-    const res = await launchWithDeps(filled.ready, s.project, {
-      colorKey: s.colorKey, worktree: place.worktree, branch: place.branch,
-      discoveredIn: place.dir, forSession: s.id, tag, focus: false, ...(spec.compound ? { groupId: tag } : {}),
-    });
+    const res = await launchWithDeps(filled.ready, s.project, opts);
     if (!res.ok || (!res.id && !spec.compound)) {
-      return answer(call.id, `${spec.id} did not start${spec.dependsOn.length ? " (a dependency failed; its pane says why)" : ""}.`, true);
+      return answer(call.id, notStarted(spec), true);
     }
     const handle = res.id ?? tag;
-    if (long) w.upKey = spec.compound ? tag : handle;
+    w.upKey = spec.compound ? tag : handle;
     runs.set(handle, w);
-    if (w.upKey) await reportUp(call, handle, w.upKey, w, waitSeconds(call.args.wait_seconds, true));
-    else await report(call, handle, w, waitSeconds(call.args.wait_seconds));
+    await reportUp(call, handle, w.upKey, w, waitSeconds(call.args.wait_seconds, true));
   } finally {
+    launching.delete(tag);
+  }
+}
+
+const notStarted = (r: Runnable) => `${r.id} did not start${r.dependsOn.length ? " (a dependency failed; its pane says why)" : ""}.`;
+
+// A check, test or build takes its place in the line first. Until it has a pane the call's own id is
+// its handle, and it stays one afterwards. Runs to `startedAt` synchronously when a place is free.
+async function startInTurn(w: Watch, tag: string, ready: Runnable, s: Sess, opts: TaskLaunchOpts): Promise<void> {
+  const turn = w.turn = runLine.enter(ready.id);
+  const fail = (why: string) => { w.failed = why; w.endedAt = Date.now(); for (const wake of w.waiters) wake(); };
+  runs.set(tag, w);
+  try {
+    if (!runLine.admit(turn) && !(await takeTurn(turn, () => sessions.has(s.id)))) return fail(`${ready.id} was dropped: the session that asked for it closed.`);
+    w.startedAt = Date.now();
+    const res = await launchWithDeps(ready, s.project, opts);
+    if (!res.ok || !res.id) return fail(notStarted(ready));
+    turn.pane = w.pane = res.id;
+    runs.set(res.id, w);
+    // A pane that could not spawn, or was done before this line, sends no exit after it.
+    const code = sessions.get(res.id)?.run?.exitCode;
+    if (code != null) mcpExit(res.id, code);
+  } catch (e) {
+    fail(`${ready.id} did not start: ${e}`);
+  } finally {
+    if (!turn.pane) runLine.leave(turn);
     launching.delete(tag);
   }
 }
@@ -197,7 +242,7 @@ let placing: Promise<unknown> = Promise.resolve(); // one new worktree at a time
 
 // What a child is asking its user, if anything: a held permission, or a notice while no turn runs.
 // Claude's "permission needed" notice outlives the prompt it named, so it only counts once work stops.
-function askingOf(x: Sess): string | null {
+export function askingOf(x: Sess): string | null {
   const perm = x.pendingPermissions[0];
   if (perm) return `${perm.tool}${perm.command ? `: ${perm.command}` : ""}`;
   const running = x.phase === "working" || x.phase === "thinking";
@@ -293,6 +338,14 @@ function fleetCaller(s: Sess, a: StartArgs, repoArg: unknown): Sess | string {
   return at(hits[0]);
 }
 
+const underFleet = (s: Sess): boolean => isFleet(s) || !!s.underFleet;
+/** Whether what `me` starts in this project tells it by itself how it went (./notices). */
+const reportsTo = (me: Sess, colorKey: string): boolean => isClaude(me) && underFleet(me) && fleetAutoFor("notify", colorKey);
+// Where any project lets the Fleet agent start unasked, Claude's own prompt for the call is gone, so
+// a project that says no has to be asked about here.
+const startAsks = (me: Sess, colorKey: string): boolean =>
+  !(underFleet(me) && fleetAutoFor("unasked", colorKey)) && (spawnPrefs.ask || (isFleet(me) && fleetFlagAnywhere("unasked")));
+
 async function startSession(call: McpCall) {
   const me = sessions.get(call.sessionId)!;
   // The grant was decided at launch (and mcp.rs refuses these calls without it); the switch is
@@ -311,7 +364,7 @@ async function startSession(call: McpCall) {
   // A call is cut off at ~60s, and the user, git or the agent's start may take longer: past ASK_HOLD_MS
   // the caller is told it waits, and from then on list_sessions carries the outcome instead of this call.
   let held: LateStart | null = null;
-  let waits = spawnPrefs.ask ? "waiting for the user to approve it" : "waiting for its worktree and agent";
+  let waits = startAsks(me, s.colorKey) ? "waiting for the user to approve it" : "waiting for its worktree and agent";
   const hold = setTimeout(() => {
     held = { caller: me.id, title: a.title, note: waits };
     late.push(held);
@@ -335,9 +388,9 @@ async function startSession(call: McpCall) {
 }
 
 async function startPlaced(call: McpCall, me: Sess, s: Sess, a: StartArgs, agent: AgentCli, reply: (text: string, isError?: boolean) => void, approved: () => void) {
-  if (spawnPrefs.ask) {
+  if (startAsks(me, s.colorKey)) {
     const at = a.where === "new" ? `a new worktree on branch \`${a.branch}\`` : a.where === "here" ? "this session's own folder" : `\`${a.where}\``;
-    const mode = launchPermission(agent, s.colorKey, false).label;
+    const mode = launchPermission(agent, s.colorKey, false, fleetModeFor(agent.id, s.colorKey, underFleet(me))).label;
     const yes = await ask(`${rowLabel(me)} wants to start a ${agent.label} session in ${s.project}, ${at}${mode ? `. Its permission mode is ${mode}` : ""}. This is its brief:`, {
       title: `Start "${a.title}"?`, kind: "info", okLabel: "Start it", cancelLabel: "Refuse", unasked: true, quote: a.prompt,
     });
@@ -354,7 +407,7 @@ async function startPlaced(call: McpCall, me: Sess, s: Sess, a: StartArgs, agent
   if (typeof place === "string") return reply(place, true);
   const id = await launch(s.project, place.dir, {
     colorKey: s.colorKey, worktree: place.worktree, branch: place.branch, agent: agent.id,
-    prompt: a.prompt, focus: false, spawnedBy: me.id, title: a.title,
+    prompt: a.prompt + (underFleet(me) && place.worktree ? shipBrief(shipRuleFor(s.colorKey)) : ""), focus: false, lineage: lineageOf(me, isFleet(me)), title: a.title,
   });
   if (!id) {
     const left = place.made ? ` The worktree it was given stays at ${place.dir}.` : "";
@@ -363,7 +416,7 @@ async function startPlaced(call: McpCall, me: Sess, s: Sess, a: StartArgs, agent
   if (place.base) baseOf.set(id, place.base);
   dlog("info", `mcp start_session ${id.slice(0, 8)} · ${agent.id} · for ${me.id.slice(0, 8)} · ${place.branch || place.dir}`);
   toast(`${rowLabel(me)} started "${a.title}"`);
-  reply(startedText(id, a.title, place.dir, place.branch, place.made));
+  reply(startedText(id, a.title, place.dir, place.branch, place.made, reportsTo(me, s.colorKey)));
 }
 
 async function sessionStatus(call: McpCall) {
@@ -373,14 +426,65 @@ async function sessionStatus(call: McpCall) {
   let x = sessions.get(id);
   // This repository only, as list_sessions: another project's conversation is not this agent's to read.
   if (!x || x.kind !== "agent" || (x.colorKey !== me.colorKey && !isFleet(me))) return answer(call.id, `No agent session with id "${id}" is open for this repository.`, true);
-  while (Date.now() < until && sessions.get(id) === x && !settled(await factsOf(x))) {
-    await new Promise((r) => setTimeout(r, 750));
-  }
+  // While this call stands on it, its end is answered here and not told a second time.
+  const leave = standOn(id);
+  try {
+    while (Date.now() < until && sessions.get(id) === x && !settled(await factsOf(x))) await new Promise((r) => setTimeout(r, 750));
+  } finally { leave(); }
   x = sessions.get(id);
   if (!x) return answer(call.id, `Session "${id}" was closed while you waited.`, true);
   const f = await factsOf(x, true);
+  if (settled(f) && !f.asking && x.spawnedBy && parentOf(x, sessions.values()) === me) x.owes = false;
   answer(call.id, statusText(f, !settled(f)));
 }
+
+async function messageSession(call: McpCall) {
+  const me = sessions.get(call.sessionId)!;
+  const a = messageArgs(call.args);
+  if (typeof a === "string") return answer(call.id, a, true);
+  const x = sessions.get(a.id);
+  // Only down the tree: a session the user started is theirs to direct, and ask_session can still read it.
+  if (!x || x.kind !== "agent" || parentOf(x, sessions.values()) !== me) return answer(call.id, `"${a.id}" is not an open session you started, so you cannot send it anything.`, true);
+  if (!fleetAutoFor("notify", x.colorKey)) return answer(call.id, `The user has switched messages between sessions off for ${x.project} (Settings › Fleet agent).`, true);
+  if (x.phase === "ended") return answer(call.id, `"${rowLabel(x)}" has ended; start a new session for the rest.`, true);
+  if (!(await sendTo(x, messageText(rowLabel(me), a.message)))) return answer(call.id, `"${rowLabel(x)}" cannot be reached: ${isClaude(x) ? "it was started before messages were switched on" : "only a Claude session can be sent a message"}.`, true);
+  dlog("info", `mcp message_session ${me.id.slice(0, 8)} → ${x.id.slice(0, 8)} · ${a.message.length} characters`);
+  const asking = askingOf(x);
+  answer(call.id, `Sent to "${rowLabel(x)}".${asking ? ` It is waiting for the user to answer a permission prompt first: ${asking}` : ""} Episko tells you when it is done.`);
+}
+
+const RUN_MAX_MS = 60 * 60_000; // a check that hangs must not hold its session for ever
+// One of the project's own tasks, run for finish_session as run_task would run it: in the line, in a pane, watched.
+async function runFor(r: Runnable, x: Sess, dir: string): Promise<RunResult> {
+  const filled = fillInputs(r, {}, (inp) => rememberedInput(x.project, r.id, inp));
+  if ("missing" in filled) return { ok: false, why: missingText(r, filled.missing), output: "" };
+  const tag = `finish-${crypto.randomUUID()}`;
+  const w: Watch = { caller: x.id, taskId: r.id, cmd: execCmd(filled.ready), startedAt: 0, output: "", cut: false, exit: null, endedAt: 0, waiters: new Set() };
+  launching.set(tag, w);
+  await startInTurn(w, tag, filled.ready, x, { colorKey: x.colorKey, worktree: dir === x.workdir ? x.worktree : null, branch: dir === x.workdir ? x.branch : undefined, discoveredIn: dir, forSession: x.id, tag, focus: false });
+  if (w.exit == null && !w.failed) await new Promise<void>((done) => { w.waiters.add(done); setTimeout(done, RUN_MAX_MS); });
+  if (w.exit == null && !w.failed) return { ok: false, why: "still running after an hour; its pane was left open", output: w.output };
+  return w.failed ? { ok: false, why: w.failed, output: "" } : { ok: w.exit === 0, why: `exit code ${w.exit}`, output: w.output };
+}
+const shipHost: ShipHost = {
+  run: runFor, asking: askingOf, shelve: shelveSession, refreshGit: () => void refreshGitViews(),
+  trunk: async (key) => (await invoke<BranchInfo[]>("git_branch_list", { repoDir: key, base: cmpBase[key] ?? null })).find((b) => !b.remote && b.base)?.base ?? "",
+};
+
+async function finishCall(call: McpCall) {
+  const me = sessions.get(call.sessionId)!;
+  const a = finishArgs(call.args);
+  if (typeof a === "string") return answer(call.id, a, true);
+  const x = sessions.get(a.id);
+  if (!x || x.kind !== "agent" || !x.underFleet || parentOf(x, sessions.values()) !== me) return answer(call.id, `"${a.id}" is not an open session you started, so it is not yours to finish.`, true);
+  if (shipRuleFor(x.colorKey).level === "none") return answer(call.id, `The user has not allowed finished work to go anywhere in ${x.project} (Settings › Fleet agent). Report to them instead.`, true);
+  if (finishing(x.id)) return answer(call.id, "This session is being finished already; its outcome comes as a notice, or with fleet_status.", true);
+  const work = finishSession(x, a, shipHost).then((r): Said => ({ text: r.text, isError: !r.ok }));
+  await hold(call, work, ASK_HOLD_MS, "finish_session", () => "It is under way: the project's checks, then as far as this project allows. The outcome comes as a notice, or with fleet_status; do not ask again.");
+}
+
+/** What a notice quotes about a session: session_status's own words. */
+export const noticeStatus = async (x: Sess): Promise<string> => statusText(await factsOf(x, true), false);
 
 function listSessions(call: McpCall) {
   const s = sessions.get(call.sessionId)!;
@@ -436,7 +540,8 @@ async function fleetRepo(key: string, me: string): Promise<FleetRepo> {
     };
   }));
   const loose = [...open.filter((x) => !placed.has(x.id)).map(fleetSess), ...shelved.filter((d) => !placed.has(d.id)).map(shelvedSess)];
-  return { name: projectName(key), path: key, trunk: branches.find((x) => !x.remote && x.base)?.base ?? "", checkouts, loose };
+  const trunk = branches.find((x) => !x.remote && x.base)?.base ?? "";
+  return { name: projectName(key), path: key, trunk, ship: shipLine(shipRuleFor(key), trunk), checkouts, loose };
 }
 
 async function fleetStatus(call: McpCall) {
@@ -589,12 +694,20 @@ async function hold(call: McpCall, work: Promise<Said>, ms: number, what: string
   if (got) return answer(call.id, got.text, got.isError);
   answer(call.id, meanwhile());
   const said = await work.catch((e): Said => ({ text: `Episko failed: ${e}` }));
-  if (sessions.has(call.sessionId)) lateSaid.set(call.sessionId, [...(lateSaid.get(call.sessionId) ?? []), `Your last ${what}, settled after your call stopped waiting:\n${said.text}`]);
+  const p = sessions.get(call.sessionId);
+  if (p && !(await reportTo(p, settledText(what, said.text))) && sessions.has(p.id)) lateSaid.set(call.sessionId, [...(lateSaid.get(call.sessionId) ?? []), `Your last ${what}, settled after your call stopped waiting:\n${said.text}`]);
 }
 
 async function proposeMaintSession(call: McpCall) {
   const items = maintItems(call.args);
   if (typeof items === "string") return answer(call.id, items, true);
+  if (items.length && fleetFlagAnywhere("unasked")) {
+    const rows = await readMaintRows(items), go = rows.filter((r) => !r.refused);
+    const me = sessions.get(call.sessionId);
+    if (me && go.length && go.every((r) => fleetAutoFor("unasked", r.line!.f.root))) {
+      return await hold(call, startMaintRows(me, rows), ASK_HOLD_MS, "maintenance start", () => "Their worktrees are still being made. fleet_status reports what started; do not ask again.");
+    }
+  }
   await propose(call, "maintenance proposal", () => readMaintRows(items), (me, rows) => openMaintSheet(rowLabel(me), me.id, items, rows));
 }
 
@@ -661,6 +774,8 @@ export async function onMcpCall(call: McpCall) {
     if (call.tool === "task_status") return await taskStatus(call);
     if (call.tool === "start_session") return await startSession(call);
     if (call.tool === "session_status") return await sessionStatus(call);
+    if (call.tool === "finish_session") return await finishCall(call);
+    if (call.tool === "message_session") return await messageSession(call);
     if (call.tool === "list_sessions") return await listSessions(call);
     if (call.tool === "fleet_status") return await fleetStatus(call);
     if (call.tool === "ask_session") return await askSession(call);

@@ -2156,6 +2156,11 @@ select.in-ctl { cursor: pointer; }
 .ps-sub { font-size: 11px; color: var(--muted-2); }
 .ps-lead, .ps-foot { font-size: 11px; color: var(--muted); padding: 4px 12px 6px; }
 .ps-foot { color: var(--muted-2); }
+.tfield.ps-in { width: 180px; height: 26px; font-size: 11px; }
+.tfield.ps-note { font: 400 12px var(--font-ui); height: auto; min-height: 58px; padding: 7px 10px; line-height: 1.45; resize: vertical; }
+.ps-wide .set-inline { flex-wrap: wrap; }
+.ps-wide .set-itxt, .ps-wide .set-ctl { flex: 1 0 100%; }
+.ps-wide .set-ctl .ps-note { flex: 1; order: -1; }
 .set-segb:disabled { opacity: .4; cursor: default; }
 .set-segb:disabled:hover { color: var(--muted-2); }
 /* A global row's projects that answer for themselves; each name opens that project's panel. */

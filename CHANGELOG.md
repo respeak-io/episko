@@ -13,6 +13,21 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
++ *Settings › Tasks › Runs at once* limits how many tests, builds and checks agents run through
+  Episko at the same time, across every session and project. The rest wait and start by themselves,
+  and so does what runs after a turn. No limit until you pick one; a run you start never waits.
++ *Settings › Fleet agent* decides how far the Fleet agent goes on its own. It can start work without
+  asking, run its sessions in auto mode, and hear from them by itself when they finish, fail or wait
+  for you, read their answer and write back. A limit on rounds makes it wait for you again. All of it
+  is off until you switch it on, and each project can answer for itself.
++ Finished work can go further on its own: *When a session's work is green* lets the Fleet agent
+  commit it, open a pull request, merge it or deploy it. Episko runs the project's tests itself first,
+  gives a red one a second run on its own, and waits for the CI before a merge. The session can put
+  itself away afterwards. In a project's settings you write down what a release means there and pick
+  the branch and the deploy task. Off until you choose a level.
+~ A session an agent started still knows who started it after a restart.
+! An agent whose task could not start is told so at once, rather than that it is still running.
+
 ## 0.43.0 — 2026-12-21
 Ask Episko a question about the app in ⌘K and it answers from its own guide, with the setting or
 view one click away. Episko's agent features run on Claude Code, Codex or any API you add, a local

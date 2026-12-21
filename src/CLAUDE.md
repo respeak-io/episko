@@ -53,6 +53,7 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `setsearch.ts` | Settings search: matching, order, the `@` words, highlights |
 | `grouping.ts` | sidebar contents and order (+ the hover hold), `urgencyRank`, `needsYou`/`attnPending`/`syncAttn`, the fleet's `fleetDot` (no sidebar row), run groups, stage groups, split shells, review rows |
 | `tasks.ts` | Runnables' frontend half: stop rules, `launchWithDeps` (memoised), cycles, runners, inputs, `replacedRuns` |
+| `runline.ts` | *Runs at once*: the line agents' and after-turn runs wait in (`RunLine`, `takesPlace`; docs/tasks.md) |
 | `spawn.ts` | sessions an agent starts (`start_session`): settings, depth, args, the child's agent (`childAgent`, `takesBrief`), branch, `settled` (docs/mcp.md § Sessions) |
 | `fleetagent.ts` | the fleet session: the CLI it starts on (`fleetCli`), `fleet_status`, `ask_session` args, cleanup proposals, the opening page's Fleet lines (docs/mcp.md § Fleet) |
 | `loose.ts` | sessions without a project: `inLoose` (home, exact), `looseAgent`, `startMode` (always asks) (docs/sessions.md) |
@@ -67,6 +68,10 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `peek.ts` | the sidebar's hover-to-reveal timing |
 | `attn.ts` | when a session starts wanting you: fade, badge order, what opening does |
 | `projgroups.ts` | named project groups: store, repair, mutations |
+| `fleetauto.ts` | how far the Fleet agent goes on its own (`cc-fleet-auto`): the switches, `Lineage`, what is worth a notice and its words (docs/mcp.md § On its own) |
+| `shiplevel.ts`, `ship.ts` | how far green work may go per project, and each decision on the way: the checks that count, what the CI says (docs/mcp.md § When everything is green) |
+| `shiprun.ts` | `finish_session`: checks, push, pull request, CI, merge, deploy, shelf |
+| `notices.ts` | drives those notices: who owes whom an answer, the tick, the round limit, `sendTo` |
 | `projprefs.ts` | per-project answers to global settings (`cc-proj-prefs`), `overriders` |
 | `trail.ts` | a day of work from transcripts, git and usage; `dayFacts`, `projectDayFacts` |
 | `notes.ts` | the dashboard's note: capture, filing, removal |

@@ -13,6 +13,7 @@ export interface PsRow {
   overridden?: boolean;
   ctl: string;
   note?: string;
+  wide?: boolean; // the control under the text, across the row
 }
 
 /** A row of buttons; `off` disables an option and is the tooltip saying why. */
@@ -25,12 +26,18 @@ export function segCtl(verb: string, label: string, opts: PsSeg[], active: strin
 export const btnCtl = (verb: string, label: string, tip = ""): string =>
   `<button class="set-abtn" data-ps="${verb}"${tip ? ` title="${escAttr(tip)}"` : ""}>${esc(label)}</button>`;
 
+/** Text the person writes: saved when they leave the field (`change`), one line or several. */
+export const textCtl = (verb: string, label: string, value: string, hold: string, rows = 1): string => {
+  const a = `data-pstext="${verb}" aria-label="${escAttr(label)}" placeholder="${escAttr(hold)}" spellcheck="false" maxlength="${rows > 1 ? 2000 : 200}"`;
+  return rows > 1 ? `<textarea class="tfield ps-note" rows="${rows}" ${a}>${esc(value)}</textarea>` : `<input class="tfield ps-in mono" type="text" ${a} value="${escAttr(value)}">`;
+};
+
 export const nilCtl = (text: string): string => `<span class="set-nil">${esc(text)}</span>`;
 
 function rowHtml(r: PsRow): string {
   const reset = r.overridden
     ? `<button class="set-reset" data-ps="reset|${r.id}" title="Follow Settings again" aria-label="Follow Settings for ${escAttr(r.label)}">${icon("rotateCcw", "solo")}</button>` : "";
-  return `<div class="set-row${r.overridden ? " set-chg" : ""}" data-psrow="${r.id}">
+  return `<div class="set-row${r.wide ? " ps-wide" : ""}${r.overridden ? " set-chg" : ""}" data-psrow="${r.id}">
     <div class="set-inline"><div class="set-itxt">
       <div class="set-glabel">${esc(r.label)}</div>
       <div class="set-hint">${esc(r.hint)}</div>

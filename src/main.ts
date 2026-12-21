@@ -45,7 +45,7 @@ import {
   revealTouchedFile,
   copyPath, copyText, openTerminalIn, setActionsRenderAll, setAttnPrefs, setAutoFetchPrefs, setDefaultAgent, setKeyPrefs,
   setPeekPrefs, setPermMode, setProjectAgent, setProjectGhAccount, setProjectShareMode, moveWorkLogToServer, setGhReload, refreshGhAccounts,
-  setProjectPerm, setProjectFetch, setProjectTools, setAgentTools, setSpawnPrefs,
+  setProjectPerm, setProjectFetch, setProjectTools, setAgentTools, setSpawnPrefs, setFleetAuto, setProjectFleet, setProjectShip,
   setRevivePrefs, setTitlePrefs,
   setFootSeg, setRowPrefs, setFx, applyFx, setWindowFocused, setSort, setSoundPrefs, setWtGroup,
   setCmpBase, shelveSessionAsked, closeSessionAsked, tickRevive,
@@ -61,7 +61,7 @@ import {
 import { playSound, setSoundLogger } from "./chime";
 import { endBg, foldPages, joinWraps, liveServers, type ProcWatch } from "./servers";
 import {
-  closeServersPop, killProc, paneClosing, paneEnded, type PaneEndedEv, pollServers, renderServers, setServersCloseMenus,
+  closeServersPop, killProc, paneClosing, paneEnded, type PaneEndedEv, pollServers, portsOf, renderServers, setServersCloseMenus,
   setServersCloseSession, setServersConfirmEnds,
   setServersRepaint, setServersSetActive,
 } from "./serversui";
@@ -75,7 +75,7 @@ import {
   syncStageButtons, toggleRunGroup, prefillFresh,
 } from "./panes";
 import {
-  maybeRunOnStop, setTaskRunCloseSession, setTaskRunLaunchTask, setTaskRunSetActive,
+  maybeRunOnStop, setTaskRunCloseSession, setTaskRunLaunchTask, setTaskRunListens, setTaskRunSetActive,
 } from "./taskrun";
 import {
   flushRoster, forgetDormant, jumpExternal, leaveMirror, loadDormants, openDormant, openExternal,
@@ -83,7 +83,9 @@ import {
   renderExtHeader, renderExtInspector, renderPastHeader, renderPastInspector,
   resumeDormant, setMirrorLaunch, setMirrorRenderAll, setMirrorSetActive,
 } from "./mirror";
-import { mcpExit, mcpOutput, onMcpCall } from "./mcp";
+import { askingOf, mcpExit, mcpOutput, noticeStatus, onMcpCall } from "./mcp";
+import { rowLabel } from "./sidebarview";
+import { sessionClosed, setNoticeHost, tickNotices, userSpoke } from "./notices";
 import { resumeAfterUpdate, switchChannel } from "./update"; // also owns its footer chip, listeners and launch check
 import { probeIcon, setIconRepaint } from "./icons";
 import {
@@ -221,7 +223,7 @@ setRlLogger(dlog);
 setOnTurnEnd((s) => { void maybeRunOnStop(s); });
 // The outline's anchor has to be taken now: the marker records where the pane's buffer was
 // when the question was asked, and a line number found later would have moved.
-setOnPrompt((s, p) => markPrompt(s, p.id));
+setOnPrompt((s, p) => { userSpoke(s, p); markPrompt(s, p.id); });
 // Nothing watches the filesystem: a settled tool call is the only sign that a session
 // changed its checkout, so it queues the working-set re-read and pokes the git views.
 setOnSessionTouched((s, tool, data) => {
@@ -271,7 +273,7 @@ setProjMenuHost({
   setShareMode: setProjectShareMode, openProjectSettings,
 });
 setProjSetHost({
-  setAgent: setProjectAgent, setPerm: setProjectPerm, setFetch: setProjectFetch, setTools: setProjectTools, setMaint: setProjectMaint, setGh: setProjectGhAccount,
+  setAgent: setProjectAgent, setPerm: setProjectPerm, setFetch: setProjectFetch, setTools: setProjectTools, setFleet: setProjectFleet, setShip: setProjectShip, setMaint: setProjectMaint, setGh: setProjectGhAccount,
   setShare: setProjectShareMode, moveLog: moveWorkLogToServer, refreshGh: refreshGhAccounts,
   hasDigest: (root) => invoke<boolean>("has_digest", { root }).catch(() => false),
   setupStack: (root) => void proposeStack(root), openStackFile: (root) => void openFileOrRead(`${root}/.episko/episko.toml`),
@@ -287,16 +289,17 @@ setClosePreviewOff(() => {
 setTaskRunSetActive(setActive);
 setTaskRunCloseSession(closeSession);
 setTaskRunLaunchTask(launchTask);
+setTaskRunListens((id) => portsOf(id).length > 0);
 setPanesRenderAll(renderAll);
 setSheetHook(renderAll); // the header's dot turns pink while a proposal waits
-setPanesOnClose((id) => { paneClosing(id); dropSheetOf(id); }); // a proposal outlives no proposer
+setPanesOnClose((id, s) => { paneClosing(id); dropSheetOf(id); sessionClosed(s); }); // a proposal outlives no proposer
 setActionsRenderAll(renderAll);
 setMirrorSetActive(setActive);
 setMirrorLaunch(launch);
 setMirrorRenderAll(renderAll);
 setSettingsHost({
   setSort, setEngine, bumpFont, applyFontSize,
-  setWtGroup, setPermMode, setDefaultAgent, setPeekPrefs, setTitlePrefs, setSoundPrefs, setKeyPrefs, setAttnPrefs, setAutoFetchPrefs, setAgentTools, setSpawnPrefs,
+  setWtGroup, setPermMode, setDefaultAgent, setPeekPrefs, setTitlePrefs, setSoundPrefs, setKeyPrefs, setAttnPrefs, setAutoFetchPrefs, setAgentTools, setSpawnPrefs, setFleetAuto,
   setMaintOn: setMaintGlobal, openMaintSetup,
   setRevivePrefs,
   startTour: startChapter,
@@ -1243,6 +1246,10 @@ setInterval(() => { void pollServers(); }, 4000);
 // a timeout: the network coming back is not an event anything fires on, and ten seconds
 // is only how soon after it returns an overdue rung is noticed.
 setInterval(tickRevive, 10_000);
+
+// What the Fleet agent started, reporting back to it (./notices). A poll, since "finished" is a state that has to hold.
+setNoticeHost({ asking: askingOf, status: noticeStatus, label: rowLabel, show: setActive, repaint: renderAll });
+setInterval(() => { void tickNotices(); }, 2_000);
 
 const externalsIn = refreshExternals();
 setInterval(refreshExternals, 3000);

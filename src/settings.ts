@@ -21,7 +21,7 @@ import {
   setTermFontSize, TERM_FONT_DEFAULT,
   SORT_META, SORT_MODES, sortMode, soundPrefs, termEngine, termFontSize, termSplit, driftAuto, prLinksInApp, copyChord, closeAskIdle, paneLow, quitKills, paneKill, procWatch, cpuPerCore, closePreview, wtGroup, shelvedInTree, loosePlace,
   type LoosePlace, type SortMode, type WtGroup,
-  FAVORITES, projOrder, shareModeOf, agentByProject, projPrefs, agentTools, spawnPrefs,
+  FAVORITES, projOrder, shareModeOf, agentByProject, projPrefs, agentTools, spawnPrefs, fleetAuto,
   claudeAccts, acctChecks, foundTokens, maintTokens, maintTokenChecks,
   episkoModel, episkoApis, apiKeys, apiTests, claudeFound, episkoBackend, episkoCodex, codexState,
 } from "./state";
@@ -36,6 +36,7 @@ import {
   isDefaultAttnPrefs, type AttnOrder, type AttnPrefs,
 } from "./attn";
 import { AUTOFETCH_DEFAULTS, AUTOFETCH_EVERY, type AutoFetchPrefs } from "./autofetch";
+import { clampRunLimit, RUN_LIMITS } from "./runline";
 import { SPAWN_DEFAULTS, SPAWN_DEPTHS, type SpawnPrefs } from "./spawn";
 import {
   isDefaultRevivePrefs, REVIVE_ATTEMPTS_RANGE, REVIVE_BASE_RANGE, REVIVE_DEFAULTS,
@@ -86,6 +87,8 @@ import {
 } from "./synclink";
 import { syncPanelHtml, syncSummary, type ProjectSyncRow, type SyncDraft } from "./syncview";
 import { overriders } from "./projprefs";
+import { SHIP_LEVELS, TIDY, type ShipLevel, type Tidy } from "./shiplevel";
+import { FLEET_AUTO_DEFAULTS, FLEET_ROUNDS, type FleetAuto, type FleetFlag } from "./fleetauto";
 import { deviceName, devicesByUser, parseHeaders } from "./sync";
 import { disclosure, facetDef, SOURCES, tokenKinds, tokenRow, type TokenDef } from "./maintsources";
 import { deployHosts, maintPrefs, setMaintHost, setMaintOff, setMaintPublic } from "./maintscan";
@@ -136,6 +139,7 @@ export interface SettingsHost {
   setAutoFetchPrefs: (p: AutoFetchPrefs) => void;
   setAgentTools: (on: boolean) => void;
   setSpawnPrefs: (p: SpawnPrefs) => void;
+  setFleetAuto: (p: FleetAuto) => void;
   setMaintOn: (on: boolean) => void;
   openMaintSetup: () => void;
   setFootSeg: (id: FootSeg) => void;
@@ -201,6 +205,12 @@ function agentMore(): string {
     + ". Each row lists what its provider integrates, and one with no adapter still gets a real terminal, worktree and project tools.";
 }
 // Codex never opens externally, so an external engine silences the tool rows only when no such agent is installed.
+// One of the Fleet agent's switches; a project can answer each for itself.
+const fleetToggle = (f: FleetFlag, c: Pick<Extract<SetControl, { kind: "toggle" }>, "label" | "hint" | "more" | "aliases">): SetControl => ({
+  kind: "toggle", set: `fleetauto:${f}`, key: "cc-fleet-auto", ...c, since: "0.44.0",
+  dim: () => !spawnPrefs.on, on: () => fleetAuto[f], elsewhere: () => overriders(projPrefs, f),
+  isDefault: () => fleetAuto[f] === FLEET_AUTO_DEFAULTS[f], reset: () => host.setFleetAuto({ ...fleetAuto, [f]: FLEET_AUTO_DEFAULTS[f] }),
+});
 const toolsInert = (): boolean =>
   termEngine !== "embedded" && !briefClis().some((a) => !a.capabilities.includes("external-terminal"));
 function permissionControl(): SetControl {
@@ -232,7 +242,7 @@ let host: SettingsHost = {
   bumpFont: () => {}, applyFontSize: () => {},
   setWtGroup: () => {}, setPermMode: () => {}, setDefaultAgent: () => {}, setPeekPrefs: () => {}, setSoundPrefs: () => {},
   setTitlePrefs: () => {},
-  setKeyPrefs: () => {}, setAttnPrefs: () => {}, setAutoFetchPrefs: () => {}, setAgentTools: () => {}, setSpawnPrefs: () => {}, setMaintOn: () => {}, openMaintSetup: () => {}, setFootSeg: () => {}, setRowPrefs: () => {}, setFx: () => {}, setRevivePrefs: () => {},
+  setKeyPrefs: () => {}, setAttnPrefs: () => {}, setAutoFetchPrefs: () => {}, setAgentTools: () => {}, setSpawnPrefs: () => {}, setFleetAuto: () => {}, setMaintOn: () => {}, openMaintSetup: () => {}, setFootSeg: () => {}, setRowPrefs: () => {}, setFx: () => {}, setRevivePrefs: () => {},
   setVitalsPrefs: () => {}, setOutlinePrefs: () => {}, setMdPrefs: () => {}, setScrollback: () => {}, openDevtools: () => {}, reloadUi: () => {}, resetCompositor: () => {},
   fullDiskAccess: () => Promise.resolve(false), openPrivacyPane: () => Promise.resolve(),
   resetAppDataPrompts: () => Promise.resolve(), privacyAsks: () => Promise.resolve([]),
@@ -687,6 +697,47 @@ const SET_TABS: SetTab[] = [
     ],
   },
   {
+    id: "fleetagent", label: "Fleet agent", glyph: "⌂", group: "work", sub: "How far it goes on its own",
+    controls: () => [
+      fleetToggle("unasked", { label: "Let it start work without asking",
+        hint: "It starts sessions, and agents for what Maintenance found, straight away. It runs in auto mode itself.",
+        more: "Agents for maintenance findings get their brief sent instead of typed in for you to press Enter. Closing sessions, removing worktrees, changing a setting and running a check that leaves this machine are still put to you. Read when a Fleet conversation starts or resumes; needs agents to be allowed to start sessions, in Launching.",
+        aliases: ["auto", "automode", "autonomous", "unattended", "approve", "permission", "start_session", "confirm", "ask"] }),
+      fleetToggle("autoMode", { label: "Run what it starts in auto mode",
+        hint: "Its sessions work through their brief without stopping at each command, in the agent's own auto mode.",
+        more: "Claude's classifier, or Codex's workspace sandbox, decides what may run; Episko never starts one with every check bypassed. A project with a permission mode of its own keeps that one, unless it switches this on itself in its project settings.",
+        aliases: ["auto", "automode", "permission mode", "classifier", "sandbox", "unattended"] }),
+      fleetToggle("notify", { label: "Its sessions report back",
+        hint: "When one finishes, fails or has been waiting for you, the Fleet agent is told, reads its answer and can write back.",
+        more: "The notice starts a turn in the Fleet agent, so it spends tokens while you are away. It only writes to sessions it started, and what it writes arrives as its message, never as yours: it cannot answer a permission prompt. Works between Claude sessions started after you switch it on; a Codex session it started still reports back, but cannot be written to.",
+        aliases: ["notify", "notification", "message", "message_session", "talk", "communicate", "report", "done", "ready", "wake"] }),
+      { kind: "seg", set: "fleetauto:rounds", key: "cc-fleet-auto", label: "Rounds without you",
+        hint: "How many reports in a row may set the Fleet agent to work before it waits for a prompt from you.",
+        more: "Reports that come in together count as one. At the limit its row asks for you and nothing is lost: what came in meanwhile is told once you write anything.",
+        aliases: ["limit", "loop", "budget", "tokens", "rounds", "turns", "runaway"], since: "0.44.0",
+        dim: () => !spawnPrefs.on || !fleetAuto.notify,
+        active: () => String(fleetAuto.rounds), isDefault: () => fleetAuto.rounds === FLEET_AUTO_DEFAULTS.rounds,
+        reset: () => host.setFleetAuto({ ...fleetAuto, rounds: FLEET_AUTO_DEFAULTS.rounds }),
+        segs: () => FLEET_ROUNDS.map((n) => ({ value: String(n), label: n ? String(n) : "No limit" })) },
+      { kind: "seg", set: "fleetauto:ship", key: "cc-fleet-auto", label: "When a session's work is green",
+        hint: "How far the Fleet agent may take work it had done, once every check has passed.",
+        more: "Episko runs the project's own tests and checks itself; one that fails gets a second run on its own, so a busy machine does not count as a failure. A merge also waits for the CI on the pull request, and goes into the project's trunk unless its settings name another branch. A project's settings are also where you pick its deploy task and write down what a release means there. Read when a Fleet conversation starts or resumes.",
+        aliases: ["commit", "push", "pull request", "merge", "deploy", "release", "green", "tests pass", "ci", "autonomous", "finish_session"], since: "0.44.0",
+        dim: () => !spawnPrefs.on, elsewhere: () => overriders(projPrefs, "ship"),
+        active: () => fleetAuto.ship, isDefault: () => fleetAuto.ship === FLEET_AUTO_DEFAULTS.ship,
+        reset: () => host.setFleetAuto({ ...fleetAuto, ship: FLEET_AUTO_DEFAULTS.ship }),
+        segs: () => SHIP_LEVELS.map((l) => ({ value: l.id, label: l.label, sub: l.sub })) },
+      { kind: "seg", set: "fleetauto:tidy", key: "cc-fleet-auto", label: "Put a finished session away",
+        hint: "When a session whose work went through leaves the sidebar's open rows for the shelf.",
+        more: "Shelving ends its process and keeps the conversation: its row brings it back. Its worktree and branch stay. One that is working, waiting for you, or holds changes nobody pushed is left open.",
+        aliases: ["clean up", "cleanup", "close", "shelve", "tidy", "done"], since: "0.44.0",
+        dim: () => !spawnPrefs.on, elsewhere: () => overriders(projPrefs, "tidy"),
+        active: () => fleetAuto.tidy, isDefault: () => fleetAuto.tidy === FLEET_AUTO_DEFAULTS.tidy,
+        reset: () => host.setFleetAuto({ ...fleetAuto, tidy: FLEET_AUTO_DEFAULTS.tidy }),
+        segs: () => TIDY.map((t) => ({ value: t.id, label: t.label, sub: t.sub })) },
+    ],
+  },
+  {
     id: "accounts", label: "Accounts", glyph: "◎", group: "work", sub: "Which subscription a session spends",
     controls: () => [
       { kind: "accounts", id: "claudeaccts", key: "cc-claude-accounts", label: "Claude accounts",
@@ -840,6 +891,13 @@ const SET_TABS: SetTab[] = [
           { value: "session", label: "Active session", glyph: "▤", sub: "The worktree you're looking at" },
           { value: "root", label: "Repo root", glyph: "⌂", sub: "Always the main checkout" },
         ] },
+      { kind: "seg", set: "taskatonce", key: "cc-task-prefs", label: "Runs at once",
+        hint: "How many tests, builds and checks agents may have running through Episko at the same time. The rest wait and start by themselves.",
+        more: "Lower it when tests fail only because the machine is busy. It covers every session and project together, and what runs after a turn waits in the same line. A run you start yourself never waits, and servers and apps do not count. What an agent runs in Bash is outside it, so it needs *Let agents run tasks through Episko*.",
+        aliases: ["parallel", "concurrent", "limit", "queue", "cpu", "load", "slow", "flaky", "timeout", "tests", "simultaneous"], since: "0.44.0",
+        active: () => String(taskPrefs.atOnce), isDefault: () => taskPrefs.atOnce === DEFAULT_TASK_PREFS.atOnce,
+        reset: () => applySetting("taskatonce", String(DEFAULT_TASK_PREFS.atOnce)),
+        segs: () => RUN_LIMITS.map((n) => ({ value: String(n), label: n ? String(n) : "No limit" })) },
     ],
   },
   {
@@ -2266,6 +2324,7 @@ function applySetting(set: string, val: string) {
     saveTaskPrefs();
   }
   else if (set === "introspect") { taskPrefs.introspect = val === "1"; saveTaskPrefs(); }
+  else if (set === "taskatonce") { taskPrefs.atOnce = clampRunLimit(+val); saveTaskPrefs(); }
   else if (set === "taskcwd") { taskPrefs.cwd = val as TaskPrefs["cwd"]; saveTaskPrefs(); }
   else if (set === "dismiss") { taskPrefs.dismissMs = +val; saveTaskPrefs(); }
   else if (set === "taskattn") { taskPrefs.attention = val === "1"; saveTaskPrefs(); }
@@ -2289,6 +2348,10 @@ function applySetting(set: string, val: string) {
   else if (set === "spawn:on") host.setSpawnPrefs({ ...spawnPrefs, on: val === "1" });
   else if (set === "spawn:ask") host.setSpawnPrefs({ ...spawnPrefs, ask: val === "1" });
   else if (set === "spawn:depth") host.setSpawnPrefs({ ...spawnPrefs, depth: +val });
+  else if (set === "fleetauto:rounds") host.setFleetAuto({ ...fleetAuto, rounds: +val });
+  else if (set === "fleetauto:ship") host.setFleetAuto({ ...fleetAuto, ship: val as ShipLevel });
+  else if (set === "fleetauto:tidy") host.setFleetAuto({ ...fleetAuto, tidy: val as Tidy });
+  else if (set.startsWith("fleetauto:")) host.setFleetAuto({ ...fleetAuto, [set.slice(10)]: val === "1" });
   else if (set === "maint:on") host.setMaintOn(val === "1");
   else if (set === "maint:setup") { closeSettings(); host.openMaintSetup(); return; }
   else if (set === "maintpub") setMaintPublic(val, !maintPrefs.public.includes(val));

@@ -1,10 +1,15 @@
 // The project settings panel: one project's answers to what is otherwise global, and the
 // choices that belong to its whole team. Owns `#projDlg`, assembles the rows from state and
 // routes its own `data-ps` clicks; ./projsetview draws, ./projprefs resolves (docs/settings.md).
-import { $, dropScrim, IS_MAC } from "./dom";
+import type { FleetFlag } from "./fleetauto";
+import { fleetRunsAuto, type ShipPatch } from "./projprefs";
+import { SHIP_LEVELS, TIDY, type ShipLevel, type Tidy } from "./shiplevel";
+import { deployTasks } from "./ship";
+import { openMenu } from "./menu";
+import { $, dropScrim, IS_MAC, toast } from "./dom";
 import { basename, tilde } from "./format";
 import {
-  accentFor, agentByProject, agentTools, allAgents, autoFetchPrefs, defaultAgentDef, effectiveAgent, ghAccountFor,
+  accentFor, agentByProject, agentTools, allAgents, fleetAuto, autoFetchPrefs, defaultAgentDef, effectiveAgent, ghAccountFor,
   ghLogins, keyPrefs, permissionModeFor, projPrefs, proposals, shareModeOf, type ShareMode,
 } from "./state";
 import { liveHtml, type ProposeKind } from "./proposing";
@@ -12,9 +17,9 @@ import { AUTOFETCH_EVERY } from "./autofetch";
 import { providerAdapter, providerPermissionMode } from "./providers";
 import { ghWho } from "./ghwork";
 import { activeBind, comboKeys } from "./keys";
-import { clearStopRule, stopRules, trustOf, untrustProject } from "./tasks";
+import { clearStopRule, discoverTasks, execCmd, stopRules, trustOf, untrustProject } from "./tasks";
 import { projectIdOf, serverDigest, serverNotes, status as syncStatus, teamShare } from "./synclink";
-import { btnCtl, nilCtl, projSettingsHtml, segCtl, type PsRow, type PsSeg } from "./projsetview";
+import { btnCtl, nilCtl, projSettingsHtml, segCtl, textCtl, type PsRow, type PsSeg } from "./projsetview";
 import { stackSummary, type StackCfg } from "./stack";
 import { deploySummary, maintCfgSummary, narrowDeploy, narrowMaintCfg, type DeployCfg, type MaintCfg } from "./deploy";
 import { maintPrefs } from "./maintscan";
@@ -25,6 +30,8 @@ export interface ProjSetHost {
   setPerm: (key: string, provider: string, mode: string | null) => void;
   setFetch: (key: string, patch: { fetch?: boolean | null; fetchEvery?: number | null }) => void;
   setTools: (key: string, on: boolean | null) => void;
+  setFleet: (key: string, f: FleetFlag, on: boolean | null) => void;
+  setShip: (key: string, patch: ShipPatch) => void;
   setMaint: (key: string, on: boolean | null) => void;
   setGh: (key: string, login: string | null) => void;
   setShare: (key: string, m: ShareMode) => void;
@@ -40,7 +47,7 @@ export interface ProjSetHost {
   trust: (key: string) => void;
 }
 let host: ProjSetHost = {
-  setAgent: () => {}, setPerm: () => {}, setFetch: () => {}, setTools: () => {}, setMaint: () => {}, setGh: () => {}, setShare: () => {},
+  setAgent: () => {}, setPerm: () => {}, setFetch: () => {}, setTools: () => {}, setFleet: () => {}, setShip: () => {}, setMaint: () => {}, setGh: () => {}, setShare: () => {},
   moveLog: () => Promise.resolve(), hasDigest: () => Promise.resolve(false), refreshGh: () => Promise.resolve(),
   setupStack: () => {}, openStackFile: () => {}, openTeamFile: () => {}, setupDeploy: () => Promise.resolve(), setupMaint: () => Promise.resolve(), stopPropose: () => {}, trust: () => {},
 };
@@ -148,6 +155,59 @@ function toolsRow(k: string): PsRow {
     cur: own !== undefined ? `${on ? "On" : "Off"} here; Settings says ${agentTools ? "on" : "off"}` : `${on ? "On" : "Off"}, from Settings`,
     overridden: own !== undefined, ctl: segCtl("tools", "Agent tools", opts, own === undefined ? "" : own ? "on" : "off"),
   };
+}
+
+const FLEET_ROWS: readonly { f: FleetFlag; label: string; hint: string }[] = [
+  { f: "unasked", label: "Fleet agent starts work here unasked", hint: "Whether it may start sessions in this project without a question." },
+  { f: "autoMode", label: "Its sessions here run in auto mode", hint: "Whether what it starts in this project works without stopping at each command." },
+  { f: "notify", label: "Its sessions here report back", hint: "Whether they tell it when they are done, and it may write to them." },
+];
+function fleetRow(k: string, { f, label, hint }: (typeof FLEET_ROWS)[number]): PsRow {
+  const own = projPrefs[k]?.[f], g = fleetAuto[f], on = f === "autoMode" ? fleetRunsAuto(g, projPrefs, k, effectiveAgent(k).id) : own ?? g;
+  const opts: PsSeg[] = [{ value: "", label: "Settings", sub: `Follow Settings › Fleet agent (${g ? "on" : "off"})` },
+    { value: "on", label: "On" }, { value: "off", label: "Off" }];
+  return {
+    id: `fleet-${f}`, label, hint,
+    cur: own !== undefined ? `${on ? "On" : "Off"} here; Settings says ${g ? "on" : "off"}`
+      : g && !on ? "Off: this project's own permission mode wins" : `${on ? "On" : "Off"}, from Settings`,
+    overridden: own !== undefined, ctl: segCtl(`fleet-${f}`, label, opts, own === undefined ? "" : own ? "on" : "off"),
+  };
+}
+
+// How far finished work goes in this project, and what a release means here. Yours, never the repo's:
+// a committed file must not let a teammate's machine merge or deploy (docs/mcp.md § When everything is green).
+function shipRows(k: string): PsRow[] {
+  const p = projPrefs[k];
+  const seg = <T extends string>(id: "ship" | "tidy", label: string, hint: string, all: readonly { id: T; label: string; sub: string }[], g: T): PsRow => {
+    const own = p?.[id] as T | undefined, word = (v: T) => all.find((x) => x.id === v)?.label ?? v;
+    const opts: PsSeg[] = [{ value: "", label: "Settings", sub: `Follow Settings › Fleet agent (${word(g)})` }, ...all.map((x) => ({ value: x.id, label: x.label, sub: x.sub }))];
+    return { id, label, hint, cur: own ? `${word(own)} here; Settings says ${word(g)}` : `${word(g)}, from Settings`, overridden: !!own, ctl: segCtl(id, label, opts, own ?? "") };
+  };
+  const level = p?.ship ?? fleetAuto.ship;
+  return [
+    seg("ship", "When work here is green", "How far the Fleet agent may take a session's work once Episko has run this project's checks and they passed.", SHIP_LEVELS, fleetAuto.ship),
+    { id: "shipNote", label: "What a release means here", hint: "In your words, for the Fleet agent and the sessions it starts. It explains; the row above decides what may happen.",
+      wide: true, overridden: !!p?.shipNote, ctl: textCtl("shipNote", "What a release means here", p?.shipNote ?? "", "For example: merge to dev is enough, I cut the release myself. Add a line to CHANGELOG.md.", 3) },
+    { id: "shipInto", label: "Merge into", hint: "The branch its pull requests go into.", cur: p?.shipInto ? undefined : "This project's trunk",
+      overridden: !!p?.shipInto, ctl: textCtl("shipInto", "Merge into", p?.shipInto ?? "", "trunk") },
+    { id: "shipDeploy", label: "Deploy with", hint: "The task that runs in the main checkout after a merge, once.",
+      cur: p?.shipDeploy ? `Runs ${p.shipDeploy}${level === "deploy" ? "" : ", once the level above is Deploy"}` : undefined,
+      overridden: !!p?.shipDeploy, ctl: btnCtl("deploypick", p?.shipDeploy ? "Change…" : "Pick a task…"),
+      note: p?.shipDeploy ? undefined : "None picked: nothing here is ever deployed by itself." },
+    seg("tidy", "Put its finished sessions here away", "When a session whose work went through is shelved. Its row brings it back.", TIDY, fleetAuto.tidy),
+  ];
+}
+
+async function pickDeploy(k: string) {
+  const all = deployTasks(await discoverTasks(k, k).catch(() => []));
+  const at = $("projBody").querySelector<HTMLElement>('[data-ps="deploypick"]');
+  if (key !== k || !at) return;
+  if (!all.length) { toast("This project declares no task that could deploy it"); return; }
+  openMenu(at, {
+    title: "Deploy with", sub: "runs by itself after a merge", accent: accentFor(k),
+    groups: [{ items: all.map((r) => ({ id: r.id, label: r.id, sub: execCmd(r) })) }],
+    onPick: (id) => { host.setShip(k, { shipDeploy: id }); renderProjSettings(); },
+  });
 }
 
 // This machine's say over whether Maintenance reads the project; what it reads is the team's row below.
@@ -273,7 +333,7 @@ function trustRow(k: string): PsRow {
   };
 }
 
-const mineRows = (k: string): PsRow[] => [agentRow(k), permRow(k), toolsRow(k), ...fetchRows(k), ghRow(k), maintOnRow(k), stopRow(k), trustRow(k)];
+const mineRows = (k: string): PsRow[] => [agentRow(k), permRow(k), toolsRow(k), ...FLEET_ROWS.map((r) => fleetRow(k, r)), ...shipRows(k), ...fetchRows(k), ghRow(k), maintOnRow(k), stopRow(k), trustRow(k)];
 /** How many of this project's own rows answer for themselves: the panel's lead and the menu's sub. */
 export const overrideCount = (k: string): number => mineRows(k).filter((r) => r.overridden).length;
 
@@ -288,7 +348,12 @@ export function renderProjSettings() {
   });
   if (html === last) return;
   last = html;
+  // Late answers repaint the rows; what is being typed, and where, outlives them.
+  const on = document.activeElement as HTMLTextAreaElement | null, verb = on?.dataset?.pstext;
+  const held = verb ? { value: on!.value, at: on!.selectionStart } : null;
   $("projBody").innerHTML = html;
+  const back = held && $("projBody").querySelector<HTMLTextAreaElement>(`[data-pstext="${verb}"]`);
+  if (back) { back.value = held.value; back.focus(); back.setSelectionRange(held.at, held.at); }
 }
 
 function act(verb: string, val: string) {
@@ -300,6 +365,11 @@ function act(verb: string, val: string) {
   else if (verb === "fetch") host.setFetch(k, { fetch: val === "" ? null : val === "on" });
   else if (verb === "every") host.setFetch(k, { fetchEvery: val ? Number(val) : null });
   else if (verb === "tools") host.setTools(k, val === "" ? null : val === "on");
+  else if (verb.startsWith("fleet-")) host.setFleet(k, verb.slice(6) as FleetFlag, val === "" ? null : val === "on");
+  else if (verb === "ship") host.setShip(k, { ship: (val || null) as ShipLevel | null });
+  else if (verb === "tidy") host.setShip(k, { tidy: (val || null) as Tidy | null });
+  else if (verb === "shipNote" || verb === "shipInto" || verb === "shipDeploy") host.setShip(k, { [verb]: null }); // only ever a reset
+  else if (verb === "deploypick") { void pickDeploy(k); return; }
   else if (verb === "maintOn") host.setMaint(k, val === "" ? null : val === "on");
   else if (verb === "gh") host.setGh(k, val || null);
   else if (verb === "unstop") clearStopRule(k);
@@ -321,6 +391,11 @@ function act(verb: string, val: string) {
 }
 
 $("projClose").addEventListener("click", closeProjectSettings);
+// Saved at once, repainted a beat later: the click that left the field may be on a button the repaint replaces.
+$("projBody").addEventListener("change", (e) => {
+  const t = (e.target as HTMLElement).closest<HTMLTextAreaElement>("[data-pstext]");
+  if (t && key) { host.setShip(key, { [t.dataset.pstext!]: t.value.trim() || null }); setTimeout(renderProjSettings, 250); }
+});
 $("projBody").addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("[data-ps]");
   if (!b || (b as HTMLButtonElement).disabled) return;
