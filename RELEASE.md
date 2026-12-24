@@ -1152,6 +1152,9 @@ second half. Watch the server's `handoffs` table with `sqlite3` beside it.
       and scrolls to it, and Esc clears the box before it closes the window. The shortcut
       sheet's quick open lands lit on *Keyboard shortcuts*; *Usage & spend* in the rail opens
       its own window; ⌘K with a setting's name offers *Setting · …* and lands on the row.
+- [ ] **What's new shows the release's settings.** Its entry lists *New settings*; a name
+      lands lit on that row, and *All … in Settings* opens Settings searched on
+      `@since:<version>` with just those rows. A release with no new setting shows no block.
 - [ ] **Project settings.** On a project's dashboard, the ⚙ chip at the end of *Set up for*
       opens its panel, and so does *Project settings…* in the project menu. Set the permission
       mode to Plan: the row gets the accent bar and reads *Plan here; Settings says …*. ⌘N on

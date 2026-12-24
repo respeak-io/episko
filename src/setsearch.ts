@@ -15,18 +15,18 @@ export interface SearchRow {
   id: string;
   tab: string; tabLabel: string; group: string; groupLabel: string;
   label: string; hint: string; more?: string; value?: string;
-  options?: string[]; lines?: string[]; aliases?: string[]; key?: string;
+  options?: string[]; lines?: string[]; aliases?: string[]; key?: string; since?: string;
   changed: boolean; isNew: boolean; mac: boolean;
 }
 export interface SearchQuery {
   words: string[]; changed: boolean; isNew: boolean; mac: boolean;
-  inTab: string | null; key: string | null; unknown: string[];
+  inTab: string | null; key: string | null; since: string[]; unknown: string[];
 }
 /** The chips under the search box, in this order. */
 export const SEARCH_FILTERS = ["@changed", "@new", "@mac"] as const;
 
 export function parseQuery(raw: string): SearchQuery {
-  const q: SearchQuery = { words: [], changed: false, isNew: false, mac: false, inTab: null, key: null, unknown: [] };
+  const q: SearchQuery = { words: [], changed: false, isNew: false, mac: false, inTab: null, key: null, since: [], unknown: [] };
   for (const t of raw.trim().toLowerCase().split(/\s+/).filter(Boolean)) {
     if (t[0] !== "@") { q.words.push(t); continue; }
     if (t === "@changed" || t === "@modified") q.changed = true;
@@ -34,12 +34,13 @@ export function parseQuery(raw: string): SearchQuery {
     else if (t === "@mac" || t === "@os:mac" || t === "@os:macos") q.mac = true;
     else if (t.startsWith("@in:") && t.length > 4) q.inTab = t.slice(4);
     else if (t.startsWith("@key:") && t.length > 5) q.key = t.slice(5);
+    else if (t.startsWith("@since:") && t.length > 7) q.since.push(t.slice(7).replace(/^v/, ""));
     else q.unknown.push(t);
   }
   return q;
 }
 export const isSearching = (q: SearchQuery): boolean =>
-  q.words.length > 0 || q.changed || q.isNew || q.mac || q.inTab !== null || q.key !== null;
+  q.words.length > 0 || q.changed || q.isNew || q.mac || q.inTab !== null || q.key !== null || q.since.length > 0;
 
 export type HitField = "label" | "tab" | "value" | "option" | "alias" | "line" | "key" | "hint" | "more";
 export interface SearchHit {
@@ -66,6 +67,8 @@ export function matchRow(r: SearchRow, q: SearchQuery): SearchHit | null {
   if (q.mac && !r.mac) return null;
   if (q.inTab !== null && ![r.tab, r.tabLabel, r.group, r.groupLabel].some((s) => s.toLowerCase().includes(q.inTab!))) return null;
   if (q.key !== null && !(r.key ?? "").includes(q.key)) return null;
+  // Several name one release each, any of them: What's new's next release may span two.
+  if (q.since.length && !q.since.includes(r.since ?? "")) return null;
   const hit: SearchHit = { score: 0, fuzzy: false, why: [], lines: [] };
   for (const w of q.words) {
     const f = FIELDS.find(([, get]) => has(get(r), w));

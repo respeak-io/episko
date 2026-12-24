@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  grouped, inlineMd, parseChangelog, parseSeen, recordSeen, releaseFor, shouldAnnounce, type Release,
+  grouped, inlineMd, parseChangelog, parseSeen, recordSeen, releaseFor, settingsFor, shouldAnnounce, type Release,
 } from "../src/changelog";
 
 const SAMPLE = `# Changelog
@@ -258,5 +258,19 @@ describe("inlineMd — the little markup an entry may carry", () => {
   it("leaves an unpaired marker alone rather than swallowing the rest of the line", () => {
     expect(inlineMd("2 * 3 = 6")).toBe("2 * 3 = 6");
     expect(inlineMd("a `b")).toBe("a `b");
+  });
+});
+
+describe("settingsFor", () => {
+  const rel = (version: string, released = true): Release => ({ version, date: "", lede: "", entries: [], released });
+  const log = [rel("Unreleased", false), rel("0.43.0"), rel("0.42.0")];
+  const rows = [{ since: "0.42.0" }, { since: "0.43.0" }, { since: "0.44.0" }, { since: "0.43.1" }];
+  it("gives a release the rows that name it", () => {
+    expect(settingsFor(log[1], log, rows)).toEqual([{ since: "0.43.0" }]);
+  });
+  it("gives the next release every row newer than the newest release", () => {
+    expect(settingsFor(log[0], log, rows)).toEqual([{ since: "0.44.0" }, { since: "0.43.1" }]);
+    expect(settingsFor(log[0], log, [{ since: "0.9.0" }, { since: "0.10.0" }])).toEqual([]);
+    expect(settingsFor(rel("Unreleased", false), [rel("0.9.0")], [{ since: "0.10.0" }])).toEqual([{ since: "0.10.0" }]);
   });
 });

@@ -96,7 +96,7 @@ own*), never for the feature that shipped it: the old rail read as a changelog.
 
 ## The search (`setsearch.ts`, pure)
 
-- `parseQuery`: words plus `@changed` `@new` `@mac` `@in:<section|heading>` `@key:<cc-…>`. An
+- `parseQuery`: words plus `@changed` `@new` `@mac` `@in:<section|heading>` `@key:<cc-…>` `@since:<version>`. An
   unknown `@` word is reported in the status line, never ignored.
 - `matchRow`: the filters first, then every word must match one field. The first field found
   wins and is the one reported: label 10 (+4 as a prefix), section 6, value 5, option 5,
@@ -108,6 +108,9 @@ own*), never for the feature that shipped it: the old rail read as a changelog.
   line hit opens the panel on that line. Page order is kept; the rail's counts carry the ranking.
 - `@new` reads a control's `since` against What's new's seen versions (`versionUnread`,
   through the host), so it means "since you last read What's new", not "in this release".
+- `@since:` is "in this release": What's new lists each release's rows (`settingsSince`, read
+  by `settingsFor` in ./changelog) and opens Settings on that search, since opening What's new
+  marks the release read and leaves `@new` empty. Several `@since:` match any of them.
 
 ## Project settings (`projsettings.ts`, `projsetview.ts`, `projprefs.ts`)
 
