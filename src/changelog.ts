@@ -124,3 +124,17 @@ export function grouped(r: Release): { mark: Mark; entries: Entry[] }[] {
     .map((mark) => ({ mark, entries: r.entries.filter((e) => e.mark === mark) }))
     .filter((g) => g.entries.length);
 }
+
+const verParts = (v: string) => v.split(/[.-]/).slice(0, 3).map((n) => parseInt(n, 10) || 0);
+const newerThan = (a: string, b: string) => {
+  const x = verParts(a), y = verParts(b);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+};
+/** The settings a release brought, by their `since`. The next release has no number yet, so it
+ *  takes every `since` newer than the newest release in the log. */
+export function settingsFor<T extends { since: string }>(r: Release, log: Release[], rows: readonly T[]): T[] {
+  if (r.released) return rows.filter((x) => x.since === r.version);
+  const last = log.find((x) => x.released)?.version;
+  return rows.filter((x) => !last || newerThan(x.since, last));
+}

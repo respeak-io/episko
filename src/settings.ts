@@ -1093,13 +1093,26 @@ function searchRow(t: SetTab, c: SetControl): SearchRow {
     label: c.label, hint: c.hint ?? "", more: c.more, value: c.summary?.() ?? activeLabel(c),
     options: ("segs" in c ? c.segs() : rowPicker(c)?.segs())?.map((s) => s.label),
     lines: c.lines?.().map((l) => `${l.label} ${l.value}`),
-    aliases: c.aliases, key: c.key, changed: isChanged(c), isNew: isNew(c), mac: t.os === "mac",
+    aliases: c.aliases, key: c.key, since: c.since, changed: isChanged(c), isNew: isNew(c), mac: t.os === "mac",
   };
 }
 const doorRow = (d: (typeof ELSEWHERE)[number]): SearchRow => ({
   id: d.open, tab: "elsewhere", tabLabel: "Elsewhere", group: "else", groupLabel: "Elsewhere",
   label: d.name, hint: d.hint, more: d.more, aliases: d.aliases, changed: false, isNew: false, mac: false,
 });
+
+/** Every setting that names the release it arrived in, for What's new. */
+export function settingsSince(): { label: string; tab: string; row: string; since: string }[] {
+  return tabsShown().flatMap((t) => t.controls().filter((c) => c.kind !== "note" && !!c.since)
+    .map((c) => ({ label: c.label, tab: t.id, row: rowId(c), since: c.since! })));
+}
+/** Settings, opened on a search: What's new's door to one release's settings. */
+export function openSettingsSearch(q: string) {
+  setQuery(q);
+  landed = null;
+  openSettings();
+  $("setBody").scrollTop = 0;
+}
 
 /** Every setting, for ⌘K: the label, where it lives, and how to land on it. */
 export function settingsIndex(): { label: string; tab: string; row: string; sub: string; tabLabel: string; hint: string }[] {
