@@ -21,6 +21,8 @@ Markers: `+` new · `~` changed · `!` fixed
   capture on screen and its age. It lists the captures of all worktrees with how many commits each is
   behind and compares one with another, and its camera runs the project's own `atlas` task in a pane.
   The place in the atlas survives switching tabs, and back and forward know it.
++ *Full pages* (F) on the atlas's map and sheet shows every screen in its whole height at once. Beside a
+  large screen the atlas names the pages its links lead to that were not captured.
 ~ *Today* and *Maintenance* moved into the project's header as well, which gives the dashboard a row back.
 
 ## 0.43.0 — 2026-12-21
