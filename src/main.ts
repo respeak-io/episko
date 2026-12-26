@@ -22,7 +22,7 @@ import {
   renderAttn, renderFoot, renderTelemetry, setEngine, setFooterCloseColorPop,
   setFooterSetActive,
 } from "./footer";
-import { atlasRunEnded, atlasTurnEnded, setAtlasHost, setupAtlas, wireAtlas } from "./atlasui";
+import { atlasRunEnded, atlasTurnEnded, openShows, paintShown, setAtlasHost, setupAtlas, wireAtlas } from "./atlasui";
 import { closePalette, onAskText, openPalette, renderKbar, setPaletteHost } from "./palui";
 import { dropSheetOf, setSheetHook } from "./cleanupui";
 import {
@@ -517,7 +517,7 @@ function renderAllNow() {
   syncAttn(); // first, before anything paints: the one place attnAt is stamped
   if (!navHeld()) nav = visit(nav, here()); // the one place history records; a back/forward step already moved its cursor
   renderNav();
-  renderSidebar(); renderMini(); renderFoot(); renderAttn(); renderKbar(); renderTelemetry(); renderSync(); renderMaintBadge(); renderServers(); syncStageButtons();
+  renderSidebar(); renderMini(); renderFoot(); renderAttn(); renderKbar(); renderTelemetry(); renderSync(); renderMaintBadge(); renderServers(); syncStageButtons(); paintShown(activeId ? sessions.get(activeId) ?? null : null);
   refreshPaneCaps(); // panes sit outside the sweep; no-op unless a group is tiled
   // A mirror owns the stage while activeId is null: paint it, not the "no session" state.
   if (fleetMirror()) {
@@ -888,9 +888,10 @@ document.addEventListener("click", (e) => {
   if (dot) { const owner = dot.closest<HTMLElement>("[data-key]"); if (owner?.dataset.key) { openColorPopover(owner.dataset.key, e.clientX, e.clientY + 6); return; } }
   // One selector decides what `el` is: an inner target beats its row only if its attribute
   // is listed here (data-forget inside data-past). test/dispatch.test.ts checks the join.
-  const el = t.closest<HTMLElement>("[data-perm],[data-driftfollow],[data-drifttrack],[data-driftback],[data-brswitch],[data-git],[data-diff],[data-close],[data-remove],[data-add],[data-jump],[data-resume],[data-forget],[data-ext],[data-past],[data-rgtoggle],[data-gtoggle],[data-closerun],[data-runagain],[data-rungroup],[data-revclose],[data-review],[data-sel],[data-wtadd],[data-launch],[data-dash],[data-fleet],[data-pal],[data-rail],[data-toast],[data-freveal],[data-fopen],[data-fgroup],[data-fmode],[data-tlrow],[data-callsel],[data-callcopy],[data-oljump],[data-olmore],[data-olgrp],[data-olopen],[data-extlink],[data-fgo],[data-handsend],[data-handout],[data-handrecall],[data-handin],[data-nav],[data-pkill]");
+  const el = t.closest<HTMLElement>("[data-perm],[data-atlasshow],[data-driftfollow],[data-drifttrack],[data-driftback],[data-brswitch],[data-git],[data-diff],[data-close],[data-remove],[data-add],[data-jump],[data-resume],[data-forget],[data-ext],[data-past],[data-rgtoggle],[data-gtoggle],[data-closerun],[data-runagain],[data-rungroup],[data-revclose],[data-review],[data-sel],[data-wtadd],[data-launch],[data-dash],[data-fleet],[data-pal],[data-rail],[data-toast],[data-freveal],[data-fopen],[data-fgroup],[data-fmode],[data-tlrow],[data-callsel],[data-callcopy],[data-oljump],[data-olmore],[data-olgrp],[data-olopen],[data-extlink],[data-fgo],[data-handsend],[data-handout],[data-handrecall],[data-handin],[data-nav],[data-pkill]");
   if (!el) return;
   if (el.dataset.perm) resolvePermission(el.dataset.permid || "", el.dataset.perm);
+  else if (el.dataset.atlasshow) openShows(el.dataset.atlasshow);
   else if (el.dataset.pkill) void killProc(el.dataset.pkill);
   else if (el.dataset.driftfollow) void followSessionDrift(el.dataset.driftfollow);
   else if (el.dataset.drifttrack) void followSessionDrift(el.dataset.drifttrack, "track");
@@ -1016,6 +1017,7 @@ $("histBtn").addEventListener("click", () => { void openHistory(false); });
 initHistoryEvents();
 wireOutlineHover();
 wireTaskActs();
+$("btnShown").addEventListener("click", () => { if (activeId) openShows(activeId, $("btnShown")); });
 $("btnRun").addEventListener("click", () => { void openRunPicker(); });
 $("setClose").addEventListener("click", closeSettings);
 $("fRepo").addEventListener("click", (e) => { e.preventDefault(); openUrl("https://github.com/respeak-io/episko").catch(() => {}); });

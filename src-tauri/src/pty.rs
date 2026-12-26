@@ -141,7 +141,7 @@ pub(crate) fn spawn_claude(
         write_instrument_settings(port, &session_id).map_err(|e| format!("write settings: {e}"))?;
     // Settings › Launching, off by default: no file, no token, no flag (docs/mcp.md).
     let mcp_path = tools
-        .then(|| crate::mcp::write_mcp_config(&state, port, &session_id, crate::mcp::Grant { spawn, fleet }))
+        .then(|| crate::mcp::write_mcp_config(&state, port, &session_id, crate::mcp::Grant { spawn, fleet, atlas: crate::atlas::beside(&workdir) }))
         .transpose()
         .map_err(|e| format!("write mcp config: {e}"))?;
 
@@ -1010,7 +1010,7 @@ fn agent_tools(
         // Over JSON-RPC, not argv, so no shim to refuse; the rest is start_session's own rule.
         first_prompt_ok(p, true)?;
     }
-    Ok((tools.then_some(crate::mcp::Grant { spawn, fleet }), prompt))
+    Ok((tools.then_some(crate::mcp::Grant { spawn, fleet, atlas: false }), prompt))
 }
 
 /// Run a coding-agent provider in an embedded PTY. Codex starts a loopback App Server
@@ -1038,6 +1038,7 @@ pub(crate) fn spawn_agent(
         return Err(format!("can't resume: {workdir} no longer exists"));
     }
     let (grant, prompt) = agent_tools(spec.id, tools, spawn, fleet, prompt.filter(|_| resume.is_none()))?;
+    let grant = grant.map(|g| crate::mcp::Grant { atlas: crate::atlas::beside(&workdir), ..g });
     // As spawn_claude's: the fleet tools reach every project, so only the fleet folder gets them.
     if grant.is_some_and(|g| g.fleet) && !crate::mcp::same_folder(&workdir, &crate::mcp::fleet_dir(app.clone())?) {
         return Err("the fleet tools are only for a session in Episko's fleet folder".into());

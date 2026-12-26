@@ -119,7 +119,7 @@ fn folders(checkout: &str) -> Vec<(String, PathBuf)> {
     out
 }
 
-fn read_index(file: &Path) -> Result<Index, String> {
+fn read_index<T: serde::de::DeserializeOwned>(file: &Path) -> Result<T, String> {
     let size = std::fs::metadata(file).map_err(|e| e.to_string())?.len();
     if size > MAX_INDEX {
         return Err(format!("atlas.json is {} MB", size >> 20));
@@ -150,7 +150,7 @@ fn behind(checkout: &str, commit: &str) -> Option<u32> {
 
 fn capture(at: &Checkout, name: String, dir: &Path) -> Capture {
     let row = Capture { dir: norm_path(&dir.to_string_lossy()), checkout: at.path.clone(), name, ..Default::default() };
-    match read_index(&dir.join("atlas.json")) {
+    match read_index::<Index>(&dir.join("atlas.json")) {
         Err(e) => Capture { error: Some(e), ..row },
         Ok(x) => Capture {
             behind: x.commit.as_deref().and_then(|c| behind(&at.path, c)),
@@ -170,6 +170,35 @@ fn capture(at: &Checkout, name: String, dir: &Path) -> Capture {
 #[tauri::command(async)]
 pub(crate) fn atlas_here(dir: String) -> bool {
     checkouts(&dir).iter().any(|c| c.config || !folders(&c.path).is_empty())
+}
+
+/// The same for one folder and without git: every launch asks, on the window's own thread.
+pub(crate) fn beside(workdir: &str) -> bool {
+    let at = Path::new(workdir).join("atlas");
+    at.join("atlas.config.mjs").is_file() || at.join(".out").join("atlas.json").is_file()
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq)]
+pub(crate) struct Named {
+    id: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    steps: Vec<String>, // a story's screens
+}
+
+/// What a capture can be asked to show, by name (`show_in_atlas`).
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+pub(crate) struct Names {
+    screens: Vec<Named>,
+    #[serde(default)]
+    stories: Vec<Named>,
+}
+
+#[tauri::command(async)]
+pub(crate) fn atlas_index(dir: String, atlas: String) -> Result<Names, String> {
+    let file = known(&dir, &atlas)?.join("atlas.json");
+    read_index::<Names>(&file)
 }
 
 /// Every capture in the project's checkouts, read in full: only for a tab somebody looks at.
@@ -220,14 +249,15 @@ pub(crate) fn atlas_close(state: State<AppState>, url: String) {
     state.atlas.shown.lock().unwrap().retain(|s| !url.contains(&s.token));
 }
 
+/// A folder `atlas_list` finds in the project `dir`, canonical; any other is refused.
+fn known(dir: &str, want: &str) -> Result<PathBuf, String> {
+    let hit = checkouts(dir).iter().flat_map(|c| folders(&c.path)).map(|(_, p)| p).find(|p| norm_path(&p.to_string_lossy()) == want);
+    hit.and_then(|p| std::fs::canonicalize(p).ok()).ok_or_else(|| format!("{want} is no atlas of this project"))
+}
+
 fn open(shelf: &Arc<Shelf>, dir: &str, atlas: &str, before: Option<&str>, outside: bool) -> Result<String, String> {
-    let found: Vec<PathBuf> = checkouts(dir).iter().flat_map(|c| folders(&c.path)).map(|(_, p)| p).collect();
-    let known = |want: &str| {
-        let hit = found.iter().find(|p| norm_path(&p.to_string_lossy()) == want);
-        hit.and_then(|p| std::fs::canonicalize(p).ok()).ok_or_else(|| format!("{want} is no atlas of this project"))
-    };
-    let atlas = known(atlas)?;
-    let before = before.map(known).transpose()?;
+    let atlas = known(dir, atlas)?;
+    let before = before.map(|b| known(dir, b)).transpose()?;
     let port = serve(shelf)?;
     let token = crate::mcp::token()?;
     let query = if before.is_some() { "?atlas=../atlas/&before=../before/" } else { "?atlas=../atlas/" };
@@ -462,6 +492,17 @@ mod tests {
         assert!(l.captures[1].error.as_deref().unwrap().contains("cannot be read"));
         assert_eq!(l.captures[2].behind, None, "a commit that is no sha never reaches git");
         assert!(atlas_here(s(&main)));
+    }
+
+    #[test]
+    fn names_what_a_capture_can_show_and_only_of_this_project() {
+        let (main, wt) = repo();
+        let names = atlas_index(s(&wt), s(&main.join("atlas/.out"))).unwrap();
+        assert_eq!(names.screens.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["a--phone", "b--phone"]);
+        assert_eq!(names.stories.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["s"]);
+        assert!(atlas_index(s(&main), s(&wt.join("atlas/.out"))).unwrap_err().contains("cannot be read"));
+        assert!(atlas_index(s(&main), s(&main.join("atlas"))).unwrap_err().contains("no atlas of this project"));
+        assert!(beside(&s(&main)) && beside(&s(&wt)) && !beside(&s(&scratch_dir())));
     }
 
     #[test]

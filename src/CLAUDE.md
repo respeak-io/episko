@@ -74,6 +74,7 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `pick.ts` | the ONE selection rule for every tick-box table |
 | `dash.ts` | project dashboard rules: tiers, days, pulse, cost, *Since you were last here* |
 | `atlas.ts` | the Atlas tab: which capture and compared with which, how old it is, its popover, the viewer's messages narrowed, the two briefs (docs/atlas.md) |
+| `atlasshow.ts` | `show_in_atlas`: what an agent offers to show, where that is in the viewer, and the answer it gets (docs/mcp.md) |
 | `atlasdraw.ts` | the drawing in the Atlas tab's empty pane, as a string of SVG |
 | `queue.ts` | the project pane's ranked queue: sources, facets, folds, red CI leads |
 | `fleet.ts` | the all-projects dashboard: cards, sorts, sweep states |

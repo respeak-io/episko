@@ -72,6 +72,15 @@ The fleet session is the main agent over every project's sessions and worktrees:
   call, so after 40s the agent is told it waits, and the outcome reaches it through its next
   `fleet_status`, as a late cleanup does.
 
+## Showing something in the atlas
+
+`show_in_atlas` lets an agent point at one place in the project's atlas: a screen large or on the map, a step of a user story, or a screen's changes. `atlasshow.ts` decides, `offerShow` in `atlasui.ts` drives.
+
+- **It offers, it never opens.** The session gets a button in the stage header, a mark on its sidebar row until it was looked at, and a toast. Eight places at most, the same place once, in memory only. After the click a toast repeats the note and leads back to the session.
+- **Only where there is an atlas** (`Grant.atlas`, `atlas::beside`: files looked up at launch, no git), and never in the fleet session. One set up while the session runs reaches the next session.
+- **The capture is the one of the checkout the agent works in** (`captureFor`, `cwd` as for `run_task`), else the main checkout's. The answer then says that the agent's changes are not in it, and always how old the capture is: it shows pictures, not the running app.
+- **An id is looked up** (`atlas_index`), and an unknown one is answered with those close to it. A state of a page is a screen of its own, so there is no argument for it.
+
 ## Maintenance
 
 An agent reads what Maintenance already read; whatever runs, sends something out or starts agents is

@@ -5,6 +5,7 @@ import type { FitAddon } from "@xterm/addon-fit";
 import type { WebglAddon } from "@xterm/addon-webgl";
 
 import { fmtShort } from "./format";
+import type { AtlasShow } from "./atlasshow";
 import providerManifest from "./providers/manifest.json";
 import integrations from "./providers/integrations.json";
 
@@ -461,6 +462,7 @@ export interface Sess {
   provider: string | null; // AgentCli.id for an agent pane, null for shells/tasks
   splitOf?: string; // shells only: the session it was opened beside (⌘T); shares its stage and is never `activeId`
   spawnedBy?: string; // the session whose start_session started this one (./spawn, docs/mcp.md)
+  atlasShows?: AtlasShow[]; // places in the atlas the agent offered, newest first (./atlasshow); in memory only
   spawnDepth?: number; // how many sessions above it started it; absent for one a person started
   group?: { id: string; label: string; what: string; n: number }; // agent panes started together (a maintenance session): tiled like a run's steps, never persisted
   // copied at launch so the session stays self-describing if the catalogue changes

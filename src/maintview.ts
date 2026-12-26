@@ -565,7 +565,7 @@ function doorText(d: Door): string {
     case "branches": return `Click: Branches with ${chipName(d.filter)} picked, where they are swept`;
     case "checkouts": return "Click: Branches › Checkouts, where a worktree is removed";
     case "work": return `Click: every open ${d.kind === "iss" ? "issue" : "pull request"}, in the Work view`;
-    case "landed": return "Click: Today's Landed, the commits since";
+    case "landed": return "Click: Landed in the project's Overview, the commits since";
     case "deps": return d.tab === "stale" ? "Click: the dependency view's Out of date tab, where the package manager is asked"
       : "Click: every update pull request, in the dependency view";
     case "fetch": return "Click: git fetch here, then check this project again";

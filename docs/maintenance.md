@@ -2,7 +2,7 @@
 
 > Rules and their reasons, compressed. Trust the code over the docs when they disagree, and fix the doc in the same commit.
 
-The fleet home stage gets a **Maintenance** view beside **Activity**, and the project dashboard gets **Today | Maintenance** tabs. Both answer one question per project: what is rotting while nobody looks. The answer is spread over seven **facets**, and every facet can be fed by any CI, any security reporter, any update bot or any forge. The whole feature is built so that a new vendor is one manifest row and one Rust read function, and that a vendor nobody has written an adapter for yet says *can't check (Woodpecker)* instead of looking healthy.
+The fleet home stage gets a **Maintenance** view beside **Activity**, and the project dashboard gets **Overview | Maintenance** tabs (the first is Today in this file: its id, and Maintenance has an Overview too). Both answer one question per project: what is rotting while nobody looks. The answer is spread over seven **facets**, and every facet can be fed by any CI, any security reporter, any update bot or any forge. The whole feature is built so that a new vendor is one manifest row and one Rust read function, and that a vendor nobody has written an adapter for yet says *can't check (Woodpecker)* instead of looking healthy.
 
 ## The model
 

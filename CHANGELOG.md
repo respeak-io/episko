@@ -22,8 +22,14 @@ Markers: `+` new · `~` changed · `!` fixed
   behind and compares one with another, and its camera runs the project's own `atlas` task in a pane.
   The place in the atlas survives switching tabs, and back and forward know it.
 + *Full pages* (F) on the atlas's map and sheet shows every screen in its whole height at once. Beside a
-  large screen the atlas names the pages its links lead to that were not captured.
-~ *Today* and *Maintenance* moved into the project's header as well, which gives the dashboard a row back.
+  large screen the atlas names the pages its links lead to that were not captured, and hands one or all
+  of them to an agent with a brief that adds them to the config and captures again.
++ An agent can point at something in the atlas: a screen, a step of a user story, or what changed on a
+  screen. Its session gets a *Show in atlas* button with a note on it, and nothing opens until you press
+  it. New sessions in a project with an atlas have it when *Settings › Launching* gives agents Episko's
+  tools.
+~ The project's tabs moved into its header, which gives the dashboard a row back. *Today* is called
+  *Overview* now: it always showed more than today.
 
 ## 0.43.0 — 2026-12-21
 Ask Episko a question about the app in ⌘K and it answers from its own guide, with the setting or

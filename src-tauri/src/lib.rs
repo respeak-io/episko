@@ -526,6 +526,7 @@ pub fn run() {
             git::git_head,
             atlas::atlas_here,
             atlas::atlas_list,
+            atlas::atlas_index,
             atlas::atlas_open,
             atlas::atlas_close,
             git::git_diffstat,

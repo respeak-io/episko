@@ -34,19 +34,24 @@ The newest readable `.out` of any checkout, and a kept copy only when there is n
 
 A capture is **out of date** when git counts commits in its checkout after the one it names. A commit git does not know, or none, is *not known* and is never shown as up to date.
 
-## The three verbs
+## The verbs
 
 - **Capture** runs the project's own task named `atlas` (a package script, a just recipe, a `tasks.toml` entry) in a pane, through `runRunnable` like a click in the run picker. It runs in the checkout on screen whatever *Settings › Tasks* says about the folder (`TaskLaunchOpts.ownCwd`), since the config and the output are that checkout's. No such task, no camera; one that cannot run (its tool is not on PATH) leaves it greyed with the reason. Two runs would write one folder, so while one runs the camera is the way to its pane instead, from the click on, also while the task's dependencies run and there is no pane yet (`isUnderway` in `tasks.ts`).
 - **Update with an agent** starts a session in that checkout with a brief typed in and not sent. The user sends it as their own words and `atlas.json` came with the repository, so `updateBrief` takes only what cannot hold a sentence from it: a sha, a branch name, a day, journey ids.
+- **Add to the atlas**, beside a large screen in the viewer, is the same for the pages its links lead to and nobody captured (`addBrief`). A plain recapture would not find them: the config names what is captured. The wish comes out of the frame, so Episko asks first and names the pages, and `askedPages` takes only addresses that cannot hold a sentence.
 - **Open in browser** opens an address of its own, which works until Episko quits or eight newer ones were opened.
 
 The empty pane and ⌘K have *Set up*: a project that has an atlas opens its tab, any other gets an agent with a brief, also typed and not sent. While that session is open the pane offers it instead of a second one.
+
+## What an agent offers
+
+A session's agent can point at a place in the atlas (`show_in_atlas`, docs/mcp.md § Showing something in the atlas). `openShow` puts the capture, the comparison and the hash in place first and opens the tab after, so the viewer loads once and at the right place.
 
 ## The header and the empty pane
 
 The dashboard's tabs, the viewer's switch and the capture button are static hosts in the stage header (`#dashTabs`, `#atlasViews`, `#atlasCap`), so the viewer has the whole pane. CSS shows them on the dash stage and the Atlas tab alone (`#stageHead[data-tab]`, written by `showTab`). The project's name has a width per header width and never per tab, so no tab moves under the pointer. When it narrows, the path and the chips go by the header's width alone (`@container head`). The switch and the capture button fold by what fits, since a branch, an age and the Maintenance tab need as much room as they need: `fitHead` measures and writes `#stageHead[data-fold]`, in the order Session's word, the names of the views not in front, the age, the branch. It also puts the switch in the middle of the pane, or as near to it as its neighbours allow, and counts the longest name while names are folded, so going to another view moves nothing else. Nothing wraps, and a capture that needs somebody keeps its colour. The buttons say all of it in their `aria-label`, whatever is folded.
 
-The marks under the tab and the view in front are one element each, moved by `slideMark` (./dom): place and width are set at once, a transform plays. A click on a view moves the thumb before the viewer answers and then puts the focus into the frame, so its keys work; from the keyboard the focus stays. Arrow keys move the focus and open nothing, because opening a tab can read files.
+The open tab is joined to the page below it; the views are a boxed switch, so the two levels do not look alike. The mark under the view in front is one element, moved by `slideMark` (./dom): place and width are set at once, a transform plays. A click on a view moves the thumb before the viewer answers and then puts the focus into the frame, so its keys work; from the keyboard the focus stays. Arrow keys move the focus and open nothing, because opening a tab can read files.
 
 The capture button says what is on screen, how old it is (`35m`, `12 commits behind`, `capturing 1:12`, `capture failed`), and its popover (`captureMenu`, drawn by ./menu with `wide`) holds everything else. The clock and the comparison's progress are written beside the painted markup: a repaint every second would restart the spinner and drop the focus.
 
@@ -74,7 +79,7 @@ It is navigated with `location.replace`. A `src` would add an entry to the web v
 | `ready` | the atlas is on screen: we send `go` if Back was pressed meanwhile, or the view chosen meanwhile |
 | `state` | the view in front, the views with their counts, a comparison under way: what the header's switch is drawn from |
 | `hash` | where it stands |
-| `ask` | `compare`: open the popover |
+| `ask` | `compare`: open the popover. `add`: put the pages of the app nobody captured into the atlas (`{ screen, pages }`) |
 | `press` | the pointer went down in it |
 | `key` | a chord, function key or Escape it had no use for; `BrowserBack` and `BrowserForward` for the mouse's side buttons and Alt+Left/Right |
 

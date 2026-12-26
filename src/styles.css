@@ -522,6 +522,9 @@ html.win .wctl { display: flex; }
 .act:hover:not(:disabled) { color: var(--text); border-color: var(--hair-strong); }
 .act:disabled { opacity: .35; cursor: default; box-shadow: none; }
 .act.primary { color: var(--on-accent); background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, white 12%), var(--accent)); border-color: transparent; box-shadow: 0 5px 14px -8px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,.3); }
+.act.shown .t { max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act.shown .n { font: 600 10px var(--font-mono); color: var(--faint); }
+.act.shown.new { color: var(--accent-ink); border-color: var(--accent-line); background: var(--accent-wash); }
 .act.icon { width: 27px; padding: 0; justify-content: center; }
 .act.icon.on { color: var(--accent-ink); border-color: var(--accent-line); background: var(--accent-wash); }
 
@@ -535,23 +538,22 @@ html.win .wctl { display: flex; }
 .stage-dash .st-l2 .chip.acc { flex-shrink: 0; }
 .stage-dash .st-actions { padding-left: 8px; }
 .stage-dash .st-actions .lab { display: contents; }
-.hd-tabs { position: relative; align-self: stretch; flex: none; display: flex; margin-left: 18px; padding-left: 9px; }
-.hd-tabs::before { content: ""; position: absolute; left: 0; top: 18px; bottom: 18px; width: 1px; background: var(--hair-strong); }
-.hd-tab { display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; border: 0; background: none; color: var(--muted); font: 600 12px var(--font-ui); cursor: pointer; transition: color .12s; }
-.hd-tab:hover, .hd-tab.on { color: var(--text); }
-.hd-tab:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -8px; border-radius: 12px; }
+/* The open tab is joined to the page below it, so it reads as the level above the atlas's boxed switch. */
+.hd-tabs { align-self: stretch; flex: none; display: flex; align-items: flex-end; gap: 2px; margin-left: 12px; }
+.hd-tab { display: inline-flex; align-items: center; gap: 7px; height: 38px; margin-bottom: -1px; padding: 0 14px; border: 1px solid transparent; border-bottom: 0; border-radius: 9px 9px 0 0; background: none; color: var(--muted); font: 600 12.5px var(--font-ui); cursor: pointer; transition: color .12s, background .12s; --ic: 14px; }
+.hd-tab:hover { color: var(--text); background: var(--lift); }
+.hd-tab.on { color: var(--text); background: var(--bg); border-color: var(--hair-strong); box-shadow: inset 0 2px 0 var(--accent); }
+.stage-head[data-tab="atlas"] .hd-tab.on { background: var(--bg-2); }
+.hd-tab.on .ic { color: var(--accent-ink); }
+.hd-tab:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -4px; }
 .hd-tab .n { font: 600 10px var(--font-mono); color: var(--muted); }
 .hd-tab .n:empty { display: none; }
 .hd-tab .n.l-bad { color: var(--st-error); }
 .hd-tab .n.l-warn { color: var(--st-working); }
-.hd-mark, .atl-thumb { position: absolute; left: 0; pointer-events: none; transform-origin: 0 50%; }
-/* The line is as long as the word: drawn inside the mark, which is as wide as the tab. */
-.hd-mark { bottom: -1px; height: 2px; }
-.hd-mark::before { content: ""; position: absolute; inset: 0 12px; border-radius: 2px 2px 0 0; background: var(--accent); }
 
 .atl-views { position: relative; flex: none; padding: 2px; margin-left: 10px; border-radius: 9px; background: var(--bg-2); box-shadow: inset 0 0 0 1px var(--hair); }
 .atl-vlist { display: flex; gap: 1px; }
-.atl-thumb { top: 2px; bottom: 2px; border-radius: 7px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hair-strong), inset 0 1px 0 var(--lift); }
+.atl-thumb { position: absolute; left: 0; top: 2px; bottom: 2px; pointer-events: none; transform-origin: 0 50%; border-radius: 7px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hair-strong), inset 0 1px 0 var(--lift); }
 .atl-view { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 25px; padding: 0 10px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: 600 11.5px var(--font-ui); cursor: pointer; white-space: nowrap; transition: color .12s; --ic: 13px; }
 .atl-view:hover, .atl-view.on { color: var(--text); }
 .atl-view.on .ic { color: var(--accent-ink); }
@@ -597,8 +599,8 @@ html.win .wctl { display: flex; }
   .stage-dash .st-title { width: 148px; }
   .atl-main .atl-br { max-width: 90px; }
   .hd-tabs { margin-left: 8px; }
-  .hd-tab { padding: 0 9px; }
-  .hd-mark::before { inset: 0 9px; }
+  .hd-tab { padding: 0 10px; }
+  .hd-tab .ic { display: none; }
 }
 @container head (max-width: 850px) {
   .stage-dash .st-title { width: 118px; }
@@ -610,7 +612,6 @@ html.win .wctl { display: flex; }
 }
 @container head (max-width: 600px) {
   .hd-tab { padding: 0 6px; }
-  .hd-mark::before { inset: 0 6px; }
   .atl-view:not(.on) .n, .stage-dash .stage-head[data-tab="atlas"] #btnNew { display: none; }
 }
 
@@ -694,6 +695,9 @@ html.win .wctl { display: flex; }
 .drift.tracked .drift-h { color: var(--text); }
 .sdrift.tracked { color: var(--muted); font-weight: 500; }
 .sspawn { flex: none; white-space: nowrap; font: 600 9.5px var(--font-mono); color: var(--muted); }
+.sshown { flex: none; padding: 1px 4px; border-radius: 5px; font: 600 9.5px var(--font-mono); color: var(--accent-ink); background: var(--accent-wash); cursor: pointer; }
+.sshown:hover { box-shadow: inset 0 0 0 1px var(--accent-line); }
+.sshown > .ic { --ic: 11px; margin-right: 0; vertical-align: -2px; }
 .sspawn > .ic { --ic: 10px; margin-right: 2px; vertical-align: -1px; }
 .drift-btns button { flex: 1 1 0; min-width: 0; min-height: 28px; padding: 4px 8px; line-height: 1.25; border-radius: 7px; cursor: pointer; font: 700 11px var(--font-ui); color: var(--text); background: var(--surface); border: 1px solid color-mix(in srgb, var(--st-working) 40%, var(--hair-strong)); }
 .drift-btns button:hover { background: color-mix(in srgb, var(--st-working) 14%, var(--surface)); border-color: var(--st-working); }

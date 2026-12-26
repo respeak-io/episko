@@ -108,15 +108,14 @@
           </div>
         </div>
         <!-- The project dashboard's: its tabs, and the Atlas tab's own two controls. CSS shows them on that
-             stage and tab alone; the marks slide under what stands in front (./dom slideMark). -->
+             stage and tab alone; the mark slides under the view in front (./dom slideMark). -->
         <div class="hd-tabs" id="dashTabs" role="tablist" aria-label="Project dashboard">
           <button class="hd-tab on" type="button" role="tab" aria-selected="true" data-dashtab="today"
-            data-tip="What is running, what moved and what is next">Today</button>
+            data-tip="What is running, what moved and what is next"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>Overview</button>
           <button class="hd-tab" type="button" role="tab" aria-selected="false" tabindex="-1" id="dashTabMaint" data-dashtab="maint"
-            data-tip="What is rotting while nobody looks: CI, security, dependencies, releases, git">Maintenance<span class="n" id="dashMaintN"></span></button>
+            data-tip="What is rotting while nobody looks: CI, security, dependencies, releases, git"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>Maintenance<span class="n" id="dashMaintN"></span></button>
           <button class="hd-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-dashtab="atlas"
-            data-tip="Every screen of this project's app as a map, as user stories, and what changed between two captures">Atlas</button>
-          <i class="hd-mark" id="dashTabMark"></i>
+            data-tip="Every screen of this project's app as a map, as user stories, and what changed between two captures"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg>Atlas</button>
         </div>
         <div class="atl-views" id="atlasViews" hidden>
           <i class="atl-thumb" id="atlasViewMark"></i>
@@ -124,6 +123,7 @@
         </div>
         <div class="atl-cap" id="atlasCap" hidden></div>
         <div class="st-actions">
+          <button class="act shown" id="btnShown" hidden></button>
           <button class="act" id="btnHist" title="Reopen a past session in this project, including ones you closed (⌘⇧H)"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>History</button>
           <button class="act" id="btnTerm" title="Open a plain (non-Claude) terminal at the project root"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></svg>Terminal</button>
           <button class="act" id="btnRun" title="Run a task or script from this project"><svg class="ic solid solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg>Run</button>

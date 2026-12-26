@@ -109,6 +109,13 @@ function spawnTag(s: Sess): string {
   return `<span class="sspawn" title="${esc(tips.join("\n"))}">${icon("bot")}${kids.length || ""}</span>`;
 }
 
+/** An agent offers a place in the atlas nobody has looked at yet; a click goes there and not to the session. */
+function shownTag(s: Sess): string {
+  const n = s.atlasShows?.filter((x) => !x.seen) ?? [];
+  if (!n.length) return "";
+  return `<span class="sshown" data-atlasshow="${s.id}" title="${esc(`Show in the atlas: ${n[0].note}${n.length > 1 ? `\nand ${n.length - 1} more` : ""}`)}">${icon("map")}${n.length > 1 ? n.length : ""}</span>`;
+}
+
 function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
   const { glyph, cls: gcls } = rowGlyph(s);
   const chipHtml = chip ? clusterChip(chip) : "";
@@ -134,7 +141,7 @@ function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
   // One cell for every tag: `.srow`'s columns are fixed by CSS (`.o3` adds the fourth).
   const on = (t: RowTag, html: string) => (rowShown(rowPrefs, t, s.kind) ? html : "");
   const tags = on("drift", drift) + on("fanout", fanHtml) + on("group", grpHtml) + on("spawn", spawnTag(s))
-    + loadHtml + on("checkout", chipHtml);
+    + shownTag(s) + loadHtml + on("checkout", chipHtml);
   const ctx = s.kind === "task" ? esc(taskStateText(s)) : s.ctxPct != null && rowShown(rowPrefs, "ctx", s.kind) ? Math.round(s.ctxPct) + "%" : "";
   return `<div class="srow${tags ? " o3" : ""}${s.drift ? " drifted" : ""} ${s.id === activeId ? "active" : ""}" data-sel="${s.id}" data-tipcard="s:${s.id}">
     <span class="sglyph ${gcls}">${glyphIcon(glyph)}</span>

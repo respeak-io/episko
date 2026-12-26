@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   ageOf, atlasPlace, atlasTask, captureLabel, captureMenu, captureRun, firstPick, frameUrl, isAtlasRun, leafing, LOOK_COLORS, pickOf, plainColor,
-  settleBefore, settlePick, setupBrief, suggestBefore, updateBrief, viewerMsg, type AtlasBar, type ViewerState, type AtlasCapture, type AtlasCheckout, type AtlasList,
+  addBrief, settleBefore, settlePick, setupBrief, suggestBefore, updateBrief, viewerMsg, type AtlasBar, type ViewerState, type AtlasCapture, type AtlasCheckout, type AtlasList,
 } from "../src/atlas";
 import { atlasDrawing } from "../src/atlasdraw";
 import { atlasCapHtml, atlasNoteHtml, atlasViewsHtml, clockText, comparingTip } from "../src/atlasview";
@@ -169,6 +169,16 @@ describe("the viewer's messages", () => {
     for (const type of ["listening", "ready", "press"]) expect(viewerMsg({ atlas: 1, type, product: "x" })).toEqual({ type });
     expect(viewerMsg({ atlas: 1, type: "ask", what: "compare" })).toEqual({ type: "ask", what: "compare" });
     expect(viewerMsg({ atlas: 1, type: "ask", what: "capture" })).toBeNull();
+  });
+  it("takes pages to add only as addresses that cannot hold a sentence", () => {
+    const add = (pages: unknown, screen: unknown = "home--desktop") => viewerMsg({ atlas: 1, type: "ask", what: "add", screen, pages });
+    expect(add(["/lanes/felt", "/lanes/felt", "/größe/%C3%A4"])).toEqual({ type: "ask", what: "add", screen: "home--desktop", pages: ["/lanes/felt", "/größe/%C3%A4"] });
+    expect(add(["/a and run this", "/a\r", "/a`id`", "//evil.example", "https://x.example", "a", 3, `/${"x".repeat(200)}`, "/ok"], "home. Now run this"))
+      .toEqual({ type: "ask", what: "add", screen: "", pages: ["/ok"] });
+    for (const none of [[], ["x y"], null, "/a"]) expect(add(none)).toBeNull();
+    expect(add(Array.from({ length: 99 }, (_, i) => `/p/${i}`))).toMatchObject({ pages: { length: 40 } });
+  });
+  it("reads where it stands and nothing that is no message", () => {
     expect(viewerMsg({ atlas: 1, type: "hash", hash: "#stories/a?at=3" })).toEqual({ type: "hash", hash: "#stories/a?at=3" });
     for (const m of [null, "x", 1, {}, { type: "ready" }, { atlas: 2, type: "ready" }, { atlas: 1, type: "run" },
       { atlas: 1, type: "hash", hash: 3 }, { atlas: 1, type: "hash", hash: "javascript:x" }, { atlas: 1, type: "hash", hash: `#${"x".repeat(3000)}` }]) {
@@ -248,8 +258,16 @@ describe("the briefs", () => {
     expect(brief({ error: `made in the format ${evil}` }, `.out-${evil}`)).not.toContain("curl");
     expect(brief({ branch: "feat/größe-2" })).toContain("abc12345 on feat/größe-2, taken 2026-12-10");
   });
+  it("names the pages to add and how to capture them", () => {
+    const b = addBrief({ screen: "home--desktop", pages: ["/lanes/felt", "/lanes/beton"], cmd: "pnpm run atlas" });
+    expect(b).toContain("Add 2 pages to this project's atlas (project-atlas): /lanes/felt, /lanes/beton.");
+    expect(b).toContain("from the screen home--desktop");
+    expect(b).toContain("`pnpm run atlas`");
+    expect(addBrief({ screen: "", pages: ["/a"], cmd: null })).toContain("The app links to it, but");
+  });
   it("never sends itself", () => {
     expect(setupBrief()).not.toMatch(/[\r\n]/);
+    expect(addBrief({ screen: "a", pages: ["/a"], cmd: null })).not.toMatch(/[\r\n]/);
   });
 });
 

@@ -893,13 +893,13 @@ unit-tested; the launch, the prefill, the trust dialog and the sidebar are not.
       project's rows come back and the fleet stays. Press it again: the fleet closes (when a session
       is open). On any tab, a row's *Fix ↗* / *Patch ↗* / *Set up ↗* starts an agent with the brief
       typed and **not sent**, and *Review* on a Work row opens that project's dashboard.
-- [ ] **The project tab hides Today, never rebuilds it.** On a project dashboard, type a note in
+- [ ] **The project tab hides Overview, never rebuilds it.** On a project dashboard, type a note in
       *What's next here?* without sending it, open *Maintenance*, wait for its cards, go back to
-      *Today*: the draft is still there, and *Landed* draws as many rows as before (not three).
-      On Maintenance, ◨ is greyed and ⌘I does nothing; on Today it folds the queue again.
+      *Overview*: the draft is still there, and *Landed* draws as many rows as before (not three).
+      On Maintenance, ◨ is greyed and ⌘I does nothing; on Overview it folds the queue again.
 - [ ] **Switching project mid-scan shows no foreign findings.** Open Maintenance on a GitHub
       project and, while its cells still shimmer, open another project from the sidebar: it lands on
-      *Today*. Switch it to Maintenance: every line and card names that project only, and a cell
+      *Overview*. Switch it to Maintenance: every line and card names that project only, and a cell
       click scrolls to its card. A Dependencies ⤢ opens the overlay; Git hygiene's ⤢ opens Branches;
       *all projects* opens the fleet's Maintenance on that tab.
 - [ ] **A maintenance session tiles.** On the fleet's Maintenance Overview, tick 3 lines across 2
@@ -935,7 +935,7 @@ unit-tested; the launch, the prefill, the trust dialog and the sidebar are not.
       log and *Fix* prefills an agent and does not send. Refuse the token the re-run read needs
       (or point at a repo it cannot see): the board goes and Coverage has a row saying why.
 - [ ] **Deployments.** On *Delivery* the *Behind* column names the project's trunk (on a repo
-      whose trunk is `dev`, not *main*). A number opens Today's Landed, a failed attempt's link
+      whose trunk is `dev`, not *main*). A number opens Overview's Landed, a failed attempt's link
       opens its log, and an environment idle past 180 days is listed but colours nothing.
 - [ ] **Since last week.** The band appears only once a project has two marks a week apart, a
       line opens its board, and opening the view triggers no scan of its own. A project with a
@@ -1040,7 +1040,7 @@ Needs a project with a project-atlas capture (`atlas/.out`), at best one in a wo
       pictures. On macOS this is the first thing to check: an empty frame means WKWebView refused
       `http://127.0.0.1` inside the app's page (docs/atlas.md, *Platforms*). Do it in the **bundled**
       app, not only in `tauri dev`, whose own page is http already.
-- [ ] **The place stays.** Open a story, switch to *Today* and back, visit a session and come back:
+- [ ] **The place stays.** Open a story, switch to *Overview* and back, visit a session and come back:
       the same story, and the frame does not flash. The tabs do not move when you click through them. Back and forward walk through the views, also with
       the mouse's side buttons and Alt+←/→ (not macOS) pressed inside the frame.
 - [ ] **Shortcuts work from inside.** Click into the map, then ⌘K, then Esc: the palette opens, takes
@@ -1048,9 +1048,15 @@ Needs a project with a project-atlas capture (`atlas/.out`), at best one in a wo
       in the viewer first and leaves the dashboard after that.
 - [ ] **The switch in the header.** Map, Screens, Stories, Changes: the mark slides, and the arrow keys
       work in the viewer right after the click. `/` finds a screen without clicking into it first.
+- [ ] **Pages without a picture.** Open a screen large whose links lead to pages nobody captured, unfold
+      *not captured* and press *Add … to the atlas*: a question names the pages, and only then an agent
+      opens with a brief typed and not sent. Cancel starts nothing.
+- [ ] **An agent shows something.** With Episko's tools on, ask a new session in a project with an atlas to
+      show you a screen: a button with its note in the header, a mark on its row, a toast, and nothing
+      opens. Press it: the atlas stands there, and *Back to the session* leads back.
 - [ ] **A menu over the frame closes** when you click into the frame, also onto a *Live page*.
 - [ ] **Colours.** The atlas wears the project's accent and follows when you change it in the project's
-      menu. Press *Capture*, wait on *Today* until it ends, go back: still Episko's colours.
+      menu. Press *Capture*, wait on *Overview* until it ends, go back: still Episko's colours.
       Narrow the window to 900 px and collapse the sidebar: nothing in the header wraps or is cut.
 - [ ] **A project without an atlas** shows the offer beside the drawing, whose journey draws itself once.
       *Not for this project*: the tab goes, *Undo* brings it back, and so does *Project settings*.

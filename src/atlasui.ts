@@ -5,19 +5,23 @@
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  atlasPlace, atlasTask, captureAt, captureMenu, captureRun, checkoutAt, checkoutLabel, frameUrl, isAtlasRun, isView, leafing,
+  addBrief, atlasPlace, atlasTask, captureAt, captureMenu, captureRun, checkoutAt, checkoutLabel, countText, frameUrl, isAtlasRun, isView, leafing,
   LOOK_COLORS, pickOf, plainColor, settleBefore, settlePick, setupBrief, updateBrief, viewerMsg,
   type AtlasBar, type AtlasList, type AtlasPick, type AtlasTask, type CaptureRun, type ViewerState, type ViewId,
 } from "./atlas";
 import { atlasDrawing } from "./atlasdraw";
+import { captureFor, showArgs, showBefore, showPlace, shownText, showsMenu, withShow, type AtlasNames, type AtlasShow } from "./atlasshow";
 import { atlasCapHtml, atlasNoteHtml, atlasViewsHtml, clockText, comparingTip, type AtlasNote } from "./atlasview";
+import { ask, asking } from "./confirm";
 import { dlog } from "./debug";
 import { $, actToast, chord, slideMark, toast } from "./dom";
 import { inFleet } from "./fleetagent";
+import { esc } from "./format";
 import { closeMenu, menuOpen, openMenu } from "./menu";
 import type { NavDir, Place } from "./nav";
 import { atlasOffered } from "./projprefs";
 import { dashMirror, fleetDir, projPrefs, sessions } from "./state";
+import { icon } from "./svgicons";
 import { discoverTasks, execCmd, isUnderway } from "./tasks";
 import { runRunnable } from "./taskui";
 import { isExited, type Runnable, type Sess } from "./types";
@@ -386,10 +390,25 @@ function capture(): void {
 }
 
 async function update(): Promise<void> {
-  if (!pick || !list) return;
-  const co = checkoutAt(list, pick.checkout), branch = co?.branch ?? "";
-  const text = updateBrief({ list, pick, cmd: taskNow()?.cmd ?? null });
-  await start(name, pick.checkout, text, { colorKey: root, worktree: co?.isMain === false ? branch : null, branch });
+  if (pick && list) await startHere(updateBrief({ list, pick, cmd: taskNow()?.cmd ?? null }));
+}
+
+async function startHere(text: string): Promise<void> {
+  const co = checkoutAt(list!, pick!.checkout), branch = co?.branch ?? "";
+  await start(name, pick!.checkout, text, { colorKey: root, worktree: co?.isMain === false ? branch : null, branch });
+}
+
+// Asked first: the wish comes out of the frame, and a session is more than a click in there should start.
+const NAMED = 12;
+async function addPages(screen: string, pages: string[]): Promise<void> {
+  if (!pick || !list || asking()) return;
+  const at = pick, r = root, n = countText(pages.length, "page");
+  const more = pages.length > NAMED ? `\nand ${pages.length - NAMED} more` : "";
+  const ok = await ask(`${pages.slice(0, NAMED).join("\n")}${more}\n\nAn agent opens in ${checkoutLabel(checkoutAt(list, at.checkout), at.checkout)} with a brief typed in: put ${pages.length === 1 ? "it" : "them"} into the atlas's config and capture again. You read it and send it.`,
+    { title: `Add ${n} to the atlas?`, okLabel: "Open the agent" });
+  if (!ok) return;
+  if (r !== root || at !== pick || !list) { toast("The atlas on screen changed meanwhile. Try again"); return; }
+  await startHere(addBrief({ screen, pages, cmd: taskNow()?.cmd ?? null }));
 }
 
 // Typed, never sent: the two places Episko presses Enter stay two (CLAUDE.md).
@@ -439,6 +458,60 @@ export function atlasRunEnded(s: Sess): void {
  *  somebody looks at the tab, since reading asks git; the next look reads anyway. */
 export function atlasTurnEnded(s: Sess): void {
   if (s.colorKey === root && tabUp()) lookAtlas();
+}
+
+// ---------- what an agent offers (docs/mcp.md § Showing something in the atlas) ----------
+/** `show_in_atlas`: puts the place on the session's button and opens nothing. */
+export async function offerShow(s: Sess, dir: string, raw: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
+  const no = (text: string) => ({ text, isError: true });
+  const a = showArgs(raw);
+  if (typeof a === "string") return no(a);
+  const l = await invoke<AtlasList>("atlas_list", { dir: s.colorKey });
+  const got = captureFor(l, dir);
+  if (!got) return no("This project has no capture that can be shown. Make one first: the project's `atlas` task, or `atlas capture`.");
+  const at = showPlace(await invoke<AtlasNames>("atlas_index", { dir: s.colorKey, atlas: got.c.dir }), a);
+  if (typeof at === "string") return no(at);
+  const was = showBefore(l, got.c);
+  if (a.view === "changes" && !was) return no("There is no earlier capture to compare with. Copy atlas/.out to atlas/.out-before before you capture again, or show the screen itself.");
+  const show: AtlasShow = { note: a.note, dir: got.c.dir, checkout: got.c.checkout, before: a.view === "changes" ? was : null, seen: false, ...at };
+  if (!sessions.has(s.id)) return no("This session is not open in Episko any more.");
+  s.atlasShows = withShow(s.atlasShows ?? [], show);
+  actToast(`${s.project}: ${show.note}`, [{ label: "Show in atlas", run: () => openShow(s, show) }]);
+  host.render();
+  return { text: shownText(l, got, show), isError: false };
+}
+
+/** The button of a session that was offered something: straight there, or a choice of several. */
+export function openShows(sid: string, from?: HTMLElement): void {
+  const s = sessions.get(sid), all = s?.atlasShows ?? [];
+  if (!s || !all.length) return;
+  if (!from || all.length === 1) { openShow(s, all.find((x) => !x.seen) ?? all[0]); return; }
+  openMenu(from, { groups: showsMenu(all), wide: true, owner: "#btnShown", onPick: (id) => { closeMenu(); const x = all[+id]; if (x) openShow(s, x); } });
+}
+
+function openShow(s: Sess, x: AtlasShow): void {
+  const r = s.colorKey, at = { here: true, pick: { checkout: x.checkout, dir: x.dir }, before: x.before ?? (r === root ? before : left.get(r)?.before ?? null), hash: x.hash };
+  x.seen = true;
+  if (r !== root) left.set(r, at);
+  else {
+    // Another capture loads the viewer anew, and the old one must not say where it stands meanwhile.
+    if (shown && (pick?.dir !== x.dir || before !== at.before)) shown.ready = false;
+    ({ here, pick, before } = at);
+    goAtlas(x.hash);
+  }
+  host.openTab(s.project, r);
+  actToast(x.note, sessions.has(s.id) ? [{ label: "Back to the session", run: () => host.setActive(s.id) }] : [], 12_000);
+}
+
+/** The stage header's button, on the session's own stage only. */
+export function paintShown(s: Sess | null): void {
+  const b = $("btnShown"), all = s?.atlasShows ?? [];
+  b.hidden = !all.length;
+  if (!all.length) return;
+  const html = `${icon("map", "solo")}<span class="t">${esc(all[0].note)}</span>${all.length > 1 ? `<span class="n">${all.length}</span>` : ""}`;
+  if (painted.get("btnShown") !== html) { painted.set("btnShown", html); b.innerHTML = html; }
+  b.classList.toggle("new", all.some((x) => !x.seen));
+  b.title = all.length > 1 ? `${all.length} places in the atlas this agent wants to show you` : `Show in the atlas: ${all[0].what}`;
 }
 
 // ---------- the frame ----------
@@ -499,7 +572,9 @@ function heard(m: NonNullable<ReturnType<typeof viewerMsg>>): void {
       break;
     case "state": views = want ? { ...m.state, view: want } : m.state; if (tabUp() && !noteNow(barNow())) paintViews(views); break;
     case "hash": if (s.ready) stoodAt(m.hash); break;
-    case "ask": $("atlasCap").querySelector<HTMLElement>(".atl-main")?.focus(); openPop(); break;   // the menu's keys are ours
+    case "ask":
+      if (m.what === "add") { void addPages(m.screen, m.pages); break; }
+      $("atlasCap").querySelector<HTMLElement>(".atl-main")?.focus(); openPop(); break;   // the menu's keys are ours
     case "press": pressed(); break;
     case "step": host.goNav(m.dir); break;
     // As if pressed here: every listener on the window sees it, the capture-phase ones too.

@@ -233,6 +233,7 @@ export type ViewerMsg =
   | { type: "ready" }
   | { type: "press" }
   | { type: "ask"; what: "compare" }
+  | { type: "ask"; what: "add"; screen: string; pages: string[] }
   | { type: "state"; state: ViewerState }
   | { type: "hash"; hash: string }
   | { type: "step"; dir: NavDir }
@@ -254,13 +255,21 @@ function viewerState(m: Record<string, unknown>): ViewerState | null {
   return { view: m.view, views, comparing: done !== null && total ? { done: Math.min(done, total), total } : null };
 }
 
+const PAGES_MAX = 40;
+/** Links to pages nobody captured. They end up in a brief, so an address with room for a sentence is dropped. */
+function askedPages(m: Record<string, unknown>): ViewerMsg | null {
+  const all = Array.isArray(m.pages) ? m.pages.slice(0, PAGES_MAX) : [];
+  const pages = [...new Set(all.filter((p): p is string => typeof p === "string" && /^\/(?!\/)[\p{L}\p{N}_\-./~%@+=]{0,119}$/u.test(p)))];
+  return pages.length ? { type: "ask", what: "add", screen: plain(text(m.screen)), pages } : null;
+}
+
 /** A message from the frame, narrowed. A key counts only as a chord, a function key or Escape: never as text. */
 export function viewerMsg(data: unknown): ViewerMsg | null {
   if (!data || typeof data !== "object") return null;
   const m = data as Record<string, unknown>;
   if (m.atlas !== 1) return null;
   if (m.type === "listening" || m.type === "ready" || m.type === "press") return { type: m.type };
-  if (m.type === "ask") return m.what === "compare" ? { type: "ask", what: "compare" } : null;
+  if (m.type === "ask") return m.what === "compare" ? { type: "ask", what: "compare" } : m.what === "add" ? askedPages(m) : null;
   if (m.type === "state") { const state = viewerState(m); return state && { type: "state", state }; }
   if (m.type === "hash") return typeof m.hash === "string" && m.hash.length <= HASH_MAX && /^(#|$)/.test(m.hash) ? { type: "hash", hash: m.hash } : null;
   if (m.type !== "key") return null;
@@ -337,6 +346,18 @@ export function updateBrief({ list, pick, cmd }: UpdateBrief): string {
     `Change only the config, not the app. Keep atlas/.out*/ out of git, and commit nothing before I have seen it. ${DOCS}`,
   ].filter(Boolean).join(" ");
 }
+
+export interface AddBrief { screen: string; pages: string[]; cmd: string | null }
+
+/** For pages the app links to and the config does not name. Prefilled, never sent. */
+export const addBrief = ({ screen, pages, cmd }: AddBrief): string => [
+  `Add ${countText(pages.length, "page")} to this project's atlas (project-atlas): ${pages.join(", ")}.`,
+  `The app links to ${pages.length === 1 ? "it" : "them"}${screen ? ` from the screen ${screen}` : ""}, but atlas/atlas.config.mjs does not capture ${pages.length === 1 ? "it" : "them"}.`,
+  "Put each into the config beside the screens it belongs with, in the same area and written as they are, with the state and the sign-in it needs.",
+  "Where many addresses are one kind of page, one example is enough. If one of them does not belong in the atlas, leave it out and tell me why.",
+  `Then capture with \`${cmd ?? "pnpm exec atlas capture"}\`, read the lines with ! at the end of the run and look at the new pictures before you call it done.`,
+  `Change only the config, not the app. Keep atlas/.out*/ out of git, and commit nothing before I have seen it. ${DOCS}`,
+].join(" ");
 
 export const setupBrief = (): string => [
   "Set up an atlas for this project with project-atlas: a script opens the running app in a real browser, photographs every screen and records which button leads where. Episko shows the result in the project's Atlas tab.",

@@ -4,7 +4,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { $, holdMaintPlace, setHeadPath, slideMark, tabRowKeys, takeStage, toast } from "./dom";
+import { $, holdMaintPlace, setHeadPath, tabRowKeys, takeStage, toast } from "./dom";
 import { readList } from "./store";
 import { basename, esc, escAttr, fmtDayLong } from "./format";
 import { iconFor } from "./icons";
@@ -334,7 +334,7 @@ let noModel = false;
 // Gated on the stage, not the queue, since stage 1 can be a fortnight of calls.
 let stage: "me" | "project" | null = null;
 
-// Which tab of the pane is up. Not persisted, and Today again on a project switch: the pane is
+// Which tab of the pane is up; "today" is labelled Overview. Not persisted, and Today again on a project switch: the pane is
 // opened for what moved, and Maintenance is the weekly question (docs/maintenance.md).
 type DashTab = "today" | "maint" | "atlas";
 let dashTab: DashTab = "today";
@@ -1302,9 +1302,7 @@ function showTab(): void {
     b.setAttribute("aria-selected", String(on));
     b.tabIndex = on ? 0 : -1;
   }
-  markTab();
 }
-const markTab = (move = true) => slideMark($("dashTabMark"), $("dashTabs").querySelector<HTMLElement>(".hd-tab.on:not([hidden])"), move);
 
 function setDashTab(tab: DashTab): void {
   dashTab = tabHere(tab) ? tab : "today";
@@ -1472,7 +1470,6 @@ export function wireDashboard(): void {
   // The tabs and the atlas's controls are in the stage header, outside the pane.
   tabRowKeys($("dashTabs"));
   tabRowKeys($("atlasViewList"));
-  new ResizeObserver(() => markTab(false)).observe($("dashTabs"));
   $("stageHead").addEventListener("click", (e) => {
     const t = e.target as HTMLElement;
     const tab = t.closest<HTMLElement>("[data-dashtab]");
