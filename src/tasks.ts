@@ -14,6 +14,7 @@ import { inLoose } from "./loose";
 export interface TaskLaunchOpts {
   colorKey?: string; worktree?: string | null; branch?: string; discoveredIn?: string;
   focus?: boolean;     // false for a run nobody clicked: it must not take the stage
+  ownCwd?: boolean;    // run where it was discovered, whatever Settings › Tasks says (./atlasui)
   forSession?: string; // the session whose turn this run verifies (run-on-stop)
   tag?: string;        // one caller's own run, so two identical runs never share output (./mcp)
   groupId?: string;    // one dependsOn chain's sidebar group; set only by launchWithDeps
@@ -191,13 +192,27 @@ async function own(r: Runnable, project: string, opts: TaskLaunchOpts): Promise<
 // `exitWaiters` holds one resolver per session and two waiters would clobber each other.
 type DepRuns = Map<string, Promise<boolean>>;
 
-// Run a task's dependencies, then the task. A failed dependency stops the chain.
-export async function launchWithDeps(
+// The same fallback as the pane's `run.root`, so a re-run looks where this launch looked.
+const rootOf = (opts: TaskLaunchOpts) => opts.discoveredIn ?? opts.colorKey ?? "";
+
+// Launches on their way. A task has no pane while its dependencies run, which can take minutes.
+const underway = new Set<{ id: string; root: string }>();
+export const isUnderway = (id: string, root: string): boolean => [...underway].some((x) => x.id === id && x.root === root);
+
+/** Run a task's dependencies, then the task. A failed dependency stops the chain. */
+export async function launchWithDeps(r: Runnable, project: string, opts: TaskLaunchOpts): Promise<LaunchResult> {
+  const me = { id: r.id, root: rootOf(opts) };
+  underway.add(me);
+  taskRepaint();
+  try { return await chain(r, project, opts); }
+  finally { underway.delete(me); taskRepaint(); }
+}
+
+async function chain(
   r: Runnable, project: string, opts: TaskLaunchOpts,
   seen = new Set<string>(), started: DepRuns = new Map(),
 ): Promise<LaunchResult> {
-  // The same fallback as the pane's `run.root`, so a re-run looks where this launch looked.
-  const root = opts.discoveredIn ?? opts.colorKey ?? "";
+  const root = rootOf(opts);
   // Outermost call only: check the whole graph before a single pane starts.
   if (!seen.size) {
     const cyc = findDepCycle(r, root);
@@ -230,7 +245,7 @@ export async function launchWithDeps(
     const already = started.get(d.id);
     if (already) return already;
     const p = (async () => {
-      const res = await launchWithDeps(d, project, depOpts, new Set(seen), started);
+      const res = await chain(d, project, depOpts, new Set(seen), started);
       if (!res.ok) return false;
       // A background dependency (a dev server) never exits; it is satisfied once started, as in VS Code.
       if (d.background || !res.id) return true;

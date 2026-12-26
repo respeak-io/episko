@@ -60,6 +60,7 @@ let host: {
   openProjectFiles: () => void;
   openUsage: () => void;
   openFleet: () => void;
+  setupAtlas: () => void;
   openMaint: (sub: "overview" | "security") => void; // Settings › Maintenance while it is switched off
   openFleetAgent: (prompt?: string) => void;
   newFleetAgent: () => void;
@@ -77,7 +78,7 @@ let host: {
   cycleSort: () => {}, toggleInsp: () => {}, toggleRail: () => {},
   requestLaunch: () => {},
   revealActiveFolder: () => {}, openProjectFolder: () => {}, openProjectFiles: () => {},
-  openUsage: () => {}, openFleet: () => {}, openMaint: () => {}, openFleetAgent: () => {}, newFleetAgent: () => {}, settingsItems: () => [],
+  openUsage: () => {}, openFleet: () => {}, setupAtlas: () => {}, openMaint: () => {}, openFleetAgent: () => {}, newFleetAgent: () => {}, settingsItems: () => [],
   openSettings: () => {}, setEntries: () => [], applySetting: () => {}, spotlight: () => false,
 };
 export function setPaletteHost(h: typeof host) { host = h; }
@@ -141,6 +142,7 @@ const PAL_CMDS: { key: string; label: string; glyph: string; run: () => void; ac
   { key: "cmd:files", label: "Find a file in this project…", glyph: "⌕", run: () => host.openProjectFiles(), act: "files" },
   { key: "cmd:run", label: "Run a task in the current project…", glyph: "▶", run: () => { void openRunPicker(); }, act: "runTask" },
   { key: "cmd:tasks", label: "Manage this project's tasks…", glyph: "✎", run: () => { void openTaskManager(); } },
+  { key: "cmd:atlas", label: "Set up an atlas · every screen of this project's app as a map", glyph: "▤", run: () => host.setupAtlas() },
   { key: "cmd:hist", label: "Reopen a past session in this project…", glyph: "◷", run: () => { void openHistory(true); }, act: "history" },
   { key: "cmd:histall", label: "Session history · every project…", glyph: "◷", run: () => { void openHistory(false); } },
   { key: "cmd:sort", label: "Change the sidebar sort order", glyph: "⇅", run: () => host.cycleSort() },

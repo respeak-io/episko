@@ -13,6 +13,14 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
++ A project's dashboard has an *Atlas* tab when the project uses project-atlas: every screen of its app
+  as a map, the user stories step by step, and what changed between two captures. It finds the
+  captures in all worktrees, says how many commits each one is behind, and offers the main checkout's
+  to compare a worktree with. *Capture* runs the project's own `atlas` task in a pane, *Update with an
+  agent* types a brief and leaves sending it to you, and *Open in browser* shows the same atlas there.
+  The place in the atlas survives switching tabs, and back and forward know it.
++ *Set up an atlas* in ⌘K starts an agent with a brief for a project that has none yet.
+
 ## 0.43.0 — 2026-12-21
 Ask Episko a question about the app in ⌘K and it answers from its own guide, with the setting or
 view one click away. Episko's agent features run on Claude Code, Codex or any API you add, a local

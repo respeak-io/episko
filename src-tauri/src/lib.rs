@@ -5,6 +5,7 @@
 mod accounts;
 mod agent;
 mod api_keys;
+mod atlas;
 mod deploy;
 mod deps;
 mod external;
@@ -133,6 +134,8 @@ pub(crate) struct AppState {
     pane_priority: priority::PanePriority,
     /// The sync connection's control and last status; idle unless sync is set up (sync.rs).
     sync: std::sync::Arc<sync::SyncCtl>,
+    /// The Atlas tab's file server and what it shows; nothing runs before the first open (atlas.rs).
+    atlas: std::sync::Arc<atlas::Shelf>,
 }
 
 /// Write the frontend's debug snapshot to a fixed path so external tools can read live state.
@@ -361,6 +364,7 @@ pub fn run() {
                 // On until the webview says otherwise: its setting ships on.
                 pane_priority: priority::PanePriority::new(true),
                 sync: Default::default(),
+                atlas: Default::default(),
             });
             sync::init(app.handle());
             handoff::init(app.handle());
@@ -520,6 +524,10 @@ pub fn run() {
             external::kill_proc_tree,
             git::git_branch,
             git::git_head,
+            atlas::atlas_here,
+            atlas::atlas_list,
+            atlas::atlas_open,
+            atlas::atlas_close,
             git::git_diffstat,
             git::git_working_set,
             git::git_changed,

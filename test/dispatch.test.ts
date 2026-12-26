@@ -218,8 +218,8 @@ describe("the project dashboard's own dispatcher", () => {
     expect(orphan, `probed but never emitted: ${orphan.map((k) => `data-dash${k}`).join(", ")}`).toEqual([]);
   });
 
-  it("switches Today and Maintenance from the static tab row", () => {
-    expect(INDEX).toMatch(/id="dashTabs"[\s\S]*data-dashtab="today"[\s\S]*data-dashtab="maint"/);
+  it("switches Today, Maintenance and Atlas from the static tab row", () => {
+    expect(INDEX).toMatch(/id="dashTabs"[\s\S]*data-dashtab="today"[\s\S]*data-dashtab="maint"[\s\S]*data-dashtab="atlas"/);
     expect(clickProbed).toContain("tab");
   });
 

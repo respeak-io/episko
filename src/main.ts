@@ -22,6 +22,7 @@ import {
   renderAttn, renderFoot, renderTelemetry, setEngine, setFooterCloseColorPop,
   setFooterSetActive,
 } from "./footer";
+import { atlasRunEnded, setAtlasHost, setupAtlas, wireAtlas } from "./atlasui";
 import { closePalette, onAskText, openPalette, renderKbar, setPaletteHost } from "./palui";
 import { dropSheetOf, setSheetHook } from "./cleanupui";
 import {
@@ -114,7 +115,7 @@ import { initCompositorReset, resetCompositor } from "./compositorresetui";
 import { initTour, setTourHost, spotlight, startChapter, tourTick } from "./tourui";
 import {
   closeDashboard, dashBranchSwitched, dashEscape, dashKey, dashLaunchHint, dashPlace, dashToday, openDashboard,
-  openDashboardAt, openDashboardMaint, refreshDashWorkset, releaseClaimFor, reloadDashGh, renderDash, renderDashHeader,
+  atlasTabChanged, openDashboardAt, openDashboardAtlas, openDashboardMaint, refreshDashWorkset, releaseClaimFor, reloadDashGh, renderDash, renderDashHeader,
   setDashHost, wireDashboard,
 } from "./dashboard";
 import {
@@ -149,8 +150,10 @@ import {
   activeId, ALL_ENGINES, availEngines, dashMirror, dirtyStale, dormants, externals, extMirrorId,
   claudeAccts, copyChord, FAVORITES, fleetMirror, reviewMirror, keyPrefs, markWorkdirStale, mirror, pastMirrorId, sessions, setAvailAgents, setAvailEngines,
   setBgLogHealth, setDormants, setFleetDir, setLooseDir, setTelemetryUp, setTermEngine, setTermFontSize, sortMode, stageGroup, TERM_FONT_DEFAULT, termEngine, driftAuto,
-  vitalsPrefs, removingWt, openReviews, type BgLogHealthEvent,
+  vitalsPrefs, removingWt, openReviews, fleetDir, looseDir, type BgLogHealthEvent,
 } from "./state";
+import { inLoose } from "./loose";
+import { inFleet } from "./fleetagent";
 import { driftRepair } from "./gitwatch";
 import { activeBind, comboMatches, comboText, digitOf, matchAction, type KeyAction } from "./keys";
 import { emptyNav, navTip, peek, step, visit, type Loc, type NavDir, type Place } from "./nav";
@@ -258,6 +261,11 @@ setPaletteHost({
   setActive, resolvePermission, openPlainTerminal, closeSession: closeSessionAsked, shelveSession: shelveSessionAsked, addProject,
   cycleSort, toggleInsp, toggleRail, requestLaunch,
   revealActiveFolder, openProjectFolder, openProjectFiles, openUsage, openFleet, openFleetAgent: (prompt) => { void openFleetAgent(prompt); }, newFleetAgent: () => { void newFleetAgent(); },
+  setupAtlas: () => {
+    const at = activeProjectCtx();
+    if (!at || inLoose(at.path, looseDir) || inFleet(at.path, fleetDir)) { toast("Open the project first, then set up its atlas"); return; }
+    void setupAtlas(at.project, at.path);
+  },
   openMaint: (sub) => { if (!maintAny()) { openSettingsOn("maint"); return; } showFleetMaint(sub); if (!fleetMirror()) openFleet(); },
   settingsItems: () => settingsIndex().map((s) => ({ key: `${s.tab}/${s.row}`, label: s.label, sub: s.sub, tabLabel: s.tabLabel, hint: s.hint, run: () => openSettingsOn(s.tab, s.row) })),
   openSettings: (tab, row) => { if (tab) openSettingsOn(tab, row); else openSettings(); },
@@ -385,6 +393,12 @@ setDashHost({
   renderAll,
 });
 wireDashboard();
+setAtlasHost({
+  launch: (project, workdir, opts) => launch(project, workdir, { ...opts, embedded: true }), // a brief is typed in after
+  prefill: prefillFresh, setActive, goNav, closeMenus: () => closeFootMenus(),
+  openTab: openDashboardAtlas, tabChanged: atlasTabChanged, render: renderAll,
+});
+wireAtlas();
 // The fleet pane's own host, for the same reason: ./fleetui imports neither main.ts nor ./panes.
 setFleetHost({
   setActive, closeSession: closeSessionAsked, openDashboard, renderAll, openFleetAgent: () => { void openFleetAgent(); },
@@ -562,6 +576,7 @@ function navAlive(l: Loc): boolean {
 // A place as its tab strip spells it; Today and an absent place say nothing.
 function placeName(at?: Place): string {
   if (at?.tab === "activity") return "Activity";
+  if (at?.tab === "atlas") return "Atlas";
   if (at?.tab !== "maint") return "";
   const sub = at.sub && at.sub !== "overview" && MAINT_SUBS.includes(at.sub as MaintSub) ? ` › ${tabName(at.sub as MaintSub)}` : "";
   return `Maintenance${sub}${at.only ? ` · ${basename(at.only)}` : ""}`;
@@ -676,6 +691,7 @@ listen<{ sessionId: string; code: number }>("pty-exit", (e) => {
     // A run-on-stop task has no pane on screen; the badge alone would be the only sign.
     else if (s.run!.forSession) toast(`${s.run!.label} failed after that turn · exit ${code}`);
     dlog(code === 0 ? "info" : "warn", `task ${s.run!.id} exit ${code}`);
+    atlasRunEnded(s);
   } else {
     s.phase = "ended";
     const what = s.kind === "shell" ? "shell" : isAgent(s) ? (s.provider ?? "agent") : "task";

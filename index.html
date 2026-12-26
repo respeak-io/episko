@@ -126,14 +126,16 @@
             <div class="ext-body" id="extBody"></div>
           </div>
           <!-- The project dashboard: three columns, empty and hidden until ./dashboard fills them. -->
-          <div class="dash-view" id="dashPane" hidden>
+          <div class="dash-view" id="dashPane" data-tab="today" hidden>
             <!-- Static, like the composer: switching tabs hides the columns rather than rebuilding
                  them, so a draft note and Landed's fit both survive a look at Maintenance. -->
             <div class="bvtabs db-tabs" id="dashTabs" role="tablist" aria-label="Project dashboard">
               <button class="bvtab on" type="button" role="tab" aria-selected="true" data-dashtab="today"
                 data-tip="What is running, what moved and what is next">Today</button>
-              <button class="bvtab" type="button" role="tab" aria-selected="false" data-dashtab="maint"
+              <button class="bvtab" type="button" role="tab" aria-selected="false" id="dashTabMaint" data-dashtab="maint"
                 data-tip="What is rotting while nobody looks: CI, security, dependencies, releases, git">Maintenance<span class="n" id="dashMaintN"></span></button>
+              <button class="bvtab" type="button" role="tab" aria-selected="false" data-dashtab="atlas" hidden
+                data-tip="Every screen of this project's app as a map, as user stories, and what changed between two captures">Atlas</button>
             </div>
             <div class="dash db-cols">
               <div class="db-col db-col-a" id="dashHere"></div>
@@ -155,6 +157,14 @@
               </div>
             </div>
             <div class="db-maint" id="dashMaint"></div>
+            <!-- The atlas viewer comes from the localhost server of atlas.rs. The frame is static: a frame
+                 that is written again loads again and forgets where one stood (docs/atlas.md). -->
+            <div class="db-atlas" id="dashAtlas">
+              <div class="atl-bar" id="atlasBar"></div>
+              <div class="atl-note" id="atlasNote"></div>
+              <iframe class="atl-frame" id="atlasFrame" aria-label="Atlas viewer" hidden
+                sandbox="allow-scripts allow-same-origin" allow="clipboard-write"></iframe>
+            </div>
             <div class="ovl" id="dashOverlay"></div>
             <!-- Both writes this pane can make to GitHub are public, so neither
                  happens without a sheet showing exactly what will be written. -->

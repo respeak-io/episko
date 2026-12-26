@@ -375,6 +375,7 @@ mod tests {
             caffeinate: Mutex::new(None),
             pane_priority: crate::priority::PanePriority::new(false),
             sync: Default::default(),
+            atlas: Default::default(),
         });
         let handle = app.handle().clone();
         std::thread::spawn(move || run_telemetry_server(server, handle));

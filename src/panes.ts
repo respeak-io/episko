@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { $, clearStageBadges, dashOnMaint, setHeadPath, takeStage, toast } from "./dom";
+import { $, clearStageBadges, dashFolds, setHeadPath, takeStage, toast } from "./dom";
 import { ask } from "./confirm";
 import { playSound } from "./chime";
 import { dlog } from "./debug";
@@ -631,7 +631,7 @@ export async function launchTask(r: Runnable, project: string, opts: TaskLaunchO
   const colorKey = opts.colorKey ?? r.cwd;
   // Settings › Tasks: "root" redirects to the repo root, "session" keeps the discovering
   // folder. A task that declared its own cwd (tasks.toml, VS Code options.cwd) keeps it.
-  const declaredOwnCwd = !!opts.discoveredIn && r.cwd !== opts.discoveredIn;
+  const declaredOwnCwd = opts.ownCwd || (!!opts.discoveredIn && r.cwd !== opts.discoveredIn);
   const cwd = taskPrefs.cwd === "root" && !declaredOwnCwd ? colorKey : r.cwd;
   const pane = newPane(id);
   const term = new Terminal({
@@ -1207,10 +1207,10 @@ export function syncStageButtons() {
   const bare = !!dashMirror() || !!fleetMirror() || !!reviewMirror();
   for (const id of ["btnRun", "btnTerm", "btnHist"]) ($(id) as HTMLButtonElement).hidden = bare;
   // ◨ stays on every stage: on the dashboard it folds the Next column, a verb this pane has
-  // and no other surface offers. The fleet, the review and the dashboard's Maintenance tab
+  // and no other surface offers. The fleet, the review and the dashboard's other tabs
   // disable it, and a disabled button stays VISIBLE or its reason is a tooltip nobody reaches.
   const ib = $("inspBtn") as HTMLButtonElement;
-  ib.disabled = !!fleetMirror() || !!reviewMirror() || (!!dashMirror() && dashOnMaint());
+  ib.disabled = !!fleetMirror() || !!reviewMirror() || (!!dashMirror() && !dashFolds());
   ib.title = ib.disabled ? "Nothing to fold on this screen" : "Toggle inspector (⌘I)";
   // Lit from the truth for whichever stage is up, never left over from the last one: the
   // dashboard's fold and the inspector's own switch are different classes on different

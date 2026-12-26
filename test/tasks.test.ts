@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { runElapsed, taskStateText, type InputSpec, type Runnable, type Sess } from "../src/types";
 import { store } from "./localstorage"; // must precede the subject import
 import {
-  applyInputs, applyRunner, defSpan, execCmd, exitWaiters, findDepCycle, runnableIn,
+  applyInputs, applyRunner, defSpan, execCmd, exitWaiters, findDepCycle, isUnderway, runnableIn,
   runnablesByRoot,
   launchWithDeps, prefillInputs, rememberedInput, rememberInput, replacedRuns, resolveDeps, resolveRunInputs,
   setTaskLauncher, setTaskLogger, setTaskToast, stopRuleBlocked, taskInputs, taskRunner,
@@ -349,6 +349,23 @@ describe("launchWithDeps — the chain", () => {
     await settle();
     expect(labels()).toEqual(["build", "test"]);
     await expect(p).resolves.toEqual({ ok: true, id: "run2" });
+  });
+  it("is underway from the call until its own pane started, or it never will", async () => {
+    seed(run({ id: "npm:build", label: "build" }));
+    const start = () => launchWithDeps(run({ dependsOn: ["build"] }), "epi", AT);
+    void start();
+    expect(isUnderway("npm:test", ROOT)).toBe(true); // at once, so a double-click finds it
+    expect(isUnderway("npm:test", "/w/other")).toBe(false);
+    await settle();
+    expect(isUnderway("npm:test", ROOT)).toBe(true);
+    finish("run1", 0);
+    await settle();
+    expect(isUnderway("npm:test", ROOT)).toBe(false);
+    void start();
+    await settle();
+    finish("run3", 1);
+    await settle();
+    expect(isUnderway("npm:test", ROOT)).toBe(false);
   });
   it("starts parallel dependencies together — VS Code's default", async () => {
     seed(run({ id: "npm:a", label: "a" }), run({ id: "npm:b", label: "b" }));

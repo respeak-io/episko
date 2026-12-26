@@ -1032,6 +1032,29 @@ unit-tested; the launch, the prefill, the trust dialog and the sidebar are not.
       there rather than on nothing, and Tab carries on from there. Scroll a wide board sideways and
       let an answer land: it stays where you left it.
 
+### The Atlas tab
+
+Needs a project with a project-atlas capture (`atlas/.out`), at best one in a worktree as well.
+
+- [ ] **The viewer comes up, on both platforms.** Open the project, then *Atlas*: the map with its
+      pictures. On macOS this is the first thing to check: an empty frame means WKWebView refused
+      `http://127.0.0.1` inside the app's page (docs/atlas.md, *Platforms*). Do it in the **bundled**
+      app, not only in `tauri dev`, whose own page is http already.
+- [ ] **The place stays.** Open a story, switch to *Today* and back, visit a session and come back:
+      the same story, and the frame does not flash. Back and forward walk through the views, also with
+      the mouse's side buttons and Alt+←/→ (not macOS) pressed inside the frame.
+- [ ] **Shortcuts work from inside.** Click into the map, then ⌘K, then Esc: the palette opens, takes
+      the typing, and closes. Ctrl+Alt+← (⌘[ on macOS) goes back. Esc in the map closes what is open
+      in the viewer first and leaves the dashboard after that.
+- [ ] **A menu over the frame closes** when you click into the frame.
+- [ ] **Capture.** The button starts the project's `atlas` task in a pane without leaving the tab,
+      says *Capturing…* (*Starting…* while the task's dependencies run), a double-click starts one run,
+      and the new capture is on screen when it ends. On Windows, also while the
+      viewer is open: the capture must not fail on a file in use.
+- [ ] **Compare with** the suggested capture: *Changes* appears in the viewer and fills up.
+- [ ] **Update with an agent**, and ⌘K *Set up an atlas* on a project without one: the brief is typed
+      and **not sent**.
+
 ### Sessions Episko doesn't own
 
 - [ ] **An external session appears.** Start `claude` in a plain terminal; it shows in

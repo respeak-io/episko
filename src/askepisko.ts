@@ -35,6 +35,7 @@ export const CMD_WORDS: Record<string, string> = {
   "cmd:histall": "Resume or reopen an old conversation from any project.",
   "cmd:files": "Open a file, search files, explorer.",
   "cmd:run": "Run a script, a test, a build, a dev server.",
+  "cmd:atlas": "Screenshots of every page and screen, a sitemap, user flows and stories, and a visual comparison of two versions. Starts an agent with a brief, or opens the project's Atlas tab if it has one.",
   "cmd:tasks": "Add, edit or hide the tasks a project runs.",
   "cmd:insp": "Show or hide the panel on the right with context, files and tools.",
   "cmd:rail": "Show or hide the project list on the left.",
