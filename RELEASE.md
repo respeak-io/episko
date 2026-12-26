@@ -1041,18 +1041,25 @@ Needs a project with a project-atlas capture (`atlas/.out`), at best one in a wo
       `http://127.0.0.1` inside the app's page (docs/atlas.md, *Platforms*). Do it in the **bundled**
       app, not only in `tauri dev`, whose own page is http already.
 - [ ] **The place stays.** Open a story, switch to *Today* and back, visit a session and come back:
-      the same story, and the frame does not flash. Back and forward walk through the views, also with
+      the same story, and the frame does not flash. The tabs do not move when you click through them. Back and forward walk through the views, also with
       the mouse's side buttons and Alt+←/→ (not macOS) pressed inside the frame.
 - [ ] **Shortcuts work from inside.** Click into the map, then ⌘K, then Esc: the palette opens, takes
       the typing, and closes. Ctrl+Alt+← (⌘[ on macOS) goes back. Esc in the map closes what is open
       in the viewer first and leaves the dashboard after that.
-- [ ] **A menu over the frame closes** when you click into the frame.
-- [ ] **Capture.** The button starts the project's `atlas` task in a pane without leaving the tab,
-      says *Capturing…* (*Starting…* while the task's dependencies run), a double-click starts one run,
+- [ ] **The switch in the header.** Map, Screens, Stories, Changes: the mark slides, and the arrow keys
+      work in the viewer right after the click. `/` finds a screen without clicking into it first.
+- [ ] **A menu over the frame closes** when you click into the frame, also onto a *Live page*.
+- [ ] **Colours.** The atlas wears the project's accent and follows when you change it in the project's
+      menu. Press *Capture*, wait on *Today* until it ends, go back: still Episko's colours.
+      Narrow the window to 900 px and collapse the sidebar: nothing in the header wraps or is cut.
+- [ ] **A project without an atlas** shows the offer beside the drawing, whose journey draws itself once.
+      *Not for this project*: the tab goes, *Undo* brings it back, and so does *Project settings*.
+- [ ] **Capture.** The camera starts the project's `atlas` task in a pane without leaving the tab,
+      says *capturing* with the time (*starting* while the task's dependencies run), a double-click starts one run,
       and the new capture is on screen when it ends. On Windows, also while the
       viewer is open: the capture must not fail on a file in use.
-- [ ] **Compare with** the suggested capture: *Changes* appears in the viewer and fills up.
-- [ ] **Update with an agent**, and ⌘K *Set up an atlas* on a project without one: the brief is typed
+- [ ] **Compared with** the suggested capture, from the button's popover: *Changes* fills up and gets its number.
+- [ ] **Update with an agent**, *Set up with an agent* and ⌘K *Set up an atlas* on a project without one: the brief is typed
       and **not sent**.
 
 ### Sessions Episko doesn't own

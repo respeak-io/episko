@@ -22,7 +22,7 @@ import {
   renderAttn, renderFoot, renderTelemetry, setEngine, setFooterCloseColorPop,
   setFooterSetActive,
 } from "./footer";
-import { atlasRunEnded, setAtlasHost, setupAtlas, wireAtlas } from "./atlasui";
+import { atlasRunEnded, atlasTurnEnded, setAtlasHost, setupAtlas, wireAtlas } from "./atlasui";
 import { closePalette, onAskText, openPalette, renderKbar, setPaletteHost } from "./palui";
 import { dropSheetOf, setSheetHook } from "./cleanupui";
 import {
@@ -52,7 +52,7 @@ import {
   setCmpBase, shelveSessionAsked, closeSessionAsked, tickRevive,
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setLoosePlace, setCopyChord, setCloseAskIdle,
   setPaneLow, syncPanePriority, setQuitKills, syncQuitKills, setPaneKill, syncPaneKill, setClosePreview, setProcWatch, setCpuPerCore,
-  openDevtools, onProposeStep, openTeamFile, proposeDeploy, proposeDeploys, stopDeploys, stopProposal, proposeMaint, proposeStack, saveMaintSetup, maintSwitchOff, hideMaintPromo, setProjectMaint, setMaintGlobal, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
+  openDevtools, onProposeStep, openTeamFile, proposeDeploy, proposeDeploys, stopDeploys, stopProposal, proposeMaint, proposeStack, saveMaintSetup, maintSwitchOff, hideMaintPromo, setProjectAtlas, setProjectMaint, setMaintGlobal, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
   toggleInsp, toggleProjGroup, toggleRail,
   onLimitHit, syncShownAccount, launchTogether,
   saveClaudeAccts, listClaudeTokens, checkClaudeAcct, addClaudeToken, setupClaudeToken, removeClaudeAcct,
@@ -221,7 +221,7 @@ homeDir().then((h) => { setHome(h.replace(/[/\\]+$/, "")); }).catch(() => {});
 // Seam wiring: leaf modules reach this layer through setters that default to a no-op,
 // so each stands alone in a test (the settable-hook rule in src/CLAUDE.md).
 setRlLogger(dlog);
-setOnTurnEnd((s) => { void maybeRunOnStop(s); });
+setOnTurnEnd((s) => { void maybeRunOnStop(s); atlasTurnEnded(s); });
 // The outline's anchor has to be taken now: the marker records where the pane's buffer was
 // when the question was asked, and a line number found later would have moved.
 setOnPrompt((s, p) => markPrompt(s, p.id));
@@ -278,8 +278,9 @@ setProjMenuHost({
   addProjectPath, removeFavorite, setGhAccount: setProjectGhAccount, openShellFor, closeSession: closeSessionAsked,
   setShareMode: setProjectShareMode, openProjectSettings,
 });
+const offerAtlas = (root: string, on: boolean) => { setProjectAtlas(root, on); atlasTabChanged(); };
 setProjSetHost({
-  setAgent: setProjectAgent, setPerm: setProjectPerm, setFetch: setProjectFetch, setTools: setProjectTools, setMaint: setProjectMaint, setGh: setProjectGhAccount,
+  setAgent: setProjectAgent, setPerm: setProjectPerm, setFetch: setProjectFetch, setTools: setProjectTools, setMaint: setProjectMaint, setAtlas: offerAtlas, setGh: setProjectGhAccount,
   setShare: setProjectShareMode, moveLog: moveWorkLogToServer, refreshGh: refreshGhAccounts,
   hasDigest: (root) => invoke<boolean>("has_digest", { root }).catch(() => false),
   setupStack: (root) => void proposeStack(root), openStackFile: (root) => void openFileOrRead(`${root}/.episko/episko.toml`),
@@ -396,7 +397,7 @@ wireDashboard();
 setAtlasHost({
   launch: (project, workdir, opts) => launch(project, workdir, { ...opts, embedded: true }), // a brief is typed in after
   prefill: prefillFresh, setActive, goNav, closeMenus: () => closeFootMenus(),
-  openTab: openDashboardAtlas, tabChanged: atlasTabChanged, render: renderAll,
+  openTab: openDashboardAtlas, offer: offerAtlas, tabChanged: atlasTabChanged, render: renderAll,
 });
 wireAtlas();
 // The fleet pane's own host, for the same reason: ./fleetui imports neither main.ts nor ./panes.

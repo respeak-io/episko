@@ -2,10 +2,11 @@ import "./localstorage";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  ageOf, atlasPlace, atlasTask, beforeMenu, captureLabel, captureMenu, captureRun, firstPick, frameUrl, isAtlasRun, pickOf, settleBefore,
-  settlePick, setupBrief, suggestBefore, updateBrief, viewerMsg, type AtlasCapture, type AtlasCheckout, type AtlasList,
+  ageOf, atlasPlace, atlasTask, captureLabel, captureMenu, captureRun, firstPick, frameUrl, isAtlasRun, leafing, LOOK_COLORS, pickOf, plainColor,
+  settleBefore, settlePick, setupBrief, suggestBefore, updateBrief, viewerMsg, type AtlasBar, type ViewerState, type AtlasCapture, type AtlasCheckout, type AtlasList,
 } from "../src/atlas";
-import { atlasBarHtml, atlasNoteHtml, type AtlasBar } from "../src/atlasview";
+import { atlasDrawing } from "../src/atlasdraw";
+import { atlasCapHtml, atlasNoteHtml, atlasViewsHtml, clockText, comparingTip } from "../src/atlasview";
 import { typable } from "../src/format";
 import { sameLoc } from "../src/nav";
 import type { Runnable, Sess } from "../src/types";
@@ -18,6 +19,12 @@ const cap = (checkout: string, name = ".out", day = 10, over: Partial<AtlasCaptu
   commit: "abc12345", branch: "main", behind: 0, screens: 246, stories: 12, failed: [], error: null, ...over,
 });
 const list = (captures: AtlasCapture[], checkouts = [co(MAIN), co(WT)]): AtlasList => ({ checkouts, captures });
+const bar = (over: Partial<AtlasBar> = {}): AtlasBar => ({
+  list: list([cap(MAIN), cap(WT, ".out", 12)]), pick: { checkout: WT, dir: `${WT}/atlas/.out` }, before: null,
+  task: { cmd: "pnpm run atlas", blocked: null }, run: null, ...over,
+});
+
+const read = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
 
 describe("which capture is shown", () => {
   it("takes the newest one, whichever checkout it lies in", () => {
@@ -62,15 +69,21 @@ describe("what it is compared with", () => {
     expect(settleBefore(l, `${WT}/atlas/.out`, "/gone")).toBeNull();
     expect(settleBefore(l, `${WT}/atlas/.out`, `${MAIN}/atlas/.out`)).toBe(`${MAIN}/atlas/.out`);
   });
-  it("offers nothing first, then the suggested one, and every other once", () => {
-    const g = beforeMenu(l, `${WT}/atlas/.out`, null);
-    expect(g[0].items).toEqual([{ id: "", label: "Nothing", mark: "✓" }]);
-    expect(g[1].items.map((i) => i.id)).toEqual([`${MAIN}/atlas/.out`]);
-    expect(g[2].items.map((i) => i.id).sort()).toEqual([`${WT}/atlas/.out-old`, `${MAIN}/atlas/.out-before`]);
+  it("offers the suggested one first, every other once, and nothing last", () => {
+    const g = captureMenu(bar({ list: l }))[1];
+    expect(g.items.map((i) => i.id)).toEqual([`with:${MAIN}/atlas/.out`, `with:${MAIN}/atlas/.out-before`, `with:${WT}/atlas/.out-old`, "with:"]);
+    expect(g.items[0].sub).toContain("main checkout");
+    expect(g.items.filter((i) => i.chosen).map((i) => i.id)).toEqual(["with:"]);
+    expect(captureMenu(bar({ list: l, before: `${MAIN}/atlas/.out` }))[1].items.filter((i) => i.chosen).map((i) => i.label)).toEqual(["main"]);
+  });
+  it("says how to get a second one when there is none", () => {
+    const g = captureMenu(bar({ list: list([cap(WT)]) }))[1];
+    expect(g.items).toEqual([]);
+    expect(g.note).toContain("no other capture yet");
   });
 });
 
-describe("the capture menu", () => {
+describe("the popover", () => {
   it("names a capture by its branch, and a copy by its name as well", () => {
     const l = list([cap(MAIN), cap(MAIN, ".out-before")]);
     expect(captureLabel(l, l.captures[0])).toBe("main");
@@ -78,14 +91,34 @@ describe("the capture menu", () => {
     expect(captureLabel(list([cap(WT)], []), cap(WT))).toBe("app-redesign");
     expect(captureLabel(list([cap(WT)], [co(WT, { branch: "(detached)" })]), cap(WT))).toBe("app-redesign (detached)");
   });
-  it("lists the checkouts that could make one, and picks either kind", () => {
+  it("lists the captures and the checkouts that could make one, and picks either kind", () => {
     const l = list([cap(MAIN)], [co(MAIN), co(WT), co("/w/x", { config: false })]);
-    const g = captureMenu(l, { checkout: MAIN, dir: `${MAIN}/atlas/.out` });
-    expect(g[0].items.map((i) => i.mark)).toEqual(["✓"]);
-    expect(g[1].items.map((i) => i.label)).toEqual(["feat/redesign"]);
-    expect(pickOf(l, g[1].items[0].id)).toEqual({ checkout: WT, dir: null });
-    expect(pickOf(l, `${MAIN}/atlas/.out`)?.dir).toBe(`${MAIN}/atlas/.out`);
-    expect(pickOf(l, "/gone")).toBeNull();
+    const g = captureMenu(bar({ list: l, pick: { checkout: MAIN, dir: `${MAIN}/atlas/.out` } }))[0];
+    expect(g.items.map((i) => [i.id, i.chosen])).toEqual([[`show:${MAIN}/atlas/.out`, true], [`new:${WT}`, false]]);
+    expect(pickOf(l, "new", WT)).toEqual({ checkout: WT, dir: null });
+    expect(pickOf(l, "show", `${MAIN}/atlas/.out`)?.dir).toBe(`${MAIN}/atlas/.out`);
+    expect(pickOf(l, "show", "/gone")).toBeNull();
+    expect(pickOf(l, "new", "/gone")).toBeNull();
+  });
+  it("says what is in the capture, and what broke off in it", () => {
+    const g = captureMenu(bar({ list: list([cap(WT, ".out", 12, { commit: "fff000011", behind: 3, failed: ["a", "b", "c", "d", "e"] })]) }))[0];
+    expect(g.items[0]).toMatchObject({ tone: "warn", end: expect.stringMatching(/ · 3 behind$/) });
+    expect(g.note).toMatch(/^246 screens, 12 stories, .* at fff00001$/);
+    expect(g.warn).toBe("5 journeys broke off: a, b, c, d, …");
+    expect(captureMenu(bar())[0].warn).toBe("");
+  });
+  const verbs = (over: Partial<AtlasBar>) => captureMenu(bar(over))[2].items;
+  it("offers the capture with its command, else says why not", () => {
+    expect(verbs({})[0]).toMatchObject({ id: "do:capture", label: "Capture again", end: "pnpm run atlas" });
+    expect(verbs({ task: null })[0]).toMatchObject({ disabled: true, sub: expect.stringContaining("no task named atlas") });
+    expect(verbs({ task: { cmd: "pnpm run atlas", blocked: "pnpm is not installed" } })[0]).toMatchObject({ disabled: true, sub: "pnpm run atlas cannot run: pnpm is not installed" });
+    expect(verbs({ pick: { checkout: WT, dir: null } }).map((i) => i.id)).toEqual(["do:capture", "do:agent", "do:reload"]);
+  });
+  it("shows a running capture's pane instead of a second one, and both after a failure", () => {
+    const ids = (run: AtlasBar["run"]) => verbs({ run }).map((i) => i.id).slice(0, 2);
+    expect(ids({ id: "a", state: "running", since: 1 })).toEqual(["do:pane", "do:agent"]);
+    expect(ids({ id: null, state: "starting" })).toEqual(["do:agent", "do:browser"]);
+    expect(ids({ id: "a", state: "failed" })).toEqual(["do:pane", "do:capture"]);
   });
 });
 
@@ -119,26 +152,40 @@ describe("the project's own capture", () => {
     expect(["npm:atlas-old", "npm:my:atlas", "atlas", undefined].some(isAtlasRun)).toBe(false);
   });
   it("finds the one running in this checkout, else the last one if it failed", () => {
-    expect(captureRun([pane("a", 1, 1), pane("b", 2, null)], MAIN)).toEqual({ id: "b", state: "running" });
+    expect(captureRun([pane("a", 1, 1), pane("b", 2, null)], MAIN)).toEqual({ id: "b", state: "running", since: 2 });
     expect(captureRun([pane("a", 1, 0), pane("b", 2, 1)], MAIN)).toEqual({ id: "b", state: "failed" });
     expect(captureRun([pane("a", 1, 1), pane("b", 2, 0)], MAIN)).toBeNull();
     expect(captureRun([pane("a", 1, null, WT), pane("b", 1, null, MAIN, "npm:test")], MAIN)).toBeNull();
   });
   it("counts one that waits for its dependencies, over an earlier failure and under its own pane", () => {
     expect(captureRun([pane("a", 1, 1)], MAIN, true)).toEqual({ id: null, state: "starting" });
-    expect(captureRun([pane("a", 1, null)], MAIN, true)).toEqual({ id: "a", state: "running" });
+    expect(captureRun([pane("a", 1, null)], MAIN, true)).toEqual({ id: "a", state: "running", since: 1 });
   });
 });
 
 describe("the viewer's messages", () => {
   const key = (k: string, over: object = {}) => ({ atlas: 1, type: "key", key: k, code: "KeyK", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...over });
-  it("reads the three it may send and nothing else", () => {
-    expect(viewerMsg({ atlas: 1, type: "ready", product: "x" })).toEqual({ type: "ready" });
+  it("reads what it may send and nothing else", () => {
+    for (const type of ["listening", "ready", "press"]) expect(viewerMsg({ atlas: 1, type, product: "x" })).toEqual({ type });
+    expect(viewerMsg({ atlas: 1, type: "ask", what: "compare" })).toEqual({ type: "ask", what: "compare" });
+    expect(viewerMsg({ atlas: 1, type: "ask", what: "capture" })).toBeNull();
     expect(viewerMsg({ atlas: 1, type: "hash", hash: "#stories/a?at=3" })).toEqual({ type: "hash", hash: "#stories/a?at=3" });
     for (const m of [null, "x", 1, {}, { type: "ready" }, { atlas: 2, type: "ready" }, { atlas: 1, type: "run" },
       { atlas: 1, type: "hash", hash: 3 }, { atlas: 1, type: "hash", hash: "javascript:x" }, { atlas: 1, type: "hash", hash: `#${"x".repeat(3000)}` }]) {
       expect(viewerMsg(m)).toBeNull();
     }
+  });
+  const V = (id: unknown, name: unknown = id, count: unknown = null) => ({ id, name, count });
+  const state = (over: object = {}) => viewerMsg({ atlas: 1, type: "state", view: "map", device: "x", views: [V("map", "Map", 246), V("changes", "Changes")], devices: [], comparing: null, ...over });
+  it("draws the switch from a state it has narrowed", () => {
+    expect(state()).toEqual({ type: "state", state: { view: "map", comparing: null, views: [{ id: "map", name: "Map", count: 246 }, { id: "changes", name: "Changes", count: null }] } });
+    expect(state({ comparing: { done: 300, total: 246 } })).toMatchObject({ state: { comparing: { done: 246, total: 246 } } });
+    for (const comparing of [1, "x", {}, { done: -1, total: 3 }, { done: 1, total: 0 }]) expect(state({ comparing })).toMatchObject({ state: { comparing: null } });
+  });
+  it("believes neither a view it does not know nor a name or a number out of bounds", () => {
+    for (const over of [{ view: "evil" }, { views: null }, { views: [] }, { views: [V("stories")] }, { views: [null, 3, "map"] }]) expect(state(over)).toBeNull();
+    const got = state({ views: [V("map", `\u202E${"n".repeat(500)}`, 1e99), V("map", "twice"), V("evil"), V("stories", {}, -1), V("screens", "a\n b", 1.5)] });
+    expect(got).toMatchObject({ state: { views: [{ id: "map", name: "n".repeat(24), count: null }, { id: "stories", name: "stories", count: null }, { id: "screens", name: "a b", count: null }] } });
   });
   it("takes chords, function keys and Escape, never text", () => {
     expect(viewerMsg(key("k", { ctrlKey: true }))).toMatchObject({ type: "key", init: { key: "k", ctrlKey: true, altKey: false } });
@@ -157,7 +204,14 @@ describe("the viewer's messages", () => {
     expect(sameLoc(at("#map"), at("#map?role=admin"))).toBe(true);
     expect(sameLoc(at("#stories/a"), at("#stories/a?at=3"))).toBe(true);
     expect(sameLoc(at("#map"), at("#stories"))).toBe(false);
-    expect(sameLoc(at("#changes?screen=a"), at("#changes?screen=b"))).toBe(false);
+    expect(sameLoc(at("#changes?at=a"), at("#changes?at=b"))).toBe(true);
+    expect(sameLoc(at("#screens?at=a"), at("#screens?at=b&area=x"))).toBe(false);
+    expect(sameLoc(at("#screens?at=a"), at("#screens?sheet=1"))).toBe(false);
+    expect(sameLoc(at("#screens?sheet=1"), at("#screens?sheet=1&at=a"))).toBe(true);
+  });
+  it("leafs from one large screen to the next, and nowhere else", () => {
+    expect(leafing("#screens?at=a", "#screens?at=b")).toBe(true);
+    for (const [a, b] of [["#map?at=a", "#screens?at=b"], ["#screens?at=a", "#screens?sheet=1"], ["#screens?at=a", "#stories/x?at=1"]]) expect(leafing(a, b)).toBe(false);
   });
   it("adds what makes the viewer a guest", () => {
     expect(frameUrl("http://127.0.0.1:1/t/viewer/index.html?atlas=../atlas/", "dark", "#map"))
@@ -199,67 +253,126 @@ describe("the briefs", () => {
   });
 });
 
-describe("the bar", () => {
-  const bar = (over: Partial<AtlasBar> = {}): string =>
-    atlasBarHtml({ list: list([cap(MAIN), cap(WT, ".out", 12)]), pick: { checkout: WT, dir: `${WT}/atlas/.out` }, before: null, task: { cmd: "pnpm run atlas", blocked: null }, run: null, ...over });
-  it("offers the suggested comparison until there is one", () => {
-    expect(bar()).toContain(`data-atlwith="${MAIN}/atlas/.out"`);
-    expect(bar({ before: `${MAIN}/atlas/.out` })).not.toContain("data-atlwith");
+describe("the look it wears", () => {
+  it("names every token once, from variables Episko has", () => {
+    const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+    for (const v of Object.values(LOOK_COLORS)) expect(css, v).toMatch(new RegExp(`(^|[\\s;{])${v}:`));
   });
-  it("has no Capture without a task, and shows a running one instead", () => {
-    expect(bar()).toContain('data-atlact="capture"');
-    expect(bar({ task: null })).not.toContain('data-atlact="capture"');
-    const busy = bar({ run: { id: "a", state: "running" } });
+  it("says a mixed colour as rgb", () => {
+    expect(plainColor("rgb(1, 2, 3)")).toBe("rgb(1, 2, 3)");
+    expect(plainColor("color(srgb 0.5 0 1)")).toBe("rgb(128, 0, 255)");
+    expect(plainColor("color(srgb 1.2 -0.1 0.2 / 0.5)")).toBe("rgba(255, 0, 51, 0.5)");
+  });
+});
+
+describe("the header's controls", () => {
+  const html = (over: Partial<AtlasBar> = {}, open = false): string => atlasCapHtml(bar(over), open);
+  it("shows the branch, the age and a camera", () => {
+    expect(html()).toContain('data-atlact="capture"');
+    expect(html()).toMatch(/feat\/redesign.*atl-age/s);
+    expect(html({}, true)).toContain('aria-expanded="true"');
+    expect(html({ list: list([cap(WT, ".out", 12, { commit: "fff0000", behind: 12 })]) })).toMatch(/atl-split old.*12 commits behind/s);
+  });
+  it("says the capture and its age to a screen reader, whatever a narrow header folds away", () => {
+    const named = (h: string) => /data-atlpop="1" aria-label="([^"]*)"/.exec(h)?.[1];
+    expect(named(html())).toMatch(/^Capture: feat\/redesign, (\d+[mhd] ago|at an unknown time)$/);
+    expect(named(html({ list: list([cap(WT, ".out", 12, { commit: "fff0000", behind: 12 })]) }))).toBe("Capture: feat/redesign, 12 commits behind");
+    expect(named(html({ run: { id: "a", state: "running", since: 1 } }))).toBe("Capture: feat/redesign, capturing");
+    expect(read("index.html")).toMatch(/id="btnNew" aria-label="New session"/);
+  });
+  it("has no camera without a task, and the way to its pane while one runs", () => {
+    expect(html({ task: null })).not.toContain("data-atlact");
+    const busy = html({ run: { id: "a", state: "running", since: 1 } });
     expect(busy).not.toContain('data-atlact="capture"');
     expect(busy).toContain('data-atlact="pane"');
-    const soon = bar({ run: { id: null, state: "starting" } });
-    expect(soon).toContain("Starting…");
+    expect(busy).not.toMatch(/\d:\d\d/);   // the clock is written beside it, or it would repaint every second
+    const soon = html({ run: { id: null, state: "starting" } });
+    expect(soon).toContain("starting");
     expect(soon).not.toMatch(/data-atlact="(capture|pane)"/);
+    expect(html({ run: { id: "a", state: "failed" } })).toMatch(/atl-split bad.*capture failed/s);
   });
   it("says why a task that is there cannot run, on the button and in the note", () => {
     const blocked = { cmd: "pnpm run atlas", blocked: "pnpm is not installed (not on PATH)" };
-    expect(bar({ task: blocked })).toMatch(/disabled data-tip="pnpm run atlas cannot run: pnpm is not installed/);
-    expect(bar({ task: blocked })).not.toContain('data-atlact="capture"');
-    const note = atlasNoteHtml({ kind: "empty", at: "main", task: blocked, running: false });
+    expect(html({ task: blocked })).toMatch(/aria-disabled="true".*data-tip="pnpm run atlas cannot run: pnpm is not installed/);
+    expect(html({ task: blocked })).not.toContain('data-atlact="capture"');
+    const note = atlasNoteHtml({ kind: "empty", at: "main", task: blocked });
     expect(note).toContain("cannot run: pnpm is not installed (not on PATH)");
-    expect(note).not.toMatch(/no task named|data-atlact/);
-    expect(atlasNoteHtml({ kind: "empty", at: "main", task: null, running: false })).toContain("no task named");
+    expect(note).not.toMatch(/no task named|data-atlact="capture"/);
+    expect(atlasNoteHtml({ kind: "empty", at: "main", task: null })).toContain("no task named");
   });
-  it("neither compares nor opens a checkout that has no capture", () => {
-    const html = bar({ pick: { checkout: WT, dir: null } });
-    expect(html).not.toContain('data-atlmenu="before"');
-    expect(html).not.toContain('data-atlact="browser"');
+  it("offers a setup, and its session once there is one", () => {
+    const none = (setup: boolean) => atlasNoteHtml({ kind: "none", name: "app", setup });
+    expect(none(false)).toMatch(/data-atlact="setup".*data-atlact="never"/s);
+    expect(none(true)).toContain('data-atlact="setup-pane"');
+    expect(none(true)).not.toContain('data-atlact="setup"');
   });
-  it("escapes what atlas.json and git say", () => {
-    const html = bar({ list: list([cap(MAIN, ".out", 9, { product: "<b>x", failed: ['"><i>'] })], [co(MAIN, { branch: 'a"<img>' })]), pick: { checkout: MAIN, dir: `${MAIN}/atlas/.out` } });
-    expect(html).not.toMatch(/<b>x|<img>|"><i>/);
-    expect(atlasNoteHtml({ kind: "broken", error: "<img>" })).not.toContain("<img>");
+  it("draws the views, one of them in front, and a comparison under way in place of its number", () => {
+    const state: ViewerState = { view: "stories", comparing: { done: 3, total: 9 }, views: [{ id: "stories", name: "Stories", count: 6 }, { id: "changes", name: "Changes", count: 2 }] };
+    const views = atlasViewsHtml(state);
+    expect(views.match(/aria-selected="true"/g)).toHaveLength(1);
+    expect(views).toContain('<span class="n">6</span>');
+    expect(comparingTip(state)).toBe("Changes: comparing, 3 of 9 screens");
+    expect(atlasViewsHtml({ ...state, comparing: { done: 4, total: 9 } })).toBe(views);   // or the spinner starts over
+    expect(views).not.toContain('<span class="n">2</span>');
   });
+  it("escapes what atlas.json, git and the viewer say", () => {
+    const evil = html({ list: list([cap(MAIN, ".out", 9, { product: "<b>x", failed: ['"><i>'] })], [co(MAIN, { branch: 'a"<img>' })]), pick: { checkout: MAIN, dir: `${MAIN}/atlas/.out` } });
+    expect(evil).not.toMatch(/<b>x|<img>|"><i>/);
+    expect(atlasNoteHtml({ kind: "broken", at: "<img>", error: "<img>" })).not.toContain("<img>");
+    expect(atlasNoteHtml({ kind: "none", name: "<img>", setup: false })).not.toContain("<img>");
+    expect(atlasViewsHtml({ view: "map", comparing: null, views: [{ id: "map", name: '"<img>', count: null }] })).not.toMatch(/<img>|""</);
+  });
+  it("counts minutes and seconds", () => {
+    expect([0, 72_000, 3_605_000, -5].map(clockText)).toEqual(["0:00", "1:12", "60:05", "0:00"]);
+  });
+});
+
+describe("the empty pane's drawing", () => {
+  const svg = atlasDrawing();
+  it("is one journey of six stops through kinds of pages that all exist", () => {
+    expect(svg.match(/class="stop"/g)).toHaveLength(6);
+    expect(svg.match(/class="leg"/g)).toHaveLength(5);
+    const ids = new Set([...svg.matchAll(/id="(ad-\w+)"/g)].map((m) => m[1]));
+    for (const [, id] of svg.matchAll(/href="#(ad-\w+)"/g)) expect(ids).toContain(id);
+    expect(svg).not.toMatch(/NaN|undefined/);
+  });
+  it("stays light", () => { expect(svg.length).toBeLessThan(24_000); });
 });
 
 // The same joins dispatch.test.ts holds for the dashboard's own attributes, for this prefix.
 describe("the tab's wiring", () => {
-  const read = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
   const UI = read("src/atlasui.ts"), VIEW = read("src/atlasview.ts");
   const names = (s: string, re: RegExp) => [...new Set([...s.matchAll(re)].map((m) => m[1]))].sort();
   it("answers every data-atl* the markup carries, and every act by name", () => {
     expect(names(UI, /closest<HTMLElement>\("\[data-(atl\w+)\]"\)/g)).toEqual(names(VIEW, /data-(atl\w+)=/g));
-    const acts = [...names(VIEW, /btn\("(\w+)"/g), ...names(VIEW, /data-atlact="(\w+)"/g)];
-    expect(names(UI, /act === "(\w+)"/g)).toEqual([...new Set(acts)].sort());
+    // act("x", …) and half("x", …) become data-atlact="x"; "none" is a half that only says why it does nothing.
+    const acts = names(VIEW, /\b(?:act|half)\("([\w-]+)"/g).concat(names(VIEW, /data-atlact="([\w-]+)"/g)).filter((a) => a !== "none");
+    const menu = names(read("src/atlas.ts"), /"do:([\w-]+)"/g);
+    expect(names(UI, /act === "([\w-]+)"/g)).toEqual([...new Set([...acts, ...menu])].sort());
   });
   it("keeps the frame static, and every paint out of it", () => {
     expect(read("index.html")).toMatch(/<iframe[^>]*id="atlasFrame"[^>]*sandbox="allow-scripts allow-same-origin"/s);
     // A title would become a tooltip that nothing hides: the pointer's moves in there never reach us.
     expect(read("index.html")).toMatch(/<iframe[^>]*id="atlasFrame"(?![^>]*title=)[^>]*aria-label="Atlas viewer"/s);
     expect(VIEW).not.toContain("iframe");
-    const paintFn = UI.slice(UI.indexOf("export function paintAtlas"), UI.indexOf("// ---------- the bar"));
-    expect(paintFn).toContain("atlasBarHtml");
+    const paintFn = UI.slice(UI.indexOf("export function paintAtlas"), UI.indexOf("// ---------- the controls"));
+    expect(paintFn).toContain("atlasCapHtml");
     expect(paintFn).not.toMatch(/invoke|navigate|drop\(|location|void read|void show/);
   });
   it("checks who sent a message before reading it", () => {
     const on = UI.slice(UI.indexOf('addEventListener("message"'));
     expect(on.indexOf("e.source !== frame().contentWindow")).toBeGreaterThan(0);
     expect(on.indexOf("e.origin !== shown.origin")).toBeLessThan(on.indexOf("viewerMsg(e.data)"));
+  });
+  it("owes a new page the look, also when it loads behind another tab", () => {
+    const heard = UI.slice(UI.indexOf('case "listening":'), UI.indexOf('case "ready":'));
+    expect(heard.indexOf('lookSent = ""')).toBeGreaterThan(0);
+    expect(heard.indexOf('lookSent = ""')).toBeLessThan(heard.indexOf("look();"));
+    expect(UI.slice(UI.indexOf("export function lookAtlas"), UI.indexOf("async function read("))).toContain("look();");
+  });
+  it("has a style for every fold of the header, and folds nothing else", () => {
+    const folds = [.../FOLDS = \[([^\]]*)\]/.exec(UI)![1].matchAll(/"(\w+)"/g)].map((m) => m[1]);
+    expect(names(read("src/styles.css"), /data-fold~="(\w+)"/g)).toEqual([...folds].sort());
   });
   it("asks for the list only when somebody looks", () => {
     const dash = read("src/dashboard.ts");

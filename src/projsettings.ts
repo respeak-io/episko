@@ -9,6 +9,7 @@ import {
 } from "./state";
 import { liveHtml, type ProposeKind } from "./proposing";
 import { AUTOFETCH_EVERY } from "./autofetch";
+import { atlasOffered } from "./projprefs";
 import { providerAdapter, providerPermissionMode } from "./providers";
 import { ghWho } from "./ghwork";
 import { activeBind, comboKeys } from "./keys";
@@ -26,6 +27,7 @@ export interface ProjSetHost {
   setFetch: (key: string, patch: { fetch?: boolean | null; fetchEvery?: number | null }) => void;
   setTools: (key: string, on: boolean | null) => void;
   setMaint: (key: string, on: boolean | null) => void;
+  setAtlas: (key: string, offered: boolean) => void;
   setGh: (key: string, login: string | null) => void;
   setShare: (key: string, m: ShareMode) => void;
   moveLog: (key: string) => Promise<void>;
@@ -40,7 +42,7 @@ export interface ProjSetHost {
   trust: (key: string) => void;
 }
 let host: ProjSetHost = {
-  setAgent: () => {}, setPerm: () => {}, setFetch: () => {}, setTools: () => {}, setMaint: () => {}, setGh: () => {}, setShare: () => {},
+  setAgent: () => {}, setPerm: () => {}, setFetch: () => {}, setTools: () => {}, setMaint: () => {}, setAtlas: () => {}, setGh: () => {}, setShare: () => {},
   moveLog: () => Promise.resolve(), hasDigest: () => Promise.resolve(false), refreshGh: () => Promise.resolve(),
   setupStack: () => {}, openStackFile: () => {}, openTeamFile: () => {}, setupDeploy: () => Promise.resolve(), setupMaint: () => Promise.resolve(), stopPropose: () => {}, trust: () => {},
 };
@@ -163,6 +165,16 @@ function maintOnRow(k: string): PsRow {
   };
 }
 
+// Not an override of Settings: the tab's own *Not for this project*, readable and undone here.
+function atlasRow(k: string): PsRow {
+  const on = atlasOffered(projPrefs, k);
+  return {
+    id: "atlas", label: "Atlas tab", hint: "A map of every screen of this project's app. Without one, the tab offers to set it up; once there is a capture or a config, it is always there.",
+    cur: on ? undefined : "Hidden until this project has an atlas", overridden: !on,
+    ctl: segCtl("atlas", "Atlas tab", [{ value: "", label: "Shown" }, { value: "off", label: "Hidden", sub: "Hidden until this project has an atlas" }], on ? "" : "off"),
+  };
+}
+
 function ghRow(k: string): PsRow {
   const pin = ghAccountFor(k);
   const who = ghWho(pin, ghLogins);
@@ -273,7 +285,7 @@ function trustRow(k: string): PsRow {
   };
 }
 
-const mineRows = (k: string): PsRow[] => [agentRow(k), permRow(k), toolsRow(k), ...fetchRows(k), ghRow(k), maintOnRow(k), stopRow(k), trustRow(k)];
+const mineRows = (k: string): PsRow[] => [agentRow(k), permRow(k), toolsRow(k), ...fetchRows(k), ghRow(k), maintOnRow(k), atlasRow(k), stopRow(k), trustRow(k)];
 /** How many of this project's own rows answer for themselves: the panel's lead and the menu's sub. */
 export const overrideCount = (k: string): number => mineRows(k).filter((r) => r.overridden).length;
 
@@ -301,6 +313,7 @@ function act(verb: string, val: string) {
   else if (verb === "every") host.setFetch(k, { fetchEvery: val ? Number(val) : null });
   else if (verb === "tools") host.setTools(k, val === "" ? null : val === "on");
   else if (verb === "maintOn") host.setMaint(k, val === "" ? null : val === "on");
+  else if (verb === "atlas") host.setAtlas(k, val !== "off");
   else if (verb === "gh") host.setGh(k, val || null);
   else if (verb === "unstop") clearStopRule(k);
   else if (verb === "share") host.setShare(k, val as ShareMode);

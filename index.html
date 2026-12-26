@@ -93,7 +93,7 @@
 
       <!-- A sibling of .stage, not a child, so it owns a grid row spanning the stage and the inspector
            (the `head` area in styles.css): its verbs act on the stage, the inspector starts underneath. -->
-      <div class="stage-head">
+      <div class="stage-head" id="stageHead" data-tab="today">
         <div class="st-title">
           <!-- The avatar and the chip line are the dashboard's; a session leaves both empty and
                the header collapses back to its one line. -->
@@ -107,11 +107,27 @@
             <div class="st-l2" id="hChips"></div>
           </div>
         </div>
+        <!-- The project dashboard's: its tabs, and the Atlas tab's own two controls. CSS shows them on that
+             stage and tab alone; the marks slide under what stands in front (./dom slideMark). -->
+        <div class="hd-tabs" id="dashTabs" role="tablist" aria-label="Project dashboard">
+          <button class="hd-tab on" type="button" role="tab" aria-selected="true" data-dashtab="today"
+            data-tip="What is running, what moved and what is next">Today</button>
+          <button class="hd-tab" type="button" role="tab" aria-selected="false" tabindex="-1" id="dashTabMaint" data-dashtab="maint"
+            data-tip="What is rotting while nobody looks: CI, security, dependencies, releases, git">Maintenance<span class="n" id="dashMaintN"></span></button>
+          <button class="hd-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-dashtab="atlas"
+            data-tip="Every screen of this project's app as a map, as user stories, and what changed between two captures">Atlas</button>
+          <i class="hd-mark" id="dashTabMark"></i>
+        </div>
+        <div class="atl-views" id="atlasViews" hidden>
+          <i class="atl-thumb" id="atlasViewMark"></i>
+          <div class="atl-vlist" id="atlasViewList" role="tablist" aria-label="Atlas"></div>
+        </div>
+        <div class="atl-cap" id="atlasCap" hidden></div>
         <div class="st-actions">
           <button class="act" id="btnHist" title="Reopen a past session in this project, including ones you closed (⌘⇧H)"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>History</button>
           <button class="act" id="btnTerm" title="Open a plain (non-Claude) terminal at the project root"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></svg>Terminal</button>
           <button class="act" id="btnRun" title="Run a task or script from this project"><svg class="ic solid solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg>Run</button>
-          <button class="act primary" id="btnNew" title="Start a session · pick the repo, a worktree, or a branch"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>Session</button>
+          <button class="act primary" id="btnNew" aria-label="New session" title="Start a session · pick the repo, a worktree, or a branch"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span class="lab">Session</span></button>
           <button class="act icon" id="btnShelve" title="Shelve this session · stop it, keep it in the sidebar" hidden><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg></button>
           <button class="act icon" id="btnClose" title="Close session" hidden><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
           <button class="act icon" id="inspBtn" title="Toggle inspector (⌘I)"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg></button>
@@ -127,16 +143,8 @@
           </div>
           <!-- The project dashboard: three columns, empty and hidden until ./dashboard fills them. -->
           <div class="dash-view" id="dashPane" data-tab="today" hidden>
-            <!-- Static, like the composer: switching tabs hides the columns rather than rebuilding
-                 them, so a draft note and Landed's fit both survive a look at Maintenance. -->
-            <div class="bvtabs db-tabs" id="dashTabs" role="tablist" aria-label="Project dashboard">
-              <button class="bvtab on" type="button" role="tab" aria-selected="true" data-dashtab="today"
-                data-tip="What is running, what moved and what is next">Today</button>
-              <button class="bvtab" type="button" role="tab" aria-selected="false" id="dashTabMaint" data-dashtab="maint"
-                data-tip="What is rotting while nobody looks: CI, security, dependencies, releases, git">Maintenance<span class="n" id="dashMaintN"></span></button>
-              <button class="bvtab" type="button" role="tab" aria-selected="false" data-dashtab="atlas" hidden
-                data-tip="Every screen of this project's app as a map, as user stories, and what changed between two captures">Atlas</button>
-            </div>
+            <!-- Static, like the composer: switching tabs (in the stage header) hides the columns rather than
+                 rebuilding them, so a draft note and Landed's fit both survive a look at Maintenance. -->
             <div class="dash db-cols">
               <div class="db-col db-col-a" id="dashHere"></div>
               <div class="db-col db-col-b" id="dashMoved"></div>
@@ -160,8 +168,11 @@
             <!-- The atlas viewer comes from the localhost server of atlas.rs. The frame is static: a frame
                  that is written again loads again and forgets where one stood (docs/atlas.md). -->
             <div class="db-atlas" id="dashAtlas">
-              <div class="atl-bar" id="atlasBar"></div>
-              <div class="atl-note" id="atlasNote"></div>
+              <span class="atl-probe" id="atlasProbe" hidden></span>
+              <div class="atl-note" id="atlasNote" hidden>
+                <div class="atl-draw" id="atlasDraw"></div>
+                <div class="atl-say" id="atlasSay"></div>
+              </div>
               <iframe class="atl-frame" id="atlasFrame" aria-label="Atlas viewer" hidden
                 sandbox="allow-scripts allow-same-origin" allow="clipboard-write"></iframe>
             </div>

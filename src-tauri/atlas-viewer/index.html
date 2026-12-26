@@ -3,6 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // Before the first paint: a frame that does not have its host's scheme is painted white.
+      document.documentElement.style.colorScheme = (/[?&]theme=(light|dark)\b/.exec(location.search) || [, 'light dark'])[1]
+    </script>
     <title>Atlas</title>
     <script type="module" crossorigin src="./viewer.js"></script>
     <link rel="stylesheet" crossorigin href="./viewer.css">

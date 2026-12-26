@@ -2,7 +2,7 @@
 // row says, whether it is out of date, what the viewer's messages may say, and the two agent briefs.
 // atlas.rs reads the folders; ./atlasview is the markup and ./atlasui owns the frame.
 
-import { basename, relTime } from "./format";
+import { basename, fmtClock, fmtDayLong, relTime } from "./format";
 import type { MenuGroup, MenuItem } from "./menu";
 import type { NavDir, Place } from "./nav";
 import type { Runnable, Sess } from "./types";
@@ -88,44 +88,104 @@ export const ageHere = (l: AtlasList, c: AtlasCapture): Age => ageOf(c, checkout
 
 export const countText = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-function captureItem(l: AtlasList, c: AtlasCapture, on: string | null, lead = ""): MenuItem {
-  const age = ageHere(l, c), base = { id: c.dir, label: captureLabel(l, c), mark: c.dir === on ? "✓" : undefined };
+/** `35m`, `2d`: the age of a capture where there is no room for `ago`. */
+export const agoShort = (ms: number): string => relTime(ms).replace(/ ago$/, "");
+export const behindText = (n: number): string => `${countText(n, "commit")} behind`;
+
+/** What Capture runs, and why it cannot when it cannot. */
+export interface AtlasTask { cmd: string; blocked: string | null }
+
+/** All the header's capture button and its popover say. */
+export interface AtlasBar {
+  list: AtlasList;
+  pick: AtlasPick;
+  before: string | null;
+  task: AtlasTask | null;
+  run: CaptureRun | null;
+}
+
+// An item's id is its verb and what it is about: `show:` and `with:` a folder, `new:` a checkout, `do:` an act.
+function captureItem(l: AtlasList, c: AtlasCapture, verb: "show" | "with", on: string | null): MenuItem {
+  const base = { id: `${verb}:${c.dir}`, label: captureLabel(l, c), chosen: c.dir === on, icon: kept(c) ? "history" as const : "gitBranch" as const };
   if (c.error) return { ...base, sub: c.error, tone: "bad" };
-  const sub = [lead, relTime(when(c)), countText(c.screens, "screen"), age.level === "ok" ? "" : age.text].filter(Boolean).join(" · ");
-  return { ...base, sub, tone: age.level === "old" ? "warn" : undefined };
+  const age = ageHere(l, c), old = verb === "show" && age.level === "old" && c.behind;
+  return { ...base, end: old ? `${agoShort(when(c))} · ${c.behind} behind` : agoShort(when(c)), tone: old ? "warn" : undefined };
 }
 
-const FRESH = "new:"; // a row of the capture menu that stands for a checkout, not for a folder
+const newestFirst = (cs: AtlasCapture[]) => [...cs].sort((a, b) => when(b) - when(a));
 
-/** The capture menu: what there is, newest first, then the checkouts that could make one. */
-export function captureMenu(l: AtlasList, pick: AtlasPick | null): MenuGroup[] {
-  const done = new Set(l.captures.map((c) => c.checkout));
-  return [
-    { items: [...l.captures].sort((a, b) => when(b) - when(a)).map((c) => captureItem(l, c, pick?.dir ?? null)) },
-    {
-      label: "Not captured yet",
-      items: l.checkouts.filter((c) => c.config && !done.has(c.path)).map((c) => ({
-        id: FRESH + c.path, label: checkoutLabel(c, c.path), sub: c.path,
-        mark: pick?.dir === null && pick.checkout === c.path ? "✓" : undefined,
+function showing({ list: l, pick }: AtlasBar): MenuGroup {
+  const done = new Set(l.captures.map((c) => c.checkout)), c = captureAt(l, pick.dir);
+  const could = l.checkouts.filter((x) => x.config && !done.has(x.path));
+  return {
+    label: "Showing",
+    items: [
+      ...newestFirst(l.captures).map((x) => captureItem(l, x, "show", pick.dir)),
+      ...could.map((x): MenuItem => ({
+        id: `new:${x.path}`, label: checkoutLabel(x, x.path), end: "not captured", icon: "gitBranch", chosen: pick.dir === null && pick.checkout === x.path,
       })),
-    },
-  ];
-}
-export function pickOf(l: AtlasList, id: string): AtlasPick | null {
-  if (id.startsWith(FRESH)) return { checkout: id.slice(FRESH.length), dir: null };
-  const c = captureAt(l, id);
-  return c ? { checkout: c.checkout, dir: c.dir } : null;
+    ],
+    ...(c && !c.error ? { note: captureFacts(l, c), warn: brokeOffLine(c) } : {}),
+  };
 }
 
-/** The compare menu: none, the suggested one, the rest. A broken capture has no pictures to compare. */
-export function beforeMenu(l: AtlasList, dir: string | null, before: string | null): MenuGroup[] {
-  const first = suggestBefore(l, dir);
-  const rest = l.captures.filter((c) => c.dir !== dir && c.dir !== first?.dir && !c.error).sort((a, b) => when(b) - when(a));
+const today = (ms: number) => new Date(ms).toDateString() === new Date().toDateString();
+/** `246 screens, 6 stories, Sat 26 Dec 12:21 at 3a69796b`, and how it stands to the checkout. */
+function captureFacts(l: AtlasList, c: AtlasCapture): string {
+  const age = ageHere(l, c), taken = when(c);
   return [
-    { items: [{ id: "", label: "Nothing", mark: before === null ? "✓" : undefined }] },
-    { items: first ? [captureItem(l, first, before, "suggested")] : [] },
-    { items: rest.map((c) => captureItem(l, c, before)) },
-  ];
+    [countText(c.screens, "screen"), countText(c.stories, "story", "stories"),
+      `${taken ? `${today(taken) ? "today" : fmtDayLong(taken)} ${fmtClock(taken / 1000)}` : "no date"}${c.commit ? ` at ${c.commit.slice(0, 8)}` : ""}`].join(", "),
+    age.level === "unknown" && c.commit ? "Its commit is not in this checkout's history, so its age is not known" : "",
+  ].filter(Boolean).join(". ");
+}
+const brokeOffLine = ({ failed }: AtlasCapture): string => !failed.length ? ""
+  : `${countText(failed.length, "journey")} broke off: ${failed.slice(0, 4).map((f) => f.slice(0, 40)).join(", ")}${failed.length > 4 ? ", …" : ""}`;
+
+/** The suggested one first, `nothing` last. A broken capture has no pictures to compare. */
+function comparedWith({ list: l, pick, before }: AtlasBar): MenuGroup {
+  const c = captureAt(l, pick.dir);
+  if (!c || c.error) return { items: [] };
+  const first = suggestBefore(l, c.dir);
+  const rest = newestFirst(l.captures.filter((x) => x.dir !== c.dir && x.dir !== first?.dir && !x.error));
+  if (!first && !rest.length) {
+    return { label: "Compared with", items: [], note: "There is no other capture yet. Capture another worktree, or keep a copy of this one as atlas/.out-before" };
+  }
+  return {
+    label: "Compared with",
+    items: [
+      ...(first ? [{ ...captureItem(l, first, "with", before), sub: kept(first) ? "Suggested: the copy kept of it" : "Suggested: the main checkout" }] : []),
+      ...rest.map((x) => captureItem(l, x, "with", before)),
+      { id: "with:", label: "Nothing", icon: "ban", chosen: before === null },
+    ],
+  };
+}
+
+function verbs({ list: l, pick, task, run }: AtlasBar): MenuGroup {
+  const c = captureAt(l, pick.dir), again = c ? "Capture again" : "Capture now";
+  const pane: MenuItem = { id: "do:pane", label: run?.state === "failed" ? "Show what went wrong" : "Show the capture's pane", icon: "squareTerminal" };
+  const capture: MenuItem = !task ? { id: "do:capture", label: again, icon: "camera", disabled: true, sub: "This checkout has no task named atlas" }
+    : task.blocked ? { id: "do:capture", label: again, icon: "camera", disabled: true, sub: `${task.cmd} cannot run: ${task.blocked}` }
+    : { id: "do:capture", label: again, icon: "camera", end: task.cmd };
+  return {
+    items: [
+      ...(run?.id ? [pane] : []),
+      ...(run && run.state !== "failed" ? [] : [capture]),
+      { id: "do:agent", label: "Update with an agent", icon: "agent", sub: "A brief that brings config and capture up to date. You read it and send it" },
+      ...(c && !c.error ? [{ id: "do:browser", label: "Open in browser", icon: "externalLink" as const }] : []),
+      { id: "do:reload", label: "Read the captures again", icon: "refresh" },
+    ],
+  };
+}
+
+/** The one popover: which capture, compared with which, and everything that can be done about it. */
+export const captureMenu = (b: AtlasBar): MenuGroup[] => [showing(b), comparedWith(b), verbs(b)];
+
+/** What a row of it chooses; null when the folder has gone meanwhile. */
+export function pickOf(l: AtlasList, verb: "show" | "new", value: string): AtlasPick | null {
+  if (verb === "new") return checkoutAt(l, value) ? { checkout: value, dir: null } : null;
+  const c = captureAt(l, value);
+  return c ? { checkout: c.checkout, dir: c.dir } : null;
 }
 
 // ---------- the project's own capture ----------
@@ -138,14 +198,14 @@ export function atlasTask(rs: readonly Runnable[]): Runnable | null {
 export const isAtlasRun = (id: string | undefined): boolean => !!id && /^[a-z]+:atlas$/.test(id);
 
 /** `starting` has no pane yet: what the task depends on runs first. */
-export type CaptureRun = { id: string; state: "running" | "failed" } | { id: null; state: "starting" };
+export type CaptureRun = { id: string; state: "running"; since: number } | { id: string; state: "failed" } | { id: null; state: "starting" };
 
 /** This checkout's capture: the one running or under way, else the newest if it failed and its pane is still there. */
 export function captureRun(panes: Iterable<Sess>, checkout: string, underway = false): CaptureRun | null {
   const mine = [...panes].filter((s) => isAtlasRun(s.run?.id) && s.run!.root === checkout)
     .sort((a, b) => b.run!.startedAt - a.run!.startedAt);
   const live = mine.find((s) => s.run!.exitCode == null);
-  if (live) return { id: live.id, state: "running" };
+  if (live) return { id: live.id, state: "running", since: live.run!.startedAt };
   if (underway) return { id: null, state: "starting" };
   return mine[0]?.run!.exitCode ? { id: mine[0].id, state: "failed" } : null;
 }
@@ -155,20 +215,53 @@ export function captureRun(panes: Iterable<Sess>, checkout: string, underway = f
 export const frameUrl = (url: string, theme: "light" | "dark", hash: string): string => `${url}&host=1&theme=${theme}${hash}`;
 
 const HASH_MAX = 2000;
+const NAME_MAX = 24;
 const text = (v: unknown, max = 200): string => (typeof v === "string" ? v.slice(0, max) : "");
+const count = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < 1e6 ? v : null);
+
+/** The views Episko has an icon and a sentence for; one it does not know is not drawn. */
+export const VIEW_IDS = ["map", "screens", "stories", "changes"] as const;
+export type ViewId = (typeof VIEW_IDS)[number];
+export const isView = (v: unknown): v is ViewId => (VIEW_IDS as readonly unknown[]).includes(v);
+
+export interface ViewerView { id: ViewId; name: string; count: number | null }
+/** What the header draws the switch from. The viewer also names its devices, which it draws itself. */
+export interface ViewerState { view: ViewId; views: ViewerView[]; comparing: { done: number; total: number } | null }
 
 export type ViewerMsg =
+  | { type: "listening" }
   | { type: "ready" }
+  | { type: "press" }
+  | { type: "ask"; what: "compare" }
+  | { type: "state"; state: ViewerState }
   | { type: "hash"; hash: string }
   | { type: "step"; dir: NavDir }
   | { type: "key"; init: Pick<KeyboardEventInit, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey"> };
+
+// Invisible and direction-changing characters go: the name stands between Episko's own words.
+const viewName = (v: unknown): string => text(v).replace(/[\p{C}\s]+/gu, " ").trim().slice(0, NAME_MAX);
+
+function viewerState(m: Record<string, unknown>): ViewerState | null {
+  if (!isView(m.view) || !Array.isArray(m.views)) return null;
+  const views: ViewerView[] = [];
+  for (const v of m.views.slice(0, 16) as unknown[]) {
+    if (!v || typeof v !== "object") continue;
+    const { id, name, count: n } = v as Record<string, unknown>;
+    if (isView(id) && !views.some((x) => x.id === id)) views.push({ id, name: viewName(name) || id, count: count(n) });
+  }
+  if (!views.some((v) => v.id === m.view)) return null;
+  const c = (m.comparing ?? {}) as Record<string, unknown>, done = count(c.done), total = count(c.total);
+  return { view: m.view, views, comparing: done !== null && total ? { done: Math.min(done, total), total } : null };
+}
 
 /** A message from the frame, narrowed. A key counts only as a chord, a function key or Escape: never as text. */
 export function viewerMsg(data: unknown): ViewerMsg | null {
   if (!data || typeof data !== "object") return null;
   const m = data as Record<string, unknown>;
   if (m.atlas !== 1) return null;
-  if (m.type === "ready") return { type: "ready" };
+  if (m.type === "listening" || m.type === "ready" || m.type === "press") return { type: m.type };
+  if (m.type === "ask") return m.what === "compare" ? { type: "ask", what: "compare" } : null;
+  if (m.type === "state") { const state = viewerState(m); return state && { type: "state", state }; }
   if (m.type === "hash") return typeof m.hash === "string" && m.hash.length <= HASH_MAX && /^(#|$)/.test(m.hash) ? { type: "hash", hash: m.hash } : null;
   if (m.type !== "key") return null;
   const key = text(m.key, 32), code = text(m.code, 32);
@@ -178,12 +271,35 @@ export function viewerMsg(data: unknown): ViewerMsg | null {
   return key && (chord || key === "Escape" || /^F\d{1,2}$/.test(key)) ? { type: "key", init } : null;
 }
 
-/** The viewer's address as a place for back/forward: a view, a story and an open screen are steps; the
- *  filter, the search and what is marked on the map only ride along (./nav). */
+/** The viewer's address as a place for back/forward: a view, a story, a large screen and the sheet are steps;
+ *  the filter, the search and what is marked on the map only ride along (./nav). */
 export function atlasPlace(hash: string): Place {
   const [path, query] = hash.replace(/^#/, "").split("?");
-  const screen = new URLSearchParams(query ?? "").get("screen");
-  return { tab: "atlas", sub: `${path || "map"}${screen ? `?screen=${screen}` : ""}`, hash };
+  const q = new URLSearchParams(query ?? ""), at = q.get("at");
+  const sub = path !== "screens" ? "" : q.get("sheet") ? "?sheet" : at ? `?at=${at}` : "";
+  return { tab: "atlas", sub: `${path || "map"}${sub}`, hash };
+}
+
+/** From one large screen to the next: leafing, which is one step where it rests and not one per screen. */
+export function leafing(from: string, to: string): boolean {
+  const large = (h: string) => atlasPlace(h).sub!.startsWith("screens?at=");
+  return large(from) && large(to);
+}
+
+// ---------- the look ----------
+/** The viewer's token names and what they are here, as CSS (docs/atlas.md). Colours only. */
+export const LOOK_COLORS = {
+  ground: "--bg-2", panel: "--panel", raised: "--surface-2", field: "--surface", line: "--hair", lineStrong: "--hair-strong",
+  ink: "--text", quiet: "--muted", faint: "--faint", route: "--accent", routeInk: "--accent-ink", on: "--on-accent",
+  warn: "--st-working", bad: "--st-error",
+} as const;
+
+/** A computed colour as `rgb()`, which every consumer parses: a mixed one computes to `color(srgb …)`. */
+export function plainColor(css: string): string {
+  const m = /^color\(srgb ([\d.e-]+) ([\d.e-]+) ([\d.e-]+)(?: \/ ([\d.e-]+))?\)$/.exec(css.trim());
+  if (!m) return css.trim();
+  const [r, g, b] = m.slice(1, 4).map((v) => Math.round(Math.min(1, Math.max(0, Number(v))) * 255));
+  return m[4] === undefined ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${Number(m[4])})`;
 }
 
 // ---------- briefs ----------

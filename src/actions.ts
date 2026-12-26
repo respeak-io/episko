@@ -80,7 +80,7 @@ import type { GhAccount, GhAccounts } from "./ghwork";
 import { ALL_FX_CLASSES, motionPrefsJson, rootFxClasses, toggleFx, type VisualFx } from "./motion";
 import { vitalsPrefsJson, type VitalsPrefs } from "./perf";
 import type { AutoFetchPrefs } from "./autofetch";
-import { withFetch, withMaint, withPerm, withTools } from "./projprefs";
+import { withAtlas, withFetch, withMaint, withPerm, withTools } from "./projprefs";
 import type { OutlinePrefs } from "./outline";
 import {
   assignGroup, cleanGroupName, collapseAll, createGroup, deleteGroup, groupById,
@@ -767,6 +767,13 @@ export function setProjectTools(colorKey: string, on: boolean | null) {
   setProjPrefs(withTools(projPrefs, colorKey, on));
   localStorage.setItem("cc-proj-prefs", JSON.stringify(projPrefs));
   renderSettings();
+  renderAll();
+}
+
+/** The Atlas tab's offer to a project that has no atlas (docs/atlas.md). */
+export function setProjectAtlas(colorKey: string, offered: boolean) {
+  setProjPrefs(withAtlas(projPrefs, colorKey, offered));
+  localStorage.setItem("cc-proj-prefs", JSON.stringify(projPrefs));
   renderAll();
 }
 

@@ -4,7 +4,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { $, holdMaintPlace, setHeadPath, takeStage, toast } from "./dom";
+import { $, holdMaintPlace, setHeadPath, slideMark, tabRowKeys, takeStage, toast } from "./dom";
 import { readList } from "./store";
 import { basename, esc, escAttr, fmtDayLong } from "./format";
 import { iconFor } from "./icons";
@@ -45,7 +45,7 @@ import { maintAdv, maintClick, maintKey, type MaintHost } from "./maintui";
 import { MAINT_SUBS, maintDashHtml, type MaintDash, type MaintSub } from "./maintview";
 import type { Place } from "./nav";
 import { discoverTasks, execCmd } from "./tasks";
-import { atlasAt, atlasClick, atlasHere, enterAtlas, goAtlas, lookAtlas, paintAtlas } from "./atlasui";
+import { atlasAt, atlasClick, atlasTab, enterAtlas, goAtlas, lookAtlas, paintAtlas } from "./atlasui";
 import {
   applyPick, emptyPick, pickNone, pickState, rangeOutcome, togglePickAll,
   type Pick, type PickCtx, type PickKind,
@@ -348,7 +348,7 @@ const root = () => dashMirror()?.root ?? "";
 // Maintenance switched off for this project (Settings › Maintenance, or its own settings): no tab, no CI rows.
 const maintHere = () => !!root() && maintOn(root());
 const name = () => dashMirror()?.name ?? "";
-const tabHere = (tab: DashTab): boolean => tab === "today" || (tab === "maint" ? maintHere() : atlasHere(root()));
+const tabHere = (tab: DashTab): boolean => tab === "today" || (tab === "maint" ? maintHere() : atlasTab(root()));
 const toTab = (v: string | undefined): DashTab => v === "maint" || v === "atlas" ? v : "today";
 
 // What ＋ Session needs when the dashboard holds the stage: `requestLaunch`'s zero-IPC
@@ -1204,7 +1204,7 @@ export function openDashboard(project: string, path: string, tab?: DashTab, door
   }
   maintFor = "";   // the first look at Maintenance per open asks; a scan in flight keeps its own guard
   if (tab) dashTab = tab;
-  enterAtlas(project, path, tab === "atlas");
+  enterAtlas(project, path);
   if (!tabHere(dashTab)) dashTab = "today";
   showTab();
   host.renderAll();
@@ -1290,17 +1290,21 @@ function openDashView(v: string): void {
 }
 
 // ---------- the Maintenance tab ----------
-// The columns are hidden, never rebuilt, so the draft in #dashJot and Landed's fit both survive.
+// The columns are hidden, never rebuilt, so the draft in #dashJot and Landed's fit both survive. The tabs
+// stand in the stage header, which carries the tab as well: its atlas controls belong to one of them.
 function showTab(): void {
   $("dashTabs").hidden = !tabHere("maint") && !tabHere("atlas");   // Today alone is not a choice
-  $("dashPane").dataset.tab = dashTab;
+  $("dashPane").dataset.tab = $("stageHead").dataset.tab = dashTab;
   for (const b of $("dashTabs").querySelectorAll<HTMLElement>("[data-dashtab]")) {
     const on = b.dataset.dashtab === dashTab;
     b.hidden = !tabHere(toTab(b.dataset.dashtab));
     b.classList.toggle("on", on);
     b.setAttribute("aria-selected", String(on));
+    b.tabIndex = on ? 0 : -1;
   }
+  markTab();
 }
+const markTab = (move = true) => slideMark($("dashTabMark"), $("dashTabs").querySelector<HTMLElement>(".hd-tab.on:not([hidden])"), move);
 
 function setDashTab(tab: DashTab): void {
   dashTab = tabHere(tab) ? tab : "today";
@@ -1327,14 +1331,14 @@ export function openDashboardAt(project: string, path: string, at?: Place): void
   if (tab === "atlas") goAtlas(at?.hash ?? "");   // after the project is the atlas's too
 }
 
-/** ⌘K's way to the tab: `sure`, since the caller has just asked whether there is an atlas. */
+/** ⌘K's way to the tab, and *Undo*'s after *Not for this project*. */
 export function openDashboardAtlas(project: string, path: string): void {
   if (root() !== path) { openDashboard(project, path, "atlas"); return; }
-  enterAtlas(project, path, true);
+  enterAtlas(project, path);
   setDashTab("atlas");
 }
 
-/** ./atlasui learned whether this project has an atlas; a tab that has gone falls back to Today. */
+/** Whether this project has the tab may have changed; one that has gone falls back to Today. */
 export function atlasTabChanged(): void {
   if (!dashMirror()) return;
   if (tabHere(dashTab)) showTab();
@@ -1464,6 +1468,16 @@ export function wireDashboard(): void {
   // measures 0, which would fit Landed to nothing; the return to Today fires it at full size.
   new ResizeObserver(() => { if (dashMirror() && dashTab === "today" && fitLanded()) renderDash(); }).observe($("dashMoved"));
   $("dashPane").addEventListener("keydown", (e) => { maintKey(e, maintHost); });
+
+  // The tabs and the atlas's controls are in the stage header, outside the pane.
+  tabRowKeys($("dashTabs"));
+  tabRowKeys($("atlasViewList"));
+  new ResizeObserver(() => markTab(false)).observe($("dashTabs"));
+  $("stageHead").addEventListener("click", (e) => {
+    const t = e.target as HTMLElement;
+    const tab = t.closest<HTMLElement>("[data-dashtab]");
+    if (tab) setDashTab(toTab(tab.dataset.dashtab)); else atlasClick(t, e.detail === 0);
+  });
 
   $("dashPane").addEventListener("click", (e) => {
     const t = e.target as HTMLElement;

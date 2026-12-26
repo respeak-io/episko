@@ -1,90 +1,150 @@
-// The Atlas tab's markup: the bar over the viewer, and what stands in the frame's place when there is
-// nothing to show. Data in, string out; `data-atl*` is probed by ./atlasui's atlasClick alone.
+// The Atlas tab's markup: its two controls in the project header, and what stands in the frame's place
+// when there is no viewer to show. Data in, string out; `data-atl*` is probed by ./atlasui alone.
 
-import { ageHere, captureAt, captureLabel, checkoutAt, checkoutLabel, countText, suggestBefore, type AtlasList, type AtlasPick, type CaptureRun } from "./atlas";
-import { esc, escAttr, fmtDayLong, relTime } from "./format";
+import {
+  ageHere, agoShort, behindText, captureAt, checkoutAt, captureLabel, checkoutLabel, countText,
+  type AtlasBar, type AtlasTask, type ViewerState, type ViewId,
+} from "./atlas";
+import { esc, escAttr } from "./format";
 import { icon, type IconName } from "./svgicons";
 
-/** What Capture runs, and why it cannot when it cannot. */
-export interface AtlasTask { cmd: string; blocked: string | null }
+// ---------- the view switch ----------
+const VIEWS: Record<ViewId, { icon: IconName; tip: string }> = {
+  map: { icon: "map", tip: "every screen in its area, with the ways between them" },
+  screens: { icon: "gallery", tip: "every screen large, one after the other or as a sheet" },
+  stories: { icon: "route", tip: "what somebody does, step by step" },
+  changes: { icon: "compare", tip: "what is different from another capture" },
+};
 
-export interface AtlasBar {
-  list: AtlasList;
-  pick: AtlasPick;
-  before: string | null;
-  task: AtlasTask | null;    // null draws no Capture button
-  run: CaptureRun | null;
+/** Written beside the markup, as the clock is: a comparison reports every screen, and a repaint would restart the spinner. */
+export const comparingTip = (s: ViewerState): string =>
+  s.comparing ? `Changes: comparing, ${s.comparing.done} of ${countText(s.comparing.total, "screen")}` : "";
+
+export function atlasViewsHtml(s: ViewerState): string {
+  return s.views.map(({ id, name, count }) => {
+    const on = id === s.view, c = id === "changes" ? s.comparing : null;
+    const tip = `${name}: ${VIEWS[id].tip}`;
+    const n = c ? `<span class="u-spin"></span>` : count === null || id === "map" || id === "screens" ? "" : `<span class="n">${count}</span>`;
+    return `<button type="button" class="atl-view${on ? " on" : ""}" role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}"`
+      + ` data-atlview="${id}" data-tip="${escAttr(tip)}" aria-label="${escAttr(name)}${count === null ? "" : ` ${count}`}">`
+      + `${icon(VIEWS[id].icon, "solo")}<span class="t">${esc(name)}</span>${n}</button>`;
+  }).join("");
 }
 
-const btn = (act: string, ic: IconName, label: string, tip: string, cls = "") =>
-  `<button type="button" class="atl-btn${cls}" data-atlact="${act}" data-tip="${escAttr(tip)}">${icon(ic)}${esc(label)}</button>`;
+// ---------- the capture button ----------
+/** The second a capture has been running, written by ./atlasui's tick into `.atl-clock`. */
+export function clockText(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
 
-const choice = (which: "capture" | "before", label: string, value: string, tip: string) =>
-  `<button type="button" class="atl-pick" data-atlmenu="${which}" aria-haspopup="menu" data-tip="${escAttr(tip)}">`
-  + `<span class="k">${esc(label)}</span><span class="v">${esc(value)}</span>${icon("chevronDown", "solo")}</button>`;
+interface Face { lead: string; age: string; cls: string; tip: string; said?: string }   // said: the age where it is markup or short
 
-const chip = (text: string, tip: string, cls = "") => `<span class="atl-chip${cls}" data-tip="${escAttr(tip)}">${esc(text)}</span>`;
-
-const captureBtn = (t: AtlasTask, tip: string) => t.blocked
-  ? `<button type="button" class="atl-btn" disabled data-tip="${escAttr(`${t.cmd} cannot run: ${t.blocked}`)}">${icon("play")}Capture</button>`
-  : btn("capture", "play", "Capture", tip);
-
-function runButton(b: AtlasBar, at: string): string {
-  if (b.run?.state === "starting") {
-    return `<button type="button" class="atl-btn busy" disabled data-tip="What the task depends on runs first"><span class="u-spin"></span>Starting…</button>`;
+function face({ list: l, pick, run }: AtlasBar): Face {
+  const c = captureAt(l, pick.dir);
+  if (run?.state === "starting") return { lead: `<span class="u-spin"></span>`, age: "starting", cls: " busy", tip: "What the task depends on runs first" };
+  if (run?.state === "running") {
+    return { lead: `<span class="u-spin"></span>`, age: `capturing <span class="atl-clock"></span>`, said: "capturing", cls: " busy", tip: "Every screen is being photographed. The viewer shows the new capture when it is done" };
   }
-  if (b.run?.state === "running") {
-    return `<button type="button" class="atl-btn busy" data-atlact="pane" data-tip="Show the pane it runs in"><span class="u-spin"></span>Capturing…</button>`;
-  }
-  const failed = b.run ? btn("pane", "squareTerminal", "Capture failed", "The last capture ended with an error. Show its pane", " bad") : "";
-  return failed + (b.task ? captureBtn(b.task, `Run ${b.task.cmd} in ${at}. The viewer shows the new capture when it is done`) : "");
+  if (run) return { lead: icon("triangleAlert", "solo"), age: "capture failed", cls: " bad", tip: `The last capture ended with an error${c ? ". The one before it is on screen" : ""}` };
+  const lead = icon("gitBranch", "solo");
+  if (!c) return { lead, age: "not captured", cls: "", tip: "This checkout has no capture yet" };
+  if (c.error) return { lead, age: "not readable", cls: " bad", tip: c.error };
+  const age = ageHere(l, c), taken = agoShort(Date.parse(c.capturedAt));
+  const ago = taken === "—" ? "at an unknown time" : taken === "just now" ? taken : `${taken} ago`, what = `${countText(c.screens, "screen")}, captured ${ago}`;
+  return age.level === "old" && c.behind
+    ? { lead, age: behindText(c.behind), cls: " old", tip: `${what}. The checkout has moved on by ${countText(c.behind, "commit")} since` }
+    : { lead, age: esc(taken), said: ago, cls: "", tip: what };
 }
 
-export function atlasBarHtml(b: AtlasBar): string {
-  const c = captureAt(b.list, b.pick.dir), co = checkoutAt(b.list, b.pick.checkout);
-  const at = checkoutLabel(co, b.pick.checkout);
-  const ok = c && !c.error ? c : null;
-  const cur = captureAt(b.list, b.before);
-  const hint = ok && !cur ? suggestBefore(b.list, ok.dir) : null;
-  const age = ok ? ageHere(b.list, ok) : null;
-  const taken = ok && Date.parse(ok.capturedAt);
-  return [
-    ok?.product ? `<b class="atl-prod">${esc(ok.product)}</b>` : "",
-    choice("capture", "Showing", c ? captureLabel(b.list, c) : `${at} · not captured`, `${c?.dir ?? b.pick.checkout}\nChoose another capture or checkout`),
-    ok && taken ? chip(relTime(taken), `Captured ${fmtDayLong(taken)}${ok.branch ? ` on ${ok.branch}` : ""}${ok.commit ? ` at ${ok.commit}` : ""}. ${countText(ok.screens, "screen")}, ${countText(ok.stories, "story", "stories")}`) : "",
-    age?.level === "old" ? chip(age.text, `${at} has moved on: ${age.text} this capture was taken`, " warn")
-      : age?.level === "unknown" ? chip(age.text, "How old this capture is against the checkout is not known") : "",
-    ok?.failed.length ? chip(`${ok.failed.length} broke off`, `Journeys that did not get to their end: ${ok.failed.slice(0, 12).join(", ")}`, " warn") : "",
-    ok ? choice("before", "Compare with", cur ? captureLabel(b.list, cur) : "nothing", "Show what changed since another capture") : "",
-    hint ? `<button type="button" class="aslink" data-atlwith="${escAttr(hint.dir)}" data-tip="Compare with ${escAttr(captureLabel(b.list, hint))}, captured ${escAttr(relTime(Date.parse(hint.capturedAt)))}">against ${esc(captureLabel(b.list, hint))}</button>` : "",
-    `<span class="sp"></span>`,
-    runButton(b, at),
-    btn("agent", "agent", "Update with an agent", "Start a session with a brief that brings config and capture up to date. You read it and send it"),
-    ok ? btn("browser", "externalLink", "Open in browser", "Open this atlas in your browser. The address works until Episko quits") : "",
-    btn("reload", "refresh", "", "Read the captures again", " sq"),
-  ].join("");
+// `aria-disabled`, not `disabled`: the reason is a tooltip, and a disabled button gets no pointer.
+const half = (act: string, ic: IconName, label: string, tip: string, off = false) =>
+  `<button type="button" class="atl-go${off ? " off" : ""}"${off ? ` aria-disabled="true"` : ""} data-atlact="${act}" aria-label="${escAttr(label)}" data-tip="${escAttr(tip)}">${icon(ic, "solo")}</button>`;
+
+function secondHalf(b: AtlasBar, at: string): string {
+  if (b.run?.state === "starting") return half("none", "squareTerminal", "Show the pane it runs in", "There is no pane yet: what the task depends on runs first", true);
+  if (b.run) return half("pane", "squareTerminal", "Show the pane it runs in", b.run.state === "failed" ? "Show what went wrong" : "Show the pane it runs in");
+  if (!b.task) return "";
+  return b.task.blocked ? half("none", "camera", "Capture", `${b.task.cmd} cannot run: ${b.task.blocked}`, true)
+    : half("capture", "camera", "Capture", `Capture ${captureAt(b.list, b.pick.dir) ? "again" : "now"}: ${b.task.cmd} in ${at}`);
 }
 
+/** The split button: what is on screen and its age, and the camera. Its popover is ./atlas's captureMenu. */
+export function atlasCapHtml(b: AtlasBar, open: boolean): string {
+  const c = captureAt(b.list, b.pick.dir), at = checkoutLabel(checkoutAt(b.list, b.pick.checkout), b.pick.checkout);
+  const f = face(b), name = c ? captureLabel(b.list, c) : at;
+  // Said in full: a narrow header folds the words away, and a tooltip is no name.
+  const said = `Capture: ${name}, ${f.said ?? f.age}`;
+  return `<div class="atl-split${f.cls}">`
+    + `<button type="button" class="atl-main${open ? " open" : ""}" data-atlpop="1" aria-label="${escAttr(said)}" aria-haspopup="menu" aria-expanded="${open}" data-tip="${escAttr(`${name}\n${f.tip}`)}">`
+    + `${f.lead}<span class="atl-br">${esc(name)}</span><span class="atl-age">${f.age}</span>${icon("chevronDown", "solo chev")}</button>`
+    + `${secondHalf(b, at)}</div>`;
+}
+
+// ---------- the pane without a viewer ----------
 export type AtlasNote =
   | { kind: "reading" }
-  | { kind: "failed"; what: string }          // the list or the server
-  | { kind: "gone" }
-  | { kind: "broken"; error: string }
-  | { kind: "empty"; at: string; task: AtlasTask | null; running: boolean };
+  | { kind: "none"; name: string; setup: boolean }               // no atlas; `setup`: an agent is at it
+  | { kind: "empty"; at: string; task: AtlasTask | null }        // a config, no capture
+  | { kind: "running"; at: string; pane: boolean }
+  | { kind: "stopped"; at: string }                              // the first capture ended with an error
+  | { kind: "broken"; at: string; error: string }
+  | { kind: "failed"; what: string }                             // the list or the server
+  | { kind: "silent" };                                          // the viewer never said a word
 
-const note = (head: string, body: string, acts = "") => `<h3>${esc(head)}</h3><p>${body}</p>${acts ? `<div class="atl-acts">${acts}</div>` : ""}`;
+const act = (verb: string, ic: IconName, label: string, primary = false) =>
+  `<button type="button" class="act${primary ? " primary" : ""}" data-atlact="${verb}">${icon(ic, "solo")}${esc(label)}</button>`;
+
+interface Say { head: string; body: string; acts?: string; foot?: string; uses?: boolean }
+
+const USES: [IconName, string, string][] = [
+  ["map", "Find your way.", "Every screen in its area and the ways between."],
+  ["route", "Walk a story.", "Sign-up or checkout, step by step, as people see it."],
+  ["compare", "Spot what moved.", "Compare a branch with main, screen by screen."],
+];
+
+function say(n: Exclude<AtlasNote, { kind: "reading" }>): Say {
+  const agent = (label: string, primary = false) => act("agent", "agent", label, primary), again = act("reload", "refresh", "Read again");
+  switch (n.kind) {
+    case "none": return {
+      head: `See all of ${n.name} at once`, uses: true,
+      body: "An atlas opens your app in a real browser, photographs every screen and records which button leads where.",
+      acts: (n.setup ? act("setup-pane", "squareTerminal", "Show the session", true) : act("setup", "agent", "Set up with an agent", true))
+        + `<button type="button" class="atl-quiet" data-atlact="never">Not for this project</button>`,
+      foot: n.setup ? "An agent is setting it up. The map is here as soon as there is a first capture."
+        : "Starts a session with a brief you read before you send it. It adds <code>atlas/atlas.config.mjs</code> and a task named <code>atlas</code>.",
+    };
+    case "empty": return {
+      head: "Ready for the first capture",
+      body: !n.task ? `<b>${esc(n.at)}</b> has an atlas/atlas.config.mjs that says how to make one, but the project has no task named <code>atlas</code> to run.`
+        : n.task.blocked ? `<b>${esc(n.at)}</b> has an atlas/atlas.config.mjs that says how to make one, but <code>${esc(n.task.cmd)}</code> cannot run: ${esc(n.task.blocked)}.`
+          : `<b>${esc(n.at)}</b> has an atlas/atlas.config.mjs that says how to make one. <code>${esc(n.task.cmd)}</code> opens the app in a browser of its own and photographs every screen.`,
+      acts: n.task && !n.task.blocked ? act("capture", "camera", "Capture now", true) + agent("Let an agent do it") : agent("Let an agent do it", true),
+      foot: n.task ? "" : `A package script does it too: <code>"atlas": "atlas capture"</code>.`,
+    };
+    case "running": return {
+      head: "Taking the pictures", body: `Every screen of <b>${esc(n.at)}</b> is being photographed. The map comes up here when that is done.`,
+      acts: n.pane ? act("pane", "squareTerminal", "Show the pane", true) : "", foot: `<span class="u-spin"></span>${n.pane ? `Running for <span class="atl-clock"></span>` : "What the task depends on runs first"}`,
+    };
+    case "stopped": return {
+      head: "The first capture did not finish", body: `It ended with an error in <b>${esc(n.at)}</b>. The pane it ran in says why.`,
+      acts: act("pane", "squareTerminal", "Show what went wrong", true) + act("capture", "camera", "Capture again") + agent("Let an agent look"),
+    };
+    case "broken": return {
+      head: "This capture cannot be read", body: `<b>${esc(n.at)}</b>: ${esc(n.error)}`, acts: agent("Let an agent look", true) + again,
+    };
+    case "failed": return { head: "The atlas cannot be shown", body: esc(n.what), acts: act("reload", "refresh", "Read again", true) };
+    case "silent": return {
+      head: "The viewer does not answer", body: "The page was loaded and has said nothing since. Your browser may show it, or say why not.",
+      acts: act("browser", "externalLink", "Open in browser", true) + again,
+    };
+  }
+}
 
 export function atlasNoteHtml(n: AtlasNote): string {
-  switch (n.kind) {
-    case "reading": return `<p role="status"><span class="u-spin"></span>Reading the captures…</p>`;
-    case "failed": return note("The atlas cannot be shown", esc(n.what), btn("reload", "refresh", "Try again", "Read the captures again"));
-    case "gone": return note("No atlas here any more", "No checkout of this project has a capture or an atlas/atlas.config.mjs.");
-    case "broken": return note("This capture cannot be read", esc(n.error));
-    case "empty": return note(`${n.at} has no capture yet`,
-      n.running ? "It is being captured now. The viewer comes up here when that is done."
-        : !n.task ? "Its atlas/atlas.config.mjs says how to make one, but the project has no task named <code>atlas</code> to run. Add a package script <code>\"atlas\": \"atlas capture\"</code>, or let an agent do it."
-        : n.task.blocked ? `Its atlas/atlas.config.mjs says how to make one, but <code>${esc(n.task.cmd)}</code> cannot run: ${esc(n.task.blocked)}.`
-          : `Its atlas/atlas.config.mjs says how to make one. <code>${esc(n.task.cmd)}</code> opens the app in a browser of its own and photographs every screen.`,
-      n.running || !n.task || n.task.blocked ? "" : btn("capture", "play", "Capture", `Run ${n.task.cmd} in ${n.at}`));
-  }
+  if (n.kind === "reading") return `<p class="atl-reading" role="status"><span class="u-spin"></span>Reading the captures</p>`;
+  const s = say(n);
+  return `<h2>${esc(s.head)}</h2><p>${s.body}</p>`
+    + (s.uses ? `<ul>${USES.map(([ic, b, t]) => `<li>${icon(ic, "solo")}<span><b>${b}</b> ${t}</span></li>`).join("")}</ul>` : "")
+    + (s.acts ? `<div class="atl-acts">${s.acts}</div>` : "") + (s.foot ? `<p class="atl-foot">${s.foot}</p>` : "");
 }

@@ -13,13 +13,15 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
-+ A project's dashboard has an *Atlas* tab when the project uses project-atlas: every screen of its app
-  as a map, the user stories step by step, and what changed between two captures. It finds the
-  captures in all worktrees, says how many commits each one is behind, and offers the main checkout's
-  to compare a worktree with. *Capture* runs the project's own `atlas` task in a pane, *Update with an
-  agent* types a brief and leaves sending it to you, and *Open in browser* shows the same atlas there.
++ A project's dashboard has an *Atlas* tab: every screen of its app as a map, the user stories step by
+  step, and what changed between two captures, made with project-atlas. A project that has none yet
+  gets an offer there: *Set up with an agent* starts a session with a brief typed and leaves sending
+  it to you, *Not for this project* takes the tab away, and ⌘K *Set up an atlas* brings it back.
++ The atlas's controls are in the project's header, so the map has the whole pane. One button names the
+  capture on screen and its age. It lists the captures of all worktrees with how many commits each is
+  behind and compares one with another, and its camera runs the project's own `atlas` task in a pane.
   The place in the atlas survives switching tabs, and back and forward know it.
-+ *Set up an atlas* in ⌘K starts an agent with a brief for a project that has none yet.
+~ *Today* and *Maintenance* moved into the project's header as well, which gives the dashboard a row back.
 
 ## 0.43.0 — 2026-12-21
 Ask Episko a question about the app in ⌘K and it answers from its own guide, with the setting or

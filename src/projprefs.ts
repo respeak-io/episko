@@ -11,6 +11,7 @@ export interface ProjPref {
   fetchEvery?: number;
   tools?: boolean;                 // the Episko MCP tools in a new Claude or Codex session (docs/mcp.md)
   maint?: boolean;                 // whether Maintenance reads this project (docs/maintenance.md § Switching it on)
+  atlas?: false;                   // *Not for this project* on the Atlas tab (docs/atlas.md); there is nothing to say yes to
 }
 export type ProjPrefStore = Record<string, ProjPref>;
 
@@ -28,6 +29,7 @@ function clampOne(v: unknown): ProjPref | null {
   if (isEvery(o.fetchEvery)) out.fetchEvery = o.fetchEvery;
   if (typeof o.tools === "boolean") out.tools = o.tools;
   if (typeof o.maint === "boolean") out.maint = o.maint;
+  if (o.atlas === false) out.atlas = false;
   return Object.keys(out).length ? out : null;
 }
 
@@ -90,6 +92,15 @@ export function withTools(s: ProjPrefStore, key: string, on: boolean | null): Pr
 export function withMaint(s: ProjPrefStore, key: string, on: boolean | null): ProjPrefStore {
   const next: ProjPref = { ...s[key] };
   if (on === null) delete next.maint; else next.maint = on;
+  return put(s, key, next);
+}
+
+/** The Atlas tab is offered to every project until somebody says it is not for this one. */
+export const atlasOffered = (s: ProjPrefStore, key: string): boolean => s[key]?.atlas !== false;
+
+export function withAtlas(s: ProjPrefStore, key: string, offered: boolean): ProjPrefStore {
+  const next: ProjPref = { ...s[key] };
+  if (offered) delete next.atlas; else next.atlas = false;
   return put(s, key, next);
 }
 
