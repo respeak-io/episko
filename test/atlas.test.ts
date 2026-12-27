@@ -15,7 +15,7 @@ const MAIN = "/w/app", WT = "/w/app-redesign";
 const co = (path: string, over: Partial<AtlasCheckout> = {}): AtlasCheckout =>
   ({ path, branch: path === MAIN ? "main" : "feat/redesign", isMain: path === MAIN, head: "abc1234", config: true, ...over });
 const cap = (checkout: string, name = ".out", day = 10, over: Partial<AtlasCapture> = {}): AtlasCapture => ({
-  dir: `${checkout}/atlas/${name}`, checkout, name, product: "Putty Party", capturedAt: `2026-12-${day}T08:00:00.000Z`,
+  dir: `${checkout}/atlas/${name}`, checkout, name, product: "Demo", capturedAt: `2026-12-${day}T08:00:00.000Z`,
   commit: "abc12345", branch: "main", behind: 0, screens: 246, stories: 12, failed: [], error: null, ...over,
 });
 const list = (captures: AtlasCapture[], checkouts = [co(MAIN), co(WT)]): AtlasList => ({ checkouts, captures });
