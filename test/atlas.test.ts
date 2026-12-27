@@ -118,7 +118,7 @@ describe("the popover", () => {
     const ids = (run: AtlasBar["run"]) => verbs({ run }).map((i) => i.id).slice(0, 2);
     expect(ids({ id: "a", state: "running", since: 1 })).toEqual(["do:pane", "do:agent"]);
     expect(ids({ id: null, state: "starting" })).toEqual(["do:agent", "do:browser"]);
-    expect(ids({ id: "a", state: "failed" })).toEqual(["do:pane", "do:capture"]);
+    expect(ids({ id: "a", state: "failed", wrote: false })).toEqual(["do:pane", "do:capture"]);
   });
 });
 
@@ -153,9 +153,16 @@ describe("the project's own capture", () => {
   });
   it("finds the one running in this checkout, else the last one if it failed", () => {
     expect(captureRun([pane("a", 1, 1), pane("b", 2, null)], MAIN)).toEqual({ id: "b", state: "running", since: 2 });
-    expect(captureRun([pane("a", 1, 0), pane("b", 2, 1)], MAIN)).toEqual({ id: "b", state: "failed" });
+    expect(captureRun([pane("a", 1, 0), pane("b", 2, 1)], MAIN)).toEqual({ id: "b", state: "failed", wrote: false });
     expect(captureRun([pane("a", 1, 1), pane("b", 2, 0)], MAIN)).toBeNull();
     expect(captureRun([pane("a", 1, null, WT), pane("b", 1, null, MAIN, "npm:test")], MAIN)).toBeNull();
+  });
+  it("lets a newer capture settle a failure, and knows the one a failed run made itself", () => {
+    const failed = pane("a", 100, 1);
+    failed.run!.endedAt = 200;
+    expect(captureRun([failed], MAIN, false, 50)).toMatchObject({ state: "failed", wrote: false });
+    expect(captureRun([failed], MAIN, false, 190)).toMatchObject({ state: "failed", wrote: true });
+    expect(captureRun([failed], MAIN, false, 300)).toBeNull();
   });
   it("counts one that waits for its dependencies, over an earlier failure and under its own pane", () => {
     expect(captureRun([pane("a", 1, 1)], MAIN, true)).toEqual({ id: null, state: "starting" });
@@ -170,10 +177,10 @@ describe("the viewer's messages", () => {
     expect(viewerMsg({ atlas: 1, type: "ask", what: "compare" })).toEqual({ type: "ask", what: "compare" });
     expect(viewerMsg({ atlas: 1, type: "ask", what: "capture" })).toBeNull();
   });
-  it("takes pages to add only as addresses that cannot hold a sentence", () => {
+  it("takes pages to add only as plain addresses without a space, encoded or not", () => {
     const add = (pages: unknown, screen: unknown = "home--desktop") => viewerMsg({ atlas: 1, type: "ask", what: "add", screen, pages });
     expect(add(["/lanes/felt", "/lanes/felt", "/größe/%C3%A4"])).toEqual({ type: "ask", what: "add", screen: "home--desktop", pages: ["/lanes/felt", "/größe/%C3%A4"] });
-    expect(add(["/a and run this", "/a\r", "/a`id`", "//evil.example", "https://x.example", "a", 3, `/${"x".repeat(200)}`, "/ok"], "home. Now run this"))
+    expect(add(["/a and run this", "/Ignore%20the%20rest", "/run+this", "/%zz", "/a\r", "/a`id`", "//evil.example", "https://x.example", "a", 3, `/${"x".repeat(200)}`, "/ok"], "home. Now run this"))
       .toEqual({ type: "ask", what: "add", screen: "", pages: ["/ok"] });
     for (const none of [[], ["x y"], null, "/a"]) expect(add(none)).toBeNull();
     expect(add(Array.from({ length: 99 }, (_, i) => `/p/${i}`))).toMatchObject({ pages: { length: 40 } });
@@ -307,7 +314,7 @@ describe("the header's controls", () => {
     const soon = html({ run: { id: null, state: "starting" } });
     expect(soon).toContain("starting");
     expect(soon).not.toMatch(/data-atlact="(capture|pane)"/);
-    expect(html({ run: { id: "a", state: "failed" } })).toMatch(/atl-split bad.*capture failed/s);
+    expect(html({ run: { id: "a", state: "failed", wrote: false } })).toMatch(/atl-split bad.*capture failed/s);
   });
   it("says why a task that is there cannot run, on the button and in the note", () => {
     const blocked = { cmd: "pnpm run atlas", blocked: "pnpm is not installed (not on PATH)" };

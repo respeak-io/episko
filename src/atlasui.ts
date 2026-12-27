@@ -118,7 +118,7 @@ export function lookAtlas(): void {
 async function read(again = false): Promise<void> {
   const mine = ++reads;
   let l: AtlasList;
-  try { l = await invoke<AtlasList>("atlas_list", { dir: root }); }
+  try { l = await invoke<AtlasList>("atlas_list", { dir: root, at: null }); }
   catch (e) {
     if (mine === reads) failed(`${e}`);
     return;
@@ -224,7 +224,8 @@ function paint(id: string, html: string): boolean {
 const taskNow = (): AtlasTask | null => { const t = task(); return t && { cmd: execCmd(t), blocked: t.blocked }; };
 function runNow(): CaptureRun | null {
   const t = task();
-  return pick && captureRun(sessions.values(), pick.checkout, !!t && isUnderway(t.id, pick.checkout));
+  const made = list?.captures.find((c) => c.checkout === pick?.checkout && c.name === ".out" && !c.error)?.capturedAt;
+  return pick && captureRun(sessions.values(), pick.checkout, !!t && isUnderway(t.id, pick.checkout), Date.parse(made ?? "") || 0);
 }
 const busy = (run: CaptureRun | null): boolean => !!run && run.state !== "failed";
 const barNow = (): AtlasBar | null => list && pick && { list, pick, before, task: taskNow(), run: runNow() };
@@ -466,7 +467,7 @@ export async function offerShow(s: Sess, dir: string, raw: Record<string, unknow
   const no = (text: string) => ({ text, isError: true });
   const a = showArgs(raw);
   if (typeof a === "string") return no(a);
-  const l = await invoke<AtlasList>("atlas_list", { dir: s.colorKey });
+  const l = await invoke<AtlasList>("atlas_list", { dir: s.colorKey, at: dir });
   const got = captureFor(l, dir);
   if (!got) return no("This project has no capture that can be shown. Make one first: the project's `atlas` task, or `atlas capture`.");
   const at = showPlace(await invoke<AtlasNames>("atlas_index", { dir: s.colorKey, atlas: got.c.dir }), a);
@@ -486,7 +487,8 @@ export function openShows(sid: string, from?: HTMLElement): void {
   const s = sessions.get(sid), all = s?.atlasShows ?? [];
   if (!s || !all.length) return;
   if (!from || all.length === 1) { openShow(s, all.find((x) => !x.seen) ?? all[0]); return; }
-  openMenu(from, { groups: showsMenu(all), wide: true, owner: "#btnShown", onPick: (id) => { closeMenu(); const x = all[+id]; if (x) openShow(s, x); } });
+  if (menuOpen()) { closeMenu(); return; }   // its own: a press on the button has closed any other
+  openMenu(from, { groups: showsMenu(all), wide: true, owner: "#btnShown", onPick: (id) => { const x = all[+id]; if (x) openShow(s, x); } });
 }
 
 function openShow(s: Sess, x: AtlasShow): void {
@@ -495,7 +497,7 @@ function openShow(s: Sess, x: AtlasShow): void {
   if (r !== root) left.set(r, at);
   else {
     // Another capture loads the viewer anew, and the old one must not say where it stands meanwhile.
-    if (shown && (pick?.dir !== x.dir || before !== at.before)) shown.ready = false;
+    if (shown && (pick?.dir !== x.dir || before !== at.before)) Object.assign(shown, { ready: false, key: "" });   // no key: loaded anew even if that capture is gone
     ({ here, pick, before } = at);
     goAtlas(x.hash);
   }

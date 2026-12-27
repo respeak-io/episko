@@ -262,9 +262,11 @@ the cursor, `sameLoc`, the labels); main.ts holds the driver beside `renderAllNo
   held, `renderAllNow` records nothing, and the release schedules the pass that records where it
   landed.
 - **A tab is a place, as it is in a browser.** The fleet's Activity/Maintenance, Maintenance's
-  sub-tab and the project a tab is narrowed to, and a dashboard's Today/Maintenance with its
+  sub-tab and the project a tab is narrowed to, and a dashboard's Today/Maintenance/Atlas with its
   sub-tab, ride on the entry as `Loc.at` (./nav's `Place`); `here()` reads them through
-  `fleetPlace`/`dashPlace`, and `mirror` stays field-less. A switch must schedule a `renderAll`,
+  `fleetPlace`/`dashPlace`, and `mirror` stays field-less. `Place.hash`, the atlas viewer's exact
+  position, rides along uncompared (docs/atlas.md). A tab the project no longer has is not alive
+  (`dashPlaceLive`), or Back would land on Today and record it for ever. A switch must schedule a `renderAll`,
   since the pass is the one recording point and a switch that only repaints its own pane is
   recorded late or never. A step within one screen only moves the tab (`openFleetAt`,
   `openDashboardAt`): `openFleet` would forget which session ✕ leads back to, and

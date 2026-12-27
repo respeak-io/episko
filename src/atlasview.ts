@@ -46,7 +46,7 @@ function face({ list: l, pick, run }: AtlasBar): Face {
   if (run?.state === "running") {
     return { lead: `<span class="u-spin"></span>`, age: `capturing <span class="atl-clock"></span>`, said: "capturing", cls: " busy", tip: "Every screen is being photographed. The viewer shows the new capture when it is done" };
   }
-  if (run) return { lead: icon("triangleAlert", "solo"), age: "capture failed", cls: " bad", tip: `The last capture ended with an error${c ? ". The one before it is on screen" : ""}` };
+  if (run) return { lead: icon("triangleAlert", "solo"), age: "capture failed", cls: " bad", tip: `The last capture ended with an error${!c ? "" : run.state === "failed" && run.wrote ? ". What it got is on screen" : ". The one before it is on screen"}` };
   const lead = icon("gitBranch", "solo");
   if (!c) return { lead, age: "not captured", cls: "", tip: "This checkout has no capture yet" };
   if (c.error) return { lead, age: "not readable", cls: " bad", tip: c.error };

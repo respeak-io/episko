@@ -35,9 +35,12 @@ export function showArgs(a: Record<string, unknown>): ShowArgs | string {
 
 /** The capture of the checkout the agent works in (`own`); else another one, which the answer then says. */
 export function captureFor(l: AtlasList, dir: string): { c: AtlasCapture; own: boolean } | null {
-  const good = l.captures.filter((c) => !c.error), at = pathKey(dir);
-  const inside = (c: AtlasCapture) => at === pathKey(c.checkout) || pathKey(c.checkout).startsWith(`${at}/`) || at.startsWith(`${pathKey(c.checkout)}/`);
-  const mine = good.filter(inside);
+  const good = l.captures.filter((c) => !c.error), at = pathKey(l.at ?? dir);
+  // One checkout may lie inside another (.claude/worktrees): the nearest around the folder, else the project's
+  // folder below it.
+  const all = l.checkouts.map((c) => pathKey(c.path)).sort((a, b) => a.length - b.length);
+  const home = all.filter((p) => at === p || at.startsWith(`${p}/`)).pop() ?? all.find((p) => p.startsWith(`${at}/`));
+  const mine = good.filter((c) => pathKey(c.checkout) === home);
   const main = l.checkouts.find((c) => c.isMain)?.path;
   const live = (cs: AtlasCapture[]): AtlasCapture | undefined => cs.find((c) => c.name === ".out") ?? cs[0];
   const own = live(mine), c = own ?? live(good.filter((x) => x.checkout === main)) ?? live(good);

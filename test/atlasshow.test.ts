@@ -1,4 +1,5 @@
 // What an agent may offer in the atlas, where that is in the viewer, and what it is told.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { AtlasCapture, AtlasList } from "../src/atlas";
 import { captureFor, showArgs, showBefore, showPlace, shownText, SHOWS_MAX, withShow, type AtlasNames, type AtlasShow, type ShowArgs } from "../src/atlasshow";
@@ -50,6 +51,21 @@ describe("show_in_atlas", () => {
     expect(shownText(l, captureFor(l, "/p/wt-2")!, s)).toContain("your checkout has none of its own");
     expect(shownText(l, { c: cap("/p/wt", ".out", { commit: "fff0000", behind: 2 }), own: true }, s)).toContain("2 commits since");
     expect(shownText(l, captureFor(l, "/p/wt")!, s)).toContain("has not been opened");
+  });
+  it("takes the nearest checkout when one lies inside another, and the folder as the backend spells it", () => {
+    const l: AtlasList = {
+      checkouts: ["/r/packages/web", "/r/.claude/worktrees/x/packages/web"].map((path, i) => ({ path, branch: "b", isMain: !i, head: null, config: true })),
+      captures: [cap("/r/packages/web"), cap("/r/.claude/worktrees/x/packages/web")],
+    };
+    expect(captureFor(l, "/r/.claude/worktrees/x")).toMatchObject({ own: true, c: { checkout: "/r/.claude/worktrees/x/packages/web" } });
+    expect(captureFor(l, "/r")).toMatchObject({ own: true, c: { checkout: "/r/packages/web" } });
+    const nested: AtlasList = { checkouts: ["/r", "/r/.claude/worktrees/x"].map((path, i) => ({ path, branch: "b", isMain: !i, head: null, config: true })), captures: [cap("/r")] };
+    expect(captureFor(nested, "/r/.claude/worktrees/x")).toMatchObject({ own: false, c: { checkout: "/r" } });
+    expect(captureFor({ ...nested, at: "/r" }, "/link")).toMatchObject({ own: true });
+  });
+  // The agent writes the note, and esc() leaves a quote alone.
+  it("cannot leave a tooltip in the sidebar", () => {
+    expect(readFileSync(new URL("../src/sidebarview.ts", import.meta.url), "utf8")).not.toMatch(/="\$\{esc\(/);
   });
   it("keeps the newest few, and one row for each place", () => {
     const show = (hash: string, note = hash): AtlasShow => ({ note, dir: "d", checkout: "c", before: null, hash, what: "", seen: false });

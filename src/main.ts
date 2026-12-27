@@ -117,6 +117,7 @@ import {
   closeDashboard, dashBranchSwitched, dashEscape, dashKey, dashLaunchHint, dashPlace, dashToday, openDashboard,
   atlasTabChanged, openDashboardAt, openDashboardAtlas, openDashboardMaint, refreshDashWorkset, releaseClaimFor, reloadDashGh, renderDash, renderDashHeader,
   setDashHost, wireDashboard,
+  dashPlaceLive,
 } from "./dashboard";
 import {
   closeFleet, fleetEscape, fleetPlace, fleetPlaceLive, maintOnBoot, openFleet, openFleetAt, renderFleet, renderFleetHeader, tickFleetLoad,
@@ -571,7 +572,8 @@ function navAlive(l: Loc): boolean {
     case "ext": return externals.some((e) => e.pid === l.pid);
     case "past": return dormants.some((d) => d.id === l.id);
     case "fleet": return fleetPlaceLive(l.at);
-    case "dash": case "review": return knownRoot(l.root);
+    case "dash": return knownRoot(l.root) && dashPlaceLive(l.root, l.at);
+    case "review": return knownRoot(l.root);
   }
 }
 // A place as its tab strip spells it; Today and an absent place say nothing.

@@ -1304,6 +1304,12 @@ function showTab(): void {
   }
 }
 
+/** A tab somebody asked for: what lay over the pane does not cover the header, so it has to go. */
+function toDashTab(tab: DashTab): void {
+  openView = null; branchResult = null; sheet = null;
+  setDashTab(tab);
+}
+
 function setDashTab(tab: DashTab): void {
   dashTab = tabHere(tab) ? tab : "today";
   showTab();   // now, not on the coalesced pass: ⌘I and the tour read the pane's tab straight after
@@ -1319,6 +1325,9 @@ export function dashToday(): void { if (dashMirror() && dashTab !== "today") set
 export const dashPlace = (): Place => dashTab === "maint" ? { tab: "maint", sub: dashSub }
   : dashTab === "atlas" ? atlasAt() : { tab: "today" };
 
+/** A place on a tab the project no longer has would lead to Today, and Back would never get past it. */
+export const dashPlaceLive = (r: string, at?: Place): boolean => at?.tab === "atlas" ? atlasTab(r) : at?.tab === "maint" ? maintOn(r) : true;
+
 /** Back/forward's way in. Same project: only the tab moves, since `openDashboard` re-reads it all. */
 export function openDashboardAt(project: string, path: string, at?: Place): void {
   const tab = at && toTab(at.tab);
@@ -1333,7 +1342,7 @@ export function openDashboardAt(project: string, path: string, at?: Place): void
 export function openDashboardAtlas(project: string, path: string): void {
   if (root() !== path) { openDashboard(project, path, "atlas"); return; }
   enterAtlas(project, path);
-  setDashTab("atlas");
+  toDashTab("atlas");
 }
 
 /** Whether this project has the tab may have changed; one that has gone falls back to Today. */
@@ -1473,7 +1482,7 @@ export function wireDashboard(): void {
   $("stageHead").addEventListener("click", (e) => {
     const t = e.target as HTMLElement;
     const tab = t.closest<HTMLElement>("[data-dashtab]");
-    if (tab) setDashTab(toTab(tab.dataset.dashtab)); else atlasClick(t, e.detail === 0);
+    if (tab) toDashTab(toTab(tab.dataset.dashtab)); else atlasClick(t, e.detail === 0);
   });
 
   $("dashPane").addEventListener("click", (e) => {

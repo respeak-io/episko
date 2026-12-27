@@ -51,6 +51,7 @@ pub(crate) struct Capture {
 
 #[derive(serde::Serialize, Debug, Default)]
 pub(crate) struct AtlasList {
+    at: Option<String>, // the folder asked about, spelled as the checkouts are
     checkouts: Vec<Checkout>,
     captures: Vec<Capture>,
 }
@@ -201,9 +202,10 @@ pub(crate) fn atlas_index(dir: String, atlas: String) -> Result<Names, String> {
     read_index::<Names>(&file)
 }
 
-/// Every capture in the project's checkouts, read in full: only for a tab somebody looks at.
+/// Every capture in the project's checkouts, read in full: only for a tab somebody looks at. `at` is a
+/// folder to find among them: through a link it is spelled otherwise.
 #[tauri::command(async)]
-pub(crate) fn atlas_list(dir: String) -> AtlasList {
+pub(crate) fn atlas_list(dir: String, at: Option<String>) -> AtlasList {
     let mut all = checkouts(&dir);
     let captures = std::thread::scope(|sc| {
         let jobs: Vec<_> = all
@@ -215,7 +217,7 @@ pub(crate) fn atlas_list(dir: String) -> AtlasList {
     for c in &mut all {
         c.head = git::git_head(c.path.clone()).map(|h| h.short);
     }
-    AtlasList { checkouts: all, captures }
+    AtlasList { at: at.map(|a| norm_path(&physical_cwd(&a))), checkouts: all, captures }
 }
 
 // ---------- showing one ----------
@@ -284,26 +286,51 @@ fn serve(shelf: &Arc<Shelf>) -> Result<u16, String> {
     let got = server.server_addr().to_ip().map(|a| a.port()).ok_or("atlas server: no port")?;
     log::info!("atlas server on 127.0.0.1:{got}");
     let mine = shelf.clone();
-    std::thread::spawn(move || {
-        let busy = Arc::new(AtomicUsize::new(0));
-        while let Ok(req) = server.recv() {
-            // A thread per answer: a client that stops reading holds its own answer and no other.
-            if busy.fetch_add(1, Ordering::SeqCst) >= MAX_ANSWERS {
-                busy.fetch_sub(1, Ordering::SeqCst);
-                let _ = req.respond(tiny_http::Response::empty(503));
-                continue;
-            }
-            let (shelf, busy) = (mine.clone(), busy.clone());
-            std::thread::spawn(move || {
-                answer(&shelf, got, req);
-                busy.fetch_sub(1, Ordering::SeqCst);
-            });
-        }
-        log::error!("atlas server on :{got} stopped; the next open starts another");
-        *mine.port.lock().unwrap() = None;
-    });
+    std::thread::spawn(move || keep(server, got, &mine));
     *port = Some(got);
     Ok(got)
+}
+
+/// tiny_http drops its listener on any accept() error. The addresses handed out name this port, so it is
+/// taken again; only when that fails does the next open start another.
+fn keep(mut server: tiny_http::Server, port: u16, shelf: &Arc<Shelf>) {
+    let busy = Arc::new(AtomicUsize::new(0));
+    loop {
+        take(&server, port, shelf, &busy);
+        log::error!("atlas server on :{port} stopped");
+        // A connection from before is still read by the old server and hangs unless somebody answers.
+        let (old, mine, count) = (server, shelf.clone(), busy.clone());
+        std::thread::spawn(move || take(&old, port, &mine, &count));
+        match again(port) {
+            Some(s) => server = s,
+            None => break,
+        }
+    }
+    *shelf.port.lock().unwrap() = None;
+}
+
+fn again(port: u16) -> Option<tiny_http::Server> {
+    [50, 250, 1000, 5000].into_iter().find_map(|ms| {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+        tiny_http::Server::http(("127.0.0.1", port)).ok()
+    })
+}
+
+/// Answers until the listener is gone.
+fn take(server: &tiny_http::Server, port: u16, shelf: &Arc<Shelf>, busy: &Arc<AtomicUsize>) {
+    while let Ok(req) = server.recv() {
+        // A thread per answer: a client that stops reading holds its own answer and no other.
+        if busy.fetch_add(1, Ordering::SeqCst) >= MAX_ANSWERS {
+            busy.fetch_sub(1, Ordering::SeqCst);
+            let _ = req.respond(tiny_http::Response::empty(503));
+            continue;
+        }
+        let (shelf, busy) = (shelf.clone(), busy.clone());
+        std::thread::spawn(move || {
+            answer(&shelf, port, req);
+            busy.fetch_sub(1, Ordering::SeqCst);
+        });
+    }
 }
 
 struct Answer {
@@ -480,10 +507,11 @@ mod tests {
     #[test]
     fn lists_every_checkouts_captures_and_a_broken_one_as_a_row() {
         let (main, wt) = repo();
-        let l = atlas_list(s(&wt)); // asked from a worktree, answered for the repository
+        let l = atlas_list(s(&wt), None); // asked from a worktree, answered for the repository
         assert_eq!(l.checkouts.iter().map(|c| (c.branch.as_deref().unwrap(), c.is_main, c.config)).collect::<Vec<_>>(),
             [("main", true, true), ("feat/x", false, false)]);
         assert!(l.checkouts.iter().all(|c| c.head.as_ref().is_some_and(|h| h.len() == 7)));
+        assert_eq!(atlas_list(s(&main), Some(s(&wt.join(".")))).at.as_deref(), Some(l.checkouts[1].path.as_str()));
         let names: Vec<_> = l.captures.iter().map(|c| (c.checkout.clone(), c.name.as_str())).collect();
         assert_eq!(names, [(s(&main), ".out"), (s(&wt), ".out"), (s(&wt), ".out-before")]);
         let a = &l.captures[0];
@@ -511,13 +539,13 @@ mod tests {
         assert!(!atlas_here(s(&plain)));
         write(&plain, "atlas/atlas.config.mjs", "");
         assert!(atlas_here(s(&plain)));
-        let l = atlas_list(s(&plain));
+        let l = atlas_list(s(&plain), None);
         assert_eq!((l.checkouts.len(), l.checkouts[0].config, l.captures.len()), (1, true, 0));
 
         let (main, wt) = repo();
         write(&main, "apps/web/atlas/.out/atlas.json", index("abcd"));
         std::fs::create_dir_all(wt.join("apps/web")).unwrap();
-        let l = atlas_list(s(&main.join("apps").join("web")));
+        let l = atlas_list(s(&main.join("apps").join("web")), None);
         assert_eq!(l.captures.iter().map(|c| c.checkout.clone()).collect::<Vec<_>>(), [s(&main.join("apps").join("web"))]);
     }
 
@@ -525,7 +553,7 @@ mod tests {
     fn a_newer_format_is_named_rather_than_guessed_at() {
         let d = scratch_dir();
         write(&d, "atlas/.out/atlas.json", r#"{"format":"atlas/3","screens":{}}"#);
-        assert_eq!(atlas_list(s(&d)).captures[0].error.as_deref(), Some("made in the format atlas/3; this Episko reads atlas/2"));
+        assert_eq!(atlas_list(s(&d), None).captures[0].error.as_deref(), Some("made in the format atlas/3; this Episko reads atlas/2"));
     }
 
     // ---- the server, over a real socket ----
@@ -618,6 +646,17 @@ mod tests {
     }
 
     #[test]
+    fn takes_its_own_port_again_after_the_listener_died() {
+        let first = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let port = first.server_addr().to_ip().unwrap().port();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            drop(first);
+        });
+        assert_eq!(again(port).expect("the port is free again").server_addr().to_ip().unwrap().port(), port);
+    }
+
+    #[test]
     fn a_link_never_leads_out_of_the_folder() {
         let t = site();
         let (out, link) = (t.dir.join("atlas").join(".out"), "away");
@@ -632,7 +671,7 @@ mod tests {
         dir_link(&out.join(link));
         assert_eq!(t.get("/atlas/away/atlas.json").0, 403);
         dir_link(&t.dir.join("atlas").join(".out-away"));
-        assert!(atlas_list(s(&t.dir)).captures.iter().all(|c| c.name != ".out-away"));
+        assert!(atlas_list(s(&t.dir), None).captures.iter().all(|c| c.name != ".out-away"));
         assert!(open(&t.shelf, &s(&t.dir), &s(&t.dir.join("atlas").join(".out-away")), None, false).is_err());
     }
 
@@ -718,7 +757,7 @@ mod tests {
     #[ignore = "serves a real capture until ATLAS_SECS are over"]
     fn live_atlas_in_a_browser() {
         let Ok(dir) = std::env::var("ATLAS_DIR") else { return };
-        let l = atlas_list(dir.clone());
+        let l = atlas_list(dir.clone(), None);
         println!("LIST {}", serde_json::to_string(&l).unwrap());
         let shelf = Arc::new(Shelf::default());
         for c in l.captures.iter().filter(|c| c.error.is_none()) {

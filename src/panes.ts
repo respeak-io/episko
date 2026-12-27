@@ -658,7 +658,7 @@ export async function launchTask(r: Runnable, project: string, opts: TaskLaunchO
     lastEvent: "", activity: [], prompts: [],
     files: [], tally: {}, servers: [],
     resumeId: id, kind: "task", provider: null, capabilities: [], external: false, term, fit, pane,
-    run: { id: r.id, label: r.label, source: r.source, sourceFile: r.sourceFile, cmd, background: r.background, startedAt: Date.now(), exitCode: null, tail: [], root, forSession: opts.forSession, tag: opts.tag, kind: r.kind, ready: r.ready, describedPages: r.describedPages, stops: r.stops, groupId: opts.groupId, groupLabel: opts.groupLabel, groupRoot: opts.groupRoot },
+    run: { id: r.id, label: r.label, source: r.source, sourceFile: r.sourceFile, cmd, background: r.background, startedAt: Date.now(), exitCode: null, tail: [], root, forSession: opts.forSession, tag: opts.tag, kind: r.kind, ready: r.ready, describedPages: r.describedPages, stops: r.stops, groupId: opts.groupId, groupLabel: opts.groupLabel, groupRoot: opts.groupRoot, ownCwd: opts.ownCwd },
   };
   sessions.set(id, s);
   if (opts.focus !== false) stageNew(s);
@@ -796,7 +796,7 @@ export async function rerunRunGroup(gid: string) {
   const { project, colorKey, worktree, branch } = members[0];
   for (const id of members.map((x) => x.id)) closeSession(id);
   // The attended door, so an ${input:…} still asks and a dependency cycle still refuses.
-  runRunnable(root, project, { colorKey, worktree, branch, discoveredIn: head.root });
+  runRunnable(root, project, { colorKey, worktree, branch, discoveredIn: head.root, ownCwd: head.ownCwd });
 }
 
 // Presentational only, so it repaints the sidebar and nothing else.

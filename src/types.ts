@@ -478,6 +478,7 @@ export interface Sess {
     partial?: string; // the unfinished last line, so a URL split across two chunks is read whole
     endedAt?: number; // freezes the duration at exit
     root: string; // where discovery ran; sourceFile is rooted here
+    ownCwd?: boolean; // TaskLaunchOpts.ownCwd, for a re-run
     forSession?: string; // the session a run-on-stop rule was verifying; a failure goes back to it
     tag?: string; // the MCP call that launched it, so its output reaches that caller alone
     groupId?: string; // one dependsOn chain, minted per launch so two runs compare; absent on a lone task
