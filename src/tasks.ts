@@ -15,6 +15,8 @@ export interface TaskLaunchOpts {
   colorKey?: string; worktree?: string | null; branch?: string; discoveredIn?: string;
   focus?: boolean;     // false for a run nobody clicked: it must not take the stage
   ownCwd?: boolean;    // run where it was discovered, whatever Settings › Tasks says (./atlasui)
+  args?: string[];     // put behind the task's own command; its dependencies do not get them
+  shows?: string;      // the capture folder an atlas run with `args` ends in (./atlashistory)
   forSession?: string; // the session whose turn this run verifies (run-on-stop)
   tag?: string;        // one caller's own run, so two identical runs never share output (./mcp)
   groupId?: string;    // one dependsOn chain's sidebar group; set only by launchWithDeps
@@ -77,6 +79,15 @@ export function stopRuleBlocked(r: Runnable): string {
 
 export function execCmd(r: Runnable): string {
   return r.exec.mode === "shell" ? r.exec.line : [r.exec.program, ...r.exec.args].join(" ");
+}
+
+/** npm alone keeps what follows a script's name for itself, unless a `--` stands before it. */
+export function withArgs(r: Runnable, args: readonly string[] | undefined): Runnable {
+  if (!args?.length) return r;
+  const exec = r.exec.mode === "shell"
+    ? { mode: "shell" as const, line: `${r.exec.line} ${args.join(" ")}` }
+    : { ...r.exec, args: [...r.exec.args, ...(r.source === "npm" && r.exec.program === "npm" ? ["--"] : []), ...args] };
+  return { ...r, exec };
 }
 
 export function applyInputs(r: Runnable, vals: Record<string, string>): Runnable {
@@ -238,7 +249,7 @@ async function chain(
 
   // A dependency keeps `focus`, the group and `discoveredIn` (it came out of that same
   // discovery, and `declaredOwnCwd` compares against it), not the rule pane's `forSession`.
-  const depOpts: TaskLaunchOpts = { ...opts, forSession: undefined, tag: undefined, groupId, groupLabel, groupRoot };
+  const depOpts: TaskLaunchOpts = { ...opts, forSession: undefined, tag: undefined, args: undefined, shows: undefined, groupId, groupLabel, groupRoot };
   opts = { ...opts, groupId, groupLabel, groupRoot }; // the chain's own pane joins the group too
   // The memo is claimed synchronously, before the first await, so racing branches can't both start it.
   const runDep = (d: Runnable): Promise<boolean> => {

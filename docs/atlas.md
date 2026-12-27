@@ -10,6 +10,7 @@ project-atlas, a tool in a repository of its own, opens a web app in a real brow
 | `src-tauri/atlas-viewer/` | the viewer, vendored by `scripts/vendor-atlas.mjs`, compiled in. `VERSION` names its commit |
 | `src/atlas.ts` | the rules: which capture, compared with which, how old, the viewer's messages, the briefs |
 | `src/atlasview.ts` | the view switch, the capture button and what stands in the frame's place. Emits `data-atl*` only |
+| `src/atlashistory.ts` | what a commit or branch in the graph can be compared with, and what such a run left |
 | `src/atlasdraw.ts` | the empty pane's drawing, a string of SVG |
 | `src/atlasui.ts` | the state, the frame, the messages, the verbs. The only prober of `data-atl*` and caller of `atlas_*` |
 | `src/dashboard.ts` | owns the tab (`dashTab`), as it does for Maintenance |
@@ -42,6 +43,22 @@ A capture is **out of date** when git counts commits in its checkout after the o
 - **Open in browser** opens an address of its own, which works until Episko quits or eight newer ones were opened.
 
 The empty pane and ⌘K have *Set up*: a project that has an atlas opens its tab, any other gets an agent with a brief, also typed and not sent. While that session is open the pane offers it instead of a second one.
+
+## Earlier commits
+
+The commit graph has an *Atlas* button beside the selected commit when the project has an atlas, and the capture popover leads there (*What changed since a commit…*). `historyRuns` offers up to three kinds of comparison:
+
+| | runs |
+|---|---|
+| What *branch* changed | `--since <the main checkout's branch> --to <branch> --commits` |
+| What this commit changed | `--since <first parent> --to <commit>` |
+| Everything since this commit | `--since <commit> --commits` |
+
+The arguments go behind the project's own `atlas` task (`TaskLaunchOpts.args`, `withArgs`; npm alone needs a `--`), so the task has to be a script that ends in `atlas capture`. A just recipe takes no arguments it did not declare, and `noHistory` says so in the menu. Only plain names reach the command: a branch with any other character goes in as its sha. The run needs today's config, so it takes the checkout on screen when that has one, else the main one's, else the first that has.
+
+project-atlas does the work: it captures commits in a copy of the repository, keeps them as `atlas/.out-<sha8>`, and writes `diff.json` into the later one. `--commits` adds which commit changed what.
+
+When the pane ends, `historyMade` looks for a `diff.json` newer than the run's start and for the capture it names (`Capture.compared`, matched by `capturedAt`). The exit code would not do, since a journey that broke off is a 1 as well. With the tab up the atlas goes to *Changes*, otherwise a toast offers it. A capture of a commit is named by it and never counts as behind, and what a capture was compared with is suggested first in *Compared with*.
 
 ## What an agent offers
 

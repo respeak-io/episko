@@ -1065,6 +1065,9 @@ Needs a project with a project-atlas capture (`atlas/.out`), at best one in a wo
       and the new capture is on screen when it ends. On Windows, also while the
       viewer is open: the capture must not fail on a file in use.
 - [ ] **Compared with** the suggested capture, from the button's popover: *Changes* fills up and gets its number.
+- [ ] **An earlier commit.** In the commit graph pick a branch's newest commit, *Atlas*, *What … changed*: a
+      pane captures, `git status` and `git worktree list` stay as they were, and at the end the atlas shows
+      *Changes*, or a toast offers it from another tab. Run the pane again: the same comparison.
 - [ ] **Update with an agent**, *Set up with an agent* and ⌘K *Set up an atlas* on a project without one: the brief is typed
       and **not sent**.
 

@@ -1459,6 +1459,8 @@ html.win .wctl { display: flex; }
 /* "⤢ Full message" and the overlay's "✕ Close" share one footprint, so opening a message puts
    the button that closes it under the pointer; the min-width is what makes the rectangles match. */
 .gswap { flex: none; margin-left: auto; min-width: 116px; height: 22px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.gatl { margin-left: auto; height: 22px; display: inline-flex; align-items: center; gap: 4px; }
+.gatl + .gswap { margin-left: 0; }
 .gd-sep { color: var(--muted-2); opacity: .6; }
 /* The short sha IS the copy control — one thing instead of a label plus a button. */
 .gd-sha-b { flex: none; border: 1px solid transparent; background: none; color: var(--muted-2); font: 11px var(--font-mono); padding: 1px 4px; border-radius: 5px; cursor: pointer; }

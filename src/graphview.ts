@@ -49,6 +49,15 @@ let marked = false; // the span has been paged to and shown once; ↻ and a resc
 
 export let graphOpen = false;
 
+// The atlas is ./atlasui's and arrives as a hook. `hasAtlas`: only then is there a button.
+export interface GraphHost {
+  hasAtlas: (dir: string) => Promise<boolean>;
+  atlas: (from: HTMLElement, dir: string, name: string, c: GraphCommit) => void;
+}
+let host: GraphHost = { hasAtlas: async () => false, atlas: () => {} };
+export function setGraphHost(h: GraphHost) { host = h; }
+let atlas = false;
+
 // ---------- opening & loading ----------
 
 export async function openGraph(dir: string, name: string, span: GraphMark | null = null) {
@@ -57,6 +66,8 @@ export async function openGraph(dir: string, name: string, span: GraphMark | nul
   label = name || basename(dir);
   scope = "all";
   graphOpen = true;
+  atlas = false;
+  void host.hasAtlas(dir).then((has) => { if (has && graphOpen && root === dir) { atlas = true; render(); } });
   reset();
   $("scrim").classList.add("show");
   $("graphDlg").classList.add("show");
@@ -253,6 +264,7 @@ function detailHtml(): string {
     + `<button class="gd-sha-b" data-gcopy="${esc(c.sha)}" data-tip="Copy the full sha\n${esc(c.sha)}">${icon("copy")}${esc(c.short)}</button>`
     + `<span class="gd-par">parents ${parents}</span>`
     // Shares the `gswap` footprint with the overlay's close button, so closing lands under the pointer.
+    + (atlas ? `<button class="gd-b gatl" data-gatlas="${esc(c.sha)}" data-tip="What it changed on the app's screens">${icon("map")}Atlas</button>` : "")
     + `<button class="gd-b gswap" data-gopen="${esc(c.sha)}" data-tip="Show the whole commit (⏎)">`
     + `${icon("arrowUpRight")}Full message</button></div>`;
 }
@@ -377,6 +389,8 @@ for (const id of ["graphBody", "graphDetail", "graphCommit"]) {
     }
     if (t.closest("[data-gclose1]")) { closeCommit(); return; }
     if (t.closest("[data-gmore]")) { void loadMore(); return; }
+    const shot = t.closest<HTMLElement>("[data-gatlas]"), of = shot && commits.find((x) => x.sha === shot.dataset.gatlas);
+    if (of) { host.atlas(shot!, root, label, of); return; }
     const opener = t.closest<HTMLElement>("[data-gopen]");
     if (opener) { openCommit(opener.dataset.gopen!); return; }
     const row = t.closest<HTMLElement>("[data-gsha]");

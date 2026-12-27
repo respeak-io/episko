@@ -5,11 +5,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  addBrief, atlasPlace, atlasTask, captureAt, captureMenu, captureRun, checkoutAt, checkoutLabel, countText, frameUrl, isAtlasRun, isView, leafing,
+  addBrief, atlasPlace, atlasTask, captureAt, captureLabel, captureMenu, captureRun, checkoutAt, checkoutLabel, countText, firstPick, frameUrl, isAtlasRun, isView, leafing,
   LOOK_COLORS, pickOf, plainColor, settleBefore, settlePick, setupBrief, updateBrief, viewerMsg,
   type AtlasBar, type AtlasList, type AtlasPick, type AtlasTask, type CaptureRun, type ViewerState, type ViewId,
 } from "./atlas";
 import { atlasDrawing } from "./atlasdraw";
+import { historyMade, historyMenu, historyRuns, noHistory } from "./atlashistory";
 import { captureFor, showArgs, showBefore, showPlace, shownText, showsMenu, withShow, type AtlasNames, type AtlasShow } from "./atlasshow";
 import { atlasCapHtml, atlasNoteHtml, atlasViewsHtml, clockText, comparingTip, type AtlasNote } from "./atlasview";
 import { ask, asking } from "./confirm";
@@ -17,6 +18,7 @@ import { dlog } from "./debug";
 import { $, actToast, chord, slideMark, toast } from "./dom";
 import { inFleet } from "./fleetagent";
 import { esc } from "./format";
+import type { GraphCommit } from "./graph";
 import { closeMenu, menuOpen, openMenu } from "./menu";
 import type { NavDir, Place } from "./nav";
 import { atlasOffered } from "./projprefs";
@@ -33,12 +35,13 @@ export interface AtlasHost {
   goNav: (dir: NavDir) => void;
   closeMenus: () => void;     // the app's own popovers, which a click into the frame cannot reach
   openTab: (project: string, root: string) => void;
+  openGraph: (root: string, project: string) => void;
   offer: (root: string, on: boolean) => void;   // *Not for this project*, and back; stored per project
   tabChanged: () => void;     // whether the project has an atlas is known now, or changed
   render: () => void;
 }
 let host: AtlasHost = {
-  launch: async () => null, prefill: () => {}, setActive: () => {}, goNav: () => {}, closeMenus: () => {}, openTab: () => {}, offer: () => {}, tabChanged: () => {}, render: () => {},
+  launch: async () => null, prefill: () => {}, setActive: () => {}, goNav: () => {}, closeMenus: () => {}, openTab: () => {}, openGraph: () => {}, offer: () => {}, tabChanged: () => {}, render: () => {},
 };
 export function setAtlasHost(h: AtlasHost) { host = h; }
 
@@ -339,6 +342,7 @@ export function atlasClick(t: HTMLElement, byKey = false): boolean {
 function verb(act: string): void {
   if (act === "capture") capture();
   else if (act === "pane") { const run = runNow(); if (run?.id) host.setActive(run.id); }
+  else if (act === "history") host.openGraph(root, name);
   else if (act === "agent") void update();
   else if (act === "browser") void outside();
   else if (act === "reload") { void read(true); void seek(); }
@@ -388,6 +392,51 @@ function capture(): void {
   if (!t || t.blocked || !pick || !list || busy(runNow())) return;   // two runs would write one folder
   const co = checkoutAt(list, pick.checkout), branch = co?.branch ?? "";
   runRunnable(t, name, { colorKey: root, worktree: co?.isMain === false ? branch : null, branch, discoveredIn: pick.checkout, ownCwd: true, focus: false });
+}
+
+// ---------- earlier commits ----------
+/** For the commit graph's button. */
+export const hasAtlas = (r: string): Promise<boolean> => invoke<boolean>("atlas_here", { dir: r }).catch(() => false);
+
+/** The graph's Atlas button: what of this commit can be captured, in the checkout whose config that needs. */
+let asks = 0;
+export async function openHistory(from: HTMLElement, r: string, project: string, c: GraphCommit): Promise<void> {
+  if (menuOpen()) { closeMenu(); return; }
+  const mine = ++asks;
+  const l = await invoke<AtlasList>("atlas_list", { dir: r, at: null }).catch((e) => { toast(`The atlas could not be read: ${e}`); return null; });
+  if (!l) return;
+  const can = l.checkouts.filter((x) => x.config), on = r === root ? pick : left.get(r)?.pick;
+  const co = can.find((x) => x.path === (on ?? firstPick(l))?.checkout) ?? can.find((x) => x.isMain) ?? can[0];
+  const t = co ? atlasTask(await discoverTasks(co.path, r, true)) : null;
+  if (mine !== asks || !from.isConnected) return;
+  const branch = co?.branch ?? "", main = l.checkouts.find((x) => x.isMain)?.branch;
+  const busyNow = co && busy(captureRun(sessions.values(), co.path, !!t && isUnderway(t.id, co.path)));
+  const why = !co ? "No checkout has an atlas/atlas.config.mjs" : busyNow ? `A capture is running in ${checkoutLabel(co, co.path)}` : noHistory(t);
+  const runs = historyRuns(c, main && main !== "(detached)" ? main : null, co ? checkoutLabel(co, co.path) : "the checkout");
+  openMenu(from, {
+    groups: historyMenu(runs, why), wide: true, owner: ".gatl",
+    onPick: (id) => {
+      const run = runs.find((x) => x.id === id);
+      if (!run || !co || !t) return;
+      runRunnable(t, project, { colorKey: r, worktree: co.isMain ? null : branch, branch, discoveredIn: co.path, ownCwd: true, focus: false, args: run.args, shows: run.shows });
+      toast(`${run.label}: capturing in a pane. The atlas shows it when it is done`);
+    },
+  });
+}
+
+/** A run from the graph ended: its two captures are what the atlas shows from here on. */
+async function historyEnded(s: Sess): Promise<void> {
+  const run = s.run!, r = s.colorKey;
+  const l = await invoke<AtlasList>("atlas_list", { dir: r, at: run.root }).catch(() => null);
+  const got = l && historyMade(l, l.at ?? run.root, run.shows!, run.startedAt);
+  if (!got) {
+    actToast(`${s.project}: the capture ended without a comparison`, sessions.has(s.id) ? [{ label: "Show what went wrong", run: () => host.setActive(s.id) }] : []);
+    if (r === root && looked) void read();
+    return;
+  }
+  const what = `${captureLabel(l, got.c)} compared with ${captureLabel(l, got.before)}`;
+  const go = () => { place(r, { checkout: got.c.checkout, dir: got.c.dir }, got.before.dir, "#changes"); host.openTab(s.project, r); };
+  if (r === root && tabUp()) go(); else actToast(`${s.project}: ${what}`, [{ label: "Show in atlas", run: go }], 30_000);
 }
 
 async function update(): Promise<void> {
@@ -450,7 +499,9 @@ export async function setupAtlas(project: string, r: string): Promise<void> {
 
 /** A task's pane ended: a capture, whoever started it, may have written a new atlas. */
 export function atlasRunEnded(s: Sess): void {
-  if (!isAtlasRun(s.run?.id) || s.colorKey !== root) return;
+  if (!isAtlasRun(s.run?.id)) return;
+  if (s.run?.shows) { void historyEnded(s); if (s.colorKey === root) void seek(); return; }
+  if (s.colorKey !== root) return;
   void seek();
   if (looked) void read();
 }
@@ -491,16 +542,20 @@ export function openShows(sid: string, from?: HTMLElement): void {
   openMenu(from, { groups: showsMenu(all), wide: true, owner: "#btnShown", onPick: (id) => { const x = all[+id]; if (x) openShow(s, x); } });
 }
 
+/** What the atlas of `r` shows on the next look. */
+function place(r: string, to: AtlasPick, was: string | null, at: string): void {
+  if (r !== root) { left.set(r, { here: true, pick: to, before: was, hash: at }); return; }
+  // Another capture loads the viewer anew, and the old one must not say where it stands meanwhile. No key:
+  // loaded anew even if that capture is gone.
+  if (shown && (pick?.dir !== to.dir || before !== was)) Object.assign(shown, { ready: false, key: "" });
+  here = true; pick = to; before = was;
+  goAtlas(at);
+}
+
 function openShow(s: Sess, x: AtlasShow): void {
-  const r = s.colorKey, at = { here: true, pick: { checkout: x.checkout, dir: x.dir }, before: x.before ?? (r === root ? before : left.get(r)?.before ?? null), hash: x.hash };
+  const r = s.colorKey;
   x.seen = true;
-  if (r !== root) left.set(r, at);
-  else {
-    // Another capture loads the viewer anew, and the old one must not say where it stands meanwhile.
-    if (shown && (pick?.dir !== x.dir || before !== at.before)) Object.assign(shown, { ready: false, key: "" });   // no key: loaded anew even if that capture is gone
-    ({ here, pick, before } = at);
-    goAtlas(x.hash);
-  }
+  place(r, { checkout: x.checkout, dir: x.dir }, x.before ?? (r === root ? before : left.get(r)?.before ?? null), x.hash);
   host.openTab(s.project, r);
   actToast(x.note, sessions.has(s.id) ? [{ label: "Back to the session", run: () => host.setActive(s.id) }] : [], 12_000);
 }

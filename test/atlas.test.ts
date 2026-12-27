@@ -112,7 +112,7 @@ describe("the popover", () => {
     expect(verbs({})[0]).toMatchObject({ id: "do:capture", label: "Capture again", end: "pnpm run atlas" });
     expect(verbs({ task: null })[0]).toMatchObject({ disabled: true, sub: expect.stringContaining("no task named atlas") });
     expect(verbs({ task: { cmd: "pnpm run atlas", blocked: "pnpm is not installed" } })[0]).toMatchObject({ disabled: true, sub: "pnpm run atlas cannot run: pnpm is not installed" });
-    expect(verbs({ pick: { checkout: WT, dir: null } }).map((i) => i.id)).toEqual(["do:capture", "do:agent", "do:reload"]);
+    expect(verbs({ pick: { checkout: WT, dir: null } }).map((i) => i.id)).toEqual(["do:capture", "do:history", "do:agent", "do:reload"]);
   });
   it("shows a running capture's pane instead of a second one, and both after a failure", () => {
     const ids = (run: AtlasBar["run"]) => verbs({ run }).map((i) => i.id).slice(0, 2);

@@ -41,7 +41,7 @@ import { openWt, refreshWtDialog } from "./worktree";
 import { adoptIdentity, fleetDormant, fleetSession, groupFocus, groupKey, inStageGroup, memberTakesStage, nextAfterClose, nextInGroup, orphanAdoptions, paneCapName, splitAnchorFor, splitShells, stageMembers } from "./grouping";
 import { probeIcon } from "./icons";
 import { addIo, ioCreditBps, ioExcludedMb } from "./usage";
-import { execCmd, exitWaiters, replacedRuns, runnableIn, taskPrefs, type TaskLaunchOpts } from "./tasks";
+import { execCmd, exitWaiters, replacedRuns, runnableIn, taskPrefs, withArgs, type TaskLaunchOpts } from "./tasks";
 import { runRunnable } from "./taskui";
 import { childDepth, mayStart, takesBrief } from "./spawn";
 import { sheetOpen } from "./cleanupui";
@@ -627,6 +627,7 @@ export async function launchAgent(agent: AgentCli, project: string, workdir: str
 // One run of a Runnable in its own pane; same PTY and xterm setup as launchShell.
 export async function launchTask(r: Runnable, project: string, opts: TaskLaunchOpts = {}): Promise<string | null> {
   if (r.blocked) { toast(`${r.label}: ${r.blocked}`); return null; }
+  r = withArgs(r, opts.args);
   const id = crypto.randomUUID();
   const colorKey = opts.colorKey ?? r.cwd;
   // Settings › Tasks: "root" redirects to the repo root, "session" keeps the discovering
@@ -658,7 +659,7 @@ export async function launchTask(r: Runnable, project: string, opts: TaskLaunchO
     lastEvent: "", activity: [], prompts: [],
     files: [], tally: {}, servers: [],
     resumeId: id, kind: "task", provider: null, capabilities: [], external: false, term, fit, pane,
-    run: { id: r.id, label: r.label, source: r.source, sourceFile: r.sourceFile, cmd, background: r.background, startedAt: Date.now(), exitCode: null, tail: [], root, forSession: opts.forSession, tag: opts.tag, kind: r.kind, ready: r.ready, describedPages: r.describedPages, stops: r.stops, groupId: opts.groupId, groupLabel: opts.groupLabel, groupRoot: opts.groupRoot, ownCwd: opts.ownCwd },
+    run: { id: r.id, label: r.label, source: r.source, sourceFile: r.sourceFile, cmd, background: r.background, startedAt: Date.now(), exitCode: null, tail: [], root, forSession: opts.forSession, tag: opts.tag, kind: r.kind, ready: r.ready, describedPages: r.describedPages, stops: r.stops, groupId: opts.groupId, groupLabel: opts.groupLabel, groupRoot: opts.groupRoot, ownCwd: opts.ownCwd, args: opts.args, shows: opts.shows },
   };
   sessions.set(id, s);
   if (opts.focus !== false) stageNew(s);

@@ -22,7 +22,7 @@ import {
   renderAttn, renderFoot, renderTelemetry, setEngine, setFooterCloseColorPop,
   setFooterSetActive,
 } from "./footer";
-import { atlasRunEnded, atlasTurnEnded, openShows, paintShown, setAtlasHost, setupAtlas, wireAtlas } from "./atlasui";
+import { atlasRunEnded, atlasTurnEnded, hasAtlas, openHistory as openAtlasHistory, openShows, paintShown, setAtlasHost, setupAtlas, wireAtlas } from "./atlasui";
 import { closePalette, onAskText, openPalette, renderKbar, setPaletteHost } from "./palui";
 import { dropSheetOf, setSheetHook } from "./cleanupui";
 import {
@@ -109,7 +109,7 @@ import { closeSignoffPop, setSignoffHost } from "./signoff";
 import { confirmEnds, setClosePreviewOff } from "./closepreview";
 import { closeDiff, diffOpen, openDiff, setDiffCloseFootMenus, setDiffHost } from "./diffview";
 import { closeExplorer, explorerOpen, openExplorer, setExplorerCloseFootMenus } from "./explorer";
-import { closeGraph, graphEscape, graphOpen, openGraph as openGraphFor } from "./graphview";
+import { closeGraph, graphEscape, graphOpen, openGraph as openGraphFor, setGraphHost } from "./graphview";
 import { changelogOpen, closeChangelog, initChangelog, openChangelog, versionUnread } from "./changelogui";
 import { initCompositorReset, resetCompositor } from "./compositorresetui";
 import { initTour, setTourHost, spotlight, startChapter, tourTick } from "./tourui";
@@ -398,9 +398,10 @@ wireDashboard();
 setAtlasHost({
   launch: (project, workdir, opts) => launch(project, workdir, { ...opts, embedded: true }), // a brief is typed in after
   prefill: prefillFresh, setActive, goNav, closeMenus: () => closeFootMenus(),
-  openTab: openDashboardAtlas, offer: offerAtlas, tabChanged: atlasTabChanged, render: renderAll,
+  openTab: openDashboardAtlas, openGraph: (dir, project) => { void openGraphFor(dir, project); }, offer: offerAtlas, tabChanged: atlasTabChanged, render: renderAll,
 });
 wireAtlas();
+setGraphHost({ hasAtlas, atlas: (from, dir, project, c) => { void openAtlasHistory(from, dir, project, c); } });
 // The fleet pane's own host, for the same reason: ./fleetui imports neither main.ts nor ./panes.
 setFleetHost({
   setActive, closeSession: closeSessionAsked, openDashboard, renderAll, openFleetAgent: () => { void openFleetAgent(); },

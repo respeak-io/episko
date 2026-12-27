@@ -46,7 +46,15 @@ pub(crate) struct Capture {
     screens: usize,
     stories: usize,
     failed: Vec<String>, // the journeys that broke off
+    compared: Option<Compared>,
     error: Option<String>,
+}
+
+/// A capture's `diff.json`: which one it was compared with, by its time, and when.
+#[derive(serde::Serialize, Debug)]
+struct Compared {
+    with: String,
+    at: u64, // ms, the file's own time
 }
 
 #[derive(serde::Serialize, Debug, Default)]
@@ -149,6 +157,23 @@ fn behind(checkout: &str, commit: &str) -> Option<u32> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().parse().ok())?
 }
 
+fn compared(dir: &Path) -> Option<Compared> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Stamp {
+        captured_at: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct Diff {
+        before: Stamp,
+    }
+    let file = dir.join("diff.json");
+    let meta = std::fs::metadata(&file).ok().filter(|m| m.len() <= MAX_INDEX)?;
+    let at = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
+    let diff: Diff = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+    Some(Compared { with: diff.before.captured_at, at })
+}
+
 fn capture(at: &Checkout, name: String, dir: &Path) -> Capture {
     let row = Capture { dir: norm_path(&dir.to_string_lossy()), checkout: at.path.clone(), name, ..Default::default() };
     match read_index::<Index>(&dir.join("atlas.json")) {
@@ -162,6 +187,7 @@ fn capture(at: &Checkout, name: String, dir: &Path) -> Capture {
             screens: x.screens.len(),
             stories: x.stories.len(),
             failed: x.failed.into_iter().map(|f| f.journey).collect(),
+            compared: compared(dir),
             ..row
         },
     }
@@ -517,6 +543,10 @@ mod tests {
         let a = &l.captures[0];
         assert_eq!((a.product.as_str(), a.screens, a.stories, a.behind), ("Demo", 2, 1, Some(1)));
         assert_eq!(a.failed, ["pay"]);
+        assert!(a.compared.is_none());
+        write(&main, "atlas/.out/diff.json", r#"{"format":"atlas-diff/1","before":{"capturedAt":"T1","commit":null},"screens":[]}"#);
+        let c = atlas_list(s(&main), None).captures.remove(0).compared.unwrap();
+        assert!(c.with == "T1" && c.at > 1_700_000_000_000);
         assert!(l.captures[1].error.as_deref().unwrap().contains("cannot be read"));
         assert_eq!(l.captures[2].behind, None, "a commit that is no sha never reaches git");
         assert!(atlas_here(s(&main)));

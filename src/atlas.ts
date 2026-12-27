@@ -15,6 +15,7 @@ export interface AtlasCapture {
   commit: string | null; branch: string | null;
   behind: number | null;     // commits the checkout has that the capture has not
   screens: number; stories: number; failed: string[];
+  compared?: { with: string; at: number } | null;   // its diff.json: the other one's capturedAt, and when it was made
   error: string | null;      // set: nothing else in the row is known
 }
 /** `at`: the folder asked about, spelled as the checkouts are. */
@@ -27,6 +28,8 @@ export interface AtlasPick { checkout: string; dir: string | null }
 const when = (c: AtlasCapture) => Date.parse(c.capturedAt) || 0;
 const newest = (cs: AtlasCapture[]): AtlasCapture | undefined => [...cs].sort((a, b) => when(b) - when(a) || a.dir.localeCompare(b.dir))[0];
 const kept = (c: AtlasCapture) => c.name !== ".out";
+/** Captured from a commit in a copy (`atlas capture --since`), so it is never behind anything. */
+const ofCommit = (c: AtlasCapture) => /^\.out-[0-9a-f]{8}$/.test(c.name) && !!c.commit?.startsWith(c.name.slice(5));
 
 export const captureAt = (l: AtlasList, dir: string | null) => l.captures.find((c) => c.dir === dir);
 export const checkoutAt = (l: AtlasList, path: string) => l.checkouts.find((c) => c.path === path);
@@ -62,9 +65,11 @@ export function suggestBefore(l: AtlasList, dir: string | null): AtlasCapture | 
   const c = captureAt(l, dir);
   if (!c || c.error) return null;
   const others = l.captures.filter((x) => x.dir !== c.dir && !x.error && x.product === c.product);
+  const made = c.compared && others.find((x) => x.checkout === c.checkout && x.capturedAt === c.compared!.with);
+  if (made) return made;
   const main = l.checkouts.find((x) => x.isMain)?.path;
   const inMain = c.checkout === main ? undefined : others.find((x) => x.checkout === main && !kept(x));
-  return inMain ?? (kept(c) ? null : newest(others.filter((x) => x.checkout === c.checkout && kept(x))) ?? null);
+  return inMain ?? (kept(c) ? null : newest(others.filter((x) => x.checkout === c.checkout && kept(x) && !ofCommit(x))) ?? null);
 }
 
 // ---------- what a row says ----------
@@ -72,6 +77,7 @@ export const checkoutLabel = (c: AtlasCheckout | undefined, path: string): strin
   !c?.branch ? basename(path) : c.branch === "(detached)" ? `${basename(path)} (detached)` : c.branch;
 
 export function captureLabel(l: AtlasList, c: AtlasCapture): string {
+  if (ofCommit(c)) return `${c.branch ?? "commit"} at ${c.name.slice(5)}`;
   const at = checkoutLabel(checkoutAt(l, c.checkout), c.checkout);
   return kept(c) ? `${at} · ${c.name.slice(".out-".length)}` : at;
 }
@@ -85,7 +91,8 @@ export function ageOf(c: AtlasCapture, head: string | null | undefined): Age {
   if (c.behind) return { level: "old", text: `${c.behind} commit${c.behind === 1 ? "" : "s"} since` };
   return { level: "unknown", text: c.behind === 0 ? `of a later commit, ${c.commit}` : `of ${c.commit}, which is not here` };
 }
-export const ageHere = (l: AtlasList, c: AtlasCapture): Age => ageOf(c, checkoutAt(l, c.checkout)?.head);
+export const ageHere = (l: AtlasList, c: AtlasCapture): Age =>
+  ofCommit(c) ? { level: "ok", text: `of commit ${c.name.slice(5)}` } : ageOf(c, checkoutAt(l, c.checkout)?.head);
 
 export const countText = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -155,7 +162,7 @@ function comparedWith({ list: l, pick, before }: AtlasBar): MenuGroup {
   return {
     label: "Compared with",
     items: [
-      ...(first ? [{ ...captureItem(l, first, "with", before), sub: kept(first) ? "Suggested: the copy kept of it" : "Suggested: the main checkout" }] : []),
+      ...(first ? [{ ...captureItem(l, first, "with", before), sub: c.compared?.with === first.capturedAt ? "Suggested: it was compared with this one" : kept(first) ? "Suggested: the copy kept of it" : "Suggested: the main checkout" }] : []),
       ...rest.map((x) => captureItem(l, x, "with", before)),
       { id: "with:", label: "Nothing", icon: "ban", chosen: before === null },
     ],
@@ -172,6 +179,7 @@ function verbs({ list: l, pick, task, run }: AtlasBar): MenuGroup {
     items: [
       ...(run?.id ? [pane] : []),
       ...(run && run.state !== "failed" ? [] : [capture]),
+      ...(task && !task.blocked && !(run && run.state !== "failed") ? [{ id: "do:history", label: "What changed since a commit…", icon: "gitCommitHorizontal" as const, sub: "Opens the commit graph. Pick a commit or a branch there, then Atlas" }] : []),
       { id: "do:agent", label: "Update with an agent", icon: "agent", sub: "A brief that brings config and capture up to date. You read it and send it" },
       ...(c && !c.error ? [{ id: "do:browser", label: "Open in browser", icon: "externalLink" as const }] : []),
       { id: "do:reload", label: "Read the captures again", icon: "refresh" },

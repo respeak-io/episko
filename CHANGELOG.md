@@ -28,6 +28,9 @@ Markers: `+` new · `~` changed · `!` fixed
   screen. Its session gets a *Show in atlas* button with a note on it, and nothing opens until you press
   it. New sessions in a project with an atlas have it when *Settings › Launching* gives agents Episko's
   tools.
++ *Atlas* beside a commit in the commit graph shows what that commit or its whole branch changed on the
+  app's screens, or everything since. Episko captures both states in a pane, without touching your
+  checkout, and the atlas opens on the changes. For a branch it also finds the commit behind each one.
 ~ The project's tabs moved into its header, which gives the dashboard a row back. *Today* is called
   *Overview* now: it always showed more than today.
 
