@@ -1073,7 +1073,8 @@ Needs a project with a project-atlas capture (`atlas/.out`), at best one in a wo
 - [ ] **The Atlas menu in the graph.** A branch that is merged has no *What … changed* of its own. Press *Atlas*
       and at once Esc: the graph closes and no menu opens. Press it while more commits load: the menu opens.
 - [ ] **The commits arrive.** Open the comparison of a branch while its pane still looks for the commits. When the
-      pane is done, *Changes* names them without *Read the captures again*.
+      pane is done, *Changes* names them without *Read the captures again*. A screen that several commits
+      changed has a picture before and after each; N and P go through them.
 - [ ] **Update with an agent**, *Set up with an agent* and ⌘K *Set up an atlas* on a project without one: the brief is typed
       and **not sent**.
 

@@ -544,7 +544,7 @@ mod tests {
         assert_eq!((a.product.as_str(), a.screens, a.stories, a.behind), ("Demo", 2, 1, Some(1)));
         assert_eq!(a.failed, ["pay"]);
         assert!(a.compared.is_none());
-        write(&main, "atlas/.out/diff.json", r#"{"format":"atlas-diff/1","before":{"capturedAt":"T1","commit":null},"screens":[]}"#);
+        write(&main, "atlas/.out/diff.json", r#"{"format":"atlas-diff/2","before":{"capturedAt":"T1","commit":null},"screens":[]}"#);
         let c = atlas_list(s(&main), None).captures.remove(0).compared.unwrap();
         assert!(c.with == "T1" && c.at > 1_700_000_000_000);
         assert!(l.captures[1].error.as_deref().unwrap().contains("cannot be read"));

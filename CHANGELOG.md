@@ -30,7 +30,10 @@ Markers: `+` new · `~` changed · `!` fixed
   tools.
 + *Atlas* beside a commit in the commit graph shows what that commit or its whole branch changed on the
   app's screens, or everything since. Episko captures both states in a pane, without touching your
-  checkout, and the atlas opens on the changes. For a branch it also finds the commit behind each one.
+  checkout, and the atlas opens on the changes. For a branch it also finds the commits behind each one
+  and shows the screen before and after every one of them.
++ A header, footer or menu that changed on many screens is one entry in the atlas's changes. The screens
+  that only share it no longer count as changed.
 ~ The project's tabs moved into its header, which gives the dashboard a row back. *Today* is called
   *Overview* now: it always showed more than today.
 
