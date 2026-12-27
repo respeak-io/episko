@@ -2,12 +2,13 @@
 // (docs/atlas.md § Earlier commits). What is offered for a commit, with which arguments, and what came out of it;
 // ./atlasui runs it and shows the result.
 
-import type { AtlasCapture, AtlasList } from "./atlas";
+import { isCommitDir, type AtlasCapture, type AtlasList } from "./atlas";
 import { refChips, type GraphCommit } from "./graph";
 import type { MenuGroup, MenuItem } from "./menu";
 import type { Runnable } from "./types";
 
-/** One comparison to capture. `shows`: the folder the later state lands in, `.out` for the checkout itself. */
+/** One comparison to capture. `shows`: the folder the later state lands in, `.out` for the checkout itself.
+ *  Only a guess for a branch, which may have moved on by the time the command reads it. */
 export interface HistoryRun { id: string; label: string; sub: string; args: string[]; shows: string }
 
 const REFS_MAX = 3;
@@ -15,7 +16,7 @@ const outOf = (sha: string) => `.out-${sha.slice(0, 8)}`;
 /** Goes into a command line, and with a `tasks.toml` task into a shell's: nothing but plain names. */
 export const plainRef = (r: string): boolean => /^[\p{L}\p{N}][\p{L}\p{N}_./#@+-]*$/u.test(r);
 
-/** `base`: the main checkout's branch. `here`: the checkout the capture runs in, by its label. */
+/** `base`: the main checkout's branch, null when it holds `c` already. `here`: the checkout the capture runs in, by its label. */
 export function historyRuns(c: GraphCommit, base: string | null, here: string): HistoryRun[] {
   const out: HistoryRun[] = [];
   const from = base && plainRef(base) ? base : null;
@@ -56,7 +57,12 @@ export const against = (l: AtlasList, c: AtlasCapture): AtlasCapture | undefined
 
 /** What a run that began at `startedAt` left: its exit code does not say, since a broken journey is one too. */
 export function historyMade(l: AtlasList, checkout: string, shows: string, startedAt: number): { c: AtlasCapture; before: AtlasCapture } | null {
-  const c = l.captures.find((x) => x.checkout === checkout && x.name === shows && !x.error);
-  const before = c && c.compared && c.compared.at >= startedAt ? against(l, c) : undefined;
-  return c && before ? { c, before } : null;
+  let made: { c: AtlasCapture; before: AtlasCapture } | null = null;
+  for (const c of l.captures) {
+    if (c.checkout !== checkout || c.error || !(shows === ".out" ? c.name === shows : isCommitDir(c.name))) continue;
+    if (!c.compared || c.compared.at < Math.max(startedAt, made?.c.compared?.at ?? 0)) continue;
+    const before = against(l, c);
+    if (before) made = { c, before };
+  }
+  return made;
 }

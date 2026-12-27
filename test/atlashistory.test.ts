@@ -1,6 +1,6 @@
 import "./localstorage";
 import { describe, expect, it } from "vitest";
-import { captureLabel, suggestBefore, type AtlasCapture, type AtlasList } from "../src/atlas";
+import { ageHere, captureLabel, suggestBefore, type AtlasCapture, type AtlasList } from "../src/atlas";
 import { against, historyMade, historyMenu, historyRuns, noHistory, plainRef } from "../src/atlashistory";
 import type { GraphCommit } from "../src/graph";
 import { execCmd, withArgs } from "../src/tasks";
@@ -89,6 +89,22 @@ describe("what a run left", () => {
     expect(historyMade(l, "/w", ".out", 4000)).toBeNull();
     expect(historyMade(l, "/other", ".out-a1b2c3d4", 4000)).toBeNull();
     expect(against(list([after]), after)).toBeUndefined();
+  });
+  it("is where the branch stands when the command starts, and the newest of them", () => {
+    const moved = cap(".out-b2c3d4e5", 13, { commit: "b2c3d4e", compared: { with: before.capturedAt, at: 7000 } });
+    expect(historyMade(list([before, after, moved]), "/w", ".out-a1b2c3d4", 6000)?.c).toBe(moved);
+    expect(historyMade(list([before, moved, after]), "/w", ".out-a1b2c3d4", 4000)?.c).toBe(moved);
+    const own = cap(".out", 13, { compared: { with: before.capturedAt, at: 8000 } }), copy = cap(".out-before", 13, { compared: own.compared });
+    expect(historyMade(list([before, own, copy]), "/w", ".out-a1b2c3d4", 6000)).toBeNull();
+    expect(historyMade(list([before, own, moved]), "/w", ".out", 6000)?.c).toBe(own);
+  });
+  it("is known by git's own short sha too, which has 7 characters in most repositories", () => {
+    const short = cap(".out-a1b2c3d4", 12, { commit: SHA.slice(0, 7), branch: "feat/x", behind: 3 }), out = cap(".out", 11);
+    const m = list([out, short]);
+    expect(captureLabel(m, short)).toBe("feat/x at a1b2c3d4");
+    expect(ageHere(m, short).level).toBe("ok");
+    expect(suggestBefore(m, out.dir)).toBeNull();
+    expect(captureLabel(m, cap(".out-a1b2c3d4", 12, { commit: "a1b2c3e" }))).toBe("main · a1b2c3d4");
   });
   it("is called by its commit, and suggested as what to compare with", () => {
     expect(captureLabel(l, after)).toBe("feat/x at a1b2c3d4");

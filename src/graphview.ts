@@ -87,6 +87,7 @@ export function closeGraph() {
   loading = false;
   commits = [];
   layout = EMPTY_LAYOUT;
+  $("graphDetail").innerHTML = "";   // the Atlas menu may still be on its way to a button in here
   $("graphDlg").classList.remove("show");
   dropScrim();
 }

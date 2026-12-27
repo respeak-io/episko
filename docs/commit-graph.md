@@ -39,4 +39,4 @@ Lane colours are `--gl-0…7`. Scope (`all refs` / `this branch`) resets on each
 
 ## Atlas
 
-With an atlas in the project, the detail strip has an *Atlas* button: what the selected commit or its branch changed on the app's screens. The graph only passes the commit on (`setGraphHost`); docs/atlas.md § Earlier commits has the rest.
+With an atlas in the project, the detail strip has an *Atlas* button: what the selected commit or its branch changed on the app's screens. The graph only passes the commit on (`setGraphHost`). The menu needs a moment, since captures and tasks are read first, so it looks its button up again in the strip, and `closeGraph` empties the strip so that no menu opens over what comes after; docs/atlas.md § Earlier commits has the rest.

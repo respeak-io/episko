@@ -50,7 +50,7 @@ The commit graph has an *Atlas* button beside the selected commit when the proje
 
 | | runs |
 |---|---|
-| What *branch* changed | `--since <the main checkout's branch> --to <branch> --commits` |
+| What *branch* changed, unless the main checkout's branch holds it already (`git_contains`) | `--since <the main checkout's branch> --to <branch> --commits` |
 | What this commit changed | `--since <first parent> --to <commit>` |
 | Everything since this commit | `--since <commit> --commits` |
 
@@ -58,7 +58,7 @@ The arguments go behind the project's own `atlas` task (`TaskLaunchOpts.args`, `
 
 project-atlas does the work: it captures commits in a copy of the repository, keeps them as `atlas/.out-<sha8>`, and writes `diff.json` into the later one. `--commits` adds which commit changed what.
 
-When the pane ends, `historyMade` looks for a `diff.json` newer than the run's start and for the capture it names (`Capture.compared`, matched by `capturedAt`). The exit code would not do, since a journey that broke off is a 1 as well. With the tab up the atlas goes to *Changes*, otherwise a toast offers it. A capture of a commit is named by it and never counts as behind, and what a capture was compared with is suggested first in *Compared with*.
+When the pane ends, `historyMade` looks for a `diff.json` newer than the run's start and for the capture it names (`Capture.compared`, matched by `capturedAt`). For a commit or a branch it looks in every `.out-<sha8>` of the checkout, because the command reads the branch when it starts and the branch may have moved on since the graph was read, or since the last run of that pane. The exit code would not do, since a journey that broke off is a 1 as well. For the same reason `captureRun` counts such a pane while it runs and never as a failed capture. With the tab up the atlas goes to *Changes*, otherwise a toast offers it. A capture of a commit is named by it and never counts as behind (`atlas.json` has git's own short sha, often 7 characters, so `ofCommit` compares both ways), and what a capture was compared with is suggested first in *Compared with*.
 
 ## What an agent offers
 
@@ -84,7 +84,7 @@ The frame has `sandbox="allow-scripts allow-same-origin"`. The second one keeps 
 
 ## The frame
 
-`#atlasFrame` is static in `index.html`. A frame that is written again, or moved in the document, loads again and forgets where one stood, so the paint goes into its neighbour `#atlasNote` and into the stage header, and switching tabs only hides it. It loads when another capture is chosen, when the one on screen was made again, or on reload, each time at the same place. Another project empties it.
+`#atlasFrame` is static in `index.html`. A frame that is written again, or moved in the document, loads again and forgets where one stood, so the paint goes into its neighbour `#atlasNote` and into the stage header, and switching tabs only hides it. It loads when another capture is chosen, when the one on screen or its `diff.json` was made again (`shownKey`), or on reload, each time at the same place. Another project empties it.
 
 It is navigated with `location.replace`. A `src` would add an entry to the web view's own history, and Back inside the frame would lead to an address that is closed by now.
 

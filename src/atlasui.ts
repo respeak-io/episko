@@ -5,8 +5,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  addBrief, atlasPlace, atlasTask, captureAt, captureLabel, captureMenu, captureRun, checkoutAt, checkoutLabel, countText, firstPick, frameUrl, isAtlasRun, isView, leafing,
-  LOOK_COLORS, pickOf, plainColor, settleBefore, settlePick, setupBrief, updateBrief, viewerMsg,
+  addBrief, atlasPlace, atlasTask, captureAt, captureLabel, captureMenu, captureRun, checkoutAt, checkoutLabel, countText, frameUrl, isAtlasRun, isView, leafing,
+  LOOK_COLORS, pickOf, plainColor, settleBefore, settlePick, setupBrief, shownKey, updateBrief, viewerMsg,
   type AtlasBar, type AtlasList, type AtlasPick, type AtlasTask, type CaptureRun, type ViewerState, type ViewId,
 } from "./atlas";
 import { atlasDrawing } from "./atlasdraw";
@@ -65,7 +65,7 @@ let reads = 0, opens = 0;
 const left = new Map<string, { here: boolean | null; pick: AtlasPick | null; before: string | null; hash: string }>();
 const setups = new Map<string, string>();   // project → the session an agent sets its atlas up in
 
-// What the frame holds. `key` names the folders and their capture times, so only a new capture reloads.
+// What the frame holds. `key` (shownKey) changes only with a new capture or comparison, so nothing else reloads.
 // `heard`: its script runs. `silent`: it had its time and said nothing.
 interface Shown { url: string; key: string; origin: string; heard: boolean; ready: boolean; silent: boolean; at: string }
 let shown: Shown | null = null;
@@ -146,8 +146,6 @@ async function choose(p: AtlasPick | null, b: string | null): Promise<void> {
   await show();
 }
 
-const stamp = (l: AtlasList, dir: string | null) => `${dir ?? ""}@${captureAt(l, dir)?.capturedAt ?? ""}`;
-
 async function show(again = false): Promise<void> {
   const mine = ++opens;
   fault = "";   // of the choice before this one
@@ -157,7 +155,7 @@ async function show(again = false): Promise<void> {
   void findTask(p.checkout, mine);
   const c = captureAt(l, p.dir);
   if (!c || c.error) { drop(); host.render(); return; }
-  const key = `${stamp(l, c.dir)}|${stamp(l, before)}`;
+  const key = shownKey(l, c.dir, before);
   if (shown?.key === key && !again) return;
   try {
     const url = await invoke<string>("atlas_open", { dir: r, atlas: c.dir, before, outside: false });
@@ -406,14 +404,20 @@ export async function openHistory(from: HTMLElement, r: string, project: string,
   const l = await invoke<AtlasList>("atlas_list", { dir: r, at: null }).catch((e) => { toast(`The atlas could not be read: ${e}`); return null; });
   if (!l) return;
   const can = l.checkouts.filter((x) => x.config), on = r === root ? pick : left.get(r)?.pick;
-  const co = can.find((x) => x.path === (on ?? firstPick(l))?.checkout) ?? can.find((x) => x.isMain) ?? can[0];
-  const t = co ? atlasTask(await discoverTasks(co.path, r, true)) : null;
-  if (mine !== asks || !from.isConnected) return;
-  const branch = co?.branch ?? "", main = l.checkouts.find((x) => x.isMain)?.branch;
+  const co = can.find((x) => x.path === on?.checkout) ?? can.find((x) => x.isMain) ?? can[0];
+  const main = l.checkouts.find((x) => x.isMain)?.branch, base = main && main !== "(detached)" ? main : null;
+  const [t, merged] = await Promise.all([
+    co ? discoverTasks(co.path, r, true).then(atlasTask) : null,
+    base && c.refs ? invoke<boolean>("git_contains", { workdir: r, branch: base, sha: c.sha }).catch(() => false) : false,
+  ]);
+  // The strip is drawn again with every page of commits, and emptied when the graph closes.
+  const at = from.isConnected ? from : document.querySelector<HTMLElement>(`#graphDetail [data-gatlas="${c.sha}"]`);
+  if (mine !== asks || !at) return;
+  const branch = co?.branch ?? "";
   const busyNow = co && busy(captureRun(sessions.values(), co.path, !!t && isUnderway(t.id, co.path)));
   const why = !co ? "No checkout has an atlas/atlas.config.mjs" : busyNow ? `A capture is running in ${checkoutLabel(co, co.path)}` : noHistory(t);
-  const runs = historyRuns(c, main && main !== "(detached)" ? main : null, co ? checkoutLabel(co, co.path) : "the checkout");
-  openMenu(from, {
+  const runs = historyRuns(c, merged ? null : base, co ? checkoutLabel(co, co.path) : "the checkout");
+  openMenu(at, {
     groups: historyMenu(runs, why), wide: true, owner: ".gatl",
     onPick: (id) => {
       const run = runs.find((x) => x.id === id);

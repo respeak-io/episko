@@ -28,8 +28,14 @@ export interface AtlasPick { checkout: string; dir: string | null }
 const when = (c: AtlasCapture) => Date.parse(c.capturedAt) || 0;
 const newest = (cs: AtlasCapture[]): AtlasCapture | undefined => [...cs].sort((a, b) => when(b) - when(a) || a.dir.localeCompare(b.dir))[0];
 const kept = (c: AtlasCapture) => c.name !== ".out";
-/** Captured from a commit in a copy (`atlas capture --since`), so it is never behind anything. */
-const ofCommit = (c: AtlasCapture) => /^\.out-[0-9a-f]{8}$/.test(c.name) && !!c.commit?.startsWith(c.name.slice(5));
+const COMMIT_DIR = /^\.out-([0-9a-f]{8})$/;
+export const isCommitDir = (name: string): boolean => COMMIT_DIR.test(name);
+/** Captured from a commit in a copy (`atlas capture --since`), so it is never behind anything. Either sha
+ *  may be the shorter one: atlas.json has git's own abbreviation, 7 characters in most repositories. */
+const ofCommit = (c: AtlasCapture): boolean => {
+  const sha = COMMIT_DIR.exec(c.name)?.[1];
+  return !!sha && !!c.commit && (c.commit.startsWith(sha) || sha.startsWith(c.commit));
+};
 
 export const captureAt = (l: AtlasList, dir: string | null) => l.captures.find((c) => c.dir === dir);
 export const checkoutAt = (l: AtlasList, path: string) => l.checkouts.find((c) => c.path === path);
@@ -70,6 +76,14 @@ export function suggestBefore(l: AtlasList, dir: string | null): AtlasCapture | 
   const main = l.checkouts.find((x) => x.isMain)?.path;
   const inMain = c.checkout === main ? undefined : others.find((x) => x.checkout === main && !kept(x));
   return inMain ?? (kept(c) ? null : newest(others.filter((x) => x.checkout === c.checkout && kept(x) && !ofCommit(x))) ?? null);
+}
+
+/** What the frame holds, by its folders and their times. The comparison's own is in it: `--commits` writes
+ *  diff.json again for the same two captures, and the viewer reads it once. */
+export function shownKey(l: AtlasList, dir: string, before: string | null): string {
+  const c = captureAt(l, dir), b = captureAt(l, before);
+  const made = b && c?.compared?.with === b.capturedAt ? c.compared.at : "";
+  return `${dir}@${c?.capturedAt ?? ""}|${before ?? ""}@${b?.capturedAt ?? ""}|${made}`;
 }
 
 // ---------- what a row says ----------
@@ -211,16 +225,16 @@ export type CaptureRun = { id: string; state: "running"; since: number } | { id:
 
 /** This checkout's capture: the one running or under way, else the newest if it failed and its pane is still
  *  there. `captured`: when its `.out` was made. One made after the failure settles it; one made during that
- *  run (`wrote`) is its own, with journeys that broke off. */
+ *  run (`wrote`) is its own, with journeys that broke off. How a run from the graph ended is ./atlasui's to say. */
 export function captureRun(panes: Iterable<Sess>, checkout: string, underway = false, captured = 0): CaptureRun | null {
   const mine = [...panes].filter((s) => isAtlasRun(s.run?.id) && s.run!.root === checkout)
     .sort((a, b) => b.run!.startedAt - a.run!.startedAt);
   const live = mine.find((s) => s.run!.exitCode == null);
   if (live) return { id: live.id, state: "running", since: live.run!.startedAt };
   if (underway) return { id: null, state: "starting" };
-  const last = mine[0]?.run;
+  const pane = mine.find((s) => !s.run!.shows), last = pane?.run;
   if (!last?.exitCode || captured > (last.endedAt ?? Infinity)) return null;
-  return { id: mine[0].id, state: "failed", wrote: captured > last.startedAt };
+  return { id: pane!.id, state: "failed", wrote: captured > last.startedAt };
 }
 
 // ---------- the viewer in its frame ----------

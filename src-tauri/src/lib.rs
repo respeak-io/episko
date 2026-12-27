@@ -537,6 +537,7 @@ pub fn run() {
             git::git_diff,
             git::git_graph,
             git::git_commit_message,
+            git::git_contains,
             git::git_action,
             git::git_discard,
             git::git_discard_hunk,

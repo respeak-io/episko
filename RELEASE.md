@@ -1067,7 +1067,13 @@ Needs a project with a project-atlas capture (`atlas/.out`), at best one in a wo
 - [ ] **Compared with** the suggested capture, from the button's popover: *Changes* fills up and gets its number.
 - [ ] **An earlier commit.** In the commit graph pick a branch's newest commit, *Atlas*, *What … changed*: a
       pane captures, `git status` and `git worktree list` stay as they were, and at the end the atlas shows
-      *Changes*, or a toast offers it from another tab. Run the pane again: the same comparison.
+      *Changes*, or a toast offers it from another tab. Run the pane again: the same comparison. Commit
+      to the branch and run it once more: the comparison with the new commit, and no *ended without a comparison*.
+      The capture button never says *capture failed* over it, also when a journey broke off.
+- [ ] **The Atlas menu in the graph.** A branch that is merged has no *What … changed* of its own. Press *Atlas*
+      and at once Esc: the graph closes and no menu opens. Press it while more commits load: the menu opens.
+- [ ] **The commits arrive.** Open the comparison of a branch while its pane still looks for the commits. When the
+      pane is done, *Changes* names them without *Read the captures again*.
 - [ ] **Update with an agent**, *Set up with an agent* and ⌘K *Set up an atlas* on a project without one: the brief is typed
       and **not sent**.
 

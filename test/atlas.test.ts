@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   ageOf, atlasPlace, atlasTask, captureLabel, captureMenu, captureRun, firstPick, frameUrl, isAtlasRun, leafing, LOOK_COLORS, pickOf, plainColor,
-  addBrief, settleBefore, settlePick, setupBrief, suggestBefore, updateBrief, viewerMsg, type AtlasBar, type ViewerState, type AtlasCapture, type AtlasCheckout, type AtlasList,
+  addBrief, settleBefore, settlePick, setupBrief, shownKey, suggestBefore, updateBrief, viewerMsg, type AtlasBar, type ViewerState, type AtlasCapture, type AtlasCheckout, type AtlasList,
 } from "../src/atlas";
 import { atlasDrawing } from "../src/atlasdraw";
 import { atlasCapHtml, atlasNoteHtml, atlasViewsHtml, clockText, comparingTip } from "../src/atlasview";
@@ -138,10 +138,27 @@ describe("whether a capture is out of date", () => {
   });
 });
 
+describe("what the frame holds", () => {
+  const old = cap(MAIN, ".out-before", 9);
+  const key = (at?: number, other = old) => {
+    const now = cap(MAIN, ".out", 10, { compared: at === undefined ? null : { with: other.capturedAt, at } });
+    return shownKey(list([now, old]), now.dir, old.dir);
+  };
+  it("is another one when the comparison on screen was written again", () => {
+    expect(key(5)).toBe(key(5));
+    expect(key(6)).not.toBe(key(5));
+    expect(key(5)).not.toBe(key());
+  });
+  it("stays when that comparison is with another capture", () => {
+    const other = cap(MAIN, ".out-other", 8);
+    expect(key(6, other)).toBe(key(5, other));
+  });
+});
+
 const task = (id: string, blocked: string | null = null): Runnable =>
   ({ id, label: "atlas", exec: { mode: "argv", program: "pnpm", args: ["run", "atlas"] }, cwd: MAIN, blocked } as unknown as Runnable);
-const pane = (id: string, startedAt: number, exitCode: number | null, root = MAIN, run = "npm:atlas"): Sess =>
-  ({ id, kind: "task", run: { id: run, root, startedAt, exitCode } } as unknown as Sess);
+const pane = (id: string, startedAt: number, exitCode: number | null, root = MAIN, run = "npm:atlas", shows?: string): Sess =>
+  ({ id, kind: "task", run: { id: run, root, startedAt, exitCode, shows } } as unknown as Sess);
 
 describe("the project's own capture", () => {
   it("is the task called atlas, from any source, that can run", () => {
@@ -163,6 +180,13 @@ describe("the project's own capture", () => {
     expect(captureRun([failed], MAIN, false, 50)).toMatchObject({ state: "failed", wrote: false });
     expect(captureRun([failed], MAIN, false, 190)).toMatchObject({ state: "failed", wrote: true });
     expect(captureRun([failed], MAIN, false, 300)).toBeNull();
+  });
+  it("counts a run from the commit graph while it runs, and never as a capture that failed", () => {
+    const graph = (exitCode: number | null) => pane("g", 5, exitCode, MAIN, "npm:atlas", ".out-a1b2c3d4");
+    expect(captureRun([graph(null)], MAIN)).toEqual({ id: "g", state: "running", since: 5 });
+    expect(captureRun([graph(1)], MAIN, false, 2)).toBeNull();
+    expect(captureRun([pane("a", 1, 1), graph(0)], MAIN)).toMatchObject({ id: "a", state: "failed" });
+    expect(captureRun([pane("a", 1, 0), graph(1)], MAIN)).toBeNull();
   });
   it("counts one that waits for its dependencies, over an earlier failure and under its own pane", () => {
     expect(captureRun([pane("a", 1, 1)], MAIN, true)).toEqual({ id: null, state: "starting" });
