@@ -21,7 +21,7 @@ pub(crate) fn norm_status(raw: &str) -> CiStatus {
         // GitHub marks a check `stale` once it stops waiting for it: stopped, with no verdict.
         "cancelled" | "stale" | "canceled" | "canceling" => CiStatus::Cancelled,
         "skipped" => CiStatus::Skip,
-        "neutral" => CiStatus::Neutral,
+        "neutral" | "warning" => CiStatus::Neutral, // warning: Forgejo's, which holds nothing up
         "queued" | "in_progress" | "waiting" | "requested" | "pending" | "expected" => CiStatus::Running,
         "created" | "preparing" | "waiting_for_resource" | "waiting_for_callback" | "running" | "scheduled" => CiStatus::Running,
         // GitLab's pipeline held at a blocking manual job: nothing failed, nothing runs, no verdict.
@@ -773,11 +773,8 @@ mod tests {
         let mut changed = 0;
         for r in &rows {
             let n = &r["node"];
-            let review = if n.get("context").is_some() {
-                crate::review::normalise_check("", text(n, "state"))
-            } else {
-                crate::review::normalise_check(text(n, "status"), text(n, "conclusion"))
-            };
+            let review = serde_json::to_value(crate::github_pr::check_of(n).state).unwrap();
+            let review = review.as_str().unwrap();
             let pr = serde_json::json!([{ "number": 1, "author": { "login": "dependabot[bot]" }, "statusCheckRollup": [n] }]);
             let c = &crate::deps::parse_bot_prs(&pr.to_string(), &[]).unwrap()[0].checks;
             let roll = match (c.passed, c.failed, c.pending, c.skipped) {

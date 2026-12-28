@@ -7,7 +7,7 @@ import type { WtHead } from "./types";
 
 /** What Episko can write when you dispatch; each is independent. */
 export interface ClaimPolicy {
-  assign: boolean;  // gh issue edit N --add-assignee @me
+  assign: boolean;  // yourself, as an assignee
   comment: boolean; // one comment per thread, edited in place, never appended
   // No `pushBranch`: a dispatch may cut a branch, but nothing is on it to push until the agent works.
   // Unlike `assign` (a human owns this), a label says a machine is on it now. Empty is off.
@@ -59,7 +59,7 @@ export interface ClaimOutcome {
   assigned: boolean;
   commented: boolean;
   labeled: boolean;
-  problems: string[]; // in the user's words, not gh's
+  problems: string[]; // in the user's words, not the code host's
 }
 
 // ---------- where the agent runs ----------
@@ -70,7 +70,7 @@ export type DispatchWhere =
   | { kind: "wt"; path: string }
   | { kind: "new"; branch: string; base: string };
 
-interface Thread { kind: string; number: number; title: string; branch: string | null }
+interface Thread { kind: string; number: number; title: string; branch: string | null; fork?: string | null }
 
 /** A PR's own head branch; for an issue, `issue-<n>-` and the title's first few words. */
 export function dispatchBranch(t: Thread): string {
@@ -97,10 +97,12 @@ export function dispatchBases(branches: BranchInfo[]): { name: string; note: str
   return out;
 }
 
-/** A PR starts from its own remote head when this clone has it; anything else from the trunk. */
+/** A PR starts from its own remote head, fetched or not (`dispatchDir` fetches a missing one): the
+ *  trunk under the PR's branch name would be the wrong code. Anything else starts from the trunk. */
 export function defaultBase(t: Thread, bases: { name: string }[]): string {
   const head = t.kind === "pr" && t.branch ? bases.find((b) => b.name.endsWith(`/${t.branch}`)) : undefined;
-  return (head ?? bases[0])?.name ?? "";
+  if (head) return head.name;
+  return t.kind === "pr" && t.branch && !t.fork ? `origin/${t.branch}` : bases[0]?.name ?? "";
 }
 
 /** A checkout already on the branch this thread would get wins, so a re-dispatch lands beside
@@ -112,10 +114,23 @@ export function defaultWhere(t: Thread, heads: WtHead[], last: "here" | "new", b
   return last === "new" ? { kind: "new", branch, base } : { kind: "here" };
 }
 
-/** Why `where` cannot be launched as it stands, in the user's words; `null` when it can. */
-export function whereProblem(where: DispatchWhere, heads: WtHead[]): string | null {
+/** What asking for a PR's head answered, for a row the board could not name a branch on. */
+export type HeadRead = "reading" | "failed" | "away" | "known";
+
+/** Why a worktree cannot start from a PR's own head. The trunk is never put in its place. */
+export function headProblem(n: number, read: HeadRead | null, hint: string): string | null {
+  if (!read || read === "known") return null;
+  if (read === "reading") return `Reading which branch #${n} is on…`;
+  return read === "away" ? `#${n}'s branch is not in this repository: bring it in with ${hint} first`
+    : `Couldn't read which branch #${n} is on. Start in this folder, or bring it in with ${hint} first`;
+}
+
+/** Why `where` cannot be launched as it stands, in the user's words; `null` when it can.
+ *  `head` is `headProblem`'s answer, which only a new worktree has to care about. */
+export function whereProblem(where: DispatchWhere, heads: WtHead[], head: string | null = null): string | null {
   if (where.kind === "here") return null;
   if (where.kind === "wt") return heads.some((h) => h.path === where.path && h.exists) ? null : "That checkout is gone";
+  if (head) return head;
   const b = where.branch.trim();
   if (!b) return "Name the branch";
   if (/\s|\.\.|^[-/]|[/.]$|[~^:?*[\\]/.test(b)) return `${b} is not a branch name git accepts`;
@@ -169,8 +184,11 @@ export interface ClaimRecord {
   // from before this existed) means "unknown", which reads as "touch nothing".
   wrote?: { assigned: boolean; label: string };
   // Who signed the claim. Kept here because the release runs on `pty-exit`, long after
-  // the dashboard may have moved to another project's GitHub half.
+  // the dashboard may have moved to another project's board.
   who?: string;
+  // The account pin it was made with, so a pin changed since cannot unassign somebody else.
+  // Absent (an older ledger) or null follows gh's active account, as the claim itself did.
+  account?: string | null;
 }
 
 const LEDGER = "cc-claims";

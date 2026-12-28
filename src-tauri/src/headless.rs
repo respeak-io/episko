@@ -11,7 +11,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::headless_codex::{Job, Origin};
-use crate::platform::{augmented_path, physical_cwd, resolve_claude, sys_command};
+use crate::platform::{augmented_path, physical_cwd, resolve_claude};
+use crate::proxy::{claude_args, net_command};
 
 // ---------- what an invoke says ----------
 
@@ -96,11 +97,11 @@ pub(crate) fn codex_model(spec: &BackendSpec, tier: Tier) -> Option<String> {
 // ---------- the bounded runner ----------
 
 fn claude_cmd(cwd: &Path, args: &[String], token: Option<&str>) -> Command {
-    let mut cmd = sys_command(resolve_claude());
+    let mut cmd = net_command(resolve_claude());
     if let Some(t) = token {
         cmd.env("CLAUDE_CODE_OAUTH_TOKEN", t).env_remove("ANTHROPIC_API_KEY").env_remove("ANTHROPIC_AUTH_TOKEN");
     }
-    cmd.env("PATH", augmented_path()).current_dir(cwd).args(args);
+    cmd.env("PATH", augmented_path()).current_dir(cwd).args(claude_args(args));
     cmd
 }
 
@@ -150,7 +151,7 @@ fn bounded(mut cmd: Command, input: Option<String>, timeout: Duration, stop: Opt
     let deadline = Instant::now() + timeout;
     loop {
         if stop.is_some_and(|s| s.load(Ordering::SeqCst)) {
-            crate::deps::kill_hard(child.id()); // an npm shim's node outlives a plain kill on Windows
+            crate::platform::kill_hard(child.id()); // an npm shim's node outlives a plain kill on Windows
             let _ = child.wait();
             return Err(STOPPED.into());
         }
@@ -158,7 +159,7 @@ fn bounded(mut cmd: Command, input: Option<String>, timeout: Duration, stop: Opt
             Ok(Some(status)) => return Ok((status, reader.join().unwrap_or_default())),
             Ok(None) => {
                 if Instant::now() >= deadline {
-                    crate::deps::kill_hard(child.id());
+                    crate::platform::kill_hard(child.id());
                     let _ = child.wait();
                     return Err("claude timed out".into());
                 }
@@ -480,8 +481,8 @@ pub(crate) fn read_agent(backend: &BackendSpec, dir: &str, prompt: &str, watch: 
     if !found(&bin) {
         return Err("reading a project on Claude Code needs it installed, and this machine does not have it: pick Codex or an API under Settings › Model".into());
     }
-    let mut cmd = sys_command(bin);
-    cmd.env("PATH", augmented_path()).current_dir(dir).args(read_args(prompt));
+    let mut cmd = net_command(bin);
+    cmd.env("PATH", augmented_path()).current_dir(dir).args(claude_args(&read_args(prompt)));
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
         .map_err(|e| format!("could not start claude: {e}"))?;
     let pid = child.id();
@@ -507,7 +508,7 @@ pub(crate) fn read_agent(backend: &BackendSpec, dir: &str, prompt: &str, watch: 
                 Said::Other => {}
             },
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => { crate::deps::kill_hard(pid); late = true; break; }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => { crate::platform::kill_hard(pid); late = true; break; }
         }
     }
     // Gone from the map means `stop_propose` took it, which is not a failure to report.
@@ -547,7 +548,7 @@ fn read_api(backend: &BackendSpec, dir: &str, prompt: &str, stop: &AtomicBool, w
 pub(crate) fn stop_propose(dir: String) -> bool {
     let halt = watched().lock().unwrap().remove(&dir);
     match &halt {
-        Some(Halt::Pid(pid)) => crate::deps::kill_hard(*pid),
+        Some(Halt::Pid(pid)) => crate::platform::kill_hard(*pid),
         Some(Halt::Flag(stop)) => stop.store(true, Ordering::SeqCst),
         None => {}
     }

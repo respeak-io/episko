@@ -1062,7 +1062,7 @@ mod tests {
         assert_ne!(crate::stack::parse_stack(before), Default::default());
         assert_eq!(crate::git::parse_protect(&after), crate::git::parse_protect(before));
         assert_eq!(serde_json::to_value(crate::git::parse_protect(&after)).unwrap()["patterns"], serde_json::json!(["dev", "release/*"]));
-        assert!(!crate::github::parse_allow(&after).assign);
+        assert!(!crate::work::parse_allow(&after).assign);
         let h = crate::health::parse_health_policy(&after);
         assert_eq!((h.nesting, h.long_fn), (Some(8), Some(120)));
         let m = crate::maint::parse_maint(&after);

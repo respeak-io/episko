@@ -8,6 +8,9 @@ import {
   syncState,
   type ProjectFacts, type ProjectTier, type RibbonDay, type SinceFacts, type SyncOp,
 } from "./dash";
+import {
+  can, CHECK_GLYPH, checksTip, forgeLabel, hostSetup, rollupState, type PrChecks,
+} from "./forge";
 import type { Note, SharedNote } from "./notes";
 import type { DiffStat, StatusFile, WorkingSet, WtHead } from "./types";
 import { wpeekHtml } from "./inspectorview";
@@ -41,8 +44,8 @@ const AI_MARK = aiMark("ai", "ai-cnr"); // cornered, not inline: inline it read 
 // screen ends up with a skeleton nothing else on the machine looks like.
 export const sk = (w: string, h = 9) => `<i class="db-sk" style="width:${w};height:${h}px"></i>`;
 
-// For the local reads and for the GitHub half, which fires after the rest and needs one
-// most: an absent Open work card reads as gh being broken rather than slow.
+// For the local reads and for the code host's half, which fires after the rest and needs one
+// most: an absent Open work card reads as the host being broken rather than slow.
 export function cardSkeleton(rows = 3): string {
   const body = ["78%", "62%", "88%", "70%"].slice(0, rows).map((w) =>
     `<div class="cr">${sk("13px", 13)}<span class="ti">${sk(w, 9)}</span>`
@@ -105,14 +108,14 @@ export function verbTiles(): string {
 }
 
 /** The column's foot: what this project is set up to run as. Each chip IS its own control. */
-export function projectFoot(agent: string, gh: string, claims: boolean, ghPick: boolean, ghOld: string | null, overrides: number): string {
+export function projectFoot(agent: string, gh: string, claims: boolean, ghPick: boolean, ghOld: string | null, overrides: number, host: string): string {
   const act = (a: string, inner: string, tip: string) =>
     `<button class="pfc pfc-b" data-dashact="${a}" data-tip="${escAttr(tip)}">${inner}</button>`;
   // Claims are the one fact here with no picker of its own: the preference is Settings', and the
   // project's `[claim]` table can veto it, so the chip explains rather than pretends to toggle.
   const claimTip = claims
     ? "Dispatching from here marks the issue as taken. Set in Settings; a project's [claim] table can veto it"
-    : "Dispatching from here writes nothing to GitHub. Set in Settings; a project's [claim] table can veto it";
+    : `Dispatching from here writes nothing to ${host}. Set in Settings; a project's [claim] table can veto it`;
   return `<div class="pfoot"><span class="label">Set up for</span>
     <div class="pfc-row">
       ${act("agent", esc(agent), `Runs ${agent} here · pick another for this project`)}
@@ -222,7 +225,7 @@ export function sinceBand(
 
 // Substitution rather than a jump, so the figure count is the tier's, exactly as the band
 // derives it. `tier` is optional only because the very first read has not answered yet.
-export function bandSkeleton(tier: ProjectTier = "github"): string {
+export function bandSkeleton(tier: ProjectTier = "forge"): string {
   const bars = (tier === "none"
     ? [["48px", "62px"], ["62px", "38px"]]
     : [["52px", "44px"], ["48px", "62px"], ["62px", "38px"], ["58px", "54px"]])
@@ -446,9 +449,20 @@ function qrow(cls: string, attrs: string, lead: string, i: QueueItem, right: str
 // have to hunt across to see what you can do with.
 const qacts = (html: string): string => (html ? `<span class="qacts">${html}</span>` : "");
 
+/** What a row says about its code host: the name its verbs use, and the checks read so far. */
+export interface HostRead { label: string; checks: ReadonlyMap<number, PrChecks> }
+
+// Absent until the checks were read, and for good where nothing runs: neither is a state.
+function checkMark(n: number, checks: ReadonlyMap<number, PrChecks>): string {
+  const p = checks.get(n);
+  const st = p ? rollupState(p.checks) : "none";
+  if (!p || st === "none") return "";
+  return `<span class="ckm ${st}" data-tip="${escAttr(checksTip(p))}">${glyphIcon(CHECK_GLYPH[st], "solo")}</span>`;
+}
+
 // A claimed row turns its ▶ into a ◍ in the same slot; a name in the row made the column
 // ragged. The enlarged view says who and for how long.
-function qWorkRow(i: QueueItem, reading: number | null): string {
+function qWorkRow(i: QueueItem, reading: number | null, on: HostRead): string {
   const t = i.thread!;
   const h = i.held ?? null;
   const go = h
@@ -456,30 +470,30 @@ function qWorkRow(i: QueueItem, reading: number | null): string {
         data-tip="${escAttr(`${h.who}${h.mine ? " (you)" : ""} ${h.stale ? "claimed a while ago, probably stale" : "is on this"}. Start one anyway?`)}">${icon("userRoundCheck", "solo")}</button>`
     : `<button class="go" data-dashwork="${t.number}" data-tip="Start an agent on this">${icon("playSolid", "solo")}</button>`;
   // The row reads the thread HERE; the browser is the second verb, never the click.
-  const web = `<button class="tb" data-dashurl="${escAttr(t.url)}" data-tip="Open it on GitHub">${icon("externalLink", "solo")}</button>`;
+  const web = `<button class="tb" data-dashurl="${escAttr(t.url)}" data-tip="Open it on ${escAttr(on.label)}">${icon("externalLink", "solo")}</button>`;
   const review = t.kind === "pr"
     ? `<button class="tb${t.review_requested ? " ask" : ""}" data-dashreview="${t.number}" data-tip="${t.review_requested ? "Your review was requested. " : ""}Review its changes here">${icon("files", "solo")}</button>` : "";
   const triage = i.triage
-    ? `<button class="tb yes" data-dashclose="${t.number}" data-tip="Close it on GitHub, with a comment">${icon("check", "solo")}</button>`
+    ? `<button class="tb yes" data-dashclose="${t.number}" data-tip="Close it on ${escAttr(on.label)}, with a comment">${icon("check", "solo")}</button>`
       + `<button class="tb no" data-dashkeep="${t.number}" data-tip="Keep it, so nobody on the team is asked again">${icon("x", "solo")}</button>`
     : "";
   return qrow(`q-work${h ? " claimed" : ""}${t.number === reading ? " reading" : ""}`, ` data-dashissue="${t.number}"`,
     `<span class="k ${KIND(t)}${DRAFT(t)}">${KIND(t)} ${t.number}</span>`, i,
-    qacts(`${triage}${review}${web}`) + go, `${t.title} — read it here`);
+    checkMark(t.number, on.checks) + qacts(`${triage}${review}${web}`) + go, `${t.title} — read it here`);
 }
 
-// An advisory's whole row opens GitHub, as the Dependencies card's did. A bot PR cannot: its
+// An advisory's whole row opens its page, as the Dependencies card's did. A bot PR cannot: its
 // ▶ is nested, and `data-dashdepopen` is probed above everything, so the row would eat it.
-function qDepsRow(i: QueueItem): string {
+function qDepsRow(i: QueueItem, on: HostRead): string {
   if (i.advisory) {
     return qrow("q-deps", ` data-dashdepopen="${escAttr(i.advisory.url)}"`,
       `<span class="k adv">adv</span>`, i, `<span class="age">${esc(i.advisory.ghsa)}</span>`,
-      `${i.advisory.summary || i.advisory.ghsa} — open it on GitHub`);
+      `${i.advisory.summary || i.advisory.ghsa} — open it on ${on.label}`);
   }
   if (i.pr) {
     return qrow("q-deps", "", `<span class="k pr">pr</span>`, i,
       `<span class="age">${esc(shortAge(i.pr.updatedAt))}</span>`
-      + qacts(`<button class="tb" data-dashdepopen="${escAttr(i.pr.url)}" data-tip="Open this pull request on GitHub">${icon("externalLink", "solo")}</button>`)
+      + qacts(`<button class="tb" data-dashdepopen="${escAttr(i.pr.url)}" data-tip="Open this pull request on ${escAttr(on.label)}">${icon("externalLink", "solo")}</button>`)
       + `<button class="go" data-dashdeppr="${i.pr.number}" data-tip="Read it, then start an agent on it">${icon("playSolid", "solo")}</button>`);
   }
   // The row opens the table rather than ticking it: the overlay's tick attribute mutates a pick
@@ -510,8 +524,8 @@ function qCiRow(i: QueueItem): string {
     past ? "Last known from an earlier check. Open Maintenance to check it again" : "Open Maintenance, where an agent can be started on it");
 }
 
-const qRow = (i: QueueItem, reading: number | null): string =>
-  i.kind === "work" ? qWorkRow(i, reading) : i.kind === "deps" ? qDepsRow(i) : i.kind === "ci" ? qCiRow(i) : qNoteRow(i);
+const qRow = (i: QueueItem, reading: number | null, on: HostRead): string =>
+  i.kind === "work" ? qWorkRow(i, reading, on) : i.kind === "deps" ? qDepsRow(i, on) : i.kind === "ci" ? qCiRow(i) : qNoteRow(i);
 
 // The whole row toggles, so the chevron says the state rather than being a second control
 // beside it. An open fold keeps its head: that head is how you close it again.
@@ -526,13 +540,13 @@ function qFoldRow(f: QueueFold): string {
 
 // One box for an open fold's rows, so the indent and the rule down their left are one rule
 // rather than a class every child has to remember to carry.
-const drawRow = (r: QueueRow, reading: number | null): string =>
-  r.kind === "item" ? qRow(r.item, reading)
-  : qFoldRow(r.fold) + (r.fold.open ? `<div class="qkids">${r.fold.items.map((i) => qRow(i, reading)).join("")}</div>` : "");
+const drawRow = (r: QueueRow, reading: number | null, on: HostRead): string =>
+  r.kind === "item" ? qRow(r.item, reading, on)
+  : qFoldRow(r.fold) + (r.fold.open ? `<div class="qkids">${r.fold.items.map((i) => qRow(i, reading, on)).join("")}</div>` : "");
 
 export function queueCard(
   rows: QueueRow[], tally: Record<QueueFilter, number>, filter: QueueFilter, query: string,
-  ghKnown: boolean, depKnown: boolean, reading: number | null = null,
+  ghKnown: boolean, depKnown: boolean, reading: number | null, on: HostRead,
 ): string {
   // A count of nought is not a filter worth arming: the chip stays, greyed, so the list's
   // shape is still readable — "no PRs open" is an answer.
@@ -545,19 +559,19 @@ export function queueCard(
       + ` data-tip="${escAttr(off ? `Nothing here: ${c.tip.toLowerCase()}` : c.tip)}">`
       + `${esc(c.label)} ${tally[c.id]}</button>`;
   }).join("");
-  // "All" spans every kind, so its ⤢ opens one that can hold a row: a project with no GitHub
+  // "All" spans every kind, so its ⤢ opens one that can hold a row: a project with no host
   // has an Open work board that can never fill. A half still in flight keeps its place.
   const enlarge = filter !== "all" ? QVIEW[filter]
     : tally.iss + tally.pr || !ghKnown ? "work"
     : tally.deps || !depKnown ? "deps"
     : "notes";
-  // The notes are local and never wait for GitHub, so the half that has answered is drawn
+  // The notes are local and never wait for the network, so the half that has answered is drawn
   // and only the half still in flight is a skeleton.
   const waiting = (!ghKnown && filter !== "deps" && filter !== "note")
     || (!depKnown && filter !== "iss" && filter !== "note");
   // Every row, because the column is a scroller with a sticky head and a pinned foot: a cap
   // plus "…and 14 more" made a list that ended in an apology where there was room to read.
-  const html = rows.map((r) => drawRow(r, reading)).join("") + (waiting ? cardSkeleton(2) : "");
+  const html = rows.map((r) => drawRow(r, reading, on)).join("") + (waiting ? cardSkeleton(2) : "");
   // A search that matches nothing says so against the words you typed; the empty queue
   // says the other thing, and the two must not be one sentence.
   const body = html
@@ -596,16 +610,27 @@ export function workLogOffer(n: number): string {
     <button class="act ghost" data-dashworklogno>Don't offer this</button></div>`;
 }
 
+// The way to Settings › Code hosts, with this project's host filled in; nothing where none can be set up.
+const setupButton = (f: ProjectFacts | null, label: string): string => f?.problem || hostSetup(f)
+  ? `<button class="act" data-dashsetup data-tip="Its address and a token, in Settings › Code hosts">${icon("settings")}${esc(label)}</button>` : "";
+
+/** What a board that did answer is missing: rows a page never brought, or checks nobody could read. */
+export const boardNote = (label: string, problems: readonly string[]): string => problems.length
+  ? `<div class="miss"><span class="t">${esc(label)} answered in part</span>${problems.map((p) => `<p>${esc(p)}</p>`).join("")}</div>` : "";
+
 // What this folder can't do, said once, in place of the cards it replaces.
 export function missingCard(tier: ProjectTier, f: ProjectFacts | null): string {
-  if (tier === "github") return "";
+  if (tier === "forge") return "";
   if (tier === "git") {
-    const where = f?.host ? `<code>${esc(f.host)}</code>` : "no remote at all";
-    return `<div class="miss"><span class="t">Not on GitHub</span>
-      <p>Issues, pull requests and claims need a GitHub remote. This project's origin is ${where}.
-         Those cards are absent rather than empty.</p>
+    const why = f?.problem ? esc(f.problem) : f?.host
+      ? `Episko knows no code host at <code>${esc(f.host)}</code>, where this project's origin is.
+         If it runs Forgejo or Gitea, set it up and they appear here.`
+      : "This project has no remote at all.";
+    return `<div class="miss"><span class="t">${f?.problem ? "Code host not settled" : f?.host ? "No code host set up" : "No code host"}</span>
+      <p>Issues, pull requests, checks and claims need one. ${why}</p>
+      ${setupButton(f, f?.problem ? "Open Code hosts" : "Set it up")}
       <p><b>Sharing still works.</b> <code>.episko/</code> is committed like any other file, so the
-         work log reaches whoever pulls. GitHub was never what made it shared.</p></div>`;
+         work log reaches whoever pulls. A code host was never what made it shared.</p></div>`;
   }
   return `<div class="miss"><span class="t">Not a repository</span>
     <p>The timeline is still real: sessions and spend come from Claude's own transcripts, which never
@@ -733,13 +758,18 @@ const tab = (id: string, label: string, n: string, on: string) =>
   `<button class="bvtab${id === on ? " on" : ""}" data-dashbrtab="${id}">${label}`
   + (n ? `<span class="n">${esc(n)}</span>` : "") + `</button>`;
 
+const readOn = (label: string) => `<button class="aslink" data-dashbrreadon>${label}</button>`;
+
 function branchesBody(o: BranchesView): string {
   if (o.loading) return brHead("none") + skeletonRows();
   const gh = o.prsLoading ? `<div class="dbbr-note">Reading merged pull requests…</div>`
     : o.prs && !o.prs.available
-      ? `<div class="dbbr-note warn">No pull-request data: ${esc(o.prs.reason || "gh unavailable")}. `
-        + `A squash-merged branch is contained in nothing, so without this it can't be identified and isn't offered.</div>`
-      : "";
+      ? `<div class="dbbr-note warn">No pull-request data: ${esc(o.prs.reason || "the code host did not answer")}. `
+        + `A squash-merged branch is contained in nothing, so without this it can't be identified and isn't offered. ${readOn("Try again")}</div>`
+      : o.prs?.reason
+        ? `<div class="dbbr-note warn">Not every merged pull request was read: ${esc(o.prs.reason)}. `
+          + `A squash-merged branch whose pull request is missing isn't offered. ${readOn("Read on")}</div>`
+        : "";
   // A file that does not parse protects nothing, and silence would read as "nothing is
   // protected here" — the `prs.available` rule, one list along.
   const lock = o.protect.readable ? "" : `<div class="dbbr-note warn">`
@@ -941,7 +971,7 @@ export function notesOverlay(
       : `Notes stay on this machine. There is no repository to commit them into.`);
 }
 
-// ---------- the GitHub half ----------
+// ---------- the code host's half ----------
 // Issues and pull requests in one list; a kind chip separates them more cheaply than a heading.
 
 const KIND = (t: GhThread) => (t.kind === "pr" ? "pr" : "iss");
@@ -958,14 +988,15 @@ export function shortAge(iso: string): string {
   return d < 14 ? `${d}d` : `${Math.round(d / 7)}w`;
 }
 
-// gh missing, logged out, or signed in as the wrong account: one quiet row, never an
-// error dialog. The account picker is offered here because here is where you find out;
+// The host unreachable, logged out, or signed in as the wrong account: one quiet row, never
+// an error dialog. The account picker is offered here because here is where you find out;
 // it is absent for anybody with one account, where it could not change the answer.
-export function ghUnavailable(reason: string, accounts: GhAccount[], who: GhWho, ghOld: string | null): string {
-  const t = ghOld ? ghOutdatedText(ghOld, IS_MAC) : null;
+export function ghUnavailable(reason: string, f: ProjectFacts | null, accounts: GhAccount[], who: GhWho, ghOld: string | null): string {
+  const picks = can(f?.forge, "accounts");
+  const t = ghOld && picks ? ghOutdatedText(ghOld, IS_MAC) : null;
   const old = t ? `<p>${esc(t.why)} Update with <code>${esc(t.how)}</code> and reopen the dashboard.</p>` : "";
-  return `<div class="miss"><span class="t">GitHub</span><p>${esc(reason)}.</p>
-    <p>Everything else on this dashboard still works.</p>${old}${ghPicker(accounts, who)}</div>`;
+  return `<div class="miss"><span class="t">${esc(forgeLabel(f?.forge))}</span><p>${esc(reason.replace(/\.$/, ""))}.</p>
+    <p>Everything else on this dashboard still works.</p>${old}${picks ? ghPicker(accounts, who) : setupButton(f, "Check its settings")}</div>`;
 }
 
 // Stands where the account chip would be, since that is where its absence is noticed.
@@ -1001,7 +1032,7 @@ export function ghPicker(accounts: GhAccount[], who: GhWho): string {
 const BUCKET_LABEL: Record<string, string> = { today: "Today", week: "This week", older: "Older" };
 
 // A row's label is also a filter: clicking one is the quickest way to ask "what else is this?".
-function workBigRow(t: GhThread, h: Holder | null, picked: ReadonlySet<string>): string {
+function workBigRow(t: GhThread, h: Holder | null, picked: ReadonlySet<string>, on: HostRead): string {
   const labels = t.labels.slice(0, 3).map((l) =>
     `<span class="lbl${picked.has(l) ? " on" : ""}" style="--lc:${nameHue(l)}" data-dashwlabel="${escAttr(l)}"`
     + ` title="${escAttr(picked.has(l) ? `Stop filtering by ${l}` : `Only show ${l}`)}">${esc(l)}</span>`).join("");
@@ -1009,19 +1040,20 @@ function workBigRow(t: GhThread, h: Holder | null, picked: ReadonlySet<string>):
     ? `<span class="clm${h.mine ? " mine" : ""}${h.stale ? " stale" : ""}">${icon("userRoundCheck")}${esc(h.mine ? "you" : h.who)}</span>` : "";
   const verb = h ? (h.mine ? `${icon("userRoundCheck")}Yours` : `${icon("playSolid")}Anyway`)
     : `${icon("playSolid")}${t.kind === "pr" ? "Agent" : "Start"}`;
-  // A fork's head is written owner:branch, as GitHub does: its `main` is not this repo's.
+  // A fork's head is written owner:branch, as the hosts do: its `main` is not this repo's.
   const head = t.branch ? `${t.fork ? `${t.fork}:` : ""}${t.branch}` : "";
   const refs = t.kind === "pr" && head && t.base
     ? `<span class="refs" title="${escAttr(`Merges ${head} into ${t.base}${t.fork ? `, from ${t.fork}'s fork` : ""}`)}">`
       + `<span class="hd">${esc(head)}</span>${icon("arrowRight")}<span class="bs">${esc(t.base)}</span></span>` : "";
   const draft = DRAFT(t) ? `<span class="dft" title="A draft: not asking for review yet">draft</span>` : "";
+  const mark = checkMark(t.number, on.checks);
   return `<div class="br" data-dashissue="${t.number}" title="Read it here">
     <span class="k ${KIND(t)}${DRAFT(t)}">${t.kind === "pr" ? "pr" : "issue"}</span>
     <span class="num">${t.number}</span>
     <span class="mid"><span class="ti">${esc(t.title)}</span>
-      ${draft || refs || labels || claim ? `<span class="sub">${draft}${refs}${labels}${claim}</span>` : ""}</span>
+      ${draft || mark || refs || labels || claim ? `<span class="sub">${draft}${mark}${refs}${labels}${claim}</span>` : ""}</span>
     <span class="age">${esc(shortAge(t.updated_at))}</span>
-    <span class="go-slot">${t.kind === "pr" ? `<button class="web" data-dashreview="${t.number}" title="Review its changes here">${icon("files", "solo")}</button>` : ""}<button class="web" data-dashurl="${escAttr(t.url)}" title="Open it on GitHub">${icon("externalLink", "solo")}</button><button
+    <span class="go-slot">${t.kind === "pr" ? `<button class="web" data-dashreview="${t.number}" title="Review its changes here">${icon("files", "solo")}</button>` : ""}<button class="web" data-dashurl="${escAttr(t.url)}" title="Open it on ${escAttr(on.label)}">${icon("externalLink", "solo")}</button><button
       class="go${h ? " busy" : ""}" data-dashwork="${t.number}">${verb}</button></span>
   </div>`;
 }
@@ -1038,6 +1070,9 @@ export interface WorkView {
   filter: WorkFilter;
   tally: WorkTally;
   holder: (t: GhThread) => Holder | null;
+  on: HostRead;
+  loading: boolean;
+  missing: string;  // what could not be read; an empty list beside it is not "nothing open"
 }
 
 function workTools(o: WorkView): string {
@@ -1057,15 +1092,19 @@ function workTools(o: WorkView): string {
 }
 
 export function workOverlay(o: WorkView): string {
-  if (!o.total) return overlayHtml("Open work", `${esc(o.slug)} · nothing open`,
-    `<div class="ac-empty">Nothing is open here.</div>`, "");
+  if (!o.total) {
+    const [sub, body] = o.loading ? [`reading ${esc(o.on.label)}…`, `<span class="u-spin"></span> Reading ${esc(o.on.label)}…`]
+      : o.missing ? ["not read", `The open work could not be read: ${esc(o.missing)}`]
+      : ["nothing open", "Nothing is open here."];
+    return overlayHtml("Open work", `${esc(o.slug)} · ${sub}`, `<div class="ac-empty">${body}</div>`, "");
+  }
   const sub = `${esc(o.slug)} · ${o.total} open${o.shown === o.total ? "" : ` · ${o.shown} shown`}`;
   const list = o.shown
     ? `<div class="lst-hd"><span>Kind</span><span class="r">#</span><span>Title</span>
       <span class="r">Age</span><span class="r">Action</span></div>`
       + o.groups.map((g) => `<div class="bk">
         <div class="bk-h"><span class="t">${esc(BUCKET_LABEL[g.bucket] ?? g.bucket)}</span><span class="n">${g.rows.length}</span></div>
-        ${g.rows.map((t) => workBigRow(t, o.holder(t), o.filter.labels)).join("")}</div>`).join("")
+        ${g.rows.map((t) => workBigRow(t, o.holder(t), o.filter.labels, o.on)).join("")}</div>`).join("")
     : `<div class="ac-empty">Nothing open matches these filters. <a href="#" data-dashwreset>Show everything</a></div>`;
   return overlayHtml("Open work", sub, workTools(o) + list,
     `<b>${icon("userRoundCheck", "solo")}</b> is a claim: somebody dispatched an agent at it. It is a hint rather than a lock, so you can always start anyway, and a claim older than 30 minutes reads as stale.`);
@@ -1102,8 +1141,8 @@ export function triageOverlay(
 // Closing and claiming are public writes one click from a dashboard you open constantly;
 // neither happens without showing exactly what will be written.
 
-export function closeSheet(t: GhThread, comment: string, slug: string): string {
-  return `<h4>Close #${t.number} on GitHub?</h4>
+export function closeSheet(t: GhThread, comment: string, slug: string, host: string): string {
+  return `<h4>Close #${t.number} on ${esc(host)}?</h4>
     <div class="body">
       <p>This posts a comment and closes the issue in <b>${esc(slug)}</b>. Everyone watching the repo sees it.</p>
       <p class="sheet-ti">${esc(t.title)}</p>

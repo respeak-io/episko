@@ -1113,7 +1113,7 @@ fn applies(forge: &[String], detect: &[String], kind: ForgeKind, probes: &BTreeM
 
 /// Reads the remote, the files and `.episko/episko.toml`; spawns nothing `project_facts` does not.
 fn detect_now(root: &str) -> Detection {
-    let facts = crate::git::project_facts(root.to_string());
+    let facts = crate::hosts::project_facts(root.to_string());
     let repo_root = facts.root.clone().unwrap_or_else(|| norm_path(root));
     let config = read_config(&repo_root);
     // The remote the git sources measure against: origin, else the first one listed.
@@ -1193,7 +1193,8 @@ pub(crate) mod exec {
     use std::time::Duration;
 
     use super::Cost;
-    use crate::platform::{augmented_path, kill_pid_tree, sys_command};
+    use crate::platform::{augmented_path, kill_pid_tree};
+    use crate::proxy::net_command;
 
     /// What a program left behind. A non-zero exit is data, as `run_capped` says.
     #[derive(Clone, Debug, Default, PartialEq)]
@@ -1289,7 +1290,7 @@ pub(crate) mod exec {
         if req.body.is_some() || req.auth.is_some() {
             return Err("a report sends nothing".into());
         }
-        let mut cmd = sys_command(CURL);
+        let mut cmd = net_command(CURL);
         cmd.args(["-q", "-sSg", "-o"]).arg(out).arg("--max-time").arg(req.secs.to_string());
         cmd.arg("--max-filesize").arg(HEAD_CAP.to_string()).args(["-w", r"%{json}\n%{certs}"]).arg(&req.url);
         Ok(cmd)
@@ -1334,7 +1335,7 @@ pub(crate) mod exec {
 
     /// The preview image's GET: nothing sent but the request, no redirect followed, refused past `IMAGE_CAP`.
     pub(crate) fn image_cmd(url: &str, secs: u64, out: &std::path::Path) -> std::process::Command {
-        let mut cmd = sys_command(CURL);
+        let mut cmd = net_command(CURL);
         cmd.args(["-q", "-sSg", "-o"]).arg(out).arg("--max-time").arg(secs.to_string());
         cmd.arg("--max-filesize").arg(IMAGE_CAP.to_string()).args(["-w", "%{http_code}"]).arg(url);
         cmd
@@ -1392,7 +1393,7 @@ pub(crate) mod exec {
             return Err(format!("{a:?} is not a safe argument"));
         }
         let file = resolve_bin(bin, path).ok_or_else(|| format!("{bin} is not on PATH"))?;
-        let mut cmd = sys_command(&file);
+        let mut cmd = net_command(&file);
         // A shim's own `node` lookup would otherwise try the project's folder first.
         #[cfg(windows)]
         cmd.env("NoDefaultCurrentDirectoryInExePath", "1");
@@ -1445,8 +1446,10 @@ pub(crate) mod exec {
             return Err(format!("{alias:?} is not an ssh alias"));
         }
         let file = ssh_bin(path).ok_or("ssh is not on PATH")?;
-        let mut cmd = sys_command(file);
-        cmd.env("PATH", path).args(SSH_OPTS).args([alias, "sh", "-s"]);
+        let mut cmd = net_command(&file);
+        cmd.env("PATH", path).args(SSH_OPTS);
+        crate::proxy::ssh_through(&mut cmd, &file, alias);
+        cmd.args([alias, "sh", "-s"]);
         Ok(cmd)
     }
 
@@ -1478,7 +1481,7 @@ pub(crate) mod exec {
     /// curl and what its stdin carries: a credential's header or a body, never both. `open` reads a
     /// sealed token, so a test can see where one would go without one existing. `-q` first: no curlrc.
     pub(crate) fn http_cmd(req: &HttpReq, cost: Cost, open: impl Fn(&str, &str) -> Option<String>) -> Result<(std::process::Command, Option<String>), String> {
-        let mut cmd = sys_command(CURL);
+        let mut cmd = net_command(CURL);
         cmd.args(["-q", "-sSg", "-w", "\n%{http_code}", "--max-time"]).arg(req.secs.to_string());
         let mut input = None;
         match &req.auth {

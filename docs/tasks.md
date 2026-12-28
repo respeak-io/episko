@@ -61,7 +61,7 @@ zsh sources `~/.zshrc` **only when interactive**, and that is where nvm, `PNPM_H
 - **Harvested PATH first, fallbacks after**, so nvm's node wins.
 - **The probe's output is fenced** (`PATH_MARK`) and refused if it doesn't parse as a PATH: rc files talk, and fish interpolates `$PATH` space-separated.
 - **Interactive is for the probe only, never for the task.**
-- **Anything that shells out needs it**: every introspector goes through `introspect_output` (`augmented_path` + `sys_command`); a provider without both is the justfile bug again.
+- **Anything that shells out needs it**: every introspector goes through `introspect_output` (`augmented_path` + `net_command`); a provider without both is the justfile bug again.
 
 ## Windows argv: `CreateProcessW` cannot run a script
 

@@ -15,7 +15,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::agent;
 #[cfg(not(windows))]
 use crate::platform::sh_quote;
-use crate::platform::{augmented_path, norm_path, resolve_claude, sys_command};
+use crate::platform::{augmented_path, norm_path, resolve_claude};
 use crate::tasks;
 use crate::telemetry::write_instrument_settings;
 use crate::{AppState, Session};
@@ -55,6 +55,21 @@ fn apply_utf8_locale(cmd: &mut CommandBuilder) {
     // An inherited `LC_CTYPE=C` overrides a good `LANG` for the charset, so pin it too.
     if !is_utf8("LC_CTYPE") {
         cmd.env("LC_CTYPE", "en_US.UTF-8");
+    }
+}
+
+/// Our own environment with the proxy setting laid over it, for every kind of pane. First: what
+/// a pane sets for itself, a task's own env above all, comes after and wins.
+fn pane_env(cmd: &mut CommandBuilder) {
+    for (k, v) in std::env::vars() {
+        cmd.env(k, v);
+    }
+    let proxy = crate::proxy::child_env();
+    for k in &proxy.remove {
+        cmd.env_remove(k);
+    }
+    for (k, v) in proxy.set {
+        cmd.env(k, v);
     }
 }
 
@@ -186,9 +201,7 @@ pub(crate) fn spawn_claude(
         cmd.arg(p);
     }
     cmd.cwd(&workdir);
-    for (k, v) in std::env::vars() {
-        cmd.env(k, v);
-    }
+    pane_env(&mut cmd);
     cmd.env("PATH", augmented_path());
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
@@ -506,9 +519,7 @@ pub(crate) fn spawn_shell(
         cmd.arg(a);
     }
     cmd.cwd(&workdir);
-    for (k, v) in std::env::vars() {
-        cmd.env(k, v);
-    }
+    pane_env(&mut cmd);
     cmd.env("PATH", augmented_path());
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
@@ -702,9 +713,7 @@ pub(crate) fn spawn_task(
         }
     };
     cmd.cwd(&workdir);
-    for (k, v) in std::env::vars() {
-        cmd.env(k, v);
-    }
+    pane_env(&mut cmd);
     cmd.env("PATH", augmented_path());
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
@@ -1077,9 +1086,7 @@ pub(crate) fn spawn_agent(
     )?;
     let mut cmd = argv_command(&bin, start.args);
     cmd.cwd(&workdir);
-    for (k, v) in std::env::vars() {
-        cmd.env(k, v);
-    }
+    pane_env(&mut cmd);
     // Ours is wherever Episko was started from; OpenCode picks its project from PWD, not cwd.
     cmd.env("PWD", &workdir);
     cmd.env("PATH", augmented_path());
@@ -1137,7 +1144,7 @@ fn find_ghostty() -> Option<String> {
 
 #[cfg(not(windows))]
 fn find_ghostty() -> Option<String> {
-    if let Ok(o) = sys_command("which").arg("ghostty").output() {
+    if let Ok(o) = crate::platform::sys_command("which").arg("ghostty").output() {
         if o.status.success() {
             let p = String::from_utf8_lossy(&o.stdout).trim().to_string();
             if !p.is_empty() {
@@ -1207,6 +1214,7 @@ pub(crate) fn spawn_ghostty(
         cmd.env(k, v);
     }
     cmd.env("PATH", augmented_path());
+    crate::proxy::apply(&mut cmd);
     cmd.spawn().map_err(|e| format!("launch Ghostty: {e}"))?;
     Ok(())
 }
@@ -1290,9 +1298,10 @@ pub(crate) fn spawn_external_terminal(
         .map(|m| format!(" --permission-mode {m}"))
         .unwrap_or_default();
     let body = format!(
-        "#!/bin/zsh\n# Episko session: {title}\nexport PATH={path}\ncd {wd} || exit 1\nexec {claude} {id_args}{mode_args} --settings {settings}\n",
+        "#!/bin/zsh\n# Episko session: {title}\nexport PATH={path}\n{proxy}cd {wd} || exit 1\nexec {claude} {id_args}{mode_args} --settings {settings}\n",
         title = title.replace(['\n', '\r'], " "),
         path = sh_quote(&augmented_path()),
+        proxy = crate::proxy::script_env(),
         wd = sh_quote(&workdir),
         claude = sh_quote(&claude),
         settings = sh_quote(&settings_path),
@@ -1326,7 +1335,7 @@ pub(crate) fn open_terminal_here(workdir: String, _engine: String) -> Result<(),
         return Err(format!("not a directory: {workdir}"));
     }
     // Windows Terminal opens a new tab/window rooted at a directory via `-d`.
-    if sys_command("wt.exe")
+    if crate::proxy::net_command("wt.exe")
         .arg("-d")
         .arg(&workdir)
         .spawn()
@@ -1337,10 +1346,10 @@ pub(crate) fn open_terminal_here(workdir: String, _engine: String) -> Result<(),
     // `cmd /c start` gets a new console window; a bare spawn from a GUI app gets none.
     let sysroot = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
     let powershell = format!(r"{sysroot}\System32\WindowsPowerShell\v1.0\powershell.exe");
-    std::process::Command::new(format!(r"{sysroot}\System32\cmd.exe"))
-        .args(["/C", "start", "", &powershell, "-NoExit"])
-        .current_dir(&workdir)
-        .spawn()
+    let mut cmd = std::process::Command::new(format!(r"{sysroot}\System32\cmd.exe"));
+    cmd.args(["/C", "start", "", &powershell, "-NoExit"]).current_dir(&workdir);
+    crate::proxy::apply(&mut cmd);
+    cmd.spawn()
         .map_err(|e| format!("open terminal: {e}"))?;
     Ok(())
 }
@@ -1362,6 +1371,7 @@ pub(crate) fn open_terminal_here(workdir: String, engine: String) -> Result<(), 
                 cmd.env(k, v);
             }
             cmd.env("PATH", augmented_path());
+            crate::proxy::apply(&mut cmd);
             cmd.spawn().map_err(|e| format!("launch Ghostty: {e}"))?;
             return Ok(());
         }

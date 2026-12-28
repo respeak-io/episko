@@ -21,12 +21,14 @@ one write it makes anywhere is the launch itself.
 
 Five sources, on four different gates, and they do **not** all need GitHub:
 
-- **Dependabot alerts** — `gh api repos/{owner}/{repo}/dependabot/alerts`. GitHub tier only.
+- **Dependabot alerts** — `gh api repos/{owner}/{repo}/dependabot/alerts`. Only where the
+  host has a feed (`caps.advisories`, so GitHub); elsewhere the Advisories tab is hidden.
 - **The bots' pull requests** — one `gh pr list` with `statusCheckRollup`, `mergeable` and
   `mergeStateStatus`, filtered in Rust by `bot_of` over the `bots` table in
   `src/maintmanifest.json`, plus the logins `[maintenance] bots` names for a self-hosted
   Renovate. A bot the table does not know files its PRs on the human Open work board, so a
-  new bot is a manifest row, never a second match somewhere. GitHub tier.
+  new bot is a manifest row, never a second match somewhere. Any code host:
+  on Forgejo a bot is an ordinary account, so a `renovate/` branch counts as Renovate's too.
 - **What the manifests declare** — read off disk, no process, any tier. This is the half
   that makes a *verdict* possible, and it is why the Security boards are useful on a GitLab remote.
 - **What a package manager says is out of date** — `pnpm/npm/yarn outdated`, `cargo

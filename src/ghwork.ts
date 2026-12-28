@@ -18,6 +18,7 @@ export interface GhThread {
   draft: boolean;
   updated_at: string;
   review_requested?: boolean; // a PR somebody asked you to review
+  head_oid?: string | null; // a PR's head commit, what `pr_checks` is asked with
 }
 
 export interface GhResult {
@@ -25,6 +26,7 @@ export interface GhResult {
   reason: string | null;
   threads: GhThread[];
   viewer: string | null;
+  problems?: string[]; // what is missing from a board that did answer
 }
 
 /// An issue the project has decided to keep, from `.episko/episko.toml`.

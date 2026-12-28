@@ -170,18 +170,20 @@ pub(crate) fn write_instrument_settings(port: u16, session_id: &str) -> std::io:
     std::fs::create_dir_all(&dir)?;
 
     // The stable id is baked into each command as the X-CC-Session header, never read from env.
+    // `--noproxy` beats a proxy from the environment and from ~/.curlrc, either of which would
+    // otherwise be handed every payload (docs/network.md).
     #[cfg(windows)]
     let (statusline_cmd, curl, null_dev): (String, &str, &str) = {
         // Must parse in Git Bash and PowerShell alike: -o NUL, not 1>$null; echo, not Write-Output.
         let statusline = format!(
-            "C:/Windows/System32/curl.exe -s -o NUL --max-time 1 -X POST 'http://127.0.0.1:{port}/statusline' -H 'X-CC-Session: {session_id}' --data-binary '@-'; echo cc-launcher"
+            "C:/Windows/System32/curl.exe -s -o NUL --noproxy '127.0.0.1' --max-time 1 -X POST 'http://127.0.0.1:{port}/statusline' -H 'X-CC-Session: {session_id}' --data-binary '@-'; echo cc-launcher"
         );
         (statusline, r"C:\Windows\System32\curl.exe", "NUL")
     };
     #[cfg(not(windows))]
     let (statusline_cmd, curl, null_dev): (String, &str, &str) = {
         let statusline = format!(
-            "i=$(/bin/cat); printf '%s' \"$i\" | /usr/bin/curl -s --max-time 1 -X POST 'http://127.0.0.1:{port}/statusline' -H 'X-CC-Session: {session_id}' --data-binary @- >/dev/null 2>&1; printf 'cc-launcher'"
+            "i=$(/bin/cat); printf '%s' \"$i\" | /usr/bin/curl -s --noproxy '127.0.0.1' --max-time 1 -X POST 'http://127.0.0.1:{port}/statusline' -H 'X-CC-Session: {session_id}' --data-binary @- >/dev/null 2>&1; printf 'cc-launcher'"
         );
         (statusline, "/usr/bin/curl", "/dev/null")
     };
@@ -193,7 +195,7 @@ pub(crate) fn write_instrument_settings(port: u16, session_id: &str) -> std::io:
         "type": "command",
         "command": curl,
         "args": [
-            "-s", "-o", null_dev, "--max-time", "2",
+            "-s", "-o", null_dev, "--noproxy", "127.0.0.1", "--max-time", "2",
             "-X", "POST", format!("http://127.0.0.1:{port}/hook"),
             "-H", format!("X-CC-Session: {session_id}"),
             "--data-binary", "@-",
@@ -228,10 +230,13 @@ pub(crate) fn write_instrument_settings(port: u16, session_id: &str) -> std::io:
     // it: idle sessions have no events to ride, and the frontend's un-end backstop needs it.
     let statusline = serde_json::json!({ "type": "command", "command": statusline_cmd, "refreshInterval": 10, "padding": 0 });
 
-    let settings = serde_json::json!({
+    let mut settings = serde_json::json!({
         "statusLine": statusline,
         "hooks": hooks
     });
+    if let Some(env) = crate::proxy::claude_env() {
+        settings["env"] = env;
+    }
 
     let path = dir.join(format!("instrument-{session_id}.json"));
     std::fs::write(&path, serde_json::to_string_pretty(&settings)?)?;
@@ -290,6 +295,7 @@ mod tests {
         assert!(sl.contains(sl_curl), "statusLine must call curl by absolute path: {sl}");
         assert!(sl.contains(&format!("X-CC-Session: {sid}")), "statusLine must tag our stable id");
         assert!(sl.contains("http://127.0.0.1:45678/statusline"), "statusLine must POST to our port");
+        assert!(v.get("env").is_none(), "without a manual proxy it would hide the user's own values");
 
         let hooks = v["hooks"].as_object().expect("hooks object");
         for ev in ["SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Notification", "Stop", "SubagentStop"] {
@@ -308,6 +314,7 @@ mod tests {
             assert!(args.contains(&format!("X-CC-Session: {sid}").as_str()),
                 "{ev} must tag the POST with our stable id: {args:?}");
             assert!(args.contains(&"http://127.0.0.1:45678/hook"), "{ev} must POST to our port: {args:?}");
+            assert!(args.windows(2).any(|w| w == ["--noproxy", "127.0.0.1"]), "{ev} must stay off a proxy: {args:?}");
             assert!(args.contains(&"@-"), "{ev} must forward Claude's stdin payload: {args:?}");
             // Nothing re-parses these, so a quote would reach curl as part of the value.
             for a in &args {
@@ -488,6 +495,13 @@ mod tests {
         roots.into_iter().map(|r| r.join("bin").join("bash.exe")).find(|p| p.is_file())
     }
 
+    /// The two variables curl reads for an http URL, aimed at a port nobody answers: a command
+    /// that honours them reaches nothing, as it did for everyone behind a proxy.
+    fn dead_proxy(cmd: &mut std::process::Command) {
+        cmd.env("http_proxy", "http://127.0.0.1:9").env("ALL_PROXY", "http://127.0.0.1:9");
+        cmd.env_remove("NO_PROXY").env_remove("no_proxy");
+    }
+
     /// The statusLine string, executed by every shell Claude might pick: only a shell's own
     /// parser can say it parses, and one that rejects it silently drops every figure the
     /// statusLine carries while the hooks keep the pane looking healthy. No Claude, no tokens.
@@ -530,7 +544,9 @@ mod tests {
         let mut ran = Vec::new();
         for (prog, args) in shells {
             let bin = prog.display().to_string();
-            let spawned = std::process::Command::new(&prog)
+            let mut shell = std::process::Command::new(&prog);
+            dead_proxy(&mut shell);
+            let spawned = shell
                 .args(args)
                 .arg(&cmd)
                 .stdin(std::process::Stdio::piped())
@@ -610,7 +626,9 @@ mod tests {
             r#""cwd":"/tmp/x","tool_name":"Bash","tool_input":{"command":"git checkout -b feat"}}"#
         );
 
-        let mut child = std::process::Command::new(&prog)
+        let mut hook = std::process::Command::new(&prog);
+        dead_proxy(&mut hook);
+        let mut child = hook
             .args(&args)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())

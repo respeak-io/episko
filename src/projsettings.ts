@@ -11,6 +11,7 @@ import { liveHtml, type ProposeKind } from "./proposing";
 import { AUTOFETCH_EVERY } from "./autofetch";
 import { providerAdapter, providerPermissionMode } from "./providers";
 import { ghWho } from "./ghwork";
+import { accountsHere, factsOf } from "./projfacts";
 import { activeBind, comboKeys } from "./keys";
 import { clearStopRule, stopRules, trustOf, untrustProject } from "./tasks";
 import { projectIdOf, serverDigest, serverNotes, status as syncStatus, teamShare } from "./synclink";
@@ -67,6 +68,7 @@ export function openProjectSettings(k: string) {
   renderProjSettings();
   // Both answers arrive after the first paint; neither is worth holding the dialog for.
   void host.refreshGh().then(renderProjSettings);
+  void factsOf(k).then(renderProjSettings);
   void host.hasDigest(k).then((y) => { if (key === k) { digestFile = y; renderProjSettings(); } }).catch(() => {});
   void invoke<StackCfg>("stack_config", { dir: k }).then((c) => { if (key === k) { stackCfg = c; renderProjSettings(); } }).catch(() => {});
   loadDeploy(k);
@@ -273,7 +275,8 @@ function trustRow(k: string): PsRow {
   };
 }
 
-const mineRows = (k: string): PsRow[] => [agentRow(k), permRow(k), toolsRow(k), ...fetchRows(k), ghRow(k), maintOnRow(k), stopRow(k), trustRow(k)];
+const mineRows = (k: string): PsRow[] => [agentRow(k), permRow(k), toolsRow(k), ...fetchRows(k),
+  ...(accountsHere(k) ? [ghRow(k)] : []), maintOnRow(k), stopRow(k), trustRow(k)];
 /** How many of this project's own rows answer for themselves: the panel's lead and the menu's sub. */
 export const overrideCount = (k: string): number => mineRows(k).filter((r) => r.overridden).length;
 

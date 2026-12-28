@@ -8,7 +8,7 @@ use crate::platform::{open_secret, seal_secret, SecretSlot};
 use episko_proto::{ClientMsg, ErrorCode, NewEvent, ServerMsg, FEATURE_HANDOFF, FEATURE_MEMORY, PROTOCOL};
 use serde::Serialize;
 use std::io::ErrorKind;
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::TcpStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -158,16 +158,14 @@ fn refused(code: StatusCode) -> String {
     }
 }
 
-fn open(url: &str, headers: &Headers) -> Result<Sock, String> {
+pub(crate) fn open(url: &str, headers: &Headers) -> Result<Sock, String> {
     let (host, port) = host_port(url)?;
     let mut req = url.into_client_request().map_err(|e| format!("{url} is not a server address: {e}"))?;
     for (k, v) in headers {
         let name = HeaderName::from_bytes(k.trim().as_bytes()).map_err(|_| format!("{k:?} is not a header name"))?;
         req.headers_mut().insert(name, HeaderValue::from_str(v.trim()).map_err(|_| format!("bad value for {k}"))?);
     }
-    let addr = (host.as_str(), port).to_socket_addrs().map_err(|e| format!("cannot resolve {host}: {e}"))?
-        .next().ok_or_else(|| format!("{host} has no address"))?;
-    let tcp = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT).map_err(|e| format!("cannot reach {host}:{port}: {e}"))?;
+    let tcp = crate::proxy::dial(&host, port, CONNECT_TIMEOUT)?;
     tcp.set_read_timeout(Some(CONNECT_TIMEOUT)).map_err(|e| e.to_string())?;
     match tungstenite::client_tls(req, tcp) {
         Ok((sock, _)) => Ok(sock),

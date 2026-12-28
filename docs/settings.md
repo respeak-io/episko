@@ -109,6 +109,22 @@ own*), never for the feature that shipped it: the old rail read as a changelog.
 - `@new` reads a control's `since` against What's new's seen versions (`versionUnread`,
   through the host), so it means "since you last read What's new", not "in this release".
 
+## Code hosts and Network
+
+Rust owns both settings, so neither has a `cc-` key, `@key:` finds neither, and neither syncs.
+
+- **`forgesview.ts` and `proxyview.ts` draw**, ./settings keeps what is typed, ./actions calls the
+  backend. A refusal is a finished sentence and shows in red above the buttons.
+- **A token field is write-only**: emptied on save and when Settings closes, never filled back in.
+  Left empty on a host that has one, it keeps the saved token; *Remove its token* is its own button.
+- **`openForgeSettings`** is the dashboard's *Set it up*, with the project's host filled in.
+- **A host change calls `forgesChanged`**: the list first, then the open dashboard and the cached
+  `project_facts`. In the other order a project keeps its old answer until a restart.
+- **The proxy applies on Save, not on click**: half an address must not cut the network. ⟲ and the
+  accent bar follow the mode alone. Saving reconnects sync.
+- A repaint puts the caret back into the field being typed in (`renderSettings`), since a host may
+  take seconds to answer. A field needs an `id` for that.
+
 ## Project settings (`projsettings.ts`, `projsetview.ts`, `projprefs.ts`)
 
 One project's own settings, in a dialog of its own. It opens from the dashboard's ⚙ chip in

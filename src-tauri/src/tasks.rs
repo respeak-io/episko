@@ -8,7 +8,8 @@ use std::sync::{LazyLock, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-use crate::platform::{augmented_path, sys_command};
+use crate::platform::augmented_path;
+use crate::proxy::net_command;
 
 /// `Argv` is exec'd directly; `Shell` goes through a login shell, so it may hold pipes and globs.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -969,9 +970,9 @@ enum IntrospectFail {
 /// `augmented_path` is required: a Finder-launched app's PATH has no Homebrew or Cargo
 /// bin, so a bare spawn fails with `NotFound`. It must stay a superset of what a
 /// `Shell` task gets in `spawn_task`, or discovery and execution disagree about whether
-/// the tool exists. `sys_command`, because a bare spawn on Windows flashes a console.
+/// the tool exists. `net_command`, since a tool may fetch to answer.
 fn introspect_output(program: &str, args: &[&str], root: &Path) -> Result<Vec<u8>, IntrospectFail> {
-    let out = sys_command(program)
+    let out = net_command(program)
         .args(args)
         .current_dir(root)
         .env("PATH", augmented_path())

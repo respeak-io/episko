@@ -1,4 +1,4 @@
-// The pull-request review stage: its reads, its writes to GitHub, its own `#reviewPane` listener
+// The pull-request review stage: its reads, its writes to the code host, its own `#reviewPane` listener
 // and the pending review kept until Submit. ./review decides, ./reviewview and ./patchview draw.
 // A stage like the dashboard (`takeStage("review")`), opened from a PR in the project's queue.
 // See docs/review.md.
@@ -15,7 +15,7 @@ import { fileHtml, railHeadHtml, railHtml, treeRailHtml, type LineHooks } from "
 import {
   agentBrief, anchorKey, anchorOf, canComment, clampDrafts, clampViewed, commentableIn, commitsHeading, commitsSince, dirStates, draftBrief,
   expandGap, filesUnder, gapAt, isLargeDiff, isViewed, lastReviewed, liveSides, mergeBlock, mergeWarn, METHOD_WORD,
-  noteOpenReview, place, prFromUrl, prKey, rangeArgs, rangeLabel, reviewComments, setViewed, submitBlock, suggestion, threadBrief,
+  noteOpenReview, place, prFromUrl, prKey, rangeArgs, rangeLabel, reviewComments, sameRepo, setViewed, submitBlock, suggestion, threadBrief,
   threadPin, treeOrder, treeRows, withDraft, withOpenReview, withoutOpenReview,
   type Anchor, type Commentable, type DraftComment, type DraftStore, type PrDiff, type PrReview, type PrThread,
   type RailLayout, type Range, type ReviewEvent, type ReviewFacts, type Side, type ViewedStore,
@@ -25,9 +25,11 @@ import {
   railMark, railTick, reviewBarHtml, reviewHeadHtml, tailBtn, threadHtml, truncNoteHtml, type RvTab,
 } from "./reviewview";
 import {
-  accentFor, diffMode, FAVORITES, ghAccountFor, openReviews, railLayout, reviewMirror, saveOpenReviews, sessions, setActiveId,
+  accentFor, diffMode, FAVORITES, forgeHosts, ghAccountFor, openReviews, railLayout, reviewMirror, saveOpenReviews, sessions, setActiveId,
   setDiffMode, setMirror, setOpenReviews, setRailLayout, worktreesByRepo,
 } from "./state";
+import { can, checkoutHint, forgeLabel, type Caps } from "./forge";
+import { factsOf } from "./projfacts";
 import { readObj } from "./store";
 import { freshReady } from "./panes";
 import { isAgent, type GitActionResult } from "./types";
@@ -57,7 +59,7 @@ interface Compose {
 let pr: PrReview | null = null;
 let failed = "";
 let loading = false;
-let full: DiffFile[] = []; // GitHub's diff, merge base → head: what comments and Viewed are measured on
+let full: DiffFile[] = []; // the host's own diff, merge base → head: what comments and Viewed are measured on
 let shown: DiffFile[] = []; // the view's diff, with any context revealed
 let truncated = false;
 let fullTruncated = false; // the "all" view reuses `full`, and its note with it
@@ -90,7 +92,9 @@ let viewed: ViewedStore = clampViewed(readObj("cc-review-viewed"));
 
 const root = () => reviewMirror()?.root ?? "";
 const name = () => reviewMirror()?.name ?? "";
-const key = () => (pr ? prKey(pr.slug, pr.number) : "");
+const key = () => (pr ? prKey(pr.slug, pr.number, pr.forge) : "");
+const label = () => forgeLabel(pr?.forge);
+const allows = (cap: keyof Caps) => can(pr?.forge, cap);
 const account = () => ghAccountFor(root());
 const myDraft = () => drafts[key()] ?? { body: "", comments: [], at: 0 };
 const draftList = (): DraftComment[] => myDraft().comments;
@@ -147,29 +151,17 @@ export function openPrReview(project: string, path: string, number: number): voi
   void load(!same);
 }
 
-// A repo's slug never changes under a project, so one `project_facts` per root per run.
-const slugOf = new Map<string, Promise<string | null>>();
-const rootSlug = (root: string) => {
-  let p = slugOf.get(root);
-  if (!p) {
-    p = invoke<{ slug: string | null }>("project_facts", { dir: root }).then((f) => f.slug?.toLowerCase() ?? null, () => null);
-    slugOf.set(root, p);
-  }
-  return p;
-};
-
 /** A PR link clicked in a pane: open it here when a known project is that repo (the clicking
  *  pane's own first). False hands it back to the browser. */
 export async function openPrLink(url: string, near?: { project: string; root: string }): Promise<boolean> {
-  const hit = prFromUrl(url);
+  const hit = prFromUrl(url, forgeHosts.map((h) => h.web_url));
   if (!hit) return false;
-  const want = hit.slug.toLowerCase();
   const cands = new Map<string, string>(); // root → project name, in the order asked
   if (near?.root) cands.set(near.root, near.project);
   for (const s of sessions.values()) if (s.colorKey && !cands.has(s.colorKey)) cands.set(s.colorKey, s.project);
   for (const f of FAVORITES) if (!cands.has(f.path)) cands.set(f.path, f.name);
   for (const [root, project] of cands) {
-    if ((await rootSlug(root)) !== want) continue;
+    if (!sameRepo(hit, (await factsOf(root))?.forge)) continue;
     dlog("info", `link: ${hit.slug}#${hit.number} → review in ${root}`);
     openPrReview(project, root, hit.number);
     return true;
@@ -226,7 +218,7 @@ async function load(fresh: boolean): Promise<void> {
   if (mine !== gen || !reviewMirror()) return;
   loading = false;
   if (!got || !got.available) {
-    failed = got?.reason || failed || "GitHub could not be reached";
+    failed = got?.reason || failed || "The code host could not be reached";
     pr = got;
     paintAll();
     return;
@@ -239,7 +231,7 @@ async function load(fresh: boolean): Promise<void> {
   });
   host.renderAll();
   if (!full.length || was !== pr.head_oid) {
-    // A push moved the head: every view's numbers changed, so start again from GitHub's diff.
+    // A push moved the head: every view's numbers changed, so start again from the whole diff.
     if (was !== pr.head_oid) { full = []; range = { kind: "all" }; }
     await loadDiffs(mine);
   } else paintAll();
@@ -293,7 +285,7 @@ async function loadDiffs(mine = ++gen): Promise<void> {
   paintAll();
 }
 
-// Viewed is measured on GitHub's diff as read, so a tick made in one commit's view means the same
+// Viewed is measured on the whole diff as read, so a tick made in one commit's view means the same
 // file, and context expand() reveals into `full` (the all view's `shown`) never reaches it.
 let fullAt: { of: DiffFile[]; at: Map<string, DiffFile> } = { of: full, at: new Map() };
 function indexFull() {
@@ -349,12 +341,13 @@ type Placements = ReturnType<typeof placements>;
 
 function threadBlock(t: PrThread, loose: boolean, showPath = false): string {
   const open = threadOpen.get(t.id) ?? !t.resolved;
-  return threadHtml(t, { now: Date.now(), loose, open, reply: replies.get(t.id) ?? "", busy: !!busy, showPath });
+  return threadHtml(t, { now: Date.now(), loose, open, reply: replies.get(t.id) ?? "", busy: !!busy, showPath,
+    extras: allows("review_extras"), label: label() });
 }
 
 function composeBlock(): string {
   if (!compose) return "";
-  return composeHtml({ ...compose, editing: !!compose.edit, canSuggest: compose.side === "RIGHT" && !!compose.line });
+  return composeHtml({ ...compose, editing: !!compose.edit, canSuggest: compose.side === "RIGHT" && !!compose.line && allows("review_extras"), label: label() });
 }
 
 const inCompose = (path: string, a: Anchor) => (compose && compose.path === path && compose.side === a.side && compose.line
@@ -369,7 +362,7 @@ function sectionHtml(i: number, pl: Placements): string {
     gutter: (l) => {
       const a = anchorOf(l);
       if (!live || !a || !pl.sides.has(a.side) || !canComment(commentable, f.path, a.side, a.line)) return "";
-      return addBtn(i, a.side, a.line, inCompose(f.path, a));
+      return addBtn(i, a.side, a.line, inCompose(f.path, a), allows("ranges"));
     },
     after: (l) => {
       const a = anchorOf(l);
@@ -390,7 +383,7 @@ function sectionHtml(i: number, pl: Placements): string {
   const opens = (pr?.threads ?? []).filter((t) => t.path === f.path && !t.resolved).length;
   const tail = f.status === "modified" || f.status === "renamed";
   return fileHtml(f, i, diffMode, !collapsed.has(f.path), {
-    btns: fileBtnsHtml(i, isV, opens, !!live),
+    btns: fileBtnsHtml(i, isV, opens, !!live && allows("review_extras")),
     tick: null,
     hunk: (hi) => { const g = gapAt(f, hi, 0); return g ? expandBtn(i, hi, g) : ""; },
     lines: hooks,
@@ -398,6 +391,7 @@ function sectionHtml(i: number, pl: Placements): string {
     tail: tail && f.hunks.length && !tailDone.has(f.path) ? tailBtn(i, f.hunks.length) : "",
     cls: isV ? " rv-isviewed" : "",
     bodyless: large && collapsed.has(f.path),
+    host: label(),
   });
 }
 
@@ -405,17 +399,17 @@ function paintBody() {
   const body = $("rvBody");
   if (!pr || !pr.available) {
     body.innerHTML = loading ? `<div class="diff-empty"><span class="u-spin"></span> Reading the pull request…</div>`
-      : failHtml(failed || "Nothing to show", pr?.url ?? "");
+      : failHtml(failed || "Nothing to show", pr?.url ?? "", label());
     return;
   }
   if (tab === "conversation") { body.innerHTML = conversationHtml(pr, Date.now(), convText, !!busy); return; }
-  if (tab === "checks") { body.innerHTML = checksHtml(pr.checks); return; }
-  if (failed) { body.innerHTML = failHtml(failed, pr.url); return; }
+  if (tab === "checks") { body.innerHTML = checksHtml(pr.checks, pr.checks_error ?? null); return; }
+  if (failed) { body.innerHTML = failHtml(failed, pr.url, label()); return; }
   if (loading && !shown.length) { body.innerHTML = `<div class="diff-empty"><span class="u-spin"></span> Reading the diff…</div>`; return; }
   if (!shown.length) { body.innerHTML = `<div class="diff-empty">No changes in this view.</div>`; return; }
   const pl = placements();
   const away = pl.threads.elsewhere.map((t) => threadBlock(t, true, true));
-  const note = truncated ? truncNoteHtml(notLoaded()) : "";
+  const note = truncated ? truncNoteHtml(notLoaded(), label()) : "";
   keepPlace(() => { body.innerHTML = note + shown.map((_, i) => sectionHtml(i, pl)).join("") + elsewhereHtml(away); });
   refocus();
 }
@@ -491,7 +485,7 @@ function paintFoot() {
   const block = submitBlock({ ...myDraft(), body: ($("rvSummary") as HTMLTextAreaElement).value }, event, pr);
   const go = $("rvSubmit") as HTMLButtonElement;
   go.disabled = !!busy || !!block;
-  go.title = block ?? "Send the review and every pending comment to GitHub in one go";
+  go.title = block ?? `Send the review and every pending comment to ${label()} in one go`;
   $("rvSubmitTxt").textContent = busy === "submitting" ? "submitting…" : "Submit review";
   ($("rvAgentDraft") as HTMLButtonElement).disabled = !n;
 }
@@ -546,7 +540,7 @@ function onAdd(fi: number, side: Side, line: number, shift: boolean) {
   const f = shown[fi];
   if (!f) return;
   const old = compose?.fi;
-  if (shift && compose && compose.path === f.path && compose.side === side && compose.anchor && !compose.edit) {
+  if (shift && allows("ranges") && compose && compose.path === f.path && compose.side === side && compose.anchor && !compose.edit) {
     const lo = Math.min(compose.anchor, line), hi = Math.max(compose.anchor, line);
     if (!canComment(commentable, f.path, side, lo, hi)) { toast("A comment can only span lines of one hunk"); return; }
     compose = { ...compose, start: lo === hi ? null : lo, line: hi };
@@ -652,7 +646,7 @@ function deleteDraft(id: string) {
   paintFoot();
 }
 
-// The selected new-side lines as GitHub's suggestion block, the starting point for an edit.
+// The selected new-side lines as a suggestion block, the starting point for an edit.
 function insertSuggestion() {
   if (!compose?.line || compose.side !== "RIGHT") return;
   const f = shown[compose.fi];
@@ -665,7 +659,7 @@ function insertSuggestion() {
   if (ta) { ta.value = compose.text; grow(ta); ta.focus(); }
 }
 
-// ---------- writes to GitHub ----------
+// ---------- writes to the code host ----------
 
 async function write<T>(what: string, call: () => Promise<T>, reload = true): Promise<T | null> {
   if (busy) return null;
@@ -766,10 +760,10 @@ async function doMerge() {
   const p = pr;
   const warn = mergeWarn(p);
   const del = deleteBranch && p.same_repo;
-  const ok = await ask(`${METHOD_WORD[mergeMethod] ?? mergeMethod}: \`${p.head_ref}\` into \`${p.base_ref}\` on GitHub.`
+  const ok = await ask(`${METHOD_WORD[mergeMethod] ?? mergeMethod}: \`${p.head_ref}\` into \`${p.base_ref}\` on ${label()}.`
     + (warn ? `\n\n${warn}.` : "")
-    + (del ? `\n\nThe branch \`${p.head_ref}\` is deleted on GitHub afterwards.` : "")
-    + `\n\nIf anybody pushed since this page read it, GitHub refuses rather than merging what you have not seen.`,
+    + (del ? `\n\nThe branch \`${p.head_ref}\` is deleted on ${label()} afterwards.` : "")
+    + `\n\nIf anybody pushed since this page read it, ${label()} refuses rather than merging what you have not seen.`,
   { title: `Merge #${p.number}?`, kind: warn ? "warning" : "info", okLabel: "Merge" });
   if (!ok) return;
   const said = await write("merging", () => invoke<string>("pr_merge", {
@@ -785,7 +779,7 @@ async function checkoutDir(p: PrReview): Promise<string | null> {
   const here = (worktreesByRepo.get(r) ?? []).find((w) => w.branch === p.head_ref && w.exists);
   if (here) return here.path;
   if (!p.same_repo) {
-    toast(`#${p.number}'s branch lives in a fork: check it out with \`gh pr checkout ${p.number}\` first`);
+    toast(`#${p.number}'s branch lives in a fork: check it out with \`${checkoutHint(p.forge, p.number)}\` first`);
     return null;
   }
   const make = () => invoke<string>("create_worktree", { repoDir: r, branch: p.head_ref, base: `origin/${p.head_ref}` });
@@ -913,7 +907,7 @@ function setTab(t: RvTab) {
 export function wireReview(): void {
   $("reviewPane").addEventListener("pointerdown", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-rvadd]");
-    if (!b || e.button !== 0 || e.shiftKey) return;
+    if (!b || e.button !== 0 || e.shiftKey || !allows("ranges")) return;
     const at = lineAt(b)!;
     drag = { fi: at.fi, side: at.side, from: at.line, to: at.line, moved: false };
     e.preventDefault(); // or the drag selects the code it passes over
@@ -922,7 +916,7 @@ export function wireReview(): void {
     if (!drag) return;
     const at = lineAt(e.target as HTMLElement);
     if (!at || at.fi !== drag.fi || at.side !== drag.side || at.line === drag.to) return;
-    // Past the edge of the hunk GitHub would refuse it, so the range stops where the hunk does.
+    // Past the edge of the hunk the host would refuse it, so the range stops where the hunk does.
     if (!canComment(commentable, shown[drag.fi]?.path ?? "", drag.side, drag.from, at.line)) return;
     drag.to = at.line;
     drag.moved = true;

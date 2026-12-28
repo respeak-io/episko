@@ -5,7 +5,8 @@
 
 use crate::git::{remote_parts, ssh_hostname};
 use crate::maint::Coverage;
-use crate::platform::{augmented_path, sys_command};
+use crate::platform::augmented_path;
+use crate::proxy::net_command;
 
 #[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -144,7 +145,7 @@ const GLAB_ENV_TOKENS: &[&str] =
     &["GITLAB_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN", "GLAB_IS_OAUTH2", "CI_JOB_TOKEN", "GITLAB_CI", "GLAB_ENABLE_CI_AUTOLOGIN"];
 
 fn glab_cmd(root: &str, args: &[&str]) -> std::process::Command {
-    let mut cmd = sys_command("glab");
+    let mut cmd = net_command("glab");
     cmd.env("PATH", augmented_path())
         .current_dir(root)
         .args(args)

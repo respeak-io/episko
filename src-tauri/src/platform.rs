@@ -86,6 +86,38 @@ pub(crate) fn sys_command<S: AsRef<std::ffi::OsStr>>(program: S) -> std::process
     c
 }
 
+/// Run a child with no stdin and a hard timeout. Any exit is an answer (`npm outdated` exits 1
+/// precisely when it found something); `hint` ends the timeout's sentence, which callers may
+/// recognise by its "no answer".
+pub(crate) fn run_capped(mut cmd: std::process::Command, secs: u64, hint: &str) -> Result<std::process::Output, String> {
+    let child = cmd
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("{e}"))?;
+    let pid = child.id();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(child.wait_with_output());
+    });
+    match rx.recv_timeout(std::time::Duration::from_secs(secs)) {
+        Ok(r) => r.map_err(|e| e.to_string()),
+        Err(_) => {
+            kill_hard(pid);
+            Err(format!("no answer after {secs}s — {hint}"))
+        }
+    }
+}
+
+/// A child that overran its time or was stopped; Windows takes its tree with it.
+pub(crate) fn kill_hard(pid: u32) {
+    #[cfg(not(windows))]
+    let _ = sys_command("kill").arg("-9").arg(pid.to_string()).status();
+    #[cfg(windows)]
+    let _ = sys_command("taskkill").args(["/F", "/T", "/PID", &pid.to_string()]).status();
+}
+
 // ---------- deleting a directory something else is holding ----------
 // Windows refuses to delete a directory any process has open, where POSIX unlinks it
 // and lets the last handle close later. The useful thing to report is who holds it.

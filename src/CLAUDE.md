@@ -77,6 +77,7 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `fleet.ts` | the all-projects dashboard: cards, sorts, sweep states |
 | `fleetload.ts` | the home stage's Processes: the servers poll by project, figure slots, heat (docs/stack.md) |
 | `explore.ts` | the explorer: browse vs find over one index, scope filters, ↵ (docs/explorer.md) |
+| `forge.ts` | the code host a project is on: wire shapes (held against Rust), `can` (ask a capability, never which host), the token page, the check glyphs and a rollup's word (docs/forges.md) |
 | `ghwork.ts` | issues and PRs: recency, triage hints, who has one |
 | `issue.ts` | one thread in full; `mdHtml` (shared with review) |
 | `deps.ts` | dependency work: narrow semver (`null` over a guess), fix verdicts, one row per advisory, briefs (docs/dependencies.md) |
@@ -114,9 +115,9 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `maintlogos.ts` | Maintenance source icons, bundled, never fetched |
 | `maintsetup.ts` | switching Maintenance on: global + per-project opt-in, setup groups |
 
-**Shared**: `bpop.ts` (the branch chooser), `state.ts` (session map, stage pointer, persisted preferences), `store.ts` (see above; a leaf), `svgicons.ts` (every icon: Lucide paths as inline SVG in `currentColor`; data tables keep a glyph char and paint through `glyphIcon`; size with `--ic`; never a Unicode symbol as an icon), `dom.ts` (`$`, `toast`, the scrim, the tooltip, `IS_MAC`/`MOD`/`chord`, `takeStage`).
+**Shared**: `projfacts.ts` (one `project_facts` answer per folder, dropped when the code hosts change), `bpop.ts` (the branch chooser), `state.ts` (session map, stage pointer, persisted preferences), `store.ts` (see above; a leaf), `svgicons.ts` (every icon: Lucide paths as inline SVG in `currentColor`; data tables keep a glyph char and paint through `glyphIcon`; size with `--ic`; never a Unicode symbol as an icon), `dom.ts` (`$`, `toast`, the scrim, the tooltip, `IS_MAC`/`MOD`/`chord`, `takeStage`).
 
-**Markup-only views** (untested by design): `questionsview`, `stackview`, `usageview`, `inspectorview`, `sidebarview`, `issueview`, `dashview`, `depsview`, `patchview` (also the one status-letter table and dirty-file row), `landedview`, `reviewview` (`data-rv*` only), `fleetview` (`data-fl*` only), `maintsetupview`, `maintview` (`data-mt*` only), `maintguide`, `syncview`, `projsetview`, `handoffview` (the privacy warning, verbatim), `accountsview`, `footerview` (`popGoHtml`).
+**Markup-only views** (untested by design): `questionsview`, `stackview`, `usageview`, `inspectorview`, `sidebarview`, `issueview`, `dashview`, `depsview`, `patchview` (also the one status-letter table and dirty-file row), `landedview`, `reviewview` (`data-rv*` only), `fleetview` (`data-fl*` only), `maintsetupview`, `maintview` (`data-mt*` only), `maintguide`, `syncview`, `forgesview`, `proxyview`, `projsetview`, `handoffview` (the privacy warning, verbatim), `accountsview`, `footerview` (`popGoHtml`).
 
 **DOM-owning / render** (untested by design): `sidebar`, `footer`, `tray`, `inspector`, `compositorresetui`, `confirm` (every yes/no question), `menu` (popover menus; separators only between groups), `callsheet`, `questions`, `debug`, `worktree` (new-session dialog and worktree removal; the biggest module), `settings` (also `settingRegistry`, `applySettingChange`: a proposed change, with Undo), `usagedlg`, `projsettings`, `taskui`, `palui`, `projmenu`, `caffeinate`, `signoff`, `cleanupui` (the Fleet agent's proposal sheet, both kinds), `changelogui`, `dashboard`, `diffview`, `graphview`, `mirror`, `historyui`, `update`, `serversui`, `explorer`, `reviewui`, `fleetui`, `tourui` (also `spotlight`, a chapterless veil for Ask Episko), `syncui`, `syncreview`, `mdreader` (`openFileOrRead`; bundled docs by `/episko/` path), `imgviewer` (`openImage`), `handoffui`, `chime` (the only Web Audio).
 

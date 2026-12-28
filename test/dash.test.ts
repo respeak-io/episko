@@ -44,10 +44,13 @@ const tday = (back: number, o: Partial<TrailDay> = {}): TrailDay => ({
 const bot = (author: string) => /\[bot\]$/i.test(author);
 
 describe("projectTier — three gates, and they are not the same gate", () => {
-  it("is github only when a slug was minted, which only github.com gets", () => {
-    expect(projectTier(facts({ host: "github.com", slug: "respeak-io/episko" }))).toBe("github");
+  it("is forge only where the backend named a code host, never on a slug alone", () => {
+    const forge = { kind: "forgejo", label: "Forgejo", host: "git.example.org", web_url: "https://git.example.org", slug: "o/r", login: "ana",
+      caps: { ranges: false, review_extras: false, advisories: false, accounts: false } } as const;
+    expect(projectTier(facts({ host: "git.example.org", slug: "o/r", forge }))).toBe("forge");
+    expect(projectTier(facts({ host: "git.example.org", slug: "o/r", forge: null }))).toBe("git");
   });
-  it("is git for a repo with no remote, or a remote that isn't GitHub", () => {
+  it("is git for a repo with no remote, or a remote on a host nobody set up", () => {
     expect(projectTier(facts())).toBe("git");
     expect(projectTier(facts({ host: "gitlab.com" }))).toBe("git");
     expect(projectTier(facts({ host: "git.respeak.internal" }))).toBe("git");
@@ -57,8 +60,8 @@ describe("projectTier — three gates, and they are not the same gate", () => {
     expect(projectTier(null)).toBe("none");
     expect(projectTier(undefined)).toBe("none");
   });
-  it("gates sharing on git, NOT on GitHub — .episko only needs to be committable", () => {
-    expect(canShare("github")).toBe(true);
+  it("gates sharing on git, NOT on a code host — .episko only needs to be committable", () => {
+    expect(canShare("forge")).toBe(true);
     expect(canShare("git")).toBe(true);
     expect(canShare("none")).toBe(false);
   });

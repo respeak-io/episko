@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use tauri::{Manager, ResourceId, Webview};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
+use crate::proxy::{updater_route, UpdaterRoute};
+
 const STABLE: &str = "https://github.com/respeak-io/episko/releases/latest/download/latest.json";
 const PREVIEW: &str =
     "https://github.com/respeak-io/episko/releases/download/preview-build/latest.json";
@@ -63,13 +65,18 @@ pub(crate) async fn check_update(
     let mut failed = None;
     let mut answered = false;
     for src in sources(want) {
-        let url = src.parse().map_err(|e| format!("{e}"))?;
+        let url: tauri::Url = src.parse().map_err(|e| format!("{e}"))?;
+        // Copied into what it finds, so the download goes the same way.
+        let builder = match updater_route(url.host_str().unwrap_or("")) {
+            UpdaterRoute::Unchanged => webview.updater_builder(),
+            UpdaterRoute::Direct => webview.updater_builder().no_proxy(),
+            UpdaterRoute::Proxy(p) => webview.updater_builder().proxy(p),
+        };
         let app = webview.app_handle().clone();
         // Windows installs by `process::exit`, past `RunEvent::Exit`: end the panes as a quit
         // would, then the cleanup this replaces (the plugin's own default, which hides the
         // window). The installer's launch can still fail after this (a declined UAC prompt).
-        let updater = webview
-            .updater_builder()
+        let updater = builder
             .on_before_exit(move || {
                 if crate::pty::end_all_on_quit(&app.state::<crate::AppState>()) {
                     log::warn!("update · sessions ended before the installer runs");

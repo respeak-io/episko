@@ -12,6 +12,7 @@ use crate::platform::{
     augmented_path, kill_pid_tree, norm_path, path_holders, physical_cwd, remove_tree, sys_command,
     PathHolder,
 };
+use crate::proxy::{git_env, net_command, redact};
 use crate::AppState;
 
 /// The branch name `create_worktree` actually uses for `branch`.
@@ -1628,7 +1629,7 @@ pub(crate) fn git_repo_info(cwd: &str) -> (Option<String>, Option<String>) {
 /// invoke thread forever. Credential helpers and ssh-agent keys still work; anything else
 /// fails fast. EVERY git spawn goes through here (docs/worktrees.md).
 pub(crate) fn git_cmd(workdir: &str, args: &[&str]) -> std::process::Command {
-    let mut c = sys_command("git"); // the one git spawn; a test holds the rest to it
+    let mut c = net_command("git"); // the one git spawn; a test holds the rest to it
     c.env("LC_ALL", "C")
         .env("PATH", augmented_path())
         .env("GIT_TERMINAL_PROMPT", "0") // a failed askpass falls back to the terminal prompt
@@ -1645,6 +1646,7 @@ pub(crate) fn git_cmd(workdir: &str, args: &[&str]) -> std::process::Command {
         c.arg("-c").arg("credential.interactive=false");
     }
     c.arg("-C").arg(workdir).args(args);
+    git_env(&mut c);
     c
 }
 
@@ -1662,7 +1664,8 @@ fn git_checked(what: &str, dir: &str, args: &[&str]) -> Result<Option<std::proce
     if out.status.success() {
         return Ok(Some(out));
     }
-    let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    // Logged here and shown in the UI, and a remote URL may carry a token.
+    let err = redact(String::from_utf8_lossy(&out.stderr).trim());
     if err.contains("not a git repository") {
         return Ok(None);
     }
@@ -2757,20 +2760,6 @@ pub(crate) fn git_log_days(roots: Vec<String>, days: u64) -> Vec<DayCommit> {
     out
 }
 
-/// What the dashboard needs before it renders anything, in one call, since it decides
-/// which cards exist: a GitHub remote unlocks issues and PRs, git unlocks the commit
-/// half and everything shared; neither gates sessions, spend or tasks (docs/dashboard.md).
-#[derive(serde::Serialize, Debug, PartialEq, Default)]
-pub(crate) struct ProjectFacts {
-    pub is_repo: bool,
-    pub root: Option<String>,   // the repo's main checkout; None when the folder is not a repo
-    pub origin: Option<String>, // `origin`'s URL verbatim; None for a repo with no remote
-    pub host: Option<String>,   // as the remote spells it, lowercased; an ssh alias included
-    /// `owner/repo`, only when the host is GitHub (it is what `gh` needs); an ssh alias
-    /// that resolves to `github.com` counts, see [`parse_remote_with`].
-    pub slug: Option<String>,
-}
-
 /// Host and the whole path after it (`group/sub/repo` on GitLab) out of a git remote URL.
 /// Pure: `git@host:owner/repo.git` has no scheme and a colon where a slash belongs.
 pub(crate) fn remote_parts(url: &str) -> Option<(String, String)> {
@@ -2894,23 +2883,6 @@ fn roots_id(out: &str) -> Option<String> {
     roots.sort_unstable();
     roots.dedup();
     (!roots.is_empty()).then(|| format!("git:{}", roots.join("+")))
-}
-
-/// The one probe the dashboard makes before deciding what it can show.
-#[tauri::command(async)]
-pub(crate) fn project_facts(dir: String) -> ProjectFacts {
-    let Some(root) = repo_root_of(&dir) else {
-        return ProjectFacts::default();
-    };
-    // `remote get-url` rather than reading .git/config: worktrees, submodules and includeIf.
-    let origin = git_cmd(&root, &["remote", "get-url", "origin"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .filter(|s| !s.is_empty());
-    let (host, slug) = origin.as_deref().map_or((None, None), parse_remote);
-    ProjectFacts { is_repo: true, root: Some(root), origin, host, slug }
 }
 
 // ---------- what Maintenance reads of a repo (docs/maintenance.md) ----------
@@ -3933,28 +3905,6 @@ canonicalizehostname false
         assert_eq!(p("   "), (None, None));
     }
 
-    #[test]
-    fn project_facts_separates_not_a_repo_from_a_repo_with_no_remote() {
-        // Different tiers: one loses the git half, the other only issues and PRs.
-        let plain = scratch_dir();
-        assert_eq!(project_facts(plain.to_string_lossy().to_string()), ProjectFacts::default());
-
-        let repo = scratch_dir();
-        git(&repo, &["init", "-q", "-b", "main"]);
-        let f = project_facts(repo.to_string_lossy().to_string());
-        assert!(f.is_repo);
-        assert!(f.root.is_some());
-        assert_eq!(f.origin, None, "a repo with no remote is normal, not an error");
-        assert_eq!(f.slug, None);
-
-        // NOT this repo's own remote: `remote get-url` applies the developer's
-        // `url.<base>.insteadOf` rewrites, so a real owner can come back rewritten.
-        git(&repo, &["remote", "add", "origin", "git@github.com:example-org/thing.git"]);
-        let f = project_facts(repo.to_string_lossy().to_string());
-        assert_eq!(f.slug, Some("example-org/thing".into()));
-        assert_eq!(f.host, Some("github.com".into()));
-    }
-
     fn sorted(mut v: Vec<String>) -> Vec<String> {
         v.sort();
         v
@@ -4495,7 +4445,7 @@ canonicalizehostname false
                 if line.starts_with("#[cfg(test)]") {
                     break; // the tests below may spawn git any way they like
                 }
-                let spawns = line.contains(r#"sys_command("git")"#) || line.contains(r#"Command::new("git")"#);
+                let spawns = [r#"sys_command("git")"#, r#"net_command("git")"#, r#"Command::new("git")"#].iter().any(|s| line.contains(s));
                 if spawns && !line.contains("the one git spawn") {
                     bad.push(format!("{name}:{}", i + 1));
                 }

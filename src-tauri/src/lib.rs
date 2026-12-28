@@ -5,13 +5,16 @@
 mod accounts;
 mod agent;
 mod api_keys;
+mod codehost;
 mod deploy;
 mod deps;
 mod external;
 mod files;
 mod forge;
+mod forgejo;
 mod git;
 mod github;
+mod github_pr;
 mod handoff;
 mod headless;
 mod headless_api;
@@ -20,6 +23,7 @@ mod headless_plan;
 mod headless_tools;
 mod headless_window;
 mod health;
+mod hosts;
 mod icons;
 mod imaging;
 mod lockfile;
@@ -40,6 +44,7 @@ mod notes;
 mod platform;
 mod priority;
 mod protocol;
+mod proxy;
 mod pty;
 mod review;
 mod stack;
@@ -51,6 +56,7 @@ mod telemetry;
 mod testutil;
 mod updates;
 mod usage;
+mod work;
 
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
@@ -286,6 +292,11 @@ fn install_panic_hook(log_dir: std::path::PathBuf) {
     }));
 }
 
+/// Some(exit code) when this launch is ssh's ProxyCommand rather than the app (proxy.rs).
+pub fn proxy_connect() -> Option<i32> {
+    proxy::connect_cli(std::env::args().skip(1))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -325,6 +336,9 @@ pub fn run() {
             // Before anything that can panic: from here on, panics leave a trace.
             install_panic_hook(app.path().app_log_dir()?);
             log::info!("episko v{} starting", app.package_info().version);
+            // Before anything is spawned, the shell below included.
+            proxy::init(app.handle());
+            hosts::init(app.handle());
             // One interactive shell startup, off the main thread, before anyone needs PATH.
             platform::warm_shell_path();
             // Maintenance's sealed tokens: maint_read has no AppHandle, so the folder is named once.
@@ -568,7 +582,14 @@ pub fn run() {
             git::switch_branch,
             git::git_commit_info,
             git::git_log_days,
-            git::project_facts,
+            hosts::project_facts,
+            hosts::forge_hosts,
+            hosts::forge_host_save,
+            hosts::forge_host_check,
+            hosts::forge_host_forget,
+            proxy::proxy_status,
+            proxy::proxy_save,
+            proxy::proxy_check,
             git::project_id,
             git::handoff_git_state,
             git::handoff_git_cleanup,
@@ -610,19 +631,19 @@ pub fn run() {
             api_keys::api_key_save,
             api_keys::api_key_forget,
             deploy::write_deploy,
-            github::gh_threads,
-            github::gh_issue,
+            work::gh_threads,
+            work::gh_issue,
             github::gh_accounts,
-            github::gh_invalidate,
-            github::gh_claim,
-            github::gh_release,
-            github::gh_close_issue,
-            github::gh_day_activity,
-            github::gh_merged_prs,
-            github::gh_protected_branches,
-            github::claim_policy,
-            github::list_kept,
-            github::set_kept,
+            work::gh_invalidate,
+            work::gh_claim,
+            work::gh_release,
+            work::gh_close_issue,
+            work::gh_merged_prs,
+            work::gh_protected_branches,
+            work::pr_checks,
+            work::claim_policy,
+            work::list_kept,
+            work::set_kept,
             review::pr_review,
             review::pr_diff,
             review::pr_blob,
