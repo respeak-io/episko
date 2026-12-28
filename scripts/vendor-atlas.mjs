@@ -24,7 +24,9 @@ try {
 } catch {
   fail(`${built} is missing. Build it there first: pnpm build`);
 }
-const assets = files.filter((f) => f !== "index.html");
+// Lies beside the files for whoever reads the source; nobody asks the server for it.
+const NOTICES = "THIRD-PARTY-NOTICES.txt";
+const assets = files.filter((f) => f !== "index.html" && f !== NOTICES);
 if (!files.includes("index.html")) fail(`${built} has no index.html`);
 const html = readFileSync(join(built, "index.html"), "utf8");
 
@@ -52,6 +54,7 @@ const day = new Date(Math.max(...files.map((f) => statSync(join(built, f)).mtime
 rmSync(to, { recursive: true, force: true });
 mkdirSync(to, { recursive: true });
 for (const [name, body] of out) writeFileSync(join(to, name), body);
+if (files.includes(NOTICES)) writeFileSync(join(to, NOTICES), readFileSync(join(built, NOTICES)));
 const rows = [...out.keys()].sort().map((n) => `    ("${n}", include_bytes!("${n}")),\n`);
 writeFileSync(join(to, "files.rs"), `// Written by scripts/vendor-atlas.mjs.\n&[\n${rows.join("")}]\n`);
 writeFileSync(join(to, "VERSION"), `project-atlas ${sha}${dirty}\nbuilt ${day}\n`);

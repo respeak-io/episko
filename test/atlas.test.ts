@@ -298,6 +298,9 @@ describe("the briefs", () => {
   });
   it("never sends itself", () => {
     expect(setupBrief()).not.toMatch(/[\r\n]/);
+    // The unscoped name on npm is another package: no brief may send an agent there.
+    expect(setupBrief()).toContain("dev dependency @respeak/project-atlas");
+    expect(setupBrief()).toContain("node_modules/@respeak/project-atlas/docs/");
     expect(addBrief({ screen: "a", pages: ["/a"], cmd: null })).not.toMatch(/[\r\n]/);
   });
 });

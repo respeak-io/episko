@@ -1,6 +1,6 @@
 # The Atlas tab
 
-project-atlas, a tool in a repository of its own, opens a web app in a real browser, photographs every screen and records which button leads where. The result is a folder, `atlas/.out`, and a viewer: a map of the screens, the user stories step by step, and what changed between two captures. Episko **hosts** that viewer on a project's dashboard and reads the folders. It does not capture by itself, edits no config and writes nothing into the project.
+project-atlas (`@respeak/project-atlas` on npm; the name without the scope is somebody else's), a tool in a repository of its own, opens a web app in a real browser, photographs every screen and records which button leads where. The result is a folder, `atlas/.out`, and a viewer: a map of the screens, the user stories step by step, and what changed between two captures. Episko **hosts** that viewer on a project's dashboard and reads the folders. It does not capture by itself, edits no config and writes nothing into the project.
 
 ## The pieces
 

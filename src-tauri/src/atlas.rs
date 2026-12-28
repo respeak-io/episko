@@ -406,6 +406,7 @@ fn take(server: &tiny_http::Server, port: u16, shelf: &Arc<Shelf>, busy: &Arc<At
 struct Answer {
     body: Vec<u8>,
     name: String, // the file's, which decides the headers
+    ours: bool,   // the viewer's own, and nothing captured
 }
 
 fn answer(shelf: &Shelf, port: u16, req: tiny_http::Request) {
@@ -424,7 +425,7 @@ fn answer(shelf: &Shelf, port: u16, req: tiny_http::Request) {
         Ok(a) => {
             // Above its threshold tiny_http would send chunks and no length.
             let mut res = tiny_http::Response::from_data(a.body).with_chunked_threshold(usize::MAX);
-            for (k, v) in headers(&a.name) {
+            for (k, v) in headers(&a.name, a.ours) {
                 res.add_header(tiny_http::Header::from_bytes(k, v).unwrap());
             }
             req.respond(res)
@@ -433,7 +434,7 @@ fn answer(shelf: &Shelf, port: u16, req: tiny_http::Request) {
 }
 
 /// Kept the same as project-atlas's src/serve.mjs, which the viewer is written against.
-fn headers(name: &str) -> Vec<(&'static str, &'static str)> {
+fn headers(name: &str, ours: bool) -> Vec<(&'static str, &'static str)> {
     let lower = name.to_ascii_lowercase();
     let ext = lower.rsplit_once('.').map_or("", |(_, e)| e);
     let mut out = vec![("Content-Type", mime(ext)), ("Cache-Control", "no-cache")];
@@ -442,8 +443,8 @@ fn headers(name: &str) -> Vec<(&'static str, &'static str)> {
     if matches!(ext, "woff2" | "woff" | "ttf" | "otf") {
         out.push(("Access-Control-Allow-Origin", "null"));
     }
-    // A frozen page is somebody else's markup, and opened by its address it has this origin.
-    if lower == "page.html" {
+    // Everything but the viewer is somebody else's markup, and opened by its address it has this origin.
+    if !ours && matches!(ext, "html" | "svg") {
         out.push(("Content-Security-Policy", "script-src 'none'; object-src 'none'; form-action 'none'"));
     }
     out
@@ -500,13 +501,13 @@ fn find(shelf: &Shelf, url: &str) -> Result<Answer, u16> {
     }
     // Read whole and closed again: Windows will not move a capture into place over an open file.
     let body = std::fs::read(&file).map_err(|_| 404u16)?;
-    Ok(Answer { body, name: file.file_name().unwrap_or_default().to_string_lossy().into_owned() })
+    Ok(Answer { body, name: file.file_name().unwrap_or_default().to_string_lossy().into_owned(), ours: false })
 }
 
 fn viewer(name: &str) -> Result<Answer, u16> {
     let name = if name.is_empty() { "index.html" } else { name };
     let (_, body) = VIEWER.iter().find(|(n, _)| *n == name).ok_or(404u16)?;
-    Ok(Answer { body: body.to_vec(), name: name.to_string() })
+    Ok(Answer { body: body.to_vec(), name: name.to_string(), ours: true })
 }
 
 /// Percent-decoded, `None` for a broken escape or bytes that are no UTF-8.
@@ -666,6 +667,7 @@ mod tests {
         write(&d, "atlas/.out/atlas.json", index("abcd"));
         write(&d, "atlas/.out/screens/a b/page.html", "<p>frozen</p>");
         write(&d, "atlas/.out/screens/a b/shot.webp", vec![7u8; 100_000]);
+        write(&d, "atlas/.out/assets/logo.svg", "<svg/>");
         write(&d, "atlas/.out/assets/f.woff2", "font");
         write(&d, "atlas/.out-before/atlas.json", index("abcd"));
         write(&d, "atlas/secret.txt", "secret");
@@ -710,6 +712,8 @@ mod tests {
 
         let (_, frozen) = t.get("/atlas/screens/a%20b/page.html");
         assert!(frozen.contains("Content-Security-Policy: script-src 'none'; object-src 'none'; form-action 'none'"), "{frozen}");
+        assert!(t.get("/atlas/assets/logo.svg").1.contains("script-src 'none'"));
+        assert!(!page.contains("Content-Security-Policy"), "the viewer runs its own script");
         let (_, shot) = t.get("/atlas/screens/a%20b/shot.webp");
         assert!(shot.contains("Content-Length: 100000") && shot.contains("Cache-Control: no-cache"), "{}", &shot[..300]);
         assert!(!shot.contains("Access-Control-Allow-Origin") && !shot.contains("Content-Security-Policy"));

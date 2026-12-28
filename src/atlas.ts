@@ -352,7 +352,7 @@ export function plainColor(css: string): string {
 }
 
 // ---------- briefs ----------
-const DOCS = "The manual is docs/capture.md in the package (node_modules/project-atlas/docs/); if there is a project-atlas skill, use it.";
+const DOCS = "The manual is docs/capture.md in the package (node_modules/@respeak/project-atlas/docs/); if there is a project-atlas skill, use it.";
 
 // atlas.json came with the repository and the brief is read as the user's own words, so nothing of it
 // gets in that could hold a sentence: a sha, a branch and a journey's id have no spaces.
@@ -401,7 +401,7 @@ export const addBrief = ({ screen, pages, cmd }: AddBrief): string => [
 
 export const setupBrief = (): string => [
   "Set up an atlas for this project with project-atlas: a script opens the running app in a real browser, photographs every screen and records which button leads where. Episko shows the result in the project's Atlas tab.",
-  "Check first that `pnpm exec atlas --help` (or this project's package manager) answers. If it does not, the package is not installed: tell me and ask where to get it, it may not be on npm.",
+  "Check first that `pnpm exec atlas --help` (or this project's package manager) answers. If it does not, ask me whether to add the dev dependency @respeak/project-atlas; mind the scope, project-atlas without it is somebody else's package. Then run `atlas install` once for its browser and offer me `atlas skill`, which teaches Claude Code the tool.",
   DOCS,
   "Read how the app starts, its routes, its roles and any end-to-end test setup. Then write atlas/atlas.config.mjs with a server of its own on a free port and test data only, never a real account or a shared database.",
   "Start with a few screens and one journey, capture, look at the pictures, then add the rest.",
