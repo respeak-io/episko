@@ -443,13 +443,14 @@ export function spanNeedsMore(commits: GraphCommit[], m: GraphMark, slack: numbe
   return !oldest || oldest.unix * 1000 >= m.from - slack;
 }
 
-/** Two picked commits, in the order they came, and what is new in the later one (`git log from..to`). */
-export interface GraphRange { from: GraphCommit; to: GraphCommit; between: Set<string> }
+/** Two picked commits, in the order they came, and what is new in the later one (`git log from..to`). `line`: the
+ *  later one holds the earlier. Otherwise what is new is so since the two parted, and `from` itself is not in it. */
+export interface GraphRange { from: GraphCommit; to: GraphCommit; between: Set<string>; line: boolean }
 
 /** How much of a range was captured, both ends counted: that is what the marks beside the rows show. */
-export function capturedIn({ from, to, between }: GraphRange, has: (sha: string) => boolean): string {
-  const n = [from.sha, ...between].filter(has).length;
-  return has(from.sha) && has(to.sha) ? `both ends captured${n > 2 ? `, and ${n - 2} between` : ""}` : `${n || "none"} captured`;
+export function capturedIn({ from, to, between, line }: GraphRange, has: (sha: string) => boolean): string {
+  const n = [...(line ? [from.sha] : []), ...between].filter(has).length;
+  return line && has(from.sha) && has(to.sha) ? `both ends captured${n > 2 ? `, and ${n - 2} between` : ""}` : `${n || "none"} captured`;
 }
 
 /** Of the loaded commits only: a line that leaves them ends there. Neither need be an ancestor of the other;
@@ -471,5 +472,5 @@ export function rangeOf(commits: GraphCommit[], a: string | null, b: string | nu
   const ax = up(x.c.sha), ay = up(y.c.sha);
   const first = ay.has(x.c.sha) || (!ax.has(y.c.sha) && x.i > y.i);
   const [from, to, had, has] = first ? [x.c, y.c, ax, ay] : [y.c, x.c, ay, ax];
-  return { from, to, between: new Set([...has].filter((s) => !had.has(s))) };
+  return { from, to, between: new Set([...has].filter((s) => !had.has(s))), line: has.has(from.sha) };
 }

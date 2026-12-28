@@ -713,6 +713,10 @@ describe("two picked commits", () => {
     const say = (...has: string[]) => capturedIn(rangeOf(all, "d", "a")!, (x) => has.includes(x));
     expect([say(), say("a"), say("d"), say("d", "a"), say("a", "b", "d")]).toEqual(["none captured", "1 captured", "1 captured", "both ends captured", "both ends captured, and 1 between"]);
   });
+  it("on two lines are what is new since they parted, where the earlier one's capture says nothing", () => {
+    expect([rangeOf(all, "d", "a")!.line, rangeOf(all, "e", "b")!.line]).toEqual([true, false]);
+    expect(capturedIn(rangeOf(all, "e", "b")!, () => true)).toBe("1 captured");
+  });
   it("are two, and loaded", () => {
     for (const [x, y] of [["a", "a"], ["a", null], ["a", "gone"], [null, null]] as const) expect(rangeOf(all, x, y)).toBeNull();
   });

@@ -261,7 +261,7 @@ the cursor, `sameLoc`, the labels); main.ts holds the driver beside `renderAllNo
   Such a flow takes `holdNav()` (./dom) before the close and releases it in a `finally`; while
   held, `renderAllNow` records nothing, and the release schedules the pass that records where it
   landed.
-- **A tab is a place, as it is in a browser.** The fleet's Activity/Maintenance, Maintenance's
+- **A tab is a place, as it is in a browser.** The fleet's Overview/Maintenance, Maintenance's
   sub-tab and the project a tab is narrowed to, and a dashboard's Today/Maintenance/Atlas with its
   sub-tab, ride on the entry as `Loc.at` (./nav's `Place`); `here()` reads them through
   `fleetPlace`/`dashPlace`, and `mirror` stays field-less. `Place.hash`, the atlas viewer's exact

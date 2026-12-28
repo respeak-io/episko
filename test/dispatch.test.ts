@@ -347,7 +347,7 @@ describe("the fleet dashboard's own dispatcher", () => {
 
   it("answers Maintenance's offer on both dashboards, every button of it", () => {
     for (const one of [maintOfferHtml(null, false), maintOfferHtml("x", false)]) expect(one.match(/data-mtoffer="\w+"/g)).toEqual([`data-mtoffer="setup"`]);
-    expect(maintOfferHtml("<x>", true).match(/data-mtoffer="\w+"/g)).toEqual([`data-mtoffer="on"`, `data-mtoffer="setup"`]);
+    expect(maintOfferHtml("<x>", true).match(/data-mtoffer="\w+"/g)).toEqual([`data-mtoffer="on"`]);
     expect(maintOfferHtml("<x>", true)).not.toContain("<x>");
     for (const ui of [FLEETUI, readFileSync(new URL("../src/dashboard.ts", import.meta.url), "utf8")]) expect(ui).toContain(`"[data-mtoffer]"`);
   });

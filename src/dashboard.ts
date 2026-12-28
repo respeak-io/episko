@@ -1348,11 +1348,11 @@ export function openDashboardAtlas(project: string, path: string): void {
   toDashTab("atlas");
 }
 
-/** Switched on from this pane's offer: the tab is already up, and looking at it is the first ask. False elsewhere. */
-export function dashMaintOn(): boolean {
-  if (!dashMirror() || dashTab !== "maint" || !maintHere()) return false;
-  lookMaint();
-  return true;
+/** Whether this pane shows its project's Maintenance, so that a setup answered here stays here. */
+export const dashMaintUp = (): boolean => !!dashMirror() && dashTab === "maint" && maintHere();
+/** Switched on while the offer stood here: the tab is already up, and looking at it is the first ask. */
+export function dashMaintSwitched(on: string[]): void {
+  if (dashMaintUp() && on.includes(root())) lookMaint();
 }
 
 /** Whether this project has the tab may have changed; one that has gone falls back to Today. */
@@ -1495,7 +1495,7 @@ export function wireDashboard(): void {
     // Maintenance's cards are not this pane's rows: their one prober is asked before any data-dash*.
     if (maintClick(t, maintHost)) return;
     const offer = t.closest<HTMLElement>("[data-mtoffer]");
-    if (offer) { if (offer.dataset.mtoffer === "on") { host.setMaint(root(), true); lookMaint(); } else host.openMaintSetup(); return; }
+    if (offer) { if (offer.dataset.mtoffer === "on") host.setMaint(root(), true); else host.openMaintSetup(); return; }
     if (atlasClick(t)) return;
     const tab = t.closest<HTMLElement>("[data-dashtab]");
     if (tab) { setDashTab(toTab(tab.dataset.dashtab)); return; }

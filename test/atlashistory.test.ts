@@ -82,7 +82,7 @@ const list = (captures: AtlasCapture[]): AtlasList => ({ checkouts: [{ path: "/w
 describe("from the captures there have been", () => {
   const past = (commit: string, over: Partial<AtlasPast> = {}): AtlasPast => ({ commit, at: "2026-12-10T08:00:00.000Z", taken: 77, count: 77, full: true, dirty: false, ...over });
   const c = commit({ refs: "refs/heads/feat/x" }), runs = historyRuns(c, "dev", "main");
-  const range = { from: commit({ sha: P1, short: "1111111" }), to: commit(), between: new Set([SHA, P2]) };
+  const range = { from: commit({ sha: P1, short: "1111111" }), to: commit(), between: new Set([SHA, P2]), line: true };
   const known = (p: AtlasPast[], r: typeof range | null = null) => knownRuns(r ? [rangeRun(r)] : runs, c, r, p).map((x) => x.id);
 
   it("asks the same without starting the app", () => {
@@ -90,6 +90,7 @@ describe("from the captures there have been", () => {
     expect(ref).toMatchObject({ label: "What feat/x changed", args: ["--since", "dev", "--to", "feat/x", "--known"], shows: ".out-changes" });
     expect(one.args).toEqual(["--since", P1, "--to", SHA, "--known"]);
     expect(rangeRun(range)).toMatchObject({ label: "What changed from 1111111 to a1b2c3d", args: ["--since", P1, "--to", SHA, "--commits"], shows: ".out-a1b2c3d4" });
+    expect(rangeRun({ ...range, line: false }).label).toBe("What a1b2c3d changed since it parted from 1111111");
   });
   it("is offered only where a capture can tell", () => {
     expect(known([past(SHA)])).toEqual([]);

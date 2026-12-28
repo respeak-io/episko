@@ -1390,6 +1390,7 @@ html.win .wctl { display: flex; }
 .grow.hit:hover { background: color-mix(in srgb, var(--st-done) 17%, transparent); }
 .grow.hit .gwhen, .grow.hit .gsha { color: color-mix(in srgb, var(--st-done) 78%, var(--text)); }
 .grow.hit.on { background: var(--accent-wash); }
+.grow.hit.mid { background: color-mix(in srgb, var(--accent-wash) 55%, transparent); }
 /* The chip that says which span is lit, and the only way to put it out. */
 .g-mk { display: inline-flex; align-items: center; gap: 6px; padding: 1px 3px 1px 7px; border-radius: 6px; background: color-mix(in srgb, var(--st-done) 14%, transparent); color: color-mix(in srgb, var(--st-done) 80%, var(--text)); }
 .g-mk b { font-variant-numeric: tabular-nums; }
@@ -4015,7 +4016,7 @@ span.mt-chip.res:hover { color: var(--muted); border-color: var(--hair-strong); 
 .mt-demo { position: absolute; inset: 0 -40px 0 max(40%, 500px); display: flex; flex-direction: column; justify-content: center; gap: 12px; overflow: hidden; pointer-events: none; user-select: none;
   -webkit-mask: linear-gradient(90deg, transparent, #000 7%, #000 70%, transparent 97%); mask: linear-gradient(90deg, transparent, #000 7%, #000 70%, transparent 97%); }
 .mt-demo .mts-peek-l { position: static; margin-left: 12px; }
-.mt-demo .mt-card { flex: none; grid-template-columns: minmax(0, 1fr); padding: 14px 16px; }
+.mt-demo .mt-card { flex: none; min-width: 640px; grid-template-columns: minmax(0, 1fr); padding: 14px 16px; }
 .mt-demo .mt-cells { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 @media (prefers-reduced-motion: no-preference) {
   .mt-demo .mt-card { --at: 0ms; animation: atl-rise .34s cubic-bezier(.2,.7,.2,1) calc(var(--at) * .25) backwards; }

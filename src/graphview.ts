@@ -253,13 +253,17 @@ function footHtml(): string {
   return `<div class="gmore"><button class="gmore-b" data-gmore="1">Load ${PAGE} more</button></div>`;
 }
 
-function rangeHtml({ from, to, between }: GraphRange): string {
+/** Which button a menu was asked from: the strip is drawn again meanwhile, and its selection may be another one. */
+const atlasKey = (c: GraphCommit, r: GraphRange | null) => r ? `${r.from.sha}..${r.to.sha}` : c.sha;
+
+function rangeHtml(r: GraphRange): string {
+  const { from, to, between, line } = r;
   const end = (c: GraphCommit) => `<button class="gp" data-gsha="${esc(c.sha)}" data-tip="${escAttr(c.subject)}">${esc(c.short)}</button>`;
   const n = between.size;
-  return `<div class="gd-l1"><span class="gd-subj">${n} commit${n === 1 ? "" : "s"}, up to: ${esc(to.subject)}</span></div>`
-    + `<div class="gd-l2">${end(from)}<span class="gd-sep">→</span>${end(to)}`
-    + (shots.size ? `<span class="g-dim">${capturedIn({ from, to, between }, (s) => shots.has(s))}</span>` : "")
-    + (atlas ? `<button class="gd-b gatl" data-gatlas="${esc(to.sha)}" data-tip="What changed between them on the app's screens">${icon("map")}Atlas</button>` : "")
+  return `<div class="gd-l1"><span class="gd-subj">${n} commit${n === 1 ? "" : "s"}${line ? "" : " since they parted"}, up to: ${esc(to.subject)}</span></div>`
+    + `<div class="gd-l2">${line ? `${end(from)}<span class="gd-sep">→</span>${end(to)}` : `${end(to)}<span class="g-dim">since it parted from</span>${end(from)}`}`
+    + (shots.size ? `<span class="g-dim">${capturedIn(r, (s) => shots.has(s))}</span>` : "")
+    + (atlas ? `<button class="gd-b gatl" data-gatlas="${esc(atlasKey(to, r))}" data-tip="${line ? "What changed between them on the app's screens" : "What the later one changed on the app's screens since they parted"}">${icon("map")}Atlas</button>` : "")
     + `<button class="gd-b gswap" data-gone="1">${icon("x")}One commit</button></div>`;
 }
 
@@ -381,6 +385,7 @@ function extend(sha: string) {
   if (!sel) { select(sha); return; }
   other = sha === sel ? null : sha;
   render();
+  $("graphBody").focus({ preventScroll: true });   // Shift's mousedown is held back, and the focus with it
   $("graphBody").querySelector<HTMLElement>(`.grow[data-gsha="${sha}"]`)?.scrollIntoView({ block: "nearest" });
 }
 
@@ -425,8 +430,9 @@ for (const id of ["graphBody", "graphDetail", "graphCommit"]) {
     }
     if (t.closest("[data-gclose1]")) { closeCommit(); return; }
     if (t.closest("[data-gmore]")) { void loadMore(); return; }
-    const shot = t.closest<HTMLElement>("[data-gatlas]"), of = shot && commits.find((x) => x.sha === shot.dataset.gatlas);
-    if (of) { host.atlas(shot!, root, label, of, rangeOf(commits, sel, other)); return; }
+    const shot = t.closest<HTMLElement>("[data-gatlas]"), range = shot && rangeOf(commits, sel, other);
+    const of = shot && (range?.to ?? commits.find((x) => x.sha === shot.dataset.gatlas));
+    if (of) { host.atlas(shot!, root, label, of, range); return; }
     if (t.closest("[data-gone]")) { select(sel); return; }
     const opener = t.closest<HTMLElement>("[data-gopen]");
     if (opener) { openCommit(opener.dataset.gopen!); return; }
@@ -435,7 +441,8 @@ for (const id of ["graphBody", "graphDetail", "graphCommit"]) {
     if (id === "graphBody" && (e as MouseEvent).shiftKey) { extend(row.dataset.gsha!); return; }
     // A parent chip in the strip or the overlay jumps; a row toggles its selection.
     if (row.dataset.gjump) { select(row.dataset.gsha!, true); closeCommit(); return; }
-    select(row.dataset.gsha === sel ? null : row.dataset.gsha!, id !== "graphBody");
+    // Out of a range, the one clicked stays: only a commit picked alone is let go by a second click.
+    select(row.dataset.gsha === sel && !other ? null : row.dataset.gsha!, id !== "graphBody");
   });
 }
 // Shift+click would mark the text between the two rows.
@@ -464,5 +471,5 @@ $("graphBody").addEventListener("keydown", (e) => {
   if (e.key === "ArrowDown") { e.preventDefault(); step(1, e.shiftKey); }
   else if (e.key === "ArrowUp") { e.preventDefault(); step(-1, e.shiftKey); }
   else if (e.key === "Home") { e.preventDefault(); if (layout.rows.length) select(layout.rows[0].c.sha, true); }
-  else if (e.key === "Enter" && sel) { e.preventDefault(); openCommit(sel); }
+  else if (e.key === "Enter" && sel) { e.preventDefault(); openCommit(other ?? sel); }
 });

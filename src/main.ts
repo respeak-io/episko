@@ -52,7 +52,7 @@ import {
   setCmpBase, shelveSessionAsked, closeSessionAsked, tickRevive,
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setLoosePlace, setCopyChord, setCloseAskIdle,
   setPaneLow, syncPanePriority, setQuitKills, syncQuitKills, setPaneKill, syncPaneKill, setClosePreview, setProcWatch, setCpuPerCore,
-  openDevtools, onProposeStep, openTeamFile, proposeDeploy, proposeDeploys, stopDeploys, stopProposal, proposeMaint, proposeStack, saveMaintSetup, maintSwitchOff, hideMaintPromo, setProjectAtlas, setProjectMaint, setMaintGlobal, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
+  openDevtools, onProposeStep, openTeamFile, proposeDeploy, proposeDeploys, stopDeploys, stopProposal, proposeMaint, proposeStack, saveMaintSetup, maintSwitchOff, setMaintSwitched, hideMaintPromo, setProjectAtlas, setProjectMaint, setMaintGlobal, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
   toggleInsp, toggleProjGroup, toggleRail,
   onLimitHit, syncShownAccount, launchTogether,
   saveClaudeAccts, listClaudeTokens, checkClaudeAcct, addClaudeToken, setupClaudeToken, removeClaudeAcct,
@@ -118,10 +118,10 @@ import {
   atlasTabChanged, openDashboardAt, openDashboardAtlas, openDashboardMaint, refreshDashWorkset, releaseClaimFor, reloadDashGh, renderDash, renderDashHeader,
   setDashHost, wireDashboard,
   dashPlaceLive,
-  dashMaintOn,
+  dashMaintSwitched, dashMaintUp,
 } from "./dashboard";
 import {
-  closeFleet, fleetEscape, fleetPlace, fleetPlaceLive, maintOnBoot, openFleet, openFleetAt, renderFleet, renderFleetHeader, tickFleetLoad,
+  closeFleet, fleetEscape, fleetMaintSwitched, fleetPlace, fleetPlaceLive, maintOnBoot, openFleet, openFleetAt, renderFleet, renderFleetHeader, tickFleetLoad,
   setFleetHost, showFleetMaint, wireFleet,
 } from "./fleetui";
 import { MAINT_SUBS, tabName, type MaintSub } from "./maintview";
@@ -435,10 +435,11 @@ setMaintPopHost({
   hidePromo: hideMaintPromo,
 });
 wireMaintPop();
+setMaintSwitched((on) => { fleetMaintSwitched(on.length > 0); dashMaintSwitched(on); });
 // Switched on, the board is where it lands: looking at it is the first ask (docs/maintenance.md).
 setMaintSetupHost({
   save: saveMaintSetup, off: maintSwitchOff,
-  after: () => { if (dashMaintOn()) return; showFleetMaint("overview"); if (!fleetMirror()) openFleet(); },
+  after: () => { if (dashMaintUp()) return; showFleetMaint("overview"); if (!fleetMirror()) openFleet(); },
 });
 // The review stage's host: the same one-object seam, so ./reviewui imports neither main.ts nor ./panes.
 setImgPrefsSaver(setMdPrefs);
@@ -582,7 +583,7 @@ function navAlive(l: Loc): boolean {
 }
 // A place as its tab strip spells it; Today and an absent place say nothing.
 function placeName(at?: Place): string {
-  if (at?.tab === "activity") return "Activity";
+  if (at?.tab === "activity") return "Overview";
   if (at?.tab === "atlas") return "Atlas";
   if (at?.tab !== "maint") return "";
   const sub = at.sub && at.sub !== "overview" && MAINT_SUBS.includes(at.sub as MaintSub) ? ` › ${tabName(at.sub as MaintSub)}` : "";

@@ -254,7 +254,7 @@ pub(crate) struct Past {
     taken: u32,
     count: u32,
     full: bool,
-    dirty: bool, // of more than the commit: something was not committed
+    dirty: bool, // of more than the commit: a file git knows was not committed
 }
 
 /// Which commits were captured. Only the records' heads; the pages behind them are the command's to read.
@@ -268,7 +268,9 @@ pub(crate) fn atlas_past(dir: String) -> Vec<Past> {
         taken: u32,
         count: u32,
         full: bool,
-        dirty: Option<IgnoredAny>,
+        dirty: Option<serde_json::Value>,
+        #[serde(default)]
+        loose: Vec<String>,
     }
     let here = norm_path(&physical_cwd(&dir));
     let ask = |args: &[&str]| {
@@ -284,7 +286,7 @@ pub(crate) fn atlas_past(dir: String) -> Vec<Past> {
         .filter(|e| e.path().extension().is_some_and(|x| x == "json") && e.metadata().is_ok_and(|m| m.len() <= MAX_INDEX))
         .filter_map(|e| serde_json::from_slice::<Record>(&std::fs::read(e.path()).ok()?).ok())
         .filter(|r| r.v == 1 && r.commit.bytes().all(|b| b.is_ascii_hexdigit()))
-        .map(|r| Past { commit: r.commit, at: r.at, taken: r.taken, count: r.count, full: r.full, dirty: r.dirty.is_some() })
+        .map(|r| Past { commit: r.commit, at: r.at, taken: r.taken, count: r.count, full: r.full, dirty: r.dirty.is_some_and(|d| d.as_object().is_none_or(|files| files.keys().any(|f| !r.loose.contains(f)))) })
         .collect()
 }
 
@@ -629,11 +631,13 @@ mod tests {
         write(&main, ".git/atlas/atlas/captures/1.json", record(1, "null"));
         write(&main, ".git/atlas/atlas/captures/2.json", record(1, r#"{"a":null}"#));
         write(&main, ".git/atlas/atlas/captures/3.json", record(2, "null")); // a later kind
+        // Only a file git does not know lay beside it: it is that commit's all the same.
+        write(&main, ".git/atlas/atlas/captures/5.json", record(1, r#"{"n":"b"},"loose":["n"]"#));
         write(&main, ".git/atlas/atlas/captures/4.json", "{ not json");
         write(&main, ".git/atlas/apps+web+atlas/captures/1.json", record(1, "null"));
         let mut got = atlas_past(s(&wt));
         got.sort_by_key(|p| p.dirty);
-        assert_eq!(got.iter().map(|p| p.dirty).collect::<Vec<_>>(), [false, true]);
+        assert_eq!(got.iter().map(|p| p.dirty).collect::<Vec<_>>(), [false, false, true]);
         assert_eq!(got[0], Past { commit: sha, at: "T".into(), taken: 1, count: 2, full: false, dirty: false });
         std::fs::create_dir_all(main.join("apps/web")).unwrap();
         assert_eq!(atlas_past(s(&main.join("apps/web"))).len(), 1);

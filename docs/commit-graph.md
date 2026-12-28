@@ -39,7 +39,7 @@ Lane colours are `--gl-0…7`. Scope (`all refs` / `this branch`) resets on each
 
 ## Two commits
 
-Shift+click, or Shift+↑/↓, picks a second commit (`other` in `graphview.ts`), and the strip shows the two ends and how many commits lie between. `rangeOf` in `graph.ts` puts them in order, whichever was picked first, and lights what `git log A..B` would list, from the loaded commits alone. A plain click ends it. Without an atlas it only counts.
+Shift+click, or Shift+↑/↓, picks a second commit (`other` in `graphview.ts`), and the strip shows the two ends and how many commits lie between. `rangeOf` in `graph.ts` puts them in order, whichever was picked first, and lights what `git log A..B` would list, from the loaded commits alone. Two on different lines (`line` false) are compared since they parted, because that is what `--since` does with them, and the strip and the menu say so. A plain click ends it. Without an atlas it only counts.
 
 ## Atlas
 

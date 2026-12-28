@@ -414,8 +414,8 @@ export async function openHistory(from: HTMLElement, r: string, project: string,
     base && c.refs ? invoke<boolean>("git_contains", { workdir: r, branch: base, sha: c.sha }).catch(() => false) : false,
     pastOf(r),
   ]);
-  // The strip is drawn again with every page of commits, and emptied when the graph closes.
-  const at = from.isConnected ? from : document.querySelector<HTMLElement>(`#graphDetail [data-gatlas="${c.sha}"]`);
+  // The strip is drawn again with every page of commits, emptied when the graph closes, and may be about others by now.
+  const at = from.isConnected ? from : document.querySelector<HTMLElement>(`#graphDetail [data-gatlas="${from.dataset.gatlas}"]`);
   if (mine !== asks || !at) return;
   const branch = co?.branch ?? "";
   const busyNow = co && busy(captureRun(sessions.values(), co.path, !!t && isUnderway(t.id, co.path)));

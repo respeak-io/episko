@@ -128,7 +128,7 @@ export function setFleetRange(n: number) {
 }
 // Activity by default: a home stage that reshuffles itself on upgrade is a bug report. Choosing the
 // view is the ask, and so is a boot that lands on it (`maintOnBoot`, docs/maintenance.md).
-export let fleetView: FleetViewKind = localStorage.getItem("cc-fleet-view") === "maint" ? "maint" : "activity";
+export let fleetView: FleetViewKind = localStorage.getItem("cc-fleet-view") === "maint" && maintAny() ? "maint" : "activity";
 // The view with nothing switched on is the offer, and asks nobody anything.
 const onMaint = () => fleetView === "maint" && maintAny();
 export function setFleetView(v: FleetViewKind) {
@@ -144,9 +144,12 @@ const maintRoots = () => [...new Set(realProjects().map((p) => p.repoRoot ?? p.p
 /** main.ts, once, after the boot picked its stage: Maintenance on screen re-reads what is older than the window.
  *  Not from `openFleet`, which every exit from the stage runs too. */
 export function maintOnBoot(): void {
-  // Switched off since the last start: home is what there is to see, not the offer.
-  if (!maintAny()) fleetView = "activity";
   if (onMaint() && fleetMirror()) checkStale();
+}
+/** Maintenance was switched somewhere. With nothing left on, home is what there is to see and not the offer. */
+export function fleetMaintSwitched(on: boolean): void {
+  if (!maintAny()) fleetView = "activity";
+  else if (on && onMaint() && fleetMirror()) checkStale();
 }
 /** A look at the view reads only the projects older than the window, so a project's tab just read is not read twice. */
 function checkStale(): void {

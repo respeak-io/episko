@@ -30,8 +30,9 @@ export function capturedTips(past: AtlasPast[]): Map<string, string> {
   return out;
 }
 
-export const rangeRun = ({ from, to, between }: GraphRange): HistoryRun => ({
-  id: "range", label: `What changed from ${from.short} to ${to.short}`, sub: `${countText(between.size, "commit")}, with the commit of each change`,
+/** Of two that lie on different lines the command compares the later one with where they parted, so the label says that. */
+export const rangeRun = ({ from, to, between, line }: GraphRange): HistoryRun => ({
+  id: "range", label: line ? `What changed from ${from.short} to ${to.short}` : `What ${to.short} changed since it parted from ${from.short}`, sub: `${countText(between.size, "commit")}, with the commit of each change`,
   args: ["--since", from.sha, "--to", to.sha, "--commits"], shows: outOf(to.sha),
 });
 
@@ -40,10 +41,10 @@ export function knownRuns(runs: HistoryRun[], c: GraphCommit, range: GraphRange 
   if (past.length < 2) return [];
   // Work that was captured first and committed afterwards is found by the command, and not known here.
   const within = (shas: ReadonlySet<string>, before: string | undefined) => past.filter((p) => (p.dirty ? p.commit === before || shas.has(p.commit) : shas.has(p.commit))).length;
-  const n = range ? within(range.between, range.from.sha) : within(new Set([c.sha]), c.parents[0]);
+  const n = range ? within(range.between, range.line ? range.from.sha : undefined) : within(new Set([c.sha]), c.parents[0]);
   return runs.filter((r) => n > 0 || (r.id !== "range" && r.id !== "commit")).map((r) => ({
     ...r, id: `known:${r.id}`, shows: KNOWN, args: [...r.args.filter((a) => a !== "--commits"), "--known"],
-    sub: r.id === "range" ? `${countText(range!.between.size, "commit")}, ${capturedIn(range!, (s) => past.some((p) => p.commit === s))}` : r.sub,
+    sub: r.id === "range" ? `${countText(range!.between.size, "commit")}, ${capturedIn(range!, (s) => past.some((p) => !p.dirty && p.commit === s))}` : r.sub,
   }));
 }
 

@@ -15,7 +15,6 @@ export function maintOfferHtml(project: string | null, others: boolean): string 
     <p>${one ? "Your other projects are read. This one is switched off, so nothing about it is asked anywhere."
       : `Maintenance checks ${project === null ? "every project" : `<b>${esc(project)}</b> and your other projects`} and puts what needs you first.`}</p>
     <ul>${row("shield", "Failing CI and security advisories")}${row("rocket", "Outdated dependencies and work nobody released")}${row("gitBranch", "Forgotten branches, production checks and open issues")}</ul>
-    <div class="atl-acts">${one ? `<button class="act primary" type="button" data-mtoffer="on">Switch on for this project</button>` : ""}
-      <button class="${one ? "atl-quiet" : "act primary"}" type="button" data-mtoffer="setup">${one ? "Change what it reads" : "Set up Maintenance"}</button></div>
-    <p class="atl-foot">It reads nothing until you switch it on, and you choose which projects and what it may ask.</p></div></div>`;
+    <div class="atl-acts"><button class="act primary" type="button" data-mtoffer="${one ? "on" : "setup"}">${one ? "Switch on for this project" : "Set up Maintenance"}</button></div>
+    <p class="atl-foot">${one ? "It asks the same places as for your other projects." : "It reads nothing until you switch it on, and you choose which projects and what it may ask."}</p></div></div>`;
 }

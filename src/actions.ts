@@ -103,7 +103,7 @@ import type { MdPrefs } from "./markdown";
 import type { SpawnPrefs } from "./spawn";
 import { projectIdOf, publishDigest, publishShare, serverHandoff, status as syncStatus } from "./synclink";
 import { onCaps, reduce, type HandoffEv, type HandoffRec } from "./handoff";
-import { forgetMaint, forgetTokenReads, maintInput, maintOf, maintPrefs, maintProjectList, scanProject, setMaintPrefs } from "./maintscan";
+import { forgetMaint, forgetTokenReads, maintInput, maintOf, maintOn, maintPrefs, maintProjectList, scanProject, setMaintPrefs } from "./maintscan";
 import { applySetup, switchOff, type SetupChoice } from "./maintsetup";
 
 let renderAll: () => void = () => {};
@@ -779,10 +779,15 @@ export function setProjectAtlas(colorKey: string, offered: boolean) {
 
 // Maintenance's switch (docs/maintenance.md § Switching it on): this machine's answer and each
 // project's own, written together so the board, its tabs and the header chip agree on the next paint.
+// A pane that stood on the offer has its first look when its project is switched on, wherever that was done.
+let maintSwitched: (on: string[]) => void = () => {};
+export function setMaintSwitched(f: (on: string[]) => void) { maintSwitched = f; }
 function saveMaint(r: { prefs: typeof maintPrefs; proj: typeof projPrefs }) {
+  const were = maintProjectList().map((p) => p.root).filter((x) => !maintOn(x));
   setProjPrefs(r.proj);
   localStorage.setItem("cc-proj-prefs", JSON.stringify(projPrefs));
   setMaintPrefs(r.prefs);
+  maintSwitched(were.filter(maintOn));
   renderSettings();
   renderAll();
 }
