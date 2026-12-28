@@ -22,7 +22,7 @@ import {
   renderAttn, renderFoot, renderTelemetry, setEngine, setFooterCloseColorPop,
   setFooterSetActive,
 } from "./footer";
-import { atlasRunEnded, atlasTurnEnded, hasAtlas, openHistory as openAtlasHistory, openShows, paintShown, setAtlasHost, setupAtlas, wireAtlas } from "./atlasui";
+import { atlasRunEnded, atlasTurnEnded, capturedCommits, hasAtlas, openHistory as openAtlasHistory, openShows, paintShown, setAtlasHost, setupAtlas, wireAtlas } from "./atlasui";
 import { closePalette, onAskText, openPalette, renderKbar, setPaletteHost } from "./palui";
 import { dropSheetOf, setSheetHook } from "./cleanupui";
 import {
@@ -118,6 +118,7 @@ import {
   atlasTabChanged, openDashboardAt, openDashboardAtlas, openDashboardMaint, refreshDashWorkset, releaseClaimFor, reloadDashGh, renderDash, renderDashHeader,
   setDashHost, wireDashboard,
   dashPlaceLive,
+  dashMaintOn,
 } from "./dashboard";
 import {
   closeFleet, fleetEscape, fleetPlace, fleetPlaceLive, maintOnBoot, openFleet, openFleetAt, renderFleet, renderFleetHeader, tickFleetLoad,
@@ -361,6 +362,7 @@ setSoundLogger(dlog);
 // so unlike #ctxMenu these need no deferral.
 const chipAt = (sel: string) => document.querySelector<HTMLElement>(sel) ?? $("dashHere");
 setDashHost({
+  openMaintSetup, setMaint: setProjectMaint,
   launch: (project, workdir, opts) => launch(project, workdir, opts),
   requestLaunch: (project, path, known) => { requestLaunch(project, path, known); },
   openTerminal: (dir) => { openTerminalIn(dashMirror()?.name ?? basename(dir), dir); },
@@ -401,9 +403,10 @@ setAtlasHost({
   openTab: openDashboardAtlas, openGraph: (dir, project) => { void openGraphFor(dir, project); }, offer: offerAtlas, tabChanged: atlasTabChanged, render: renderAll,
 });
 wireAtlas();
-setGraphHost({ hasAtlas, atlas: (from, dir, project, c) => { void openAtlasHistory(from, dir, project, c); } });
+setGraphHost({ hasAtlas, captured: capturedCommits, atlas: (from, dir, project, c, range) => { void openAtlasHistory(from, dir, project, c, range); } });
 // The fleet pane's own host, for the same reason: ./fleetui imports neither main.ts nor ./panes.
 setFleetHost({
+  openMaintSetup,
   setActive, closeSession: closeSessionAsked, openDashboard, renderAll, openFleetAgent: () => { void openFleetAgent(); },
   openUsage, openHistory: () => { void openHistory(true); },
   refreshUsage: () => { void refreshTokens().then(renderAll); },
@@ -435,7 +438,7 @@ wireMaintPop();
 // Switched on, the board is where it lands: looking at it is the first ask (docs/maintenance.md).
 setMaintSetupHost({
   save: saveMaintSetup, off: maintSwitchOff,
-  after: () => { showFleetMaint("overview"); if (!fleetMirror()) openFleet(); },
+  after: () => { if (dashMaintOn()) return; showFleetMaint("overview"); if (!fleetMirror()) openFleet(); },
 });
 // The review stage's host: the same one-object seam, so ./reviewui imports neither main.ts nor ./panes.
 setImgPrefsSaver(setMdPrefs);

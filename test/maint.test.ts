@@ -4445,7 +4445,7 @@ describe("nothing scans until a person asks", () => {
     ["maintOf", "maintInput", "maintSnap", "maintWeek", "maintPrefs", "maintOn", "maintAny", "fleetCheckedAt", "fleetScanning", "fleetProgress", "projectProgress", "askingFor", "maintStale", "maintChip", "maintEarlier", "maintPicked", "maintAdv", "quietOpen",
       "MaintHost", "sweeps", "SWEEP_SOURCE", "shownSweep", "SweepRun", "thumbsFor"],
     ["maint_read", "maint_detect"]);
-  const dash = callGraph("dashboard.ts", ["maintOf", "maintInput", "maintSnap", "maintOn", "maintStale", "projectProgress", "askingFor", "maintAdv", "MaintHost", "thumbsFor"], ["loadMaint", "maint_read", "maint_detect"]);
+  const dash = callGraph("dashboard.ts", ["maintOf", "maintInput", "maintSnap", "maintOn", "maintAny", "maintStale", "projectProgress", "askingFor", "maintAdv", "MaintHost", "thumbsFor"], ["loadMaint", "maint_read", "maint_detect"]);
 
   it("finds the functions it is about, and a walk that can see a scan", () => {
     for (const f of ["openFleet", "loadFleet", "renderFleet", "buildView", "buildMaint"]) expect(fleet.bodies.has(f), f).toBe(true);

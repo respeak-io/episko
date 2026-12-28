@@ -442,3 +442,34 @@ export function spanNeedsMore(commits: GraphCommit[], m: GraphMark, slack: numbe
   const oldest = commits[commits.length - 1];
   return !oldest || oldest.unix * 1000 >= m.from - slack;
 }
+
+/** Two picked commits, in the order they came, and what is new in the later one (`git log from..to`). */
+export interface GraphRange { from: GraphCommit; to: GraphCommit; between: Set<string> }
+
+/** How much of a range was captured, both ends counted: that is what the marks beside the rows show. */
+export function capturedIn({ from, to, between }: GraphRange, has: (sha: string) => boolean): string {
+  const n = [from.sha, ...between].filter(has).length;
+  return has(from.sha) && has(to.sha) ? `both ends captured${n > 2 ? `, and ${n - 2} between` : ""}` : `${n || "none"} captured`;
+}
+
+/** Of the loaded commits only: a line that leaves them ends there. Neither need be an ancestor of the other;
+ *  then the one further down the list came first. */
+export function rangeOf(commits: GraphCommit[], a: string | null, b: string | null): GraphRange | null {
+  const by = new Map(commits.map((c, i) => [c.sha, { c, i }]));
+  const x = by.get(a ?? ""), y = by.get(b ?? "");
+  if (!x || !y || x === y) return null;
+  const up = (sha: string): Set<string> => {
+    const seen = new Set<string>(), todo = [sha];
+    for (let s = todo.pop(); s !== undefined; s = todo.pop()) {
+      const c = by.get(s)?.c;
+      if (!c || seen.has(s)) continue;
+      seen.add(s);
+      todo.push(...c.parents);
+    }
+    return seen;
+  };
+  const ax = up(x.c.sha), ay = up(y.c.sha);
+  const first = ay.has(x.c.sha) || (!ax.has(y.c.sha) && x.i > y.i);
+  const [from, to, had, has] = first ? [x.c, y.c, ax, ay] : [y.c, x.c, ay, ax];
+  return { from, to, between: new Set([...has].filter((s) => !had.has(s))) };
+}

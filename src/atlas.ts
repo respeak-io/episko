@@ -30,6 +30,9 @@ const newest = (cs: AtlasCapture[]): AtlasCapture | undefined => [...cs].sort((a
 const kept = (c: AtlasCapture) => c.name !== ".out";
 const COMMIT_DIR = /^\.out-([0-9a-f]{8})$/;
 export const isCommitDir = (name: string): boolean => COMMIT_DIR.test(name);
+/** The two states `atlas capture --known` puts together from earlier captures. Replaced by every such run. */
+export const KNOWN = ".out-changes", KNOWN_BEFORE = `${KNOWN}-before`;
+const drawn = (c: AtlasCapture): boolean => c.name === KNOWN || c.name === KNOWN_BEFORE;
 /** Captured from a commit in a copy (`atlas capture --since`), so it is never behind anything. Either sha
  *  may be the shorter one: atlas.json has git's own abbreviation, 7 characters in most repositories. */
 const ofCommit = (c: AtlasCapture): boolean => {
@@ -38,12 +41,16 @@ const ofCommit = (c: AtlasCapture): boolean => {
 };
 
 export const captureAt = (l: AtlasList, dir: string | null) => l.captures.find((c) => c.dir === dir);
+/** The one a capture was compared with, while it is still there. A drawn state has the time of the capture it is
+ *  from, so the two kinds are kept apart. */
+export const against = (l: AtlasList, c: AtlasCapture): AtlasCapture | undefined =>
+  c.compared ? l.captures.find((x) => x.checkout === c.checkout && x !== c && !x.error && x.capturedAt === c.compared!.with && (c.name === KNOWN ? x.name === KNOWN_BEFORE : !drawn(x))) : undefined;
 export const checkoutAt = (l: AtlasList, path: string) => l.checkouts.find((c) => c.path === path);
 
 /** The newest capture, a kept copy only when there is no other; else a checkout that could make one. */
 export function firstPick(l: AtlasList): AtlasPick | null {
   const good = l.captures.filter((c) => !c.error);
-  const c = newest(good.filter((x) => !kept(x))) ?? newest(good) ?? l.captures[0];
+  const c = newest(good.filter((x) => !kept(x))) ?? newest(good.filter((x) => !drawn(x))) ?? l.captures[0];
   if (c) return { checkout: c.checkout, dir: c.dir };
   const ready = l.checkouts.filter((x) => x.config);
   const at = ready.find((x) => x.isMain) ?? ready[0];
@@ -70,9 +77,9 @@ export function settleBefore(l: AtlasList, dir: string | null, before: string | 
 export function suggestBefore(l: AtlasList, dir: string | null): AtlasCapture | null {
   const c = captureAt(l, dir);
   if (!c || c.error) return null;
-  const others = l.captures.filter((x) => x.dir !== c.dir && !x.error && x.product === c.product);
-  const made = c.compared && others.find((x) => x.checkout === c.checkout && x.capturedAt === c.compared!.with);
-  if (made) return made;
+  const made = against(l, c);
+  if (made || drawn(c)) return made ?? null;
+  const others = l.captures.filter((x) => x.dir !== c.dir && !x.error && !drawn(x) && x.product === c.product);
   const main = l.checkouts.find((x) => x.isMain)?.path;
   const inMain = c.checkout === main ? undefined : others.find((x) => x.checkout === main && !kept(x));
   return inMain ?? (kept(c) ? null : newest(others.filter((x) => x.checkout === c.checkout && kept(x) && !ofCommit(x))) ?? null);
@@ -91,6 +98,7 @@ export const checkoutLabel = (c: AtlasCheckout | undefined, path: string): strin
   !c?.branch ? basename(path) : c.branch === "(detached)" ? `${basename(path)} (detached)` : c.branch;
 
 export function captureLabel(l: AtlasList, c: AtlasCapture): string {
+  if (drawn(c)) return `${c.name === KNOWN ? "Up to" : "Before, at"} ${c.commit?.slice(0, 8) ?? "an unknown commit"}, from earlier captures`;
   if (ofCommit(c)) return `${c.branch ?? "commit"} at ${c.name.slice(5)}`;
   const at = checkoutLabel(checkoutAt(l, c.checkout), c.checkout);
   return kept(c) ? `${at} · ${c.name.slice(".out-".length)}` : at;
@@ -106,7 +114,7 @@ export function ageOf(c: AtlasCapture, head: string | null | undefined): Age {
   return { level: "unknown", text: c.behind === 0 ? `of a later commit, ${c.commit}` : `of ${c.commit}, which is not here` };
 }
 export const ageHere = (l: AtlasList, c: AtlasCapture): Age =>
-  ofCommit(c) ? { level: "ok", text: `of commit ${c.name.slice(5)}` } : ageOf(c, checkoutAt(l, c.checkout)?.head);
+  ofCommit(c) || drawn(c) ? { level: "ok", text: `of commit ${drawn(c) ? c.commit?.slice(0, 8) ?? "?" : c.name.slice(5)}` } : ageOf(c, checkoutAt(l, c.checkout)?.head);
 
 export const countText = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -142,7 +150,7 @@ function showing({ list: l, pick }: AtlasBar): MenuGroup {
   return {
     label: "Showing",
     items: [
-      ...newestFirst(l.captures).map((x) => captureItem(l, x, "show", pick.dir)),
+      ...newestFirst(l.captures).filter((x) => x.name !== KNOWN_BEFORE).map((x) => captureItem(l, x, "show", pick.dir)),
       ...could.map((x): MenuItem => ({
         id: `new:${x.path}`, label: checkoutLabel(x, x.path), end: "not captured", icon: "gitBranch", chosen: pick.dir === null && pick.checkout === x.path,
       })),
@@ -169,7 +177,7 @@ function comparedWith({ list: l, pick, before }: AtlasBar): MenuGroup {
   const c = captureAt(l, pick.dir);
   if (!c || c.error) return { items: [] };
   const first = suggestBefore(l, c.dir);
-  const rest = newestFirst(l.captures.filter((x) => x.dir !== c.dir && x.dir !== first?.dir && !x.error));
+  const rest = drawn(c) ? [] : newestFirst(l.captures.filter((x) => x.dir !== c.dir && x.dir !== first?.dir && !x.error && !drawn(x)));
   if (!first && !rest.length) {
     return { label: "Compared with", items: [], note: "There is no other capture yet. Capture another worktree, or keep a copy of this one as atlas/.out-before" };
   }

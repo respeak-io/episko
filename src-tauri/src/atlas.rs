@@ -246,6 +246,48 @@ pub(crate) fn atlas_list(dir: String, at: Option<String>) -> AtlasList {
     AtlasList { at: at.map(|a| norm_path(&physical_cwd(&a))), checkouts: all, captures }
 }
 
+/// One capture in project-atlas's own history, which it keeps in the git folder for all worktrees.
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub(crate) struct Past {
+    commit: String,
+    at: String,
+    taken: u32,
+    count: u32,
+    full: bool,
+    dirty: bool, // of more than the commit: something was not committed
+}
+
+/// Which commits were captured. Only the records' heads; the pages behind them are the command's to read.
+#[tauri::command(async)]
+pub(crate) fn atlas_past(dir: String) -> Vec<Past> {
+    #[derive(serde::Deserialize)]
+    struct Record {
+        v: u32,
+        commit: String,
+        at: String,
+        taken: u32,
+        count: u32,
+        full: bool,
+        dirty: Option<IgnoredAny>,
+    }
+    let here = norm_path(&physical_cwd(&dir));
+    let ask = |args: &[&str]| {
+        let out = git::git_cmd(&here, args).output().ok().filter(|o| o.status.success())?;
+        Some(String::from_utf8_lossy(&out.stdout).trim_end_matches(['\r', '\n']).to_string())
+    };
+    let Some(common) = ask(&["rev-parse", "--path-format=absolute", "--git-common-dir"]) else { return vec![] };
+    let inner = ask(&["rev-parse", "--show-prefix"]).unwrap_or_default();
+    let name = format!("{inner}atlas").replace('/', "+");
+    let Ok(entries) = std::fs::read_dir(Path::new(&common).join("atlas").join(name).join("captures")) else { return vec![] };
+    entries
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "json") && e.metadata().is_ok_and(|m| m.len() <= MAX_INDEX))
+        .filter_map(|e| serde_json::from_slice::<Record>(&std::fs::read(e.path()).ok()?).ok())
+        .filter(|r| r.v == 1 && r.commit.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(|r| Past { commit: r.commit, at: r.at, taken: r.taken, count: r.count, full: r.full, dirty: r.dirty.is_some() })
+        .collect()
+}
+
 // ---------- showing one ----------
 
 struct Shown {
@@ -577,6 +619,25 @@ mod tests {
         std::fs::create_dir_all(wt.join("apps/web")).unwrap();
         let l = atlas_list(s(&main.join("apps").join("web")), None);
         assert_eq!(l.captures.iter().map(|c| c.checkout.clone()).collect::<Vec<_>>(), [s(&main.join("apps").join("web"))]);
+    }
+
+    #[test]
+    fn knows_which_commits_were_captured_from_every_worktree_and_subfolder() {
+        let (main, wt) = repo();
+        let sha = "a".repeat(40);
+        let record = |v: u32, dirty: &str| format!(r#"{{"v":{v},"at":"T","commit":"{sha}","tree":null,"dirty":{dirty},"taken":1,"count":2,"full":false,"screens":"x"}}"#);
+        write(&main, ".git/atlas/atlas/captures/1.json", record(1, "null"));
+        write(&main, ".git/atlas/atlas/captures/2.json", record(1, r#"{"a":null}"#));
+        write(&main, ".git/atlas/atlas/captures/3.json", record(2, "null")); // a later kind
+        write(&main, ".git/atlas/atlas/captures/4.json", "{ not json");
+        write(&main, ".git/atlas/apps+web+atlas/captures/1.json", record(1, "null"));
+        let mut got = atlas_past(s(&wt));
+        got.sort_by_key(|p| p.dirty);
+        assert_eq!(got.iter().map(|p| p.dirty).collect::<Vec<_>>(), [false, true]);
+        assert_eq!(got[0], Past { commit: sha, at: "T".into(), taken: 1, count: 2, full: false, dirty: false });
+        std::fs::create_dir_all(main.join("apps/web")).unwrap();
+        assert_eq!(atlas_past(s(&main.join("apps/web"))).len(), 1);
+        assert!(atlas_past(s(&scratch_dir())).is_empty());
     }
 
     #[test]

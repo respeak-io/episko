@@ -37,6 +37,10 @@ Split: **`graph.ts` pure and tested** (lanes, naming, chips, geometry, `rowSvg`,
 
 Lane colours are `--gl-0…7`. Scope (`all refs` / `this branch`) resets on each open, deliberately not persisted, since all-refs is the answer the panel exists to give.
 
+## Two commits
+
+Shift+click, or Shift+↑/↓, picks a second commit (`other` in `graphview.ts`), and the strip shows the two ends and how many commits lie between. `rangeOf` in `graph.ts` puts them in order, whichever was picked first, and lights what `git log A..B` would list, from the loaded commits alone. A plain click ends it. Without an atlas it only counts.
+
 ## Atlas
 
-With an atlas in the project, the detail strip has an *Atlas* button: what the selected commit or its branch changed on the app's screens. The graph only passes the commit on (`setGraphHost`). The menu needs a moment, since captures and tasks are read first, so it looks its button up again in the strip, and `closeGraph` empties the strip so that no menu opens over what comes after; docs/atlas.md § Earlier commits has the rest.
+With an atlas in the project, the detail strip has an *Atlas* button: what the selected commit or its branch changed on the app's screens. With two picked it is what changed between them. A camera marks each commit somebody captured (`GraphHost.captured`). The graph only passes the commit or the range on (`setGraphHost`). The menu needs a moment, since captures and tasks are read first, so it looks its button up again in the strip, and `closeGraph` empties the strip so that no menu opens over what comes after; docs/atlas.md § Earlier commits has the rest.

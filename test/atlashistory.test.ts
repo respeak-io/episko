@@ -1,7 +1,7 @@
 import "./localstorage";
 import { describe, expect, it } from "vitest";
-import { ageHere, captureLabel, suggestBefore, type AtlasCapture, type AtlasList } from "../src/atlas";
-import { against, historyMade, historyMenu, historyRuns, noHistory, plainRef } from "../src/atlashistory";
+import { against, ageHere, captureLabel, firstPick, suggestBefore, type AtlasCapture, type AtlasList } from "../src/atlas";
+import { capturedTips, historyMade, historyMenu, historyRuns, knownRuns, noHistory, plainRef, rangeRun, type AtlasPast } from "../src/atlashistory";
 import type { GraphCommit } from "../src/graph";
 import { execCmd, withArgs } from "../src/tasks";
 import type { Runnable } from "../src/types";
@@ -78,6 +78,53 @@ const cap = (name: string, day: number, over: Partial<AtlasCapture> = {}): Atlas
   commit: "ffff0000", branch: "main", behind: 0, screens: 2, stories: 0, failed: [], error: null, ...over,
 });
 const list = (captures: AtlasCapture[]): AtlasList => ({ checkouts: [{ path: "/w", branch: "main", isMain: true, head: "ffff000", config: true }], captures });
+
+describe("from the captures there have been", () => {
+  const past = (commit: string, over: Partial<AtlasPast> = {}): AtlasPast => ({ commit, at: "2026-12-10T08:00:00.000Z", taken: 77, count: 77, full: true, dirty: false, ...over });
+  const c = commit({ refs: "refs/heads/feat/x" }), runs = historyRuns(c, "dev", "main");
+  const range = { from: commit({ sha: P1, short: "1111111" }), to: commit(), between: new Set([SHA, P2]) };
+  const known = (p: AtlasPast[], r: typeof range | null = null) => knownRuns(r ? [rangeRun(r)] : runs, c, r, p).map((x) => x.id);
+
+  it("asks the same without starting the app", () => {
+    const [ref, one] = knownRuns(runs, c, null, [past(SHA), past(P1)]);
+    expect(ref).toMatchObject({ label: "What feat/x changed", args: ["--since", "dev", "--to", "feat/x", "--known"], shows: ".out-changes" });
+    expect(one.args).toEqual(["--since", P1, "--to", SHA, "--known"]);
+    expect(rangeRun(range)).toMatchObject({ label: "What changed from 1111111 to a1b2c3d", args: ["--since", P1, "--to", SHA, "--commits"], shows: ".out-a1b2c3d4" });
+  });
+  it("is offered only where a capture can tell", () => {
+    expect(known([past(SHA)])).toEqual([]);
+    expect(known([past(P1), past(P2)])).toEqual(["known:ref:feat/x", "known:since"]);
+    expect(known([past(P1), past("3".repeat(40))], range)).toEqual([]);
+    expect(known([past(P1), past(P2)], range)).toEqual(["known:range"]);
+    // Captured before it was committed: that may be the commit in question.
+    expect(known([past(P1), past(P1, { dirty: true })])).toContain("known:commit");
+    expect(known([past(P1), past(P1, { dirty: true })], range)).toEqual(["known:range"]);
+  });
+  it("comes first in the menu, and capturing stays there", () => {
+    const g = historyMenu(runs, null, knownRuns(runs, c, null, [past(SHA), past(P1)]));
+    expect(g.map((x) => x.label)).toEqual(["From the captures so far", "Capture both states now"]);
+    expect(new Set(g.flatMap((x) => x.items.map((i) => i.id))).size).toBe(6);
+  });
+  it("marks a commit with its newest capture, and none that shows more than it", () => {
+    const tips = capturedTips([past(SHA, { at: "2026-12-12T08:00:00.000Z", full: false, taken: 3 }), past(SHA), past(P1, { dirty: true })]);
+    expect([...tips.keys()]).toEqual([SHA]);
+    expect(tips.get(SHA)).toMatch(/: 3 of 77 screens$/);
+  });
+  it("shows the two drawn states together, and never beside a real capture", () => {
+    const out = cap(".out", 12, { commit: SHA, compared: { with: "2026-12-10T08:00:00.000Z", at: 1 } }), old = cap(".out-11111111", 10, { commit: P1 });
+    const to = cap(".out-changes", 12, { commit: SHA, compared: { with: old.capturedAt, at: 5000 } }), from = cap(".out-changes-before", 10, { commit: P1 });
+    const l = list([out, old, to, from]);
+    expect(against(l, to)).toBe(from);
+    expect(against(l, out)).toBe(old);
+    expect(suggestBefore(l, to.dir)).toBe(from);
+    expect(suggestBefore(l, out.dir)).toBe(old);
+    expect(historyMade(l, "/w", ".out-changes", 4000)).toEqual({ c: to, before: from });
+    expect(historyMade(l, "/w", ".out", 4000)).toBeNull();
+    expect(firstPick(l)?.dir).toBe(out.dir);
+    expect(captureLabel(l, to)).toBe("Up to a1b2c3d4, from earlier captures");
+    expect(ageHere(l, to).level).toBe("ok");
+  });
+});
 
 describe("what a run left", () => {
   const before = cap(".out-11111111", 10, { commit: P1, branch: null, behind: 9 });

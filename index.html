@@ -117,6 +117,13 @@
           <button class="hd-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-dashtab="atlas"
             data-tip="Every screen of this project's app as a map, as user stories, and what changed between two captures"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg>Atlas</button>
         </div>
+        <!-- The main dashboard's, in the same place and look. -->
+        <div class="hd-tabs" id="fleetTabs" role="tablist" aria-label="All projects">
+          <button class="hd-tab on" type="button" role="tab" aria-selected="true" data-flview="activity"
+            data-tip="Sessions, spend and what moved, in every project"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>Overview</button>
+          <button class="hd-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-flview="maint"
+            data-tip="What is rotting while nobody looks, in every project"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>Maintenance</button>
+        </div>
         <div class="atl-views" id="atlasViews" hidden>
           <i class="atl-thumb" id="atlasViewMark"></i>
           <div class="atl-vlist" id="atlasViewList" role="tablist" aria-label="Atlas"></div>

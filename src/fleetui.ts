@@ -2,7 +2,7 @@
 // ./fleetview the markup. It is the home stage, reached from the Episko logo. See docs/dashboard.md.
 
 import { invoke } from "@tauri-apps/api/core";
-import { $, clearStageBadges, holdMaintPlace, setHeadPath, takeStage } from "./dom";
+import { $, clearStageBadges, holdMaintPlace, setHeadPath, tabRowKeys, takeStage } from "./dom";
 import { dlog } from "./debug";
 import { openExternal, refreshDirtyStates, rosterReady } from "./mirror";
 import { basename, fmtDay, fmtDayLong, fmtMb, relTime } from "./format";
@@ -27,6 +27,7 @@ import {
   askingFor, fleetCheckedAt, fleetProgress, fleetScanning, maintAny, maintInput, maintOf, maintOn, maintPrefs, maintStale, maintSnap, maintWeek,
   projectProgress, scanFleet, shownSweep, SWEEP_SOURCE, sweeps, thumbsFor, type SweepRun,
 } from "./maintscan";
+import { maintOfferHtml } from "./maintoffer";
 import { progressText, readingNow, readingSub } from "./maintbadge";
 import { maintClick, maintChip, maintEarlier, maintKey, maintAdv, maintPicked, quietOpen, type MaintHost, type PickRow } from "./maintui";
 import type { Place } from "./nav";
@@ -59,6 +60,7 @@ import { loadCount, loadHeat, loadProjects, loadSlots, slotFigures, type LoadPro
 // What this pane does but does not own; one host object rather than six setters, so nothing
 // here imports main.ts or ./panes (the DashHost precedent).
 export interface FleetHost {
+  openMaintSetup: () => void;
   setActive: (id: string) => void;
   closeSession: (id: string) => void;
   openDashboard: (project: string, path: string, tab?: "today" | "maint", door?: Door) => void;
@@ -80,7 +82,7 @@ export interface FleetHost {
 }
 let host: FleetHost = {
   setActive: () => {}, closeSession: () => {}, openDashboard: () => {}, openFleetAgent: () => {},
-  prefill: () => {}, session: async () => ({ started: [], failed: [] }), terminal: () => {}, openSettings: () => {}, pickAccount: () => {}, findDeploys: () => {},
+  prefill: () => {}, openMaintSetup: () => {}, session: async () => ({ started: [], failed: [] }), terminal: () => {}, openSettings: () => {}, pickAccount: () => {}, findDeploys: () => {},
   openUsage: () => {}, openHistory: () => {}, refreshUsage: () => {}, renderAll: () => {},
 };
 export function setFleetHost(h: FleetHost) { host = h; }
@@ -127,7 +129,7 @@ export function setFleetRange(n: number) {
 // Activity by default: a home stage that reshuffles itself on upgrade is a bug report. Choosing the
 // view is the ask, and so is a boot that lands on it (`maintOnBoot`, docs/maintenance.md).
 export let fleetView: FleetViewKind = localStorage.getItem("cc-fleet-view") === "maint" ? "maint" : "activity";
-// Switched off, Maintenance is not a view at all; the stored choice waits for it to come back.
+// The view with nothing switched on is the offer, and asks nobody anything.
 const onMaint = () => fleetView === "maint" && maintAny();
 export function setFleetView(v: FleetViewKind) {
   fleetView = v === "maint" ? "maint" : "activity";
@@ -142,6 +144,8 @@ const maintRoots = () => [...new Set(realProjects().map((p) => p.repoRoot ?? p.p
 /** main.ts, once, after the boot picked its stage: Maintenance on screen re-reads what is older than the window.
  *  Not from `openFleet`, which every exit from the stage runs too. */
 export function maintOnBoot(): void {
+  // Switched off since the last start: home is what there is to see, not the offer.
+  if (!maintAny()) fleetView = "activity";
   if (onMaint() && fleetMirror()) checkStale();
 }
 /** A look at the view reads only the projects older than the window, so a project's tab just read is not read twice. */
@@ -182,7 +186,7 @@ export function showFleetMaint(sub: MaintSub, root: string | null = null): void 
 // ---------- back/forward's place (./nav) ----------
 /** Where on this screen the stage is: what main.ts's `here()` records. */
 export function fleetPlace(): Place {
-  if (!onMaint()) return { tab: "activity" };
+  if (fleetView !== "maint") return { tab: "activity" };
   const only = liveFilter();
   return only ? { tab: "maint", sub: maintSub, only } : { tab: "maint", sub: maintSub };
 }
@@ -396,7 +400,7 @@ function buildView(now: number): FleetView {
   // own line is what says a refresh is running over figures you can already read.
   const firstLoad = loading && !fetchedAt;
   return {
-    sections, extra, shared: sharedNames(projects), maint: maintAny(),
+    sections, extra, shared: sharedNames(projects),
     sort: fleetSort, layout: fleetLayout, range: days,
     grouped: fleetGroup && canGroup, canGroup,
     firstLoad, tokenWait: tokenScanning && !tokenDays.length, resumeWait: !rosterReady,
@@ -640,15 +644,32 @@ function paintLater(ms: number): void {
   if (!laterTimer) laterTimer = window.setTimeout(() => { laterTimer = 0; renderFleet(); }, ms);
 }
 
+// Static in the stage header, beside the project dashboard's own: one look, one place.
+function paintTabs(): void {
+  for (const b of $("fleetTabs").querySelectorAll<HTMLElement>("[data-flview]")) {
+    const on = b.dataset.flview === fleetView;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-selected", String(on));
+    b.tabIndex = on ? 0 : -1;
+  }
+}
+
 export function renderFleet(): void {
   if (!fleetMirror()) return;
+  paintTabs();
+  if (fleetView === "maint" && !maintAny()) {
+    paint("fleetHead", "");
+    paint("fleetBody", maintOfferHtml(null, false));
+    $("fleetPane").setAttribute("aria-busy", "false");
+    return;
+  }
   if (onMaint()) {
     const now = Date.now(), asked = now - actedAt < ACTED_MS;
     if (fleetScanning && !asked && now - sweepPaintAt < SWEEP_PAINT_MS) return paintLater(sweepPaintAt + SWEEP_PAINT_MS - now);
     sweepPaintAt = now;
     const mv = buildMaint(now), n = maintRoots().length;
     const sub = `${fmtDayLong(now)} · ${n} project${n === 1 ? "" : "s"}`;
-    paint("fleetHead", fleetTopHtml("maint", sub, maintWhenHtml(mv)) + maintTilesHtml(mv));
+    paint("fleetHead", fleetTopHtml(sub, maintWhenHtml(mv)) + maintTilesHtml(mv));
     const scrolling = pressed || now - scrolledAt < SCROLL_QUIET_MS;
     if (scrolling && !asked && paintedSub === maintSub) paintLater(SCROLL_QUIET_MS);
     else paint("fleetBody", maintBodyHtml(mv));
@@ -747,12 +768,16 @@ export function wireFleet(): void {
   body.addEventListener("pointerdown", () => { pressed = true; });
   window.addEventListener("pointerup", () => { pressed = false; });
   window.addEventListener("pointercancel", () => { pressed = false; });
+  tabRowKeys($("fleetTabs"));
+  $("fleetTabs").addEventListener("click", (e) => {
+    const view = (e.target as HTMLElement).closest<HTMLElement>("[data-flview]");
+    if (view) setFleetView(view.dataset.flview as FleetViewKind);
+  });
   $("fleetPane").addEventListener("click", (e) => {
     acted();
     const t = e.target as HTMLElement;
     if (maintClick(t, maintHost, e.shiftKey)) return;
-    const view = t.closest<HTMLElement>("[data-flview]");
-    if (view) { setFleetView(view.dataset.flview as FleetViewKind); return; }
+    if (t.closest("[data-mtoffer]")) { host.openMaintSetup(); return; }
     const sort = t.closest<HTMLElement>("[data-flsort]");
     if (sort) { setFleetSort(sort.dataset.flsort as FleetSort); return; }
     const range = t.closest<HTMLElement>("[data-flrange]");

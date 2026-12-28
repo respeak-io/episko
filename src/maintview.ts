@@ -433,15 +433,21 @@ const SAMPLE_FINDS: [Facet, Finding["level"], Verb, string, string][] = [
   ["release", "warn", "release", "42 commits since v1.4.0", "oldest unreleased 18d"],
   ["git", "info", "tidy", "5 branches to tidy", "merged into main"],
 ];
-export function maintSampleHtml(): string {
-  const root = "example", card: MaintCard = {
-    path: root, name: "your-app", accent: "var(--accent)", icon: null, sub: "github.com/you/your-app",
-    cells: SAMPLE_CELLS.map(([facet, level, text]) => ({ facet, state: "read", level, text, tip: [], fix: null, asOf: null })),
-    findings: SAMPLE_FINDS.map(([facet, level, verb, text, detail]) => ({ root, facet, key: text, level, text, detail, verb, source: "", ref: null })),
-    band: "needs", reading: false, stale: false, prog: null, busy: [], err: null,
-  };
-  return cardHtml(card, false);
-}
+const sampleCard = (name: string, sub: string, band: Band, cells: [Facet, Level, string][], finds: typeof SAMPLE_FINDS): string => cardHtml({
+  path: "example", name, accent: "var(--accent)", icon: null, sub,
+  cells: cells.map(([facet, level, text]) => ({ facet, state: "read", level, text, tip: [], fix: null, asOf: null })),
+  findings: finds.map(([facet, level, verb, text, detail]) => ({ root: "example", facet, key: text, level, text, detail, verb, source: "", ref: null })),
+  band, reading: false, stale: false, prog: null, busy: [], err: null,
+}, false);
+export const maintSampleHtml = (): string => sampleCard("your-app", "github.com/you/your-app", "needs", SAMPLE_CELLS, SAMPLE_FINDS);
+
+const CALM: [Facet, Level, string][] = SAMPLE_CELLS.map(([f]) => [f, "ok", ""]);
+const withCells = (...own: [Facet, Level, string][]): [Facet, Level, string][] => CALM.map((c) => own.find(([f]) => f === c[0]) ?? c);
+/** Three of them, worst first as on the board, for the tab that has nothing to show yet (./maintoffer). */
+export const maintSamplesHtml = (): string => maintSampleHtml()
+  + sampleCard("your-website", "github.com/you/your-website", "drifting", withCells(["deps", "warn", "11 behind"], ["prod", "warn", "cert 9d"], ["work", "info", "3 open"]), [
+    ["prod", "warn", "fix", "The certificate runs out in 9 days", "your-website.example"], ["deps", "warn", "upgrade", "11 dependencies behind", "2 major"]])
+  + sampleCard("your-library", "github.com/you/your-library", "quiet", withCells(["work", "info", "1 open"]), []);
 
 // ---------- hosts ----------
 

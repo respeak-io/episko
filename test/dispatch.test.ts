@@ -1,5 +1,7 @@
+import "./localstorage";
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
+import { maintOfferHtml } from "../src/maintoffer";
 
 // main.ts routes every `[data-*]` click through one `closest()` selector and an if-chain
 // over `el.dataset.*`. A branch whose attribute is not in the selector is unreachable, and
@@ -312,7 +314,9 @@ describe("the fleet dashboard's own dispatcher", () => {
   // Payload read off an element that already matched: a project row carries both its path and
   // its name, and a session glyph its id, none of which is a probe target.
   const PAYLOAD = new Set(["name", "sid"]);
-  const emitted = [...FLEETVIEW.matchAll(/data-fl([a-z]+)="/g)].map((m) => m[1]);
+  // The two tabs are static, in the stage header.
+  const tabs = INDEX.slice(INDEX.indexOf('id="fleetTabs"'), INDEX.indexOf("</div>", INDEX.indexOf('id="fleetTabs"')));
+  const emitted = [...(FLEETVIEW + tabs).matchAll(/data-fl([a-z]+)="/g)].map((m) => m[1]);
   const probed = [...FLEETUI.matchAll(/closest<HTMLElement>\("\[data-fl([a-z]+)\]"\)/g)].map((m) => m[1]);
 
   it("finds both halves", () => {
@@ -336,9 +340,16 @@ describe("the fleet dashboard's own dispatcher", () => {
     expect(orphan, `probed but never emitted: ${orphan.map((k) => `data-fl${k}`).join(", ")}`).toEqual([]);
   });
 
-  it("switches the view from the head's own segment", () => {
-    expect(emitted).toContain("view");
+  it("switches the view from its tabs in the stage header", () => {
+    expect(INDEX).toMatch(/id="fleetTabs"[\s\S]*data-flview="activity"[\s\S]*data-flview="maint"/);
     expect(probed).toContain("view");
+  });
+
+  it("answers Maintenance's offer on both dashboards, every button of it", () => {
+    for (const one of [maintOfferHtml(null, false), maintOfferHtml("x", false)]) expect(one.match(/data-mtoffer="\w+"/g)).toEqual([`data-mtoffer="setup"`]);
+    expect(maintOfferHtml("<x>", true).match(/data-mtoffer="\w+"/g)).toEqual([`data-mtoffer="on"`, `data-mtoffer="setup"`]);
+    expect(maintOfferHtml("<x>", true)).not.toContain("<x>");
+    for (const ui of [FLEETUI, readFileSync(new URL("../src/dashboard.ts", import.meta.url), "utf8")]) expect(ui).toContain(`"[data-mtoffer]"`);
   });
 
   it("probes a session row's ✕ BEFORE the row that contains it", () => {

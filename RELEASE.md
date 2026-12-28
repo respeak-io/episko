@@ -876,10 +876,15 @@ unit-tested; the launch, the prefill, the trust dialog and the sidebar are not.
 
 ### Maintenance
 
+- [ ] **Before it is set up** the *Maintenance* tab is on the main dashboard and on a project's, in the same place:
+      words, *Set up Maintenance* and an example that fills in once. The debug console shows no `maint_*` call.
+      Switch it on for other projects only: this project's tab says so, and *Switch on for this project* starts
+      its first check there. With reduced motion the example stands still.
+
 - [ ] **Booting onto Maintenance scans nothing; switching to it does.** On the fleet, pick
       *Maintenance* in the head, wait for the cards, then quit and relaunch. The app must open on
       Maintenance with the head saying *Not checked this session · Check* and no cards under it,
-      and stay that way: a card appearing on its own means a boot started a sweep. Switch to *Activity* and back:
+      and stay that way: a card appearing on its own means a boot started a sweep. Switch to *Overview* and back:
       that one scans (every card shimmers, then fills), and a second switch within ten minutes
       does not. ⟳ always does.
 - [ ] **Unknown is never green.** A folder that is not a repo says *not a git repository*, a repo
@@ -1070,6 +1075,10 @@ Needs a project with a project-atlas capture (`atlas/.out`), at best one in a wo
       *Changes*, or a toast offers it from another tab. Run the pane again: the same comparison. Commit
       to the branch and run it once more: the comparison with the new commit, and no *ended without a comparison*.
       The capture button never says *capture failed* over it, also when a journey broke off.
+- [ ] **Two commits.** Capture, commit a change to a screen, capture again. In the graph both commits have a
+      camera. Click one, Shift+click the other: the rows between are lit and *Atlas* offers *What changed from …
+      to …* under *From the captures so far*. The atlas shows it within seconds, with both short shas above the
+      list. Shift+↓ moves the end, a plain click ends it, and no text gets marked.
 - [ ] **The Atlas menu in the graph.** A branch that is merged has no *What … changed* of its own. Press *Atlas*
       and at once Esc: the graph closes and no menu opens. Press it while more commits load: the menu opens.
 - [ ] **The commits arrive.** Open the comparison of a branch while its pane still looks for the commits. When the

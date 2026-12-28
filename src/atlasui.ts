@@ -10,7 +10,7 @@ import {
   type AtlasBar, type AtlasList, type AtlasPick, type AtlasTask, type CaptureRun, type ViewerState, type ViewId,
 } from "./atlas";
 import { atlasDrawing } from "./atlasdraw";
-import { historyMade, historyMenu, historyRuns, noHistory } from "./atlashistory";
+import { capturedTips, historyMade, historyMenu, historyRuns, knownRuns, noHistory, rangeRun, type AtlasPast } from "./atlashistory";
 import { captureFor, showArgs, showBefore, showPlace, shownText, showsMenu, withShow, type AtlasNames, type AtlasShow } from "./atlasshow";
 import { atlasCapHtml, atlasNoteHtml, atlasViewsHtml, clockText, comparingTip, type AtlasNote } from "./atlasview";
 import { ask, asking } from "./confirm";
@@ -18,7 +18,7 @@ import { dlog } from "./debug";
 import { $, actToast, chord, slideMark, toast } from "./dom";
 import { inFleet } from "./fleetagent";
 import { esc } from "./format";
-import type { GraphCommit } from "./graph";
+import type { GraphCommit, GraphRange } from "./graph";
 import { closeMenu, menuOpen, openMenu } from "./menu";
 import type { NavDir, Place } from "./nav";
 import { atlasOffered } from "./projprefs";
@@ -396,9 +396,12 @@ function capture(): void {
 /** For the commit graph's button. */
 export const hasAtlas = (r: string): Promise<boolean> => invoke<boolean>("atlas_here", { dir: r }).catch(() => false);
 
+const pastOf = (r: string): Promise<AtlasPast[]> => invoke<AtlasPast[]>("atlas_past", { dir: r }).catch((e) => { dlog("warn", `atlas: ${e}`); return []; });
+export const capturedCommits = (r: string): Promise<Map<string, string>> => pastOf(r).then(capturedTips);
+
 /** The graph's Atlas button: what of this commit can be captured, in the checkout whose config that needs. */
 let asks = 0;
-export async function openHistory(from: HTMLElement, r: string, project: string, c: GraphCommit): Promise<void> {
+export async function openHistory(from: HTMLElement, r: string, project: string, c: GraphCommit, range: GraphRange | null = null): Promise<void> {
   if (menuOpen()) { closeMenu(); return; }
   const mine = ++asks;
   const l = await invoke<AtlasList>("atlas_list", { dir: r, at: null }).catch((e) => { toast(`The atlas could not be read: ${e}`); return null; });
@@ -406,9 +409,10 @@ export async function openHistory(from: HTMLElement, r: string, project: string,
   const can = l.checkouts.filter((x) => x.config), on = r === root ? pick : left.get(r)?.pick;
   const co = can.find((x) => x.path === on?.checkout) ?? can.find((x) => x.isMain) ?? can[0];
   const main = l.checkouts.find((x) => x.isMain)?.branch, base = main && main !== "(detached)" ? main : null;
-  const [t, merged] = await Promise.all([
+  const [t, merged, past] = await Promise.all([
     co ? discoverTasks(co.path, r, true).then(atlasTask) : null,
     base && c.refs ? invoke<boolean>("git_contains", { workdir: r, branch: base, sha: c.sha }).catch(() => false) : false,
+    pastOf(r),
   ]);
   // The strip is drawn again with every page of commits, and emptied when the graph closes.
   const at = from.isConnected ? from : document.querySelector<HTMLElement>(`#graphDetail [data-gatlas="${c.sha}"]`);
@@ -416,14 +420,15 @@ export async function openHistory(from: HTMLElement, r: string, project: string,
   const branch = co?.branch ?? "";
   const busyNow = co && busy(captureRun(sessions.values(), co.path, !!t && isUnderway(t.id, co.path)));
   const why = !co ? "No checkout has an atlas/atlas.config.mjs" : busyNow ? `A capture is running in ${checkoutLabel(co, co.path)}` : noHistory(t);
-  const runs = historyRuns(c, merged ? null : base, co ? checkoutLabel(co, co.path) : "the checkout");
+  const now = range ? [rangeRun(range)] : historyRuns(c, merged ? null : base, co ? checkoutLabel(co, co.path) : "the checkout");
+  const known = knownRuns(now, c, range, past), runs = [...known, ...now];
   openMenu(at, {
-    groups: historyMenu(runs, why), wide: true, owner: ".gatl",
+    groups: historyMenu(now, why, known), wide: true, owner: ".gatl",
     onPick: (id) => {
       const run = runs.find((x) => x.id === id);
       if (!run || !co || !t) return;
       runRunnable(t, project, { colorKey: r, worktree: co.isMain ? null : branch, branch, discoveredIn: co.path, ownCwd: true, focus: false, args: run.args, shows: run.shows });
-      toast(`${run.label}: capturing in a pane. The atlas shows it when it is done`);
+      toast(known.includes(run) ? `${run.label}: the atlas shows it in a moment` : `${run.label}: capturing in a pane. The atlas shows it when it is done`);
     },
   });
 }

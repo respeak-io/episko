@@ -32,10 +32,16 @@ Markers: `+` new · `~` changed · `!` fixed
   app's screens, or everything since. Episko captures both states in a pane, without touching your
   checkout, and the atlas opens on the changes. For a branch it also finds the commits behind each one
   and shows the screen before and after every one of them.
++ Pick two commits in the commit graph, the second with Shift+click, and *Atlas* shows what changed on the
+  screens between them. Every capture is kept from now on, in the repository's git folder and only on this
+  machine, so a comparison of commits that were captured takes seconds and starts nothing. A camera marks
+  those commits.
++ *Maintenance* has its tab on every dashboard before it is set up, with an example of what it shows. It
+  still reads nothing until you switch it on.
 + A header, footer or menu that changed on many screens is one entry in the atlas's changes. The screens
   that only share it no longer count as changed.
 ~ The project's tabs moved into its header, which gives the dashboard a row back. *Today* is called
-  *Overview* now: it always showed more than today.
+  *Overview* now: it always showed more than today. The main dashboard has the same tabs in the same place.
 
 ## 0.43.0 — 2026-12-21
 Ask Episko a question about the app in ⌘K and it answers from its own guide, with the setting or

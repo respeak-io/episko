@@ -38,7 +38,8 @@ import {
   ciRows, clampMaint, coverRows, coverSetups, domainStates, errorSummary, FACET_TAB, facetCells, findings, forgeText, hostSummary, offers, outdatedText, probeRows, prodChecks, projectBand,
   tabFindings, tabModel, type BoardId, type Door, type MaintInput,
 } from "./maint";
-import { askingFor, maintInput, maintOf, maintOn, maintSnap, maintStale, projectProgress, scanProject, thumbsFor } from "./maintscan";
+import { maintOfferHtml } from "./maintoffer";
+import { askingFor, maintAny, maintInput, maintOf, maintOn, maintSnap, maintStale, projectProgress, scanProject, thumbsFor } from "./maintscan";
 import { progressText, readingNow } from "./maintbadge";
 import { findSource, type Facet } from "./maintsources";
 import { maintAdv, maintClick, maintKey, type MaintHost } from "./maintui";
@@ -94,6 +95,8 @@ import { prefillFresh } from "./panes";
 
 // What this pane does but does not own; one host object rather than a dozen setters.
 export interface DashHost {
+  openMaintSetup: () => void;
+  setMaint: (root: string, on: boolean) => void;
   // `string | null`, never `unknown`: call sites guard on `typeof sid !== "string"`, and
   // a `void`-returning launch would make all of them take the failure branch silently.
   launch: (project: string, workdir: string, opts?: { colorKey?: string; agent?: string; worktree?: string | null; branch?: string }) => Promise<string | null>;
@@ -142,7 +145,7 @@ export interface DashHost {
 let host: DashHost = {
   launch: async () => null, requestLaunch: () => {}, openTerminal: () => {},
   switchBranch: async () => false,
-  openRun: () => {}, openGraph: () => {}, openDiff: () => {}, openHistory: () => {}, openFolder: () => {},
+  openRun: () => {}, openMaintSetup: () => {}, setMaint: () => {}, openGraph: () => {}, openDiff: () => {}, openHistory: () => {}, openFolder: () => {},
   copyPath: () => {}, copyText: () => {},
   openAgentPicker: () => {}, openGhPicker: () => {}, openProjectSettings: () => {}, setActive: () => {}, renderAll: () => {},
   refreshGit: async () => {}, openReview: () => {}, handToTerminal: () => {}, saveTrunk: () => {},
@@ -345,10 +348,11 @@ let maintSeq = 0;             // a rescan over a running one: only the newest cl
 let dashSub: MaintSub = "overview";
 
 const root = () => dashMirror()?.root ?? "";
-// Maintenance switched off for this project (Settings › Maintenance, or its own settings): no tab, no CI rows.
+// Maintenance switched off for this project (Settings › Maintenance, or its own settings): its tab is the offer,
+// Today has no CI rows, and nothing is read.
 const maintHere = () => !!root() && maintOn(root());
 const name = () => dashMirror()?.name ?? "";
-const tabHere = (tab: DashTab): boolean => tab === "today" || (tab === "maint" ? maintHere() : atlasTab(root()));
+const tabHere = (tab: DashTab): boolean => tab === "today" || (tab === "maint" ? !!root() : atlasTab(root()));
 const toTab = (v: string | undefined): DashTab => v === "maint" || v === "atlas" ? v : "today";
 
 // What ＋ Session needs when the dashboard holds the stage: `requestLaunch`'s zero-IPC
@@ -1293,7 +1297,6 @@ function openDashView(v: string): void {
 // The columns are hidden, never rebuilt, so the draft in #dashJot and Landed's fit both survive. The tabs
 // stand in the stage header, which carries the tab as well: its atlas controls belong to one of them.
 function showTab(): void {
-  $("dashTabs").hidden = !tabHere("maint") && !tabHere("atlas");   // Today alone is not a choice
   $("dashPane").dataset.tab = $("stageHead").dataset.tab = dashTab;
   for (const b of $("dashTabs").querySelectorAll<HTMLElement>("[data-dashtab]")) {
     const on = b.dataset.dashtab === dashTab;
@@ -1326,7 +1329,7 @@ export const dashPlace = (): Place => dashTab === "maint" ? { tab: "maint", sub:
   : dashTab === "atlas" ? atlasAt() : { tab: "today" };
 
 /** A place on a tab the project no longer has would lead to Today, and Back would never get past it. */
-export const dashPlaceLive = (r: string, at?: Place): boolean => at?.tab === "atlas" ? atlasTab(r) : at?.tab === "maint" ? maintOn(r) : true;
+export const dashPlaceLive = (r: string, at?: Place): boolean => at?.tab === "atlas" ? atlasTab(r) : true;
 
 /** Back/forward's way in. Same project: only the tab moves, since `openDashboard` re-reads it all. */
 export function openDashboardAt(project: string, path: string, at?: Place): void {
@@ -1343,6 +1346,13 @@ export function openDashboardAtlas(project: string, path: string): void {
   if (root() !== path) { openDashboard(project, path, "atlas"); return; }
   enterAtlas(project, path);
   toDashTab("atlas");
+}
+
+/** Switched on from this pane's offer: the tab is already up, and looking at it is the first ask. False elsewhere. */
+export function dashMaintOn(): boolean {
+  if (!dashMirror() || dashTab !== "maint" || !maintHere()) return false;
+  lookMaint();
+  return true;
 }
 
 /** Whether this project has the tab may have changed; one that has gone falls back to Today. */
@@ -1417,11 +1427,6 @@ function maintNow(now: number): MaintDash {
 
 // The tab's count is the card's red and amber lines, from whatever the cache holds; it never asks.
 function paintMaint(now: number): void {
-  // Switched off while the pane is up: the tab goes, and the pane falls back to Today.
-  if ($("dashTabMaint").hidden === maintHere()) {
-    if (!tabHere(dashTab)) dashTab = "today";
-    showTab();
-  }
   const r = root(), inp = maintHere() ? maintInput(r) : null;
   const fs = inp ? findings(r, inp, clampMaint(inp.det?.config.thresholds), now) : [];
   const bad = fs.filter((f) => f.level === "bad").length, n = bad + fs.filter((f) => f.level === "warn").length;
@@ -1429,7 +1434,7 @@ function paintMaint(now: number): void {
   badge.textContent = n ? String(n) : "";
   badge.className = `n${bad ? " l-bad" : n ? " l-warn" : ""}`;
   if (dashTab === "maint") {
-    const box = $("dashMaint"), html = maintDashHtml(maintNow(now));
+    const box = $("dashMaint"), html = maintHere() ? maintDashHtml(maintNow(now)) : maintOfferHtml(name(), maintAny());
     if (wouldPaint("dashMaint", html)) { painted.set("dashMaint", html); holdMaintPlace(box, html); }
   }
 }
@@ -1489,6 +1494,8 @@ export function wireDashboard(): void {
     const t = e.target as HTMLElement;
     // Maintenance's cards are not this pane's rows: their one prober is asked before any data-dash*.
     if (maintClick(t, maintHost)) return;
+    const offer = t.closest<HTMLElement>("[data-mtoffer]");
+    if (offer) { if (offer.dataset.mtoffer === "on") { host.setMaint(root(), true); lookMaint(); } else host.openMaintSetup(); return; }
     if (atlasClick(t)) return;
     const tab = t.closest<HTMLElement>("[data-dashtab]");
     if (tab) { setDashTab(toTab(tab.dataset.dashtab)); return; }
