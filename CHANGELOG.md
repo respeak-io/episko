@@ -13,6 +13,11 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
+~ On Windows, tools that read a window's address, such as Claude's dictation, now show
+  `http://episko.localhost` for Episko instead of `http://tauri.localhost`, which every app built
+  with Tauri shares. Projects, sessions, notes and settings move over on the first start. If you
+  chose *Always* for the old address, you will be asked once more.
+
 ## 0.43.0 — 2026-12-21
 Ask Episko a question about the app in ⌘K and it answers from its own guide, with the setting or
 view one click away. Episko's agent features run on Claude Code, Codex or any API you add, a local

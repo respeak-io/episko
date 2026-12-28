@@ -37,6 +37,7 @@ mod maint_sweep;
 mod maint_tokens;
 mod mcp;
 mod notes;
+mod origin;
 mod platform;
 mod priority;
 mod protocol;
@@ -289,6 +290,12 @@ fn install_panic_hook(log_dir: std::path::PathBuf) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .register_asynchronous_uri_scheme_protocol(origin::SCHEME, |ctx, request, responder| {
+            let assets = ctx.app_handle().asset_resolver();
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(origin::serve(&assets, request.uri().path()));
+            });
+        })
         .plugin(
             tauri_plugin_log::Builder::new()
                 .targets([
@@ -374,7 +381,6 @@ pub fn run() {
             // Built here rather than by config (docs/native-ui.md): `decorations` is not a
             // per-platform key, and flipping it after creation leaves edges that cannot be
             // dragged. Built after `app.manage`, so no invoke can run before its state exists.
-            #[allow(unused_mut)] // `mut` is only used by the windows arm below
             let mut win_cfg = app
                 .config()
                 .app
@@ -382,6 +388,7 @@ pub fn run() {
                 .first()
                 .cloned()
                 .expect("main window config in tauri.conf.json");
+            win_cfg.url = origin::first_page();
             #[cfg(windows)]
             {
                 win_cfg.decorations = false;
@@ -713,6 +720,9 @@ pub fn run() {
             imaging::anim_close,
             pty::session_cwd,
             write_debug_file,
+            origin::origin_arrive,
+            origin::origin_leave,
+            origin::origin_stay,
             log_frontend,
             open_devtools,
             update_tray,

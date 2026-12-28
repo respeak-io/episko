@@ -139,6 +139,16 @@ Known and deliberately left alone: **run-on-stop still fires at the `Stop` that 
 
 **Debug console** (🐞): `dlog()`/`dbgSnapshot()`, flags unrouted telemetry and JS errors, mirrors a snapshot to `$TMPDIR/cc-launcher/episko-debug.json` so an external tool or agent can read live state. **Two tiers**: the snapshot is state-of-now and dies with a crash; the durable timeline is the rolling `episko.log` (+ `panic.log`) in the OS app-log dir (`tauri-plugin-log` + a panic hook, the only on-disk trace of a panic that unwinds cleanly), and every `dlog()` tees into it via `log_frontend` (`[ui]`), one time-ordered file. A log that stops without `exit · clean shutdown` is itself evidence. Snapshot = "what is it doing now"; log = "why did it die".
 
+## The page's address
+
+A release build on Windows serves its page from `http://episko.localhost`, a scheme of our own (`origin.rs`) that hands out the same embedded assets as Tauri's. Tauri's default, `http://tauri.localhost`, is the same for every Tauri app, and tools that read a window's address show it: Claude's dictation asked for access to "http://tauri.localhost", and an *Always* there would name every other Tauri app too. `useHttpsScheme` changes only the scheme, and Tauri's hostname setting is Android's.
+
+- **`localStorage` belongs to the address**, so a changed one starts empty. A release build therefore opens on `move.html`, ahead of the app, since `state.ts` reads the store while it loads. With `cc-origin-moved` set it goes straight on. Without it, the window visits the old address once, hands every key to Rust as text (`packStore`), comes back and writes them (`unpackStore`), the mark last. A hidden iframe cannot do this: Chromium partitions its storage by the embedding page.
+- **It never starts empty.** A copy that fails anywhere is cleared, and that run uses the old address with everything still there; the next start tries again. The log says which (`store moved to`, `store not moved`).
+- **The old store is kept and never updated again.** An Episko from before the move, a downgrade or an old preview, opens on the state of that day, and what it writes there is not picked up later. So a preview built before the move must be rebuilt once a stable release has it.
+- **macOS is unchanged** (`MOVED_HERE`): nobody has checked yet what dictation shows there for `tauri://localhost`. The code handles both; switching it on moves that store the same way.
+- `tauri dev` loads Vite at `localhost:1420` and takes no part in this.
+
 ## The plan limits the statusLine does not carry
 
 **Claude's statusLine payload carries exactly two windows, and a premium model's is not one of them.** Its builder emits `five_hour`, `seven_day` and (on a gateway install) `spend_limit`, so a per-model weekly allowance — Fable's — reaches the telemetry stream nowhere: not in a hook, not in a statusLine, and not in the transcripts `usage.rs` scans. On an account that runs one it is routinely the window that binds first, which made the footer's two green meters an answer to a question nobody was asking.

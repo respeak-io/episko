@@ -1096,6 +1096,14 @@ needs a preview on `preview-build` newer than this build (push `preview` if ther
       exactly that one setting (a release before 0.40 cannot: install this build over it,
       and its first run asks instead). Either answer reloads with every session running.
 
+### The page's address (Windows, the first release that has it)
+
+- [ ] **Updating keeps everything.** Install the previous release, add a project and a note, then
+      install this build over it. Both are still there, and `episko.log` says `store moved to
+      http://episko.localhost`. A second start does not say it again.
+- [ ] **Dictation names Episko.** Claude's dictation over a pane asks about
+      `http://episko.localhost`.
+
 ### Handoff
 
 Two machines paired to one server started with `EPISKO_HANDOFF=1` (docs/handoff.md), a

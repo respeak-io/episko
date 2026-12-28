@@ -38,7 +38,7 @@ export const SYNC_KEYS: Readonly<Record<string, SyncClass>> = {
   // Whether to watch processes at all is a question of this machine's load.
   "cc-proc-watch": "local",
   "cc-tour": "local", "cc-seen-versions": "local", "cc-seen-version": "local", "cc-claims": "local",
-  "cc-legacy-import-done": "local", "cc-icons-v": "local", "cc-usage-tokens-at": "local",
+  "cc-legacy-import-done": "local", "cc-origin-moved": "local", "cc-icons-v": "local", "cc-usage-tokens-at": "local",
   "cc-forecast-log": "local", "cc-rl-accounts": "local",
   // The tokens behind these labels live in this machine's keychain and nowhere else.
   "cc-claude-accounts": "local", "cc-frecency": "local", "cc-vitals": "local", "cc-notes": "local",
