@@ -36,6 +36,7 @@ import {
   isDefaultAttnPrefs, type AttnOrder, type AttnPrefs,
 } from "./attn";
 import { AUTOFETCH_DEFAULTS, AUTOFETCH_EVERY, type AutoFetchPrefs } from "./autofetch";
+import { clampRunLimit, RUN_LIMITS } from "./runline";
 import { SPAWN_DEFAULTS, SPAWN_DEPTHS, type SpawnPrefs } from "./spawn";
 import {
   isDefaultRevivePrefs, REVIVE_ATTEMPTS_RANGE, REVIVE_BASE_RANGE, REVIVE_DEFAULTS,
@@ -840,6 +841,13 @@ const SET_TABS: SetTab[] = [
           { value: "session", label: "Active session", glyph: "▤", sub: "The worktree you're looking at" },
           { value: "root", label: "Repo root", glyph: "⌂", sub: "Always the main checkout" },
         ] },
+      { kind: "seg", set: "taskatonce", key: "cc-task-prefs", label: "Runs at once",
+        hint: "How many tests, builds and checks agents may have running through Episko at the same time. The rest wait and start by themselves.",
+        more: "Lower it when tests fail only because the machine is busy. It covers every session and project together, and what runs after a turn waits in the same line. A run you start yourself never waits, and servers and apps do not count. What an agent runs in Bash is outside it, so it needs *Let agents run tasks through Episko*.",
+        aliases: ["parallel", "concurrent", "limit", "queue", "cpu", "load", "slow", "flaky", "timeout", "tests", "simultaneous"], since: "0.44.0",
+        active: () => String(taskPrefs.atOnce), isDefault: () => taskPrefs.atOnce === DEFAULT_TASK_PREFS.atOnce,
+        reset: () => applySetting("taskatonce", String(DEFAULT_TASK_PREFS.atOnce)),
+        segs: () => RUN_LIMITS.map((n) => ({ value: String(n), label: n ? String(n) : "No limit" })) },
     ],
   },
   {
@@ -2266,6 +2274,7 @@ function applySetting(set: string, val: string) {
     saveTaskPrefs();
   }
   else if (set === "introspect") { taskPrefs.introspect = val === "1"; saveTaskPrefs(); }
+  else if (set === "taskatonce") { taskPrefs.atOnce = clampRunLimit(+val); saveTaskPrefs(); }
   else if (set === "taskcwd") { taskPrefs.cwd = val as TaskPrefs["cwd"]; saveTaskPrefs(); }
   else if (set === "dismiss") { taskPrefs.dismissMs = +val; saveTaskPrefs(); }
   else if (set === "taskattn") { taskPrefs.attention = val === "1"; saveTaskPrefs(); }

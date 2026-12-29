@@ -30,10 +30,12 @@ import {
 } from "./spawn";
 import { currentStacks, pollServers, portsOf, refreshStacksNow } from "./serversui";
 import type { Stack } from "./stack";
-import type { Sess, WtHead } from "./types";
-import { discoverTasks, execCmd, launchWithDeps, rememberedInput } from "./tasks";
+import type { Runnable, Sess, WtHead } from "./types";
+import { discoverTasks, execCmd, launchWithDeps, rememberedInput, taskPrefs, type TaskLaunchOpts } from "./tasks";
+import { runLine, takeTurn } from "./taskrun";
+import type { Turn } from "./runline";
 import {
-  appendOutput, fillInputs, missingText, otherRunsText, refuseRun, reportText, runnablesText, runsOn, stacksText, upText, waitSeconds,
+  appendOutput, fillInputs, missingText, otherRunsText, queuedText, refuseRun, reportText, runnablesText, runsOn, stacksText, upText, waitSeconds,
 } from "./mcptools";
 
 interface McpCall { id: string; sessionId: string; tool: string; args: Record<string, unknown> }
@@ -42,6 +44,9 @@ interface Watch {
   caller: string; taskId: string; cmd: string; startedAt: number;
   output: string; cut: boolean; exit: number | null; endedAt: number;
   waiters: Set<() => void>;
+  turn?: Turn; // its place in the line; still waiting while `startedAt` is 0
+  pane?: string; // its pane once it started; the handle may be the call's id, given out while it waited
+  failed?: string; // it never started, and why
   upKey?: string; // a server or app: the stack key its "up" is judged on, so task_status asks the same
 }
 
@@ -57,7 +62,7 @@ function answer(id: string, text: string, isError = false) {
 }
 
 function prune(now = Date.now()) {
-  for (const [id, w] of runs) if (w.exit != null && now - w.endedAt > KEEP_MS) runs.delete(id);
+  for (const [id, w] of runs) if ((w.exit != null || w.failed) && now - w.endedAt > KEEP_MS) runs.delete(id);
 }
 
 function watchFor(paneId: string): Watch | undefined {
@@ -105,16 +110,20 @@ async function reportUp(call: McpCall, handle: string, key: string, w: Watch, se
 }
 
 async function report(call: McpCall, handle: string, w: Watch, secs: number) {
-  if (w.exit == null && secs > 0) {
+  if (w.exit == null && !w.failed && secs > 0) {
     await new Promise<void>((resolve) => {
       const wake = () => { clearTimeout(timer); w.waiters.delete(wake); resolve(); };
       const timer = setTimeout(wake, secs * 1000);
       w.waiters.add(wake);
     });
   }
+  if (w.failed) return answer(call.id, w.failed, true);
+  if (w.turn && !w.startedAt) {
+    return answer(call.id, queuedText(w.taskId, handle, runLine.ahead(w.turn), runLine.running().map((t) => t.label), taskPrefs.atOnce));
+  }
   if (w.exit == null) await pollServers(); // a fresh port reading: the address of whatever it started
   answer(call.id, reportText({
-    id: w.taskId, cmd: w.cmd, handle, exit: w.exit, output: w.output, cut: w.cut, ports: portsOf(handle),
+    id: w.taskId, cmd: w.cmd, handle, exit: w.exit, output: w.output, cut: w.cut, ports: portsOf(w.pane ?? handle),
     elapsedMs: (w.exit == null ? Date.now() : w.endedAt) - w.startedAt,
   }), w.exit != null && w.exit !== 0);
 }
@@ -156,26 +165,58 @@ async function runTask(call: McpCall) {
     return answer(call.id, `${spec.id} is already running in this checkout (handle "${live.id}"); it was not started again. Pass again: true to start another.\n\n${upText(spec.id, live.run!.cmd, live.id, Date.now() - live.run!.startedAt, st, "")}`);
   }
   const w: Watch = {
-    caller: s.id, taskId: spec.id, cmd: execCmd(filled.ready), startedAt: Date.now(),
+    caller: s.id, taskId: spec.id, cmd: execCmd(filled.ready), startedAt: long ? Date.now() : 0,
     output: "", cut: false, exit: null, endedAt: 0, waiters: new Set(),
   };
   launching.set(tag, w);
   dlog("info", `mcp run_task ${spec.id} · for ${s.id.slice(0, 8)}`);
+  const opts: TaskLaunchOpts = {
+    colorKey: s.colorKey, worktree: place.worktree, branch: place.branch,
+    discoveredIn: place.dir, forSession: s.id, tag, focus: false, ...(spec.compound ? { groupId: tag } : {}),
+  };
+  if (!long) {
+    const until = Date.now() + waitSeconds(call.args.wait_seconds) * 1000;
+    const going = startInTurn(w, tag, filled.ready, s, opts);
+    if (w.startedAt) await going; // a place was free: its own pane is the handle, as ever
+    return report(call, w.pane ?? tag, w, Math.max(0, (until - Date.now()) / 1000));
+  }
   try {
     // A compound's panes are its dependencies; minting the group id is how its stack is found.
-    const res = await launchWithDeps(filled.ready, s.project, {
-      colorKey: s.colorKey, worktree: place.worktree, branch: place.branch,
-      discoveredIn: place.dir, forSession: s.id, tag, focus: false, ...(spec.compound ? { groupId: tag } : {}),
-    });
+    const res = await launchWithDeps(filled.ready, s.project, opts);
     if (!res.ok || (!res.id && !spec.compound)) {
-      return answer(call.id, `${spec.id} did not start${spec.dependsOn.length ? " (a dependency failed; its pane says why)" : ""}.`, true);
+      return answer(call.id, notStarted(spec), true);
     }
     const handle = res.id ?? tag;
-    if (long) w.upKey = spec.compound ? tag : handle;
+    w.upKey = spec.compound ? tag : handle;
     runs.set(handle, w);
-    if (w.upKey) await reportUp(call, handle, w.upKey, w, waitSeconds(call.args.wait_seconds, true));
-    else await report(call, handle, w, waitSeconds(call.args.wait_seconds));
+    await reportUp(call, handle, w.upKey, w, waitSeconds(call.args.wait_seconds, true));
   } finally {
+    launching.delete(tag);
+  }
+}
+
+const notStarted = (r: Runnable) => `${r.id} did not start${r.dependsOn.length ? " (a dependency failed; its pane says why)" : ""}.`;
+
+// A check, test or build takes its place in the line first. Until it has a pane the call's own id is
+// its handle, and it stays one afterwards. Runs to `startedAt` synchronously when a place is free.
+async function startInTurn(w: Watch, tag: string, ready: Runnable, s: Sess, opts: TaskLaunchOpts): Promise<void> {
+  const turn = w.turn = runLine.enter(ready.id);
+  const fail = (why: string) => { w.failed = why; w.endedAt = Date.now(); for (const wake of w.waiters) wake(); };
+  runs.set(tag, w);
+  try {
+    if (!runLine.admit(turn) && !(await takeTurn(turn, () => sessions.has(s.id)))) return fail(`${ready.id} was dropped: the session that asked for it closed.`);
+    w.startedAt = Date.now();
+    const res = await launchWithDeps(ready, s.project, opts);
+    if (!res.ok || !res.id) return fail(notStarted(ready));
+    turn.pane = w.pane = res.id;
+    runs.set(res.id, w);
+    // A pane that could not spawn, or was done before this line, sends no exit after it.
+    const code = sessions.get(res.id)?.run?.exitCode;
+    if (code != null) mcpExit(res.id, code);
+  } catch (e) {
+    fail(`${ready.id} did not start: ${e}`);
+  } finally {
+    if (!turn.pane) runLine.leave(turn);
     launching.delete(tag);
   }
 }

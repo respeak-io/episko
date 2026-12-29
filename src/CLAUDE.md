@@ -53,6 +53,7 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `setsearch.ts` | Settings search: matching, order, the `@` words, highlights |
 | `grouping.ts` | sidebar contents and order (+ the hover hold), `urgencyRank`, `needsYou`/`attnPending`/`syncAttn`, the fleet's `fleetDot` (no sidebar row), run groups, stage groups, split shells, review rows |
 | `tasks.ts` | Runnables' frontend half: stop rules, `launchWithDeps` (memoised), cycles, runners, inputs, `replacedRuns` |
+| `runline.ts` | *Runs at once*: the line agents' and after-turn runs wait in (`RunLine`, `takesPlace`; docs/tasks.md) |
 | `spawn.ts` | sessions an agent starts (`start_session`): settings, depth, args, the child's agent (`childAgent`, `takesBrief`), branch, `settled` (docs/mcp.md § Sessions) |
 | `fleetagent.ts` | the fleet session: the CLI it starts on (`fleetCli`), `fleet_status`, `ask_session` args, cleanup proposals, the opening page's Fleet lines (docs/mcp.md § Fleet) |
 | `loose.ts` | sessions without a project: `inLoose` (home, exact), `looseAgent`, `startMode` (always asks) (docs/sessions.md) |

@@ -9,6 +9,7 @@ import { applyRunInfo, type RunInfo } from "./runinfo";
 import { readList, readObj } from "./store";
 import { FAVORITES, looseDir } from "./state";
 import { inLoose } from "./loose";
+import { clampRunLimit } from "./runline";
 
 // `discoveredIn` is where discovery ran, which tells a declared cwd from an inherited one.
 export interface TaskLaunchOpts {
@@ -273,9 +274,10 @@ export interface TaskPrefs {
   cwd: "session" | "root";    // which directory a run inherits
   dismissMs: number;          // 0 = never auto-dismiss a green run
   attention: boolean;         // does a failed run raise the badge?
+  atOnce: number;             // unattended runs at the same time, 0 = no limit (./runline)
 }
 export const DEFAULT_TASK_PREFS: TaskPrefs = {
-  providers: [...ALL_PROVIDERS], known: [...ALL_PROVIDERS], introspect: true, cwd: "session", dismissMs: 20000, attention: true,
+  providers: [...ALL_PROVIDERS], known: [...ALL_PROVIDERS], introspect: true, cwd: "session", dismissMs: 20000, attention: true, atOnce: 0,
 };
 export const taskPrefs: TaskPrefs = { ...DEFAULT_TASK_PREFS, ...readObj<unknown>("cc-task-prefs") as Partial<TaskPrefs> };
 // Both list fields are read on the next lines, so a hand-edited scalar there would throw at import.
@@ -285,6 +287,7 @@ for (const p of ALL_PROVIDERS) {
   if (!taskPrefs.known.includes(p)) taskPrefs.providers = [...taskPrefs.providers, p];
 }
 taskPrefs.known = [...ALL_PROVIDERS];
+taskPrefs.atOnce = clampRunLimit(taskPrefs.atOnce);
 export function saveTaskPrefs() { localStorage.setItem("cc-task-prefs", JSON.stringify(taskPrefs)); taskRepaint(); }
 
 // Folders Episko may introspect: adding a project counts as yes; merely holding a session does not.

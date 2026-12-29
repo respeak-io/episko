@@ -10,8 +10,28 @@ import { sessions, stageGroup } from "./state";
 import { openInputPrompt } from "./taskui";
 import {
   discoverTasks, runnableIn, launchWithDeps, prefillInputs, resolveRunInputs, stopRuleBlocked,
-  stopRules, type TaskLaunchOpts,
+  stopRules, taskPrefs, type TaskLaunchOpts,
 } from "./tasks";
+import { RunLine, takesPlace, type Turn } from "./runline";
+
+// Unattended runs share one line, so agents' and after-turn runs never pile up past the limit.
+export const runLine = new RunLine(
+  () => taskPrefs.atOnce,
+  (pane) => takesPlace(sessions.get(pane)?.run, listensOn(pane), Date.now()),
+);
+// Wired by main.ts: the port readings live in ./serversui.
+let listensOn: (pane: string) => boolean = () => false;
+export function setTaskRunListens(fn: typeof listensOn) { listensOn = fn; }
+const TURN_POLL_MS = 500;
+/** Waits for `t`'s place; false once `wanted` says nobody waits for the run any more. */
+export async function takeTurn(t: Turn, wanted: () => boolean): Promise<boolean> {
+  while (wanted()) {
+    if (runLine.admit(t)) return true;
+    await new Promise((r) => setTimeout(r, TURN_POLL_MS));
+  }
+  runLine.leave(t);
+  return false;
+}
 
 let setActive: (id: string) => void = () => {};
 export function setTaskRunSetActive(fn: typeof setActive) { setActive = fn; }
@@ -42,6 +62,7 @@ export async function maybeRunOnStop(s: Sess) {
   // Both claimed before the first await, or two Stops in one tick both get past.
   stopRunAt.set(s.colorKey, Date.now());
   stopInFlight.add(s.colorKey);
+  let turn: Turn | null = null;
   try {
     // The session's own workdir, so the run verifies the worktree the agent edited;
     // hidden tasks count, since hiding is about the picker.
@@ -56,11 +77,15 @@ export async function maybeRunOnStop(s: Sess) {
     const ready = prefillInputs(spec, s.project);
     if (!ready) { dlog("warn", `run-on-stop ${rule.id} skipped: an input has no value`); return; }
     dlog("info", `run-on-stop ${rule.id} · ${s.project} · ${s.id.slice(0, 8)} finished a turn`);
-    await launchWithDeps(ready, s.project, {
+    turn = runLine.enter(spec.id);
+    if (!(await takeTurn(turn, () => sessions.has(s.id)))) return;
+    const res = await launchWithDeps(ready, s.project, {
       colorKey: s.colorKey, worktree: s.worktree, branch: s.branch,
       discoveredIn: s.workdir, forSession: s.id, focus: false,
     });
+    turn.pane = res.id;
   } finally {
+    if (turn && !turn.pane) runLine.leave(turn);
     stopInFlight.delete(s.colorKey);
   }
 }

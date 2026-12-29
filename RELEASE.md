@@ -689,6 +689,15 @@ in CI runs a real Codex. These need Codex installed and signed in.
 - [ ] **Stop ends it.** Ask a long question on Codex and press Esc while it is still asking: the
       row says it stopped, and Task Manager / `ps` shows no `codex` process left from it.
 
+### Runs at once
+
+The line itself is unit-tested (`runline.test.ts`). With *Settings › Tasks › Runs at once* on 1:
+
+- [ ] Ask two sessions to run a test of a minute or so through Episko: one pane opens, the second agent
+      says it waits, and its pane opens by itself when the first is done. ▶ Run by hand starts at once.
+- [ ] Close the first pane mid-run: the waiting one starts. Close a session that waits: nothing of it starts.
+- [ ] A dev server an agent started does not hold up a test after it.
+
 ### Codex panes with Episko's tools
 
 The overrides, the token in env, the brief as the first `turn/start` and the too-old messages are
