@@ -58,6 +58,7 @@ Loaded once you touch a file under `src-tauri/`. Area rules live in `.claude/rul
 | `maint_repo.rs` | forge records: `dependabot-prs`/`renovate-prs`, `github-releases`, `github-deployments` (`norm_deploy`), `github-work`/`gitlab-work` |
 | `maint_git.rs` | local sources `git-local`, `git-tags`, `changelog`, `deploy-tags`; `measure` (`behind: None` is a gap, never 0, never a lazy fetch), `env_tier` |
 | `notes.rs` | shared notes (`.episko/notes.toml`) |
+| `logins.rs` | `login_state`: is claude, codex or gh signed in; asks the CLI, never names an account (docs/setup.md) |
 | `headless.rs` | Episko's own LLM jobs, one adapter per backend (`BackendSpec` per invoke, `Tier`): `ask`/`episko_ask`/`stop_ask` (Claude: prompt on stdin, nothing of the user's loaded; Codex: `headless_codex`; an API: `headless_api`), `fork_ask` (the session's own provider), `read_agent`/`stop_propose` (any backend, never in the home folder), `claude_found`; `run_bounded`, `scratch_cwd`, `model_or`, `codex_model` (docs/headless.md) |
 | `headless_codex.rs` | Codex's jobs over one `codex app-server` (stdio) each: ephemeral read-only threads with no tools that never ask, a fork or kept thread archived on every way out, requests answered no, a too-old Codex named by version (docs/headless.md § Codex) |
 | `headless_api.rs` | `ask` over an OpenAI-style or Anthropic HTTP API (`reqwest`, rustls + ring): request building, schema typed then in words, answers and errors read; no redirect, the key scrubbed from every error; `Conn` for the tool loop |

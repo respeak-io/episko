@@ -584,13 +584,15 @@ pub(crate) fn augmented_path() -> String {
     }
 }
 
-/// `;`-separated; System32 is where `curl.exe` lives.
+/// `;`-separated; System32 is where `curl.exe` lives. The last two are where Codex's and
+/// Antigravity's installers put them: a PATH they extend reaches Episko only after a restart.
 #[cfg(windows)]
 pub(crate) fn augmented_path() -> String {
     let home = home_dir();
     let base = std::env::var("PATH").unwrap_or_default();
     let sysroot = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
-    format!(r"{home}\.local\bin;{home}\.claude\local;{home}\.cargo\bin;{sysroot}\System32;{base}")
+    let local = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| format!(r"{home}\AppData\Local"));
+    format!(r"{home}\.local\bin;{home}\.claude\local;{home}\.cargo\bin;{sysroot}\System32;{base};{local}\Programs\OpenAI\Codex\bin;{local}\agy\bin")
 }
 
 /// Single-quote a string for safe inclusion in a POSIX shell script.
