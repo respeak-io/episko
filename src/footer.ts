@@ -18,7 +18,8 @@ import { needsYouSessions, reactorLabel, reactorState } from "./grouping";
 import { GCLASS, GLYPH } from "./sidebarview";
 import { keyActionDef, shortcutRows } from "./keys";
 import { enginePopHtml, popGoHtml, shortPopHtml, type ShortcutRow } from "./footerview";
-import { FOOT_SEGS, footShown } from "./footprefs";
+import { FOOT_SEGS, footMenuSpec, footShown, type FootSeg } from "./footprefs";
+import { openMenu } from "./menu";
 import {
   activeId, availEngines, engineDef, footPrefs, keyPrefs, sessions, setTermEngine, telemetryUp, termEngine,
 } from "./state";
@@ -32,6 +33,9 @@ let closeColorPop: () => void = () => {};
 export function setFooterCloseColorPop(fn: typeof closeColorPop) { closeColorPop = fn; }
 let setActive: (id: string) => void = () => {};
 export function setFooterSetActive(fn: typeof setActive) { setActive = fn; }
+// The "Status bar shows" menu's picks: ./actions' toggle (with its Undo) and Settings.
+let footMenuHost: { toggle: (id: FootSeg) => void; settings: () => void } = { toggle: () => {}, settings: () => {} };
+export function setFooterMenuHost(h: typeof footMenuHost) { footMenuHost = h; }
 
 export function renderFoot() {
   const total = dayTotal(todayKey());
@@ -344,3 +348,33 @@ $("fUsageSeg").addEventListener("click", (e) => { e.stopPropagation(); $("usageP
 $("fCostSeg").addEventListener("click", (e) => { e.stopPropagation(); $("costPop").classList.contains("show") ? closeCostPop() : openCostPop(); });
 $("fIoSeg").addEventListener("click", (e) => { e.stopPropagation(); $("ioPop").classList.contains("show") ? closeIoPop() : openIoPop(); });
 $("fShortSeg").addEventListener("click", (e) => { e.stopPropagation(); $("shortPop").classList.contains("show") ? closeShortPop() : openShortPop(); });
+
+// Right-click anywhere on the bar, or Shift+F10 / the Menu key while focus is in it (WKWebView
+// raises no contextmenu for those): one menu of what the bar shows (docs/native-ui.md § Inspector cards).
+function openFootMenu(at: DOMRect) {
+  closeFootMenus();
+  openMenu(at, {
+    groups: footMenuSpec(footPrefs),
+    onPick: (id) => {
+      if (id === "settings") footMenuHost.settings();
+      else if (id.startsWith("show:")) {
+        const seg = FOOT_SEGS.find((x) => `show:${x.id}` === id);
+        if (seg) footMenuHost.toggle(seg.id);
+      }
+    },
+  });
+}
+const footEl = document.querySelector<HTMLElement>(".foot")!;
+let footKeyedAt = 0;
+footEl.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  if (performance.now() - footKeyedAt < 400) return;
+  openFootMenu(new DOMRect(e.clientX, e.clientY, 0, 0));
+});
+footEl.addEventListener("keydown", (e) => {
+  if (!(e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) return;
+  e.preventDefault();
+  footKeyedAt = performance.now();
+  const r = (e.target as HTMLElement).getBoundingClientRect();
+  openFootMenu(new DOMRect(r.left, r.top, r.width, 0));
+});

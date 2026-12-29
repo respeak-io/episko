@@ -7,6 +7,8 @@ import { glyphIcon, icon, keyCap, type IconName } from "./svgicons";
 import { basename, esc, escAttr, relTime, tilde } from "./format";
 import { iconFor } from "./icons";
 import { setEngine } from "./footer";
+import { foldEveryCard, toggleInspCard } from "./actions";
+import { CARDS, cardShown } from "./inspcards";
 import { activeProjectCtx, launchLoose, launchWithText, runGit } from "./panes";
 import { verbFor } from "./inspectorview";
 import { askLeads, askOnEnter, bumpFrec, defaultSel, frecScore, homeRows, parsePal, scoreItem, startRows, stepSel, type Dir, type PalItem } from "./palette";
@@ -38,7 +40,7 @@ import {
 } from "./taskui";
 import { discoverTasks, execCmd } from "./tasks";
 import {
-  accentFor, activeId, agentDef, availEngines, briefClis, dormants, engineDef, episkoApis, episkoBackend, externals, fleetDir, keyPrefs,
+  accentFor, activeId, agentDef, inspCards, availEngines, briefClis, dormants, engineDef, episkoApis, episkoBackend, externals, fleetDir, keyPrefs,
   looseDir, mirror, sessions, termEngine,
 } from "./state";
 import { activeBind, comboKeys, type KeyAction } from "./keys";
@@ -287,6 +289,16 @@ function buildPalGroups(raw: string): PalGroup[] {
   // Same source as the sidebar (allProjects): an externally detected project is just as launchable.
   const launchCands: PalItem[] = realProjects().map((p) => ({ kind: "launch", key: "launch:" + p.path, label: `Launch ${p.name}`, labelHtml: esc(`Launch ${p.name}`), sub: tilde(p.path), sw: accentFor(p.path), icon: iconFor(p.path) || undefined, run: () => host.requestLaunch(p.name, p.path) }));
   const cmdCands: PalItem[] = PAL_CMDS.map((c) => ({ kind: "command", key: c.key, label: c.label, labelHtml: esc(c.label), sub: "command", glyph: c.glyph, shortcut: palShortcut(c.act), run: c.run }));
+  // The inspector's view toggles, the twin of its right-click menu: what the label says is what runs now.
+  for (const c of CARDS) {
+    const on = cardShown(inspCards, c.id);
+    const label = `Inspector: ${on ? "hide" : "show"} ${c.label}`;
+    cmdCands.push({ kind: "command", key: `insp:${c.id}`, label, labelHtml: esc(label), sub: "command", glyph: "◨", run: () => toggleInspCard(c.id) });
+  }
+  for (const fold of [true, false]) {
+    const label = `Inspector: ${fold ? "fold" : "unfold"} every card`;
+    cmdCands.push({ kind: "command", key: `insp:${fold ? "fold" : "unfold"}`, label, labelHtml: esc(label), sub: "command", glyph: "◨", run: () => foldEveryCard(fold) });
+  }
   for (const id of availEngines) { const d = engineDef(id); cmdCands.push({ kind: "command", key: "engine:" + id, label: `New sessions in ${d.label}`, labelHtml: esc(`New sessions in ${d.label}`), sub: d.sub, on: id === termEngine, glyph: id === "embedded" ? "▤" : "⧉", run: () => setEngine(id) }); }
 
   const setCands: PalItem[] = host.settingsItems().map((s) => ({ kind: "command", key: "setting:" + s.key, label: s.label, labelHtml: esc(s.label), sub: s.sub, glyph: "⚙", run: s.run }));

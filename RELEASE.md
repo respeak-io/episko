@@ -417,6 +417,32 @@ macOS and Linux halves are three separate implementations of the same question.
       (the roster is checked first). With panes open and no servers, the pill stays
       hidden and the paint counter stays flat.
 
+### Inspector cards and the shows menus
+
+- [ ] **The title folds.** On an agent pane, click each of Processes, Your questions, Plan and
+      Context: it shrinks to its header and ▸ stays. Processes' total keeps ticking while folded,
+      Plan keeps `2 / 5` and its bar, Context reads `N files · M calls` with no Files|Tools pair.
+      At rest an open card looks as before: no chevron until you hover or ⇥ to the title.
+- [ ] **Keyboard.** ⇥ to a title, Space folds, Enter unfolds, and focus stays on the title across
+      the repaint. Alt/⌥-click one title folds every card; again unfolds them.
+- [ ] **One menu.** Right-click a card, the panel's empty space and the *Session* label: the same
+      *Inspector shows* menu, at the pointer. On Allow/Deny or the Drift card you get the native
+      menu instead. Select text in a card first and Copy leads. Shift+F10 (and the Menu key on
+      Windows) opens it under the focused title, with that card's row highlighted.
+- [ ] **Hiding never asks.** Untick Processes: it goes, a toast offers Undo and names the way
+      back; Undo brings it. Hide it again, then bring it back from Settings › Inspector and from
+      ⌘K *Inspector: show Processes*. Hide every card: Status stays, and right-click still opens the menu.
+- [ ] **Old switch carried over.** On a profile with *List your questions* off and no
+      `cc-insp-cards`, Your questions starts hidden and its Settings rows are dimmed.
+- [ ] **Plan window.** A plan of 8 with the third in progress shows `✓ 2 done`, the live step and
+      three more, then `+2 more`; that button shows all, then *Show fewer*.
+- [ ] **Status bar menu.** Right-click the status bar: one checkbox per segment and *Status bar
+      settings…*. Untick one: toast with Undo. A fresh profile (no `cc-tour`, no `cc-foot`) starts
+      with only usage limits and today's spend; an existing profile's bar is unchanged.
+- [ ] **Tour.** With Context folded and Branch hidden, replay *Read what your agent did*: both
+      show for the chapter and are folded/hidden again after it.
+- [ ] **Shell, task and terminal-only panes** look as before: no fold, no shows menu.
+
 ### Processes and CPU
 
 The CPU figure is CPU time over wall time from `sysinfo` (`cpu_mark`), and the tree under each

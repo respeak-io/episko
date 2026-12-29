@@ -87,6 +87,44 @@ late, and sits wherever the cursor happened to be. Every tooltip is the app's `.
 - **It sits at z-index 90**, over every overlay but `confirm.ts`'s, which holds no tips and must
   stay on top (`test/confirm.test.ts`).
 
+## Inspector cards
+
+The agent inspector has three kinds of card. **Act cards** (Needs you, API error, Drift, Tracked,
+Background agents) speak when needed and never fold or hide. **Status** has no title and always
+shows. **Reference cards** (Processes, Your questions, Plan, Context) and the untitled *Branch and
+working set* are what you choose: `cc-insp-cards` = `{ hidden, folded }`, parsed by ./inspcards.
+
+- **A card's title is its one header control** (`cardHead`): a button with `aria-expanded`,
+  Enter/Space to fold, Alt/⌥-click to fold or unfold every card. The chevron slot is reserved and
+  empty on an open card until the header is hovered or focused, and stays as ▸ on a folded one.
+  The fade is CSS under `prefers-reduced-motion: no-preference`; `fx-still` kills it with the rest.
+- **Siblings sit beside the button, never inside it**: ↗ on Your questions, Files|Tools on Context
+  (drawn only while open: a switch for a closed body opens on nothing). The dispatcher tests them
+  before `data-cardfold`.
+- **A folded header keeps the body's job**: Processes keeps `data-psum="all"` so `tickProcs` patches
+  it with no repaint, Plan keeps `2 / 5` and its bar, Questions its count, Context
+  `N files · M calls`. Folding writes the key and repaints; focus is put back on the same
+  `data-*` control after `paintInspector`'s swap.
+- **One menu for the whole panel, "Inspector shows"**: right-click anywhere but an act card (those
+  keep the native menu so a command or path stays copyable), or Shift+F10 / the Menu key through
+  an explicit keydown, since WKWebView raises no `contextmenu` for them. Copy first when text is
+  selected; the cards as `menuitemcheckbox`; fold/unfold every card; *Inspector settings…*.
+  `inspMenuSpec` is pure and `test/inspcards.test.ts` fails if an item is a number, a choice or a
+  behaviour switch: those live in Settings only. The status bar has the same menu, built from
+  `FOOT_SEGS` by `footMenuSpec`.
+- **Hiding never asks**: an `actToast` with Undo says where the card comes back (the menu,
+  Settings › Inspector, ⌘K). No standing "show it again" line, as a hidden status-bar segment
+  leaves none. Every route lands in `toggleInspCard`.
+- **Hidden is stored, not shown**, so a card added later shows for everyone. On first read, a
+  `cc-outline.enabled` of false becomes `hidden: ["questions"]`; for one release the switch also
+  writes `cc-outline.enabled` in step, for older builds on the preview channel and synced machines.
+- **The plan is windowed around the live step** (`planWindow`): `✓ N done`, the step in progress,
+  up to three after it, then a real `+N more` / `Show fewer` button held in memory like the
+  outline's.
+- **A fresh install's status bar is quieter**: on the tour's first run (`initTour()` true) and with
+  no `cc-foot` stored, `FRESH_FOOT` hides Session count, Disk I/O, Where new sessions open,
+  Shortcuts and the debug button. An existing bar never changes.
+
 ## The tray menu
 
 The OS owns the font, row height, highlight and radius; Episko controls each row's string and its 16px image. Sessions group under their project and carry status as a coloured icon beside a `title · status` label, the title being Claude's own OSC summary of the conversation (clipped to one line; the branch fills in until a summary arrives); the header row says which repo. The menu is as wide as its widest row, so the clip length in `tray.ts` is the width policy.

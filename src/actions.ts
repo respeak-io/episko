@@ -52,7 +52,7 @@ import {
   paneLow, setPaneLow as setPaneLowState, quitKills, setQuitKills as setQuitKillsState,
   paneKill, setPaneKill as setPaneKillState, setClosePreview as setClosePreviewState,
   setProcWatch as setProcWatchState, setCpuPerCore as setCpuPerCoreState,
-  outlinePrefs, setOutlinePrefs as setOutlinePrefsState,
+  outlinePrefs, setOutlinePrefs as setOutlinePrefsState, inspCards, setInspCards as setInspCardsState,
   mdPrefs, setMdPrefs as setMdPrefsState,
   termScrollback, setTermScrollback as setTermScrollbackState,
   setLoosePlace as setLoosePlaceState, type LoosePlace,
@@ -74,7 +74,10 @@ import { addStep, startProposing, stepOf, type ProposeKind } from "./proposing";
 import { API_PREFIX, backendLabel, entryProblem, MAX_APIS, NO_MODEL, sameServer, specOf, TEST_PROMPT, type ApiEntry, type ApiWindow, type CodexModels, type ModelChoice } from "./eskmodel";
 import { addAcct, hitUntil, quotaHit, tokenFromLines, validLabel, type ClaudeAcct } from "./accounts";
 import { acctReading, applyAccountReadings, limitHits, loginAcct, rlAccts, saveAccts, showAccount, TOKEN_ID, tokenAccount } from "./rl";
-import { footPrefsJson, toggleFootSeg, type FootSeg } from "./footprefs";
+import { FOOT_SEGS, footPrefsJson, footShown, FRESH_FOOT, toggleFootSeg, type FootSeg } from "./footprefs";
+import {
+  cardLabel, cardShown, foldEvery, hiddenToast, inspCardsJson, toggleCardFold, toggleCardShown, type CardId, type InspCards,
+} from "./inspcards";
 import { rowPrefsJson, type RowPrefs } from "./rowprefs";
 import type { GhAccount, GhAccounts } from "./ghwork";
 import { ALL_FX_CLASSES, motionPrefsJson, rootFxClasses, toggleFx, type VisualFx } from "./motion";
@@ -818,7 +821,44 @@ export function setFootSeg(id: FootSeg) {
   setFootPrefs(toggleFootSeg(footPrefs, id));
   localStorage.setItem("cc-foot", footPrefsJson(footPrefs));
   renderAll();
+  renderSettings();
 }
+// The status bar menu's untick: nothing asks, the toast says where it comes back.
+export function toggleFootSegUndoable(id: FootSeg) {
+  setFootSeg(id);
+  if (footShown(footPrefs, id)) return;
+  const label = FOOT_SEGS.find((s) => s.id === id)?.label ?? id;
+  actToast(`${label} hidden. Right-click the status bar or Settings › Status bar brings it back.`,
+    [{ label: "Undo", run: () => { if (!footShown(footPrefs, id)) setFootSeg(id); } }]);
+}
+/** A fresh install's quieter bar; a stored cc-foot is a choice already made. */
+export function seedFreshFoot() {
+  if (localStorage.getItem("cc-foot") !== null) return;
+  setFootPrefs({ hidden: [...FRESH_FOOT.hidden] });
+  localStorage.setItem("cc-foot", footPrefsJson(footPrefs));
+}
+
+// ---- inspector cards (./inspcards) ----
+// cc-outline.enabled is written in step for one release, so an older build agrees on Your questions.
+function saveInspCards(p: InspCards) {
+  setInspCardsState(p);
+  localStorage.setItem("cc-insp-cards", inspCardsJson(inspCards));
+  const on = cardShown(inspCards, "questions");
+  if (outlinePrefs.enabled !== on) {
+    setOutlinePrefsState({ ...outlinePrefs, enabled: on });
+    localStorage.setItem("cc-outline", JSON.stringify(outlinePrefs));
+  }
+  renderAll();
+  renderSettings();
+}
+/** Every route that hides a card (menu, Settings, ⌘K) comes here: no question, an Undo instead. */
+export function toggleInspCard(id: CardId) {
+  saveInspCards(toggleCardShown(inspCards, id));
+  if (cardShown(inspCards, id)) return;
+  actToast(hiddenToast(cardLabel(id)), [{ label: "Undo", run: () => { if (!cardShown(inspCards, id)) saveInspCards(toggleCardShown(inspCards, id)); } }]);
+}
+export function foldInspCard(id: CardId) { saveInspCards(toggleCardFold(inspCards, id)); }
+export function foldEveryCard(fold: boolean) { saveInspCards(foldEvery(inspCards, fold)); }
 export function setRowPrefs(p: RowPrefs) {
   setRowPrefsState(p);
   localStorage.setItem("cc-row-tags", rowPrefsJson(p));

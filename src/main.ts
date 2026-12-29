@@ -20,7 +20,7 @@ import {
   closeAttnPop, closeCostPop, closeEnginePop, closeFootMenus, closeIoPop, closeShortPop,
   closeUsagePop,
   renderAttn, renderFoot, renderTelemetry, setEngine, setFooterCloseColorPop,
-  setFooterSetActive,
+  setFooterMenuHost, setFooterSetActive,
 } from "./footer";
 import { closePalette, onAskText, openPalette, renderKbar, setPaletteHost } from "./palui";
 import { dropSheetOf, setSheetHook } from "./cleanupui";
@@ -28,8 +28,8 @@ import {
   closeColorPop, closeCtxMenu, ctxMenuOpen, openAgentPicker, openColorPopover, openGhPicker, openNewGroup, setProjMenuHost,
 } from "./projmenu";
 import {
-  jumpToPrompt, renderInspector, setCtxMode, tickDwell, tickProcs, tickTask, toggleFileGroup, toggleOutlineAll,
-  toggleOutlineGroup, wireOutlineHover, wireTaskActs,
+  clickCardFold, jumpToPrompt, renderInspector, setCtxMode, setInspMenuHost, tickDwell, tickProcs, tickTask,
+  toggleFileGroup, toggleOutlineAll, toggleOutlineGroup, togglePlanAll, wireInspMenu, wireOutlineHover, wireTaskActs,
 } from "./inspector";
 import {
   callSheetOpen, closeCallSheet, copySelectedCall, openCallSheet, renderCallSheet, selectCall,
@@ -43,7 +43,7 @@ import {
   addProject, addProjectPath, cycleSort, openProjectFolder,
   followSessionDrift, openTouchedFile, removeFavorite, resolvePermission, revealActiveFolder,
   revealTouchedFile,
-  copyPath, copyText, openTerminalIn, setActionsRenderAll, setAttnPrefs, setAutoFetchPrefs, setDefaultAgent, setKeyPrefs,
+  copyPath, copyText, foldEveryCard, foldInspCard, seedFreshFoot, toggleFootSegUndoable, toggleInspCard, openTerminalIn, setActionsRenderAll, setAttnPrefs, setAutoFetchPrefs, setDefaultAgent, setKeyPrefs,
   setPeekPrefs, setPermMode, setProjectAgent, setProjectGhAccount, setProjectShareMode, moveWorkLogToServer, setGhReload, refreshGhAccounts,
   setProjectPerm, setProjectFetch, setProjectTools, setAgentTools, setSpawnPrefs,
   setRevivePrefs, setTitlePrefs,
@@ -300,7 +300,7 @@ setSettingsHost({
   setMaintOn: setMaintGlobal, openMaintSetup,
   setRevivePrefs,
   startTour: startChapter,
-  setFootSeg, setRowPrefs, setFx,
+  setFootSeg, setRowPrefs, setFx, setInspCard: toggleInspCard,
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setLoosePlace, setCopyChord, setCloseAskIdle,
   setPaneLow,
   setQuitKills, setPaneKill, setClosePreview,
@@ -325,6 +325,11 @@ setSettingsHost({
   listMaintTokens, addMaintToken, checkMaintToken, removeMaintToken,
   setEpiskoModel, setEpiskoCodex, listApiKeys, saveEpiskoApi, testEpiskoApi, removeEpiskoApi,
 });
+setInspMenuHost({
+  toggle: toggleInspCard, fold: foldInspCard, foldAll: foldEveryCard,
+  settings: () => openSettingsOn("inspector", "cards"), copy: (text) => { void copyText(text); },
+});
+setFooterMenuHost({ toggle: toggleFootSegUndoable, settings: () => openSettingsOn("statusbar") });
 setTourHost({
   pasteToActive: (text) => {
     const s = activeId ? sessions.get(activeId) : null;
@@ -346,6 +351,7 @@ setTourHost({
 wireTips();
 setTipCard(sessCard);
 wireMenu();
+wireInspMenu();
 setSoundLogger(dlog);
 // ./menu dismisses on pointerdown, which has already passed by the time a click reaches here,
 // so unlike #ctxMenu these need no deferral.
@@ -871,7 +877,7 @@ document.addEventListener("click", (e) => {
   if (dot) { const owner = dot.closest<HTMLElement>("[data-key]"); if (owner?.dataset.key) { openColorPopover(owner.dataset.key, e.clientX, e.clientY + 6); return; } }
   // One selector decides what `el` is: an inner target beats its row only if its attribute
   // is listed here (data-forget inside data-past). test/dispatch.test.ts checks the join.
-  const el = t.closest<HTMLElement>("[data-perm],[data-driftfollow],[data-drifttrack],[data-driftback],[data-brswitch],[data-git],[data-diff],[data-close],[data-remove],[data-add],[data-jump],[data-resume],[data-forget],[data-ext],[data-past],[data-rgtoggle],[data-gtoggle],[data-closerun],[data-runagain],[data-rungroup],[data-revclose],[data-review],[data-sel],[data-wtadd],[data-launch],[data-dash],[data-fleet],[data-pal],[data-rail],[data-toast],[data-freveal],[data-fopen],[data-fgroup],[data-fmode],[data-tlrow],[data-callsel],[data-callcopy],[data-oljump],[data-olmore],[data-olgrp],[data-olopen],[data-extlink],[data-fgo],[data-handsend],[data-handout],[data-handrecall],[data-handin],[data-nav],[data-pkill]");
+  const el = t.closest<HTMLElement>("[data-perm],[data-driftfollow],[data-drifttrack],[data-driftback],[data-brswitch],[data-git],[data-diff],[data-close],[data-remove],[data-add],[data-jump],[data-resume],[data-forget],[data-ext],[data-past],[data-rgtoggle],[data-gtoggle],[data-closerun],[data-runagain],[data-rungroup],[data-revclose],[data-review],[data-sel],[data-wtadd],[data-launch],[data-dash],[data-fleet],[data-pal],[data-rail],[data-toast],[data-freveal],[data-fopen],[data-fgroup],[data-fmode],[data-tlrow],[data-callsel],[data-callcopy],[data-oljump],[data-olmore],[data-olgrp],[data-olopen],[data-extlink],[data-fgo],[data-handsend],[data-handout],[data-handrecall],[data-handin],[data-nav],[data-pkill],[data-planmore],[data-cardfold]");
   if (!el) return;
   if (el.dataset.perm) resolvePermission(el.dataset.permid || "", el.dataset.perm);
   else if (el.dataset.pkill) void killProc(el.dataset.pkill);
@@ -925,6 +931,9 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.olmore) toggleOutlineAll();
   else if (el.dataset.olgrp) toggleOutlineGroup(el.dataset.olgrp);
   else if (el.dataset.olopen) openQuestions(el.dataset.olopen);
+  else if (el.dataset.planmore) togglePlanAll();
+  // Last of the inspector's: ↗ and Files|Tools sit beside the title button, never inside it.
+  else if (el.dataset.cardfold) clickCardFold(el.dataset.cardfold, e.altKey);
   else if (el.dataset.extlink) { if (/^https:\/\//.test(el.dataset.extlink)) openUrl(el.dataset.extlink).catch((e) => toast("Couldn't open the link: " + e)); }
   else if (el.dataset.callsel) selectCall(el.dataset.callsel);
   else if (el.dataset.callcopy) copySelectedCall(el.dataset.callcopy);
@@ -1279,7 +1288,9 @@ initProjectDnD();
 initSidebarPeek();
 initRailHold();
 // The tour goes first: on a first run it takes the screen, and the release notes stay quiet.
-initChangelog(initTour());
+const firstRun = initTour();
+if (firstRun) seedFreshFoot(); // a fresh install's quieter bar; renderAll below paints it
+initChangelog(firstRun);
 initCompositorReset();
 initFileDrop();
 // caffeinate starts off: the last run's assertion died with its process, and cafArmed is

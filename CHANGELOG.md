@@ -13,6 +13,17 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
+~ A card in the inspector folds when you click its title, and keeps its summary while folded: the
+  processes' total, the plan's progress, the number of questions, files and calls. Alt-click folds
+  every card.
++ Right-click the inspector to choose which cards it shows: the branch and working set, processes,
+  your questions, the plan and context. Hiding one offers Undo, and *Settings › Inspector › Cards
+  the inspector shows* and ⌘K bring it back. It replaces the *List your questions* switch.
++ Right-click the status bar to choose which segments it shows. A new install starts with only
+  usage limits and today's spend.
+! The plan card showed only its first five steps, so a long plan hid the step in progress. It now
+  shows the done steps as one line, the live step and the three after it, and a button for the rest.
+
 ## 0.43.0 — 2026-12-21
 Ask Episko a question about the app in ⌘K and it answers from its own guide, with the setting or
 view one click away. Episko's agent features run on Claude Code, Codex or any API you add, a local

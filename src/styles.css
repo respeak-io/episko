@@ -713,7 +713,6 @@ html.win .wctl { display: flex; }
 
 /* --- plan (TodoWrite checklist + progress) --- */
 .plan { border-radius: var(--radius); padding: 11px 12px; background: var(--surface); border: 1px solid var(--hair); display: flex; flex-direction: column; gap: 8px; }
-.plan .ph { display: flex; align-items: center; justify-content: space-between; }
 .plan .frac { font: 600 11px var(--font-mono); color: var(--st-done); }
 .plan .pbar { height: 5px; border-radius: 3px; background: var(--hair-strong); overflow: hidden; }
 .plan .pbar > i { display: block; height: 100%; border-radius: 3px; background: var(--st-done); transition: width .4s ease; }
@@ -724,7 +723,28 @@ html.win .wctl { display: flex; }
 .todo.done .tx { color: var(--muted-2); text-decoration: line-through; }
 .todo.now .bx { border-color: var(--st-working); box-shadow: 0 0 0 3px color-mix(in srgb, var(--st-working) 20%, transparent); }
 .todo.now .tx { color: var(--text); font-weight: 550; }
-.todo-more { font: 9.5px var(--font-mono); color: var(--muted-2); padding-left: 21px; }
+.plan .todo-more { margin-top: 0; padding-left: 21px; }
+.todo-done { font: 9.5px var(--font-mono); color: var(--muted-2); padding-left: 21px; }
+
+/* --- a reference card's header (inspectorview's cardHead): the title is the fold control, the chevron
+   only says the state. Hidden on an open card until the header is hovered or focused; ▸ stays on a folded one. */
+.ch { display: flex; align-items: center; gap: 6px; min-height: 28px; margin: -4px -6px 0; }
+.ch-t { flex: 1; min-width: 0; min-height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 6px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ch-t .label { flex: none; }
+.ch-chev { flex: none; width: 12px; display: grid; place-items: center; color: var(--muted-2); opacity: 0; --ic: 11px; }
+.ch-t[aria-expanded="true"] .ch-chev .ic { transform: rotate(90deg); }
+.ch-t[aria-expanded="false"] .ch-chev { opacity: 1; }
+.ch-t:hover, .ch-t:focus-visible { background: var(--lift); }
+.ch-t:hover .label, .ch-t:focus-visible .label { color: var(--text); }
+.ch-t:hover .ch-chev, .ch-t:focus-visible .ch-chev { opacity: 1; }
+.ch-t:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent); }
+.ch-sum { flex: 1; min-width: 0; display: flex; align-items: baseline; overflow: hidden; white-space: nowrap; }
+.ch-sum.r { justify-content: flex-end; }
+@media (prefers-reduced-motion: no-preference) { .ch-chev { transition: opacity .12s; } .ch-chev .ic { transition: transform .12s; } }
+.icard > .cb { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
+.outline > .ch, .ctxc > .ch { margin-bottom: 3px; }
+.ctxc { display: flex; flex-direction: column; }
+.ctxc > .cb { gap: 0; }
 
 /* --- working set (git diffstat) --- */
 .wset { border-radius: var(--radius); padding: 11px 12px; background: var(--surface); border: 1px solid var(--hair); display: flex; flex-direction: column; gap: 8px; }

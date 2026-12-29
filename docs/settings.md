@@ -48,6 +48,11 @@ own*), never for the feature that shipped it: the old rail read as a changelog.
   `empty` on the row saying where the list *is* filled. A dropdown that opens on one sentence
   reads as a control that does nothing — and both of these (stop rules, hand-trusted folders)
   are only ever filled elsewhere.
+- **Inspector › Cards the inspector shows** is a `switches` row (set `cards`, key `cc-insp-cards`)
+  that absorbed *List your questions* and its search words. Plan and Branch carry an `idle` line
+  while the session on stage has no plan or no git checkout. Lines per question and Expand on hover
+  stay where they were and dim while Your questions is hidden. Folding is view state and never
+  gets a row (docs/native-ui.md § Inspector cards).
 - **A run of switches that answer one question is one row** (`switches`): a fold over the
   named switches, each with the sentence that decides it, since five rows reading *Ask X when
   Maintenance checks* were one question asked five times. Unlike a `multi`'s chips, each item
