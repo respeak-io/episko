@@ -235,8 +235,7 @@ fn client(host: &str, local: bool) -> Result<reqwest::Client, String> {
         return Ok(c.clone());
     }
     let make = || {
-        // `rustls-no-provider`: a client cannot be built before one is installed. Err = already is.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        crate::proxy::ensure_crypto();
         let b = reqwest::Client::builder().connect_timeout(CONNECT).timeout(TOTAL)
             .redirect(reqwest::redirect::Policy::none()).user_agent("Episko");
         let b = match &route {

@@ -719,7 +719,9 @@ pub(crate) fn api_route(host: &str) -> Result<ApiRoute, String> {
     current().0.api_route(host)
 }
 
-/// rustls ships no crypto of its own and a client built without one panics.
+/// rustls ships no crypto of its own and a client built without one panics. Deprecated for having
+/// no post-quantum key exchange; aws-lc-rs, which has it, would add a C build on every platform.
+#[allow(deprecated)]
 pub(crate) fn ensure_crypto() {
     let _ = rustls::crypto::ring::default_provider().install_default(); // Err: one is installed
 }
