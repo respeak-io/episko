@@ -282,7 +282,7 @@ export function dormantRows(p: ProjGroup): string {
   const open = pastOpen.has(p.path);
   const f = foldPast(treeDormants(p)?.rest ?? p.dormants, open, pastMirrorId());
   const n = open ? f.earlier : f.hidden;
-  const fold = !f.earlier ? "" : `<button class="pastfold${open ? " open" : ""}" data-pastfold="${esc(p.path)}" aria-expanded="${open}">`
+  const fold = !f.earlier ? "" : `<button class="pastfold${open ? " open" : ""}" data-pastfold="${escAttr(p.path)}" aria-expanded="${open}">`
     + `${icon("chevronRight", "solo")}<span>${open ? "Fold " : ""}${n} earlier session${n === 1 ? "" : "s"}</span></button>`;
   return f.shown.map((d) => dormantRow(d, sentTag(d))).join("") + fold + handedRows(p);
 }

@@ -49,11 +49,14 @@ let planAll = false; // the plan's "+N more", held like outlineAll
 export function togglePlanAll() { planAll = !planAll; repaintActive(); }
 
 // The tour's hold: Context and Branch show, unfolded, for a chapter, and the prefs stay as written.
+// A fold clicked during the hold ends the hold's unfold, so the click shows and the pref matches it.
 let tourHold = false;
-export function holdCardsForTour(on: boolean) { if (tourHold !== on) { tourHold = on; repaintActive(); } }
+let heldOpen = false;
+export function holdCardsForTour(on: boolean) { if (tourHold !== on) { tourHold = on; heldOpen = on; repaintActive(); } }
 function viewCards(): InspCards {
   if (!tourHold) return inspCards;
-  return { hidden: inspCards.hidden.filter((id) => id !== "context" && id !== "branch"), folded: inspCards.folded.filter((id) => id !== "context") };
+  const folded = heldOpen ? inspCards.folded.filter((id) => id !== "context") : inspCards.folded;
+  return { hidden: inspCards.hidden.filter((id) => id !== "context" && id !== "branch"), folded };
 }
 
 // What the shows menu does is ./actions' (toggle, fold, Settings); this module only opens it.
@@ -331,7 +334,7 @@ export function openInspMenu(at: DOMRect, card: CardId | null) {
     initial: card ? `show:${card}` : undefined,
     onPick: (id) => {
       if (id === "copy") menuHost.copy(text);
-      else if (id === "fold" || id === "unfold") menuHost.foldAll(id === "fold");
+      else if (id === "fold" || id === "unfold") { heldOpen = false; menuHost.foldAll(id === "fold"); }
       else if (id === "settings") menuHost.settings();
       else if (id.startsWith("show:") && isCardId(id.slice(5))) menuHost.toggle(id.slice(5) as CardId);
     },
@@ -340,7 +343,13 @@ export function openInspMenu(at: DOMRect, card: CardId | null) {
 // Alt/⌥-click folds or unfolds every card, to the state the clicked one is going to.
 export function clickCardFold(id: string, alt: boolean) {
   if (!isCardId(id)) return;
-  if (alt) menuHost.foldAll(!cardFolded(inspCards, id));
+  const shownFolded = cardFolded(viewCards(), id);
+  if (heldOpen) {
+    heldOpen = false;
+    // Already folded in the pref and only held open: dropping the hold is the fold.
+    if (!alt && id === "context" && cardFolded(inspCards, id)) { repaintActive(); return; }
+  }
+  if (alt) menuHost.foldAll(!shownFolded);
   else menuHost.fold(id);
 }
 // Wired from main.ts. Shift+F10 and the Menu key raise no contextmenu in WKWebView, hence keydown.

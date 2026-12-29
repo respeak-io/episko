@@ -593,7 +593,7 @@ const SET_TABS: SetTab[] = [
     // One switch per ./footprefs segment. What that table omits cannot be switched off, hence the note.
     controls: () => [
       { kind: "note", label: "What the status bar shows",
-        hint: "The repo link, the version and What's new always stay, so the bar is never empty and an update can't be hidden by accident." },
+        hint: "The version and What's new always stay, so the bar is never empty and an update can't be hidden by accident. The repo link is in Settings › Updates." },
       ...FOOT_SEGS.map((seg): SetControl => ({
         kind: "toggle", set: `foot:${seg.id}`, key: "cc-foot", label: seg.label, hint: seg.hint, more: seg.more,
         aliases: ["footer", "status bar", ...(seg.aliases ?? [])],
