@@ -2,6 +2,7 @@
 // dispatcher. Adding a setting means adding a descriptor, not markup. It owns nothing it
 // changes: every setter arrives through the SettingsHost object main.ts hands over.
 
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { $, actToast, dropScrim, FILE_MANAGER, IS_MAC, IS_WIN, toast } from "./dom";
 import { glyphIcon, icon, keyCap, type IconName } from "./svgicons";
 import {
@@ -1013,6 +1014,8 @@ const SET_TABS: SetTab[] = [
           { value: "stable", label: "Releases", sub: "Only versions that have shipped", glyph: "✓" },
           { value: "preview", label: "Preview", sub: "A build of what is coming, before it ships", glyph: "✦" },
         ] },
+      { kind: "action", set: "about:repo", label: "Source code", btn: "Open on GitHub", hint: "respeak-io/episko: the code, the issues and every release.",
+        aliases: ["github", "repository", "repo", "source", "issues", "bug report", "about"] },
     ],
   },
   {
@@ -1026,6 +1029,7 @@ const SET_TABS: SetTab[] = [
     ],
   },
 ];
+const REPO_URL = "https://github.com/respeak-io/episko";
 const attnOrderLabel = () => ATTN_ORDERS.find((o) => o.id === attnPrefs.order)?.label ?? attnPrefs.order;
 
 // Reports with a window of their own (0.26.0): not settings, so outside the count, but the
@@ -2320,6 +2324,7 @@ function applySetting(set: string, val: string) {
   else if (set === "perf:reload") { void host.reloadUi(); return; }
   else if (set === "perf:compositor") { host.resetCompositor(); return; }
   else if (set === "perf:devtools") { host.openDevtools(); return; }
+  else if (set === "about:repo") { openUrl(REPO_URL).catch((e) => toast(`Couldn't open the link: ${e}`)); return; }
   else if (set === "untrust") untrustProject(val);
   else if (set === "unstop") clearStopRule(val);
   renderSettings();

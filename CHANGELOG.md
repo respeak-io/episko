@@ -30,6 +30,8 @@ Markers: `+` new · `~` changed · `!` fixed
 ~ The session header's History, Terminal and Shelve buttons moved into one ⋯ beside *＋ Session*,
   which can also copy or reveal the folder. ⌘T and ⌘⇧H work as before, and ▶ Run is now an icon.
 ~ The folder path is no longer a line in the session header: hover the project name to see it.
+~ The link to Episko's GitHub repository moved from the status bar to *Settings › Updates › Source
+  code*, and the status bar's sync segment shows only while this machine is not in step.
 
 ## 0.43.0 — 2026-12-21
 Ask Episko a question about the app in ⌘K and it answers from its own guide, with the setting or

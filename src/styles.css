@@ -1520,9 +1520,6 @@ html.win .wctl { display: flex; }
 /* The ⌘ key-cap that fronts the "Shortcuts" footer segment. */
 .foot .fkbd, .fpv-bar .fkbd { display: inline-flex; align-items: center; justify-content: center; min-width: 15px; height: 15px; padding: 0 3px; font: 10px var(--font-mono); border-radius: 4px; background: var(--surface); border: 1px solid var(--hair); color: var(--muted); }
 .foot .fclick:hover .fkbd { color: var(--accent-ink); border-color: var(--accent-line); }
-.foot .frepo { display: flex; align-items: center; gap: 4px; color: var(--muted); text-decoration: none; cursor: pointer; padding: 0 5px; margin: 0 -5px; border-radius: 5px; }
-.foot .frepo:hover { color: var(--accent-ink); background: var(--surface); }
-.foot .frepo .fcaret { font-size: 9px; }
 
 /* ⌘K palette */
 .scrim { position: fixed; inset: 0; background: rgba(6,5,10,.5); backdrop-filter: blur(3px); opacity: 0; pointer-events: none; transition: opacity .16s; z-index: 40; }
@@ -5182,7 +5179,6 @@ kbd { display: inline-flex; align-items: center; justify-content: center; gap: 1
 .sdrift > .ic { --ic: 10px; margin-right: 3px; }
 .wt-chip { --ic: 12px; }
 .cfm-ic { --ic: 13px; }
-.foot .frepo .fcaret .ic { --ic: 11px; }
 .dbg-ic { display: flex; --ic: 13px; }
 .foot .flabel > .ic { --ic: 12px; margin-right: 3px; }
 :is(.diff-x, .exp-x, .graph-ref, .mdr-back, .set-x, .set-sclr, .dbg-x, .nt-row button, .svrpop .sv-go, .svrpop .sv-stop, .svrpop .sv-path) > .ic { --ic: 13px; display: block; margin: 0 auto; }

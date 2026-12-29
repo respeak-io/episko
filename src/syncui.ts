@@ -22,7 +22,8 @@ export function renderSync() {
     ? "The sync server no longer accepts this machine. Open Settings › Sync to pair it again."
     : `Sync server unreachable${status.error ? ` (${status.error})` : ""}. Everything keeps working here; changes wait until it is back.`;
   const seg = $("fSyncSeg");
-  seg.hidden = !status.configured;
+  // Only while this machine is out of step: reconnecting, unreachable, unpaired, or holding something for you.
+  seg.hidden = !status.configured || (h === "ok" && !status.halted && !waiting && !prefsArrived);
   $("fSync").textContent = syncSummary(status, h)
     + (waiting ? ` · ${waiting} to review` : prefsArrived ? " · reload to apply" : "");
   seg.className = `fseg fclick sync-${down ? "down" : h}`;

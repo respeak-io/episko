@@ -1042,7 +1042,6 @@ wireOutlineHover();
 wireTaskActs();
 $("btnRun").addEventListener("click", () => { void openRunPicker(); });
 $("setClose").addEventListener("click", closeSettings);
-$("fRepo").addEventListener("click", (e) => { e.preventDefault(); openUrl("https://github.com/respeak-io/episko").catch(() => {}); });
 // ✕ closes what is on the stage (a dashboard, not its project); ⋯ › Shelve this session shelves it.
 $("btnClose").addEventListener("click", () => {
   if (fleetMirror()) { closeFleet(); renderAll(); return; }

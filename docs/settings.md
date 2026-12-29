@@ -94,6 +94,8 @@ own*), never for the feature that shipped it: the old rail read as a changelog.
   the host prefilled and a write-only token field that empties once saved. The board's ⚙,
   a public Coverage row and *Add token…* land here through `openSettingsOn("maint", …)`.
   Opening Settings lists the saved tokens again, as it lists the Claude ones.
+- **Updates** holds the channel and *Source code*, an action row opening respeak-io/episko: the
+  repo link the status bar used to carry. There is no About tab for one link.
 - The rail ends with *Elsewhere*: Usage & spend and What's new keep their own windows
   (0.26.0). The doors call the openers through the host, and two pointer rows answer the
   search for them, because a search in Settings that says there is no such thing is worse

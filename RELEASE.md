@@ -458,6 +458,8 @@ macOS and Linux halves are three separate implementations of the same question.
       here* ⌘T, *History of this project* ⌘⇧H, *Shelve this session*, *Copy the folder path* and
       *Reveal the folder* ⌘⇧⏎, each doing what it says; ⌘T and ⌘⇧H work with the menu shut. A shell
       or task pane has no Shelve row; the project pane keeps only Copy and Reveal; the fleet has no ⋯.
+- [ ] **Repo link.** The status bar starts at the version; Settings › Updates › *Source code*
+      opens respeak-io/episko in the browser, and searching Settings for *github* finds it.
 - [ ] **Path on hover.** No path line beside the title; hovering the project name shows the full
       folder, a drifted session's new one included. Clear a chord in Settings › Keys: its menu row
       shows no shortcut.
@@ -1117,13 +1119,14 @@ and `EPISKO_BIND` on a spare port, `episko-server invite` for a code).
       "0s ago". A wrong code says so in red under the form and leaves it standing.
 - [ ] **A change travels.** Flip any preference (the sort order is the cheapest). Open
       *What this machine sent* — a row with the stream and the key lands within a second,
-      and the count in the summary moves. The status bar's sync segment says *In step*.
+      and the count in the summary moves. In step, the status bar shows no sync segment.
 - [ ] **The server going away is said out loud.** Stop the server. The state box turns to
       *Reconnecting…* and, after two minutes without it, to *Unreachable* with a red
       **sync** badge in the top bar beside where the telemetry one appears. Start it
-      again: the badge clears and *Last exchange* restarts, with no reload.
+      again: the badge clears and *Last exchange* restarts, with no reload. While it is away the
+      status bar's ⇅ segment reads *Reconnecting…* / *Unreachable*; once back in step it goes.
 - [ ] **Forgetting.** *Forget this machine* asks first (red button), then the pairing form
-      is back and the status bar's ⇅ segment reads *Off*. Every setting stays as it was.
+      is back and the status bar shows no ⇅ segment. Every setting stays as it was.
 
 ### Updates and the preview channel
 

@@ -150,6 +150,8 @@ another way, so a menu row is never the only door.
   on an open ⋯ only closes it (`menuOpenFrom`).
 - **The Maintenance chip shows only while it has news**: red or amber, or a scan of its scope out.
   A quiet chip is not drawn; ⋯, ⌘K and the fleet still reach Maintenance.
+- **The status bar says only what changes**: the repo link is *Settings › Updates › Source code*,
+  and Sync's segment is drawn only while this machine is out of step (./syncui).
 
 ## The tray menu
 

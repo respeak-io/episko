@@ -1,5 +1,5 @@
-// Which status-bar segments show (Settings › Status bar). The repo link, version and What's-new have
-// no switch: the bar can never become an empty strip, and the version is how you learn of an update.
+// Which status-bar segments show (Settings › Status bar). The version and What's-new have no switch:
+// the bar can never become an empty strip, and the version is how you learn of an update.
 
 import type { ViewGroup } from "./inspcards";
 
