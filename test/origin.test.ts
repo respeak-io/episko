@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { MOVED, isOldAddress, packStore, unpackStore } from "../src/origin";
+import { MOVED, firstStep, isOldAddress, packStore, unpackStore } from "../src/origin";
 
 /** localStorage's shape, with a quota so a copy can fail halfway. */
 function shelf(init: Record<string, string> = {}, quota = Infinity) {
@@ -61,6 +61,12 @@ describe("moving the store to Episko's address", () => {
     const next = shelf();
     expect(() => unpackStore(next, '{"cc-a":"1","cc-b":2}', AT)).toThrow(/cc-b/);
     expect(next.m.size).toBe(0);
+  });
+  it("leaves the move to stable, and lets a preview follow it", () => {
+    expect(firstStep(null, "stable")).toBe("move");
+    expect(firstStep(null, "preview")).toBe("stay");
+    expect(firstStep(AT, "stable")).toBe("open");
+    expect(firstStep(AT, "preview")).toBe("open");
   });
   it("knows the old address on both systems", () => {
     expect(isOldAddress(new URL("http://tauri.localhost/move.html"))).toBe(true);

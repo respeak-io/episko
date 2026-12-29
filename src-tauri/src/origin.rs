@@ -67,7 +67,7 @@ pub(crate) fn origin_leave(webview: Webview, data: String) -> Result<(), String>
     go(&webview, SCHEME, MOVE_PAGE)
 }
 
-/// The copy failed: this run uses the old address, with everything there. The next start retries.
+/// This run uses the old address, with everything there: a failed copy, or a preview ahead of stable.
 #[tauri::command]
 pub(crate) fn origin_stay(webview: Webview) -> Result<(), String> {
     go(&webview, OLD_SCHEME, "")

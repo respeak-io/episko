@@ -1,6 +1,8 @@
 // Moving the store to Episko's own address (docs/architecture.md § The page's address). A webview
 // keys localStorage to the address, so the first start at the new one brings everything along.
 
+import type { Channel } from "./channel";
+
 /** Set at the new address, last: without it a copy was cut short and starts over. */
 export const MOVED = "cc-origin-moved";
 
@@ -9,6 +11,11 @@ type Shelf = Pick<Storage, "length" | "key" | "getItem" | "setItem" | "clear">;
 /** Tauri's default address, which every Tauri app shares. */
 export const isOldAddress = (at: { protocol: string; hostname: string }): boolean =>
   at.protocol === "tauri:" || at.hostname === "tauri.localhost";
+
+/** What a start at the new address does. Only stable moves the store: moved by a preview, a return to
+ *  an older stable would work on at the old address, and its next update would skip what it wrote. */
+export const firstStep = (mark: string | null, channel: Channel): "open" | "stay" | "move" =>
+  mark ? "open" : channel === "preview" ? "stay" : "move";
 
 /** Every key, a preview's copies included. JSON text, so a lone surrogate in a cut title survives the IPC. */
 export function packStore(s: Shelf): string {
