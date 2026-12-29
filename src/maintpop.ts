@@ -114,7 +114,8 @@ export function renderMaintBadge(): void {
   if (promo.hidden === offer) promo.hidden = !offer;
   const el = $("mtBadge"), m = current(Date.now());
   if (!m) { el.className = "mt-badge"; closeMaintPop(); return; }
-  const c = m.chip, cls = chipClass(c), tip = c.tip.join("\n");
+  // Drawn only while something needs you or a scan is out; ⋯ › Maintenance opens the popover otherwise.
+  const c = m.chip, cls = c.tone === "bad" || c.tone === "warn" || c.busy ? chipClass(c) : "mt-badge", tip = c.tip.join("\n");
   if (el.className !== cls) el.className = cls;
   if (el.title !== tip) el.title = tip;
   const html = chipHtml(c);
@@ -199,18 +200,20 @@ function paintPop(m: Model): void {
   pop.scrollTop = at;
 }
 
-export function openMaintPop(): void {
+/** `at`: the control it hangs from, the chip by default; false when there is nothing to show. */
+export function openMaintPop(at: HTMLElement = $("mtBadge")): boolean {
   const m = current(Date.now());
-  if (!m) return;
+  if (!m) return false;
   host.closeMenus();
   open = true;
   lastPop = ""; // a fresh open always paints
   paintPop(m);
-  const r = $("mtBadge").getBoundingClientRect(), pop = $("mtPop");
+  const r = at.getBoundingClientRect(), pop = $("mtPop");
   pop.style.right = Math.max(8, window.innerWidth - r.right) + "px";
   pop.style.left = "auto";
   pop.style.top = (r.bottom + 6) + "px";
   pop.classList.add("show");
+  return true;
 }
 export function closeMaintPop(): void { open = false; $("mtPop").classList.remove("show"); closeMaintGuide("chip"); }
 

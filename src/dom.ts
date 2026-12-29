@@ -1,4 +1,3 @@
-import { tilde } from "./format";
 import { icon } from "./svgicons";
 
 // Static ids from index.html only: a miss is a typo and should throw here.
@@ -85,14 +84,13 @@ export function foldDashNext(): boolean { return $("dashPane").classList.toggle(
 // Its Maintenance tab hides that column, so there ⌘I has nothing to fold. ./dashboard sets the class.
 export const dashOnMaint = (): boolean => $("dashPane").classList.contains("tab-maint");
 
-// The stage header's path: shown `~`-shortened and copied in full, so every stage taker
-// hands over the absolute one and the click never re-derives it from the label. The
-// attribute is the affordance too — styles.css hangs the cursor and hover off it.
+// The stage header's folder: the project name's tip, and what ⋯ copies. Every stage taker hands
+// over the absolute path, so nothing re-derives it from a label.
+let headPath = "";
+export const stageHeadPath = (): string => headPath;
 export function setHeadPath(abs: string) {
-  const el = $("hPath");
-  el.textContent = tilde(abs);
-  el.title = abs ? `${abs}\nClick to copy` : "";
-  if (abs) el.dataset.abs = abs; else delete el.dataset.abs;
+  headPath = abs;
+  $("hProj").title = abs;
 }
 
 // One tooltip for the whole app, anchored to the control rather than the cursor: a button's

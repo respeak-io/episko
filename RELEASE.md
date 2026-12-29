@@ -391,7 +391,7 @@ The third source asks the kernel rather than reading anything, and it is the one
 needs checking on **both** OSes: `session_ports` leans on `listeners`, whose Windows,
 macOS and Linux halves are three separate implementations of the same question.
 
-- [ ] **A server nobody announced still shows.** Open a plain `❯ Terminal` pane and run
+- [ ] **A server nobody announced still shows.** Open a plain terminal pane (⌘T) and run
       a dev server in it by hand. Within ~4s a row appears marked `◎`, named after the
       process (`node`, `python`), with a `localhost:<port>` button that opens. This is
       the only way that server has ever been visible, and it is the check that proves
@@ -443,6 +443,25 @@ macOS and Linux halves are three separate implementations of the same question.
       show for the chapter and are folded/hidden again after it.
 - [ ] **Shell, task and terminal-only panes** look as before: no fold, no shows menu.
 
+### The ⋯ menus
+
+- [ ] **Top bar.** Beside Settings, ⋯ opens *History, all projects*, *Shelve all sessions…*,
+      *Maintenance* and *Keyboard shortcuts*; no History or Sign off button is left. With the fleet
+      on stage the History row shows ⌘⇧H; with a session on stage it shows none (the chord opens
+      that project's history). A second click on ⋯ closes the menu.
+- [ ] **Shelve all sessions.** The sheet opens under ⋯ and stays open; its headline, button,
+      question and toast say *shelve*, never *sign off*. The switches work as before.
+- [ ] **Maintenance.** Quiet projects: no chip in the top bar; ⋯ › *Maintenance* opens the popover
+      under ⋯. A red or amber project, or *Check*, brings the chip back. With Maintenance off the row
+      opens Settings › Maintenance. The *Set up Maintenance* offer is unchanged.
+- [ ] **Stage header.** On an agent pane: ▶ (icon), ＋ Session, ⋯, ✕, ◨. ⋯ lists *Open a terminal
+      here* ⌘T, *History of this project* ⌘⇧H, *Shelve this session*, *Copy the folder path* and
+      *Reveal the folder* ⌘⇧⏎, each doing what it says; ⌘T and ⌘⇧H work with the menu shut. A shell
+      or task pane has no Shelve row; the project pane keeps only Copy and Reveal; the fleet has no ⋯.
+- [ ] **Path on hover.** No path line beside the title; hovering the project name shows the full
+      folder, a drifted session's new one included. Clear a chord in Settings › Keys: its menu row
+      shows no shortcut.
+
 ### Processes and CPU
 
 The CPU figure is CPU time over wall time from `sysinfo` (`cpu_mark`), and the tree under each
@@ -451,7 +470,7 @@ not that the right process lands under the right pane. Run this on **both** OSes
 with the OS's own tool: Activity Monitor and `top` count percent of one core, as Episko does by
 default; Task Manager counts percent of the machine, as *Count CPU per core* off does.
 
-- [ ] **A spinning process shows, under its project.** In a `❯ Terminal` pane run `yes > /dev/null`
+- [ ] **A spinning process shows, under its project.** In a plain terminal pane (⌘T) run `yes > /dev/null`
       (macOS) or `node -e "for(;;){}"` (Windows). Within ~8s the home screen's *Processes* lists it
       under that project, red; the inspector's *Processes* card shows it too, and the sidebar
       chip shows CPU only once the CPU tag is on for shells (Settings › Sidebar › *What a session
@@ -505,7 +524,7 @@ Needs Docker and a project whose dev task brings up Compose containers (docs/sta
 - [ ] **Everything ends it all.** Settings › Launching › *When a session closes* ›
       *Everything*, repeat: VS Code closes with the pane.
 - [ ] **One question, never two.** ✕ a mid-turn agent that started a server: one dialog
-      carries both the mid-turn warning and the list. Sign off with several such panes:
+      carries both the mid-turn warning and the list. ⋯ › *Shelve all sessions…* with several such panes:
       one dialog for all of them. *Don't show this again* closes silently next time, and
       Settings › Launching › *List what a close will end* brings it back.
 - [ ] **Quit follows the mode.** With a server and an editor started from panes, quit:
@@ -569,8 +588,8 @@ pinned by the `--ignored` test above, but every surface below is DOM.
       tool into `<repo>/.claude/worktrees/<name>`. **No file need be written.** The same
       marker and card appear, but the button reads **Follow it here**.
 - [ ] **Follow it here is instant and lossless** — no confirm, no restart, the pane does
-      not blink and the terminal keeps its scrollback. Afterwards the header path, the
-      branch, ▶ Run and ❯ Terminal all point at the new checkout.
+      not blink and the terminal keeps its scrollback. Afterwards the project name's path
+      tip, the branch, ▶ Run and ⋯ › *Open a terminal here* all point at the new checkout.
 - [ ] **The conversation is still resumable afterwards** (Claude had already re-homed the
       transcript; Episko must not have moved it a second time).
 
@@ -583,7 +602,7 @@ pinned by the `--ignored` test above, but every surface below is DOM.
 
 ### Panes that aren't agents
 
-- [ ] **`❯ Terminal`** opens a working shell pane.
+- [ ] **⋯ › *Open a terminal here*** opens a working shell pane.
 - [ ] **Panes run below the desktop.** In that shell, start a child (`ping -n 60 127.0.0.1`
       / `sleep 60`). Task Manager › Details › Base priority (`ps -o ni`) reads *Below
       normal* (10) for the shell and the child. Switch *Settings › Launching › Run sessions

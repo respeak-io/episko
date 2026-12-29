@@ -25,6 +25,8 @@ export interface MenuItem {
   danger?: boolean;
   /** A view toggle: role=menuitemcheckbox, its tick drawn in the leading slot. */
   checked?: boolean;
+  /** The verb's shortcut, drawn at the right: read from its binding (comboText), never spelt. */
+  kbd?: string;
 }
 
 /** A group with no items is dropped, so a caller may build one unconditionally. */
@@ -40,6 +42,8 @@ export interface MenuSpec {
   onPick: (id: string) => void;
   /** The item the arrow keys start from, e.g. the card a right-click landed on. */
   initial?: string;
+  /** The accessible name of a menu with no title, e.g. a ⋯ button's "More". */
+  label?: string;
 }
 
 let spec: MenuSpec | null = null;
@@ -49,6 +53,9 @@ let cursor = -1;
 const el = () => $("menuPop");
 
 export const menuOpen = () => !el().hidden;
+let anchor: HTMLElement | null = null;
+/** Open and hung from `b`: its button's press closes it rather than opening it again. */
+export const menuOpenFrom = (b: HTMLElement) => menuOpen() && anchor === b;
 
 export function closeMenu(): void {
   const m = el();
@@ -56,6 +63,7 @@ export function closeMenu(): void {
   m.hidden = true;
   m.innerHTML = "";
   spec = null;
+  anchor = null;
   live = [];
   cursor = -1;
 }
@@ -79,7 +87,8 @@ function itemHtml(i: MenuItem, idx: number): string {
   return `<button class="${cls}" ${role}${i.disabled ? " disabled" : ""}`
     + `${i.disabled ? "" : ` data-mi="${escAttr(i.id)}" data-idx="${idx}"`}>${mark}${av}`
     + `<span class="mn-b"><span class="mn-l">${esc(i.label)}</span>`
-    + (i.sub ? `<span class="mn-s2${i.tone ? ` t-${i.tone}` : ""}">${esc(i.sub)}</span>` : "") + `</span></button>`;
+    + (i.sub ? `<span class="mn-s2${i.tone ? ` t-${i.tone}` : ""}">${esc(i.sub)}</span>` : "") + `</span>`
+    + (i.kbd ? `<span class="mn-k">${esc(i.kbd)}</span>` : "") + `</button>`;
 }
 
 /** `at` is the control the menu belongs to; it opens under it and flips up when there is no room. */
@@ -87,6 +96,7 @@ export function openMenu(at: HTMLElement | DOMRect, s: MenuSpec): void {
   const groups = s.groups.filter((g) => g.items.length);
   if (!groups.length) return;
   spec = s;
+  anchor = at instanceof HTMLElement ? at : null;
   live = [];
   cursor = -1;
   const m = el();
@@ -103,7 +113,7 @@ export function openMenu(at: HTMLElement | DOMRect, s: MenuSpec): void {
     + `<span class="mn-hb"><span class="mn-t">${esc(s.title)}</span>`
     + (s.sub ? `<span class="mn-s">${esc(s.sub)}</span>` : "") + `</span></div>`;
   m.innerHTML = head + body;
-  m.setAttribute("aria-label", s.title || groups.find((g) => g.label)?.label || "Menu");
+  m.setAttribute("aria-label", s.title || s.label || groups.find((g) => g.label)?.label || "Menu");
   m.hidden = false;
   const first = s.initial ? live.findIndex((i) => i.id === s.initial) : -1;
   if (first >= 0) move(first + 1);

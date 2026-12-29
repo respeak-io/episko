@@ -12,8 +12,9 @@ import { applyAgentEventToFleet, type ProviderEvent } from "./agents";
 import { providerAdapter } from "./providers";
 import { setProtocolLogger } from "./providers/protocol";
 import { queuePermission } from "./permissions";
-import { $, chord, IS_MAC, IS_TAURI, IS_WIN, navHeld, setStageHome, setStageMoved, setTipCard, takeStage, toast, wireTips } from "./dom";
-import { wireMenu } from "./menu";
+import { $, chord, IS_MAC, IS_TAURI, IS_WIN, navHeld, setStageHome, setStageMoved, setTipCard, stageHeadPath, takeStage, toast, wireTips } from "./dom";
+import { menuOpenFrom, openMenu, wireMenu, type MenuSpec } from "./menu";
+import { stageMoreSpec, topMoreSpec } from "./moremenus";
 import { ask } from "./confirm";
 import { updateTray } from "./tray";
 import {
@@ -72,7 +73,7 @@ import {
   noteGitCommand, openPlainTerminal, openRunGroup, openShellFor, pollIo, refreshGitViews,
   refreshPaneCaps, refreshSessionStats, renderHeader, requestLaunch, rerunRunGroup, runGit, tickAutoFetch,
   scheduleDismiss, setActive, setPanesOnClose, setPanesRenderAll, shelveSession,
-  syncStageButtons, toggleRunGroup, prefillFresh,
+  stageMoreIn, syncStageButtons, toggleRunGroup, prefillFresh,
 } from "./panes";
 import {
   maybeRunOnStop, setTaskRunCloseSession, setTaskRunLaunchTask, setTaskRunSetActive,
@@ -104,7 +105,7 @@ import { basename, nfcPath, setHome } from "./format";
 import { keyCap } from "./svgicons";
 import { account, rl, setRlLogger } from "./rl";
 import { closeCafPop, initCaf, reconcileCaf, setCafHost } from "./caffeinate";
-import { closeSignoffPop, setSignoffHost } from "./signoff";
+import { closeSignoffPop, openSignoffPop, setSignoffHost } from "./signoff";
 import { confirmEnds, setClosePreviewOff } from "./closepreview";
 import { closeDiff, diffOpen, openDiff, setDiffCloseFootMenus, setDiffHost } from "./diffview";
 import { closeExplorer, explorerOpen, openExplorer, setExplorerCloseFootMenus } from "./explorer";
@@ -123,7 +124,7 @@ import {
 } from "./fleetui";
 import { MAINT_SUBS, tabName, type MaintSub } from "./maintview";
 import { maintAny, setMaintRender } from "./maintscan";
-import { closeMaintPop, maintPopOpen, renderMaintBadge, setMaintPopHost, wireMaintPop } from "./maintpop";
+import { closeMaintPop, maintPopOpen, openMaintPop, renderMaintBadge, setMaintPopHost, wireMaintPop } from "./maintpop";
 import { closeMaintGuide, maintGuideOpen } from "./maintui";
 import { closeMaintSetup, maintSetupOpen, openMaintSetup, setMaintSetupHost } from "./maintsetupui";
 import {
@@ -254,11 +255,16 @@ function openProjectFiles() {
   if (!wd) { toast("No project on screen"); return; }
   void openExplorer(wd, basename(wd));
 }
+// Switched off, Settings › Maintenance; else the fleet's board (⌘K and the top bar's ⋯).
+function openMaintView(sub: "overview" | "security") {
+  if (!maintAny()) { openSettingsOn("maint"); return; }
+  showFleetMaint(sub); if (!fleetMirror()) openFleet();
+}
 setPaletteHost({
   setActive, resolvePermission, openPlainTerminal, closeSession: closeSessionAsked, shelveSession: shelveSessionAsked, addProject,
   cycleSort, toggleInsp, toggleRail, requestLaunch,
   revealActiveFolder, openProjectFolder, openProjectFiles, openUsage, openFleet, openFleetAgent: (prompt) => { void openFleetAgent(prompt); }, newFleetAgent: () => { void newFleetAgent(); },
-  openMaint: (sub) => { if (!maintAny()) { openSettingsOn("maint"); return; } showFleetMaint(sub); if (!fleetMirror()) openFleet(); },
+  openMaint: openMaintView,
   settingsItems: () => settingsIndex().map((s) => ({ key: `${s.tab}/${s.row}`, label: s.label, sub: s.sub, tabLabel: s.tabLabel, hint: s.hint, run: () => openSettingsOn(s.tab, s.row) })),
   openSettings: (tab, row) => { if (tab) openSettingsOn(tab, row); else openSettings(); },
   setEntries: settingRegistry,
@@ -863,7 +869,7 @@ document.addEventListener("click", (e) => {
   if (!t.closest("#ctxMenu, #colorPop, #railNewGroup")) closeCtxMenu();
   if (!t.closest("#enginePop, #fEngineSeg")) closeEnginePop();
   if (!t.closest("#cafPop, #caf")) closeCafPop();
-  if (!t.closest("#soPop, #signoffBtn")) closeSignoffPop();
+  if (!t.closest("#soPop")) closeSignoffPop();
   if (!t.closest("#usagePop, #fUsageSeg")) closeUsagePop();
   if (!t.closest("#costPop, #fCostSeg")) closeCostPop();
   if (!t.closest("#ioPop, #fIoSeg")) closeIoPop();
@@ -997,24 +1003,47 @@ $("btnNew").addEventListener("click", () => {
   const c = activeProjectCtx();
   if (c) requestLaunch(c.project, c.path, dashLaunchHint()); else openPalette();
 });
-$("btnTerm").addEventListener("click", () => openPlainTerminal());
-// The header path copies in full: the label is `~`-shortened, so the absolute one rides
-// on the element (./dom's setHeadPath) rather than being read back off the text.
-$("hPath").addEventListener("click", (e) => {
-  const abs = (e.currentTarget as HTMLElement).dataset.abs;
-  if (abs) void copyPath(abs);
-});
-// btnHist scopes History to the project on screen; histBtn opens every project.
-$("btnHist").addEventListener("click", () => { void openHistory(true); });
-$("histBtn").addEventListener("click", () => { void openHistory(false); });
+// The two ⋯ menus (./moremenus). A pick that opens a popover waits a tick: this click is still
+// bubbling to the document's outside-click closers, which would shut it again.
+const later = (fn: () => void) => { setTimeout(fn, 0); };
+// ./menu closes on pointerdown, before this click: a press on the ⋯ whose menu is open only closes it.
+function menuButton(id: string, spec: (at: HTMLElement) => MenuSpec) {
+  const b = $(id);
+  let shut = false;
+  b.addEventListener("pointerdown", () => { shut = menuOpenFrom(b); });
+  b.addEventListener("click", () => {
+    if (shut) { shut = false; return; }
+    openMenu(b, spec(b));
+  });
+}
+menuButton("moreBtn", (at) => ({
+  label: "More",
+  groups: topMoreSpec({ scoped: !!activeProjectCtx(), historyKey: comboText(activeBind(keyPrefs, "history"), IS_MAC) }),
+  onPick: (id) => {
+    if (id === "history") void openHistory(false);
+    else if (id === "shelveAll") later(() => openSignoffPop(at));
+    else if (id === "maint") later(() => { if (!maintAny() || !openMaintPop(at)) openMaintView("overview"); });
+    else if (id === "keys") openSettingsOn("keys");
+  },
+}));
+menuButton("btnMore", () => ({
+  label: "More for this session",
+  groups: stageMoreSpec(stageMoreIn()),
+  onPick: (id) => {
+    if (id === "terminal") openPlainTerminal();
+    else if (id === "history") void openHistory(true);
+    else if (id === "shelve") { if (activeId) void shelveSessionAsked(activeId); }
+    else if (id === "copyPath") { const abs = stageHeadPath(); if (abs) void copyPath(abs); }
+    else if (id === "reveal") revealActiveFolder();
+  },
+}));
 initHistoryEvents();
 wireOutlineHover();
 wireTaskActs();
 $("btnRun").addEventListener("click", () => { void openRunPicker(); });
 $("setClose").addEventListener("click", closeSettings);
 $("fRepo").addEventListener("click", (e) => { e.preventDefault(); openUrl("https://github.com/respeak-io/episko").catch(() => {}); });
-// ✕ closes what is on the stage (a dashboard, not its project); ⇩ shelves the session.
-$("btnShelve").addEventListener("click", () => { if (activeId) void shelveSessionAsked(activeId); });
+// ✕ closes what is on the stage (a dashboard, not its project); ⋯ › Shelve this session shelves it.
 $("btnClose").addEventListener("click", () => {
   if (fleetMirror()) { closeFleet(); renderAll(); return; }
   if (reviewMirror()) { closePrReview(); renderAll(); return; }

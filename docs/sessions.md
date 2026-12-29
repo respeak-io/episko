@@ -237,10 +237,10 @@ Right-click a row under a project — a live pane, a shelved one or an external 
 - **One mode for three kinds.** They answer the same question and differ only in how much of the session is ours: a live pane (all of it), a shelved one (a row and a transcript, so *Resume* and *Take off the shelf*), an external one (neither, so it can only be jumped to). Nothing on an external row stops it — Episko did not start it and `kill_session` cannot reach it.
 - **`.srow` is matched before `[data-key]`**, the rule `data-wt` already follows one level up: a shelved or external row carries its *project's* key, so the general lookup would answer a row that has its own menu with the project's.
 - **The head is the row's own glyph and label.** `rowGlyph`/`rowLabel`/`pastLabel` are exported from ./sidebarview for it, because the glyph vocabulary already lives in two tables that must move together and a third spelling would drift — and a menu must look like it belongs to the thing you clicked.
-- **A row that cannot apply is dropped; one whose absence would read as a bug is greyed with why.** ⇩ follows `canShelve`, the same predicate the header's own button reads. *Switch branch…* needs a branch, and greys while anything in that checkout is mid-turn (`busyIn`, shared with the worktree menu's switch row). *Review working set…* is an agent's only, since only an agent's folder is measured by the dirty sweep, and it reads the app-wide `dirtyByFolder` rather than `Sess.git`, which is only fresh on stage — "not read yet" is not "nothing uncommitted".
+- **A row that cannot apply is dropped; one whose absence would read as a bug is greyed with why.** ⇩ follows `canShelve`, the same predicate the header ⋯'s *Shelve this session* reads. *Switch branch…* needs a branch, and greys while anything in that checkout is mid-turn (`busyIn`, shared with the worktree menu's switch row). *Review working set…* is an agent's only, since only an agent's folder is measured by the dirty sweep, and it reads the app-wide `dirtyByFolder` rather than `Sess.git`, which is only fresh on stage — "not read yet" is not "nothing uncommitted".
 - **The branch pop hangs off the sidebar row, not off the menu.** `openSessionBranchPop` asks git first, so the menu is long closed by the time anything is placed; `rowAnchor` re-finds the row by its `data-*` if a repaint replaced the node meanwhile.
 - **A task pane carries its own verbs first** — ⟳ *Run again*, ⋯ *Run again with…*, ■ *Stop*, ↗ *Reveal source* and the ▶ Run pin, all of them ./taskrun's and ./tasks', all of them already on the inspector's task card. ⟳ **replaces** the pane rather than adding one and re-runs *this step only*, so its sub says which; ■ keeps the pane and its output where ✕ takes both, and the two subs say so rather than leaving you to find out. A definition that has gone from the last discovery greys the row with *rescan with ▶ Run* instead of toasting after the click. The failed-task handoff stays in the card: it needs a target session picked, which is a submenu rather than a row.
-- **Every act is a verb that already exists elsewhere** — ⌘T's shell (`openShellFor`, so `splitBeside` still decides where it lands), the inspector's working-set card, branch chip and task card, the drift card's follow/move, the header's ⇩ and ✕, the shelf's ⟲. The menu adds reach, never a second implementation to keep in step.
+- **Every act is a verb that already exists elsewhere** — ⌘T's shell (`openShellFor`, so `splitBeside` still decides where it lands), the inspector's working-set card, branch chip and task card, the drift card's follow/move, the header ⋯'s shelve and ✕, the shelf's ⟲. The menu adds reach, never a second implementation to keep in step.
 
 ## Back and forward between screens (./nav)
 
@@ -413,7 +413,7 @@ Restore remembers what resumable provider conversations were on screen rather th
 - **An update's restart resumes what was running; a quit does not.** A quit is a choice and leaves dormant rows; an update ends sessions nobody chose to end. So `runUpdate` (./update) writes `cc-update-resume` (./carryover: the roster ids of every `canShelve`, un-exited pane, the active one last) together with a roster flush, **after the download and before `install`**, because on Windows `install` exits the app itself and no `beforeunload` runs. The boot spends the mark after `loadDormants` + `settleDue` and resumes those rows through `launch`, 400ms apart. It is removed before the first launch (a crash mid-resume must not loop), ignored when the version did not change (the install never happened) or after six hours, and left unspent under an external engine, which would open a window per session. Shelved rows are not in it, shells and tasks are not resumable, and a turn the restart cut off comes back at the prompt: Episko never types *continue* (the two-Enter rule).
 - **The stage has one owner**: `activeId` and `mirror` (`{kind:"ext"|"past"|"dash"|"fleet"}`) are mutually exclusive; timer-driven inspector repaints must bail on `mirror`, and not merely on the external case; `stageGroup` is a modifier rather than another owner. **`takeStage(show)` in `dom.ts` is the only code that may touch `#extPane`/`#dashPane`/`#fleetPane` and the `stage-*` grid classes**, and **`"home"` is the fleet screen** rather than a splash: `dom.ts` imports nothing, so main.ts hands it `openFleet` through `setStageHome` and every exit from the stage goes through it. `closeExternalView` no longer takes the stage at all — `setActive` takes it for a pane, `leaveMirror` sends it home — because a closer that both clears the pointer and picks the next screen had two callers wanting each half. Openers hiding rivals by hand shipped two-of-four complete: both panes are `position:absolute; inset:0` with **no z-index**, so DOM order decides and a missed hide puts the mirror *behind* an opaque pane, reading as "the click only changed the colours". The dashboard and the fleet each hide the inspector column outright (`.app.stage-dash`, `.app.stage-fleet`); there is no longer a collapsed rail. Add a stage kind by extending `Stage`, never by poking `hidden` at a call site.
 
-## Shelving (⇩) and sign off
+## Shelving, one session or all
 
 The middle answer between leaving a session open and closing it. A shelved session's
 process, PTY and WebGL context are given back; its **row stays in the sidebar** under
@@ -435,15 +435,16 @@ its project, one click from carrying on. `canShelve` (./types) is the single gat
 - **External sessions cannot be shelved, and that is the point.** `kill_session` cannot
   reach a process in the user's own Terminal, so the row would go while the agent ran on.
 - **The verb and the mechanism are separate on purpose.** `shelveSession` (./panes) is
-  the pane operation; `shelveSessionAsked` (./actions) is the verb the ⇩ button and the
-  palette row trigger, and the confirmation is the whole difference between them. The
+  the pane operation; `shelveSessionAsked` (./actions) is the verb the stage ⋯'s *Shelve this
+  session* and the palette row trigger, and the confirmation is the whole difference between them. The
   sign-off sheet calls the mechanism directly, having already asked about the fleet.
 - **`midWork` is what a shelve interrupts**, and it is wider than `midFlight` by exactly
   one case: a turn that ended while its fan-out runs on is `done` with no attention.
   Both shelve paths read it, so the single-session warning and the sign-off sheet cannot
   disagree about which sessions are still working.
 
-**Sign off** (./signoff, top bar beside caffeinate) is the bulk half. It opens a *sheet*
+**Shelve all sessions** (./signoff, still *sign off* in the code; the top bar's ⋯) is the bulk
+half. It opens a *sheet*
 rather than an `ask()`, because the answer is not yes/no: two of the three groups it
 lists are exceptions the user has to be able to change first. Sessions still working are
 **kept** by default (the cost of stopping a turn is work you redo; the cost of leaving a

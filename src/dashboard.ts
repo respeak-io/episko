@@ -1134,7 +1134,6 @@ export function renderDashHeader(): void {
   const xb = $("btnClose") as HTMLButtonElement;
   xb.hidden = false;
   xb.title = "Close this project view (Esc)";
-  ($("btnShelve") as HTMLButtonElement).hidden = true;   // ⇩ is a session verb; every stage taker sets both
   $("hProj").textContent = name();
   const hb = $("hBranch");
   hb.hidden = true;

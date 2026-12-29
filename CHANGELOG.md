@@ -23,6 +23,13 @@ Markers: `+` new · `~` changed · `!` fixed
   usage limits and today's spend.
 ! The plan card showed only its first five steps, so a long plan hid the step in progress. It now
   shows the done steps as one line, the live step and the three after it, and a button for the rest.
+~ The top bar has one ⋯ beside Settings for *History, all projects*, *Shelve all sessions…* (what
+  Sign off was), Maintenance and the keyboard shortcuts. Its own History and Sign off buttons are gone.
+~ The Maintenance chip in the top bar shows only while a project needs something or a check is
+  running. The top bar's ⋯, ⌘K and the all-projects screen still open Maintenance.
+~ The session header's History, Terminal and Shelve buttons moved into one ⋯ beside *＋ Session*,
+  which can also copy or reveal the folder. ⌘T and ⌘⇧H work as before, and ▶ Run is now an icon.
+~ The folder path is no longer a line in the session header: hover the project name to see it.
 
 ## 0.43.0 — 2026-12-21
 Ask Episko a question about the app in ⌘K and it answers from its own guide, with the setting or

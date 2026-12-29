@@ -1,5 +1,5 @@
-// Sign off: shelve the whole fleet at once (docs/sessions.md). A sheet rather than an
-// `ask()`, because two answers must be changeable first: working sessions default to KEPT
+// Sign off, said "Shelve all sessions" on screen: the whole fleet at once (docs/sessions.md). A sheet
+// rather than an `ask()`, because two answers must be changeable first: working sessions default to KEPT
 // (a killed turn is redone work), shells/tasks/externals to CLOSED. Neither is remembered.
 
 import { $, toast } from "./dom";
@@ -64,6 +64,7 @@ function listHtml(list: Sess[], cls: string): string {
     + (more > 0 ? `<div class="so-row so-more">…and ${more} more</div>` : "")
     + `</div>`;
 }
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 // Named by what is in it: "2 shells and tasks" with no task is a lie beside a count that closes things.
 function restLabel(rest: Sess[]): string {
@@ -82,7 +83,7 @@ function fillSoPop() {
   const shelve = toShelve(p);
   const close = toClose(p);
   if (!p.idle.length && !p.working.length && !p.rest.length) {
-    $("soPop").innerHTML = `<div class="so-empty">Nothing is open.<br>Sign off shelves your agent sessions so they keep their place in the sidebar.</div>`;
+    $("soPop").innerHTML = `<div class="so-empty">Nothing is open.<br>Shelving stops your agent sessions and keeps their place in the sidebar.</div>`;
     return;
   }
   // The headline counts what the switches left selected, so it and the button cannot disagree.
@@ -103,20 +104,21 @@ function fillSoPop() {
     ? `<div class="so-grp"><div class="so-sw-row">`
       + `<span class="so-sw-lbl">Also close ${esc(restLabel(p.rest))}</span>`
       + `<button class="caf-switch ${closeRest ? "on" : ""}" role="switch" aria-checked="${closeRest}" data-soclose="1"><span class="caf-knob"></span></button></div>`
-      + `<div class="so-note">${closeRest ? "These have no conversation to resume, so closing is the only thing that stops them." : "These keep running after you sign off."}</div>`
+      + `<div class="so-note">${closeRest ? "These have no conversation to resume, so closing is the only thing that stops them." : "These keep running."}</div>`
       + listHtml(p.rest, closeRest ? "so-cut" : "so-kept") + `</div>`
     : "";
-  // The button says the whole outcome, not "Sign off" alone.
+  // The button says the whole outcome, not "Shelve" alone.
   const parts = [shelve.length ? `shelve ${shelve.length}` : "", close.length ? `close ${close.length}` : ""].filter(Boolean);
   const go = parts.length
-    ? `<button class="so-go" data-sogo="1">Sign off · ${esc(parts.join(", "))}</button>`
+    ? `<button class="so-go" data-sogo="1">${esc(cap(parts.join(", ")))}</button>`
     : `<button class="so-go" disabled>Nothing selected</button>`;
   $("soPop").innerHTML = head + idle + working + rest + go;
 }
-export function openSignoffPop() {
+/** `at`: the top bar's ⋯, whose "Shelve all sessions…" opens this. */
+export function openSignoffPop(at: HTMLElement) {
   keepWorking = true;
   closeRest = true;
-  const r = $("signoffBtn").getBoundingClientRect();
+  const r = at.getBoundingClientRect();
   const pop = $("soPop");
   fillSoPop();
   host.closeFootMenus("soPop");
@@ -136,7 +138,7 @@ async function runSignoff() {
   closeSignoffPop();
   // One question for the whole fleet, and only if it ends more than the sessions themselves.
   const ids = [...shelveIds, ...closeIds];
-  if (ids.length && !await confirmEnds(ids, { lead: "Signing off also ends", title: "Sign off?", okLabel: "Sign off", cancelLabel: "Keep everything" })) return;
+  if (ids.length && !await confirmEnds(ids, { lead: "Shelving them also ends", title: "Shelve all sessions?", okLabel: "Shelve all", cancelLabel: "Keep everything" })) return;
   shelveIds = shelveIds.filter((id) => sessions.has(id));
   closeIds = closeIds.filter((id) => sessions.has(id));
   // Each pane in its own try: closing re-enters the render layer, and one pane that paints
@@ -152,16 +154,12 @@ async function runSignoff() {
   const missed = shelveIds.length + closeIds.length - shelved - closed;
   dlog(missed ? "warn" : "info", `sign off · shelved ${shelved}, closed ${closed}${missed ? `, ${missed} left open` : ""}`);
   const said = [shelved ? `Shelved ${shelved}` : "", closed ? `closed ${closed}` : ""].filter(Boolean).join(" · ");
-  toast(!said ? "Nothing to sign off"
+  toast(!said ? "Nothing to shelve"
     : missed ? `${said} · ${missed} still open (see the debug console)`
       : `${said} · resume from the sidebar`);
   host.renderAll();
 }
 
-$("signoffBtn").addEventListener("click", (e) => {
-  e.stopPropagation();
-  $("soPop").classList.contains("show") ? closeSignoffPop() : openSignoffPop();
-});
 $("soPop").addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
   // The switches rebuild the sheet and detach the clicked node, so stop here or the document's

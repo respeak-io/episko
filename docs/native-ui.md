@@ -125,6 +125,32 @@ working set* are what you choose: `cc-insp-cards` = `{ hidden, folded }`, parsed
   no `cc-foot` stored, `FRESH_FOOT` hides Session count, Disk I/O, Where new sessions open,
   Shortcuts and the debug button. An existing bar never changes.
 
+## The ⋯ menus
+
+The top bar and the stage header each keep their everyday controls standing and fold the rest into
+one ⋯ (`./moremenus`, pure; wired in main.ts through ./menu). Every item there is also reachable
+another way, so a menu row is never the only door.
+
+- **Top bar, `#moreBtn` "More"**, beside Settings: *History, all projects*, *Shelve all sessions…*
+  (the old Sign off sheet, ./signoff, now hung from the ⋯), *Maintenance* (the chip's popover hung
+  from the ⋯; with Maintenance off, Settings › Maintenance; with nothing to show, the fleet's
+  board) and *Keyboard shortcuts* (Settings › Keys). Caffeinate's cup and ▾ stay standing.
+- **Stage header, `#btnMore` "More for this session"**, right of ＋ Session: *Open a terminal here*,
+  *History of this project*, *Shelve this session* (only where `canShelve`), then *Copy the folder
+  path* and *Reveal the folder*. On the project pane and a review the first two are left out, as
+  that pane has its own tiles; the ⋯ is hidden when it would open on nothing (the fleet). ▶ Run stays
+  standing, as an icon.
+- **A shortcut is drawn at the row's right** (`MenuItem.kbd`), read from its binding through
+  `comboText(activeBind(…))`, so a cleared chord shows none. ⌘⇧H opens History scoped to the
+  project on stage, so the top bar's *all projects* row shows it only when nothing is on stage.
+- **The folder path is the project name's tip** (`setHeadPath` writes `#hProj`'s `title`, and
+  `stageHeadPath()` is what *Copy* hands over), not a standing line.
+- **A pick that opens a popover waits a tick**: the menu's click is still bubbling to the
+  document's outside-click closers, which would shut the popover on the same click. A second press
+  on an open ⋯ only closes it (`menuOpenFrom`).
+- **The Maintenance chip shows only while it has news**: red or amber, or a scan of its scope out.
+  A quiet chip is not drawn; ⋯, ⌘K and the fleet still reach Maintenance.
+
 ## The tray menu
 
 The OS owns the font, row height, highlight and radius; Episko controls each row's string and its 16px image. Sessions group under their project and carry status as a coloured icon beside a `title · status` label, the title being Claude's own OSC summary of the conversation (clipped to one line; the branch fills in until a summary arrives); the header row says which repo. The menu is as wide as its widest row, so the clip length in `tray.ts` is the width policy.

@@ -216,7 +216,7 @@ Easy to get wrong:
 
 - **⌘I folds the queue column; there is no rail.** It collapsed to a 44px strip for four releases
   because the pane's verbs lived only in the inspector — and they never had to: the stage header's
-  ◷ ❯ ▶ ＋ already act on the dashboard's project (`activeProjectCtx` checks `dashMirror()` first),
+  ＋ and its ⋯ (the folder's Copy and Reveal) already act on the dashboard's project (`activeProjectCtx` checks `dashMirror()` first),
   so four of the old *Do something here* rows were a second copy of buttons already on screen. The
   verbs that were genuinely only there are now `verbTiles` in column A, the inspector column is
   hidden outright on this stage (`.app.stage-dash`), and `⌘I` toggles `#dashPane.fold-next`. A verb

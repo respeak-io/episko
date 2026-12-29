@@ -66,7 +66,7 @@ export const POINTS: PointTarget[] = [
   { id: "projects", sel: "#projects", needs: ["rail"], title: "Projects", body: "Every project and its sessions. The glyph and colour of a row say whether it works, finished, or waits for you." },
   { id: "needs-you", sel: "#attnBadge", title: "Needs you", body: "Counts the sessions waiting for you. Click it to pick one." },
   { id: "caffeinate", sel: "#caf", title: "Keep the machine awake", body: "Stops the machine from sleeping while sessions run." },
-  { id: "history", sel: "#histBtn", open: true, title: "Session history", body: "Every past conversation, in every project. Pick one to resume it." },
+  { id: "history", sel: "#moreBtn", open: true, title: "Session history", body: "In this menu: History, all projects lists every past conversation; pick one to resume it. Shelve all sessions and Maintenance are here too." },
   { id: "settings", sel: "#setBtn", open: true, title: "Settings", body: "Every setting on one page, with a search at the top." },
   { id: "cost", sel: "#fCostSeg", open: true, title: "Today's spend", body: "What today cost so far; click it for the split by project and session." },
   { id: "usage", sel: "#fUsageSeg", open: true, title: "Usage limits", body: "How much of the plan's limits is used; click it for the detail." },

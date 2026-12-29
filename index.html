@@ -28,7 +28,7 @@
                sit left of the reactor ("wants you now"). -->
           <button class="tel-badge" id="telBadge" aria-label="Telemetry server down"><span class="tel-ic"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span><span id="telBadgeTxt">telemetry</span></button>
           <button class="tel-badge" id="syncBadge" aria-label="Sync server unreachable"><span class="tel-ic"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span><span>sync</span></button>
-          <!-- Always there, muted when nothing needs you: Maintenance is otherwise two clicks deep. It
+          <!-- Only while something needs you (or a scan is out); ⋯ › Maintenance reaches it otherwise. It
                speaks for the project on the stage, or for every project on the fleet (maintpop.ts). -->
           <button class="mt-badge" id="mtBadge" aria-label="Maintenance" aria-haspopup="dialog"></button>
           <!-- Until Maintenance is set up: an offer to, which × hides for good (maintpop.ts, docs/maintenance.md). -->
@@ -55,15 +55,8 @@
             </button>
             <button class="caf-caret" id="cafCaret" aria-label="Choose caffeinate mode"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
           </div>
-          <!-- Sign off, beside caffeinate as the other machine-level control. Drawn as an SVG
-               tray like the cup: the moon and power glyphs arrive as colour emoji on some fonts. -->
-          <button class="ibtn signoff" id="signoffBtn" title="Sign off · shelve your sessions" aria-label="Sign off">
-            <svg class="so-ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <path class="so-arrow" d="M12 3.5v7.5m0 0 3-3m-3 3-3-3" />
-              <path d="M3.75 13.25h4l1.25 2.5h6l1.25-2.5h4v4.5a2.5 2.5 0 0 1-2.5 2.5h-11.5a2.5 2.5 0 0 1-2.5-2.5Z" />
-            </svg>
-          </button>
-          <button class="ibtn" id="histBtn" title="Session history · every past conversation, all projects" aria-label="Session history"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg></button>
+          <!-- History, Shelve all sessions, Maintenance and the keys: ./moremenus, opened in main.ts. -->
+          <button class="ibtn" id="moreBtn" title="More" aria-label="More" aria-haspopup="menu"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button>
           <button class="ibtn" id="setBtn" title="Settings (⌘,)" aria-label="Settings"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg></button>
           <!-- Window controls, Windows only (html.win); macOS floats its traffic lights over
                this header. Stretched to the full 40px and pulled over the header's padding, so it
@@ -102,17 +95,14 @@
             <div class="st-l1">
               <span class="proj" id="hProj">no session</span><span class="chip" id="hBranch" hidden></span>
               <span class="stitle" id="hTitle"></span>
-              <span class="path" id="hPath"></span>
             </div>
             <div class="st-l2" id="hChips"></div>
           </div>
         </div>
         <div class="st-actions">
-          <button class="act" id="btnHist" title="Reopen a past session in this project, including ones you closed (⌘⇧H)"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>History</button>
-          <button class="act" id="btnTerm" title="Open a plain (non-Claude) terminal at the project root"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></svg>Terminal</button>
-          <button class="act" id="btnRun" title="Run a task or script from this project"><svg class="ic solid solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg>Run</button>
+          <button class="act icon" id="btnRun" title="Run a task or script from this project" aria-label="Run a task"><svg class="ic solid solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg></button>
           <button class="act primary" id="btnNew" title="Start a session · pick the repo, a worktree, or a branch"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>Session</button>
-          <button class="act icon" id="btnShelve" title="Shelve this session · stop it, keep it in the sidebar" hidden><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg></button>
+          <button class="act icon" id="btnMore" title="More for this session" aria-label="More for this session" aria-haspopup="menu" hidden><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button>
           <button class="act icon" id="btnClose" title="Close session" hidden><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
           <button class="act icon" id="inspBtn" title="Toggle inspector (⌘I)"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg></button>
         </div>

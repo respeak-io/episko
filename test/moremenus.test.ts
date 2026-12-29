@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { stageMoreShown, stageMoreSpec, topMoreSpec, type StageMoreIn } from "../src/moremenus";
+import type { MenuGroup } from "../src/menu";
+
+const ids = (g: MenuGroup[]) => g.flatMap((x) => x.items.map((i) => i.id));
+const item = (g: MenuGroup[], id: string) => g.flatMap((x) => x.items).find((i) => i.id === id);
+const keys = { terminal: "Ctrl+T", history: "Ctrl+Shift+H", reveal: "Ctrl+Shift+⏎" };
+const session: StageMoreIn = { bare: false, cwd: true, path: true, shelve: true, keys };
+
+describe("the top bar's ⋯", () => {
+  it("holds History, Shelve all sessions, Maintenance and the keys, in that order", () => {
+    expect(ids(topMoreSpec({ scoped: false, historyKey: "Ctrl+Shift+H" }))).toEqual(["history", "shelveAll", "maint", "keys"]);
+    expect(item(topMoreSpec({ scoped: false, historyKey: "" }), "shelveAll")?.label).toBe("Shelve all sessions…");
+  });
+  it("shows ⌘⇧H beside all projects only while that is what the chord opens", () => {
+    expect(item(topMoreSpec({ scoped: false, historyKey: "Ctrl+Shift+H" }), "history")?.kbd).toBe("Ctrl+Shift+H");
+    expect(item(topMoreSpec({ scoped: true, historyKey: "Ctrl+Shift+H" }), "history")?.kbd).toBeUndefined();
+    expect(item(topMoreSpec({ scoped: false, historyKey: "" }), "history")?.kbd).toBeUndefined();
+  });
+});
+
+describe("the stage header's ⋯", () => {
+  it("offers a session's verbs, then its folder", () => {
+    const g = stageMoreSpec(session);
+    expect(g.map((x) => x.items.map((i) => i.id))).toEqual([["terminal", "history", "shelve"], ["copyPath", "reveal"]]);
+    expect(item(g, "terminal")?.kbd).toBe("Ctrl+T");
+    expect(item(g, "reveal")?.kbd).toBe("Ctrl+Shift+⏎");
+    expect(item(g, "copyPath")?.kbd).toBeUndefined();
+  });
+  it("leaves out Shelve where canShelve says no, and an unbound chord", () => {
+    const g = stageMoreSpec({ ...session, shelve: false, keys: { ...keys, terminal: "" } });
+    expect(ids(g)).not.toContain("shelve");
+    expect(item(g, "terminal")?.kbd).toBeUndefined();
+  });
+  it("keeps only the folder on the project pane, a review or a mirror with no live folder", () => {
+    expect(ids(stageMoreSpec({ ...session, bare: true, shelve: false }))).toEqual(["copyPath", "reveal"]);
+    expect(ids(stageMoreSpec({ ...session, cwd: false, shelve: false }))).toEqual(["copyPath"]);
+  });
+  it("is not drawn when it would open on nothing", () => {
+    expect(stageMoreShown({ ...session, bare: true, path: false, shelve: false })).toBe(false);
+    expect(stageMoreShown({ bare: false, cwd: false, path: false, shelve: false, keys })).toBe(false);
+    expect(stageMoreShown(session)).toBe(true);
+  });
+});
+
+// The moved buttons must not come back beside their ⋯.
+describe("the header markup", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  it("has the two ⋯ and none of the buttons they absorbed", () => {
+    for (const id of ["moreBtn", "btnMore", "btnRun"]) expect(html).toContain(`id="${id}"`);
+    for (const id of ["signoffBtn", "histBtn", "btnHist", "btnTerm", "btnShelve", "hPath"]) expect(html).not.toContain(`id="${id}"`);
+  });
+});
