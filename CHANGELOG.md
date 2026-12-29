@@ -13,6 +13,9 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
+! A brief from Maintenance that starts an agent in its own checkout no longer tells it both to
+  commit nothing and to commit its work there. It commits on its branch, and pushing stays with you.
+
 ## 0.43.0 — 2026-12-21
 Ask Episko a question about the app in ⌘K and it answers from its own guide, with the setting or
 view one click away. Episko's agent features run on Claude Code, Codex or any API you add, a local
