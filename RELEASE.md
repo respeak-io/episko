@@ -458,6 +458,18 @@ macOS and Linux halves are three separate implementations of the same question.
       here* ⌘T, *History of this project* ⌘⇧H, *Shelve this session*, *Copy the folder path* and
       *Reveal the folder* ⌘⇧⏎, each doing what it says; ⌘T and ⌘⇧H work with the menu shut. A shell
       or task pane has no Shelve row; the project pane keeps only Copy and Reveal; the fleet has no ⋯.
+- [ ] **Projects ⋯.** The rail's heading has ⋯ and Collapse, nothing else. ⋯ ticks the sort in use;
+      picking another re-sorts at once with the pointer still on the rail. *New group…* opens the
+      name field under ⋯, *Add a project folder…* the folder picker. With groups, *Collapse all* /
+      *Expand all* show only when they would change one. ⌘B still collapses the rail.
+- [ ] **First run.** A profile with no pinned project draws *Add a project folder…* at the top of
+      the rail; the Quick start's first step lights it, and it goes once a folder is added.
+- [ ] **Context %.** Only the open session's row and the row under the pointer show it, to the left
+      of the ✕; other rows give the name the room. Settings › Sidebar › *Context used* off hides it
+      everywhere. A task row keeps its state text on every row.
+- [ ] **Earlier sessions.** A project with three or more shelved rows shows the newest and *2
+      earlier sessions*; a click unfolds them in place (*Fold 2 earlier sessions* folds back), and a
+      reload keeps the choice. Open an older one from ⌘K or History: it stays visible while on stage.
 - [ ] **Repo link.** The status bar starts at the version; Settings › Updates › *Source code*
       opens respeak-io/episko in the browser, and searching Settings for *github* finds it.
 - [ ] **Path on hover.** No path line beside the title; hovering the project name shows the full

@@ -89,7 +89,7 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `keys.ts` | bindable actions, chord parse/format/match, `shippedCombo`, rebind conflicts, the master switch |
 | `footprefs.ts` | which status-bar segments show, a fresh install's seed, the "Status bar shows" menu |
 | `inspcards.ts` | which inspector cards show and fold (`cc-insp-cards`), the "Inspector shows" menu, the plan's window (docs/native-ui.md § Inspector cards) |
-| `moremenus.ts` | the top bar's and the stage header's ⋯ menus: their items, a shortcut only where it tells the truth (docs/native-ui.md § The ⋯ menus) |
+| `moremenus.ts` | the top bar's, the stage header's and the rail's Projects ⋯ menus: their items, a shortcut only where it tells the truth (docs/native-ui.md § The ⋯ menus) |
 | `rowprefs.ts` | which tags a sidebar session row draws beside its name |
 | `sesstip.ts` | what a session row's hover card says, built at hover |
 | `motion.ts` | which effects may cost a GPU frame; the `fx-*` classes |

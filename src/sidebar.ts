@@ -17,7 +17,7 @@ import {
   type PeekState,
 } from "./peek";
 import { expandTo, groupOf, groupToken, MAX_DEPTH } from "./projgroups";
-import { dormantRows, foldEmpty, foldHead, groupBody, LIT_COLOR, peekBody, rowLabel, sessCardHtml, sessLoad } from "./sidebarview";
+import { dormantRows, firstAddRow, foldEmpty, foldHead, groupBody, LIT_COLOR, peekBody, rowLabel, sessCardHtml, sessLoad } from "./sidebarview";
 import { sessFacts } from "./sesstip";
 import { loadPartText, loadText } from "./servers";
 import { incomingByProject, rowText, type HandoffRec } from "./handoff";
@@ -65,7 +65,8 @@ export function renderSidebar() {
   // ./grouping's rule: one repo can be several rows that all open the same dashboard.
   const dash = dashHeads(list, dashMirror()?.root ?? null);
   const loose = incoming.get(null) ?? [];
-  const html = incomingStripHtml(incomingRows(loose), loose.length) + groupedProjects(list).map((slot) => slotHtml(slot, dash)).join("");
+  const html = incomingStripHtml(incomingRows(loose), loose.length) + (FAVORITES.length ? "" : firstAddRow())
+    + groupedProjects(list).map((slot) => slotHtml(slot, dash)).join("");
   if (html !== lastHtml) {
     lastHtml = html;
     $("projects").innerHTML = html;

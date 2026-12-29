@@ -362,6 +362,9 @@ export function setPrLinksInApp(on: boolean) { prLinksInApp = on; }
 // Settings › Sidebar: shelved rows under their checkout's ⑃ header rather than below the project.
 export let shelvedInTree: boolean = localStorage.getItem("cc-shelved-tree") === "1";
 export function setShelvedInTree(on: boolean) { shelvedInTree = on; }
+// Projects whose earlier shelved rows are unfolded (./grouping `foldPast`); folded is the default.
+export let pastOpen: ReadonlySet<string> = new Set(strList(localStorage.getItem("cc-past-open")).map(nfcPath));
+export function setPastOpen(s: ReadonlySet<string>) { pastOpen = s; }
 // Settings › Sidebar: where the "No project" group (./loose) sits, or that it is left out.
 export type LoosePlace = "bottom" | "top" | "hidden";
 const LOOSE_PLACES: LoosePlace[] = ["bottom", "top", "hidden"];

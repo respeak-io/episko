@@ -12,7 +12,6 @@ import { closePlan, closePreviewOff, oneAtATime, planLines, PREVIEW_OPT_OUT, PRE
 import type { PaneKill } from "./closeplan";
 import type { ProcWatch } from "./servers";
 import { basename, nfcPath } from "./format";
-import { glyphIcon } from "./svgicons";
 import { probeIcon } from "./icons";
 import { applyScrollback, refit } from "./terminal";
 import { activeCwd, closeSession, launch, launchAccount, launchShell, prefillFresh, prefillShell, refreshGitViews, shelveSession, tickAutoFetch } from "./panes";
@@ -46,7 +45,7 @@ import {
   revivePrefs, setRevivePrefs as setRevivePrefsState,
   vitalsPrefs, setVitalsPrefs as setVitalsPrefsState,
   setTermSplit as setTermSplitState, setDriftAuto as setDriftAutoState, setAgentTools as setAgentToolsState, setSpawnPrefs as setSpawnPrefsState, setPrLinksInApp as setPrLinksInAppState,
-  setShelvedInTree as setShelvedInTreeState,
+  setShelvedInTree as setShelvedInTreeState, pastOpen, setPastOpen,
   setCopyChord as setCopyChordState,
   closeAskIdle, setCloseAskIdle as setCloseAskIdleState,
   paneLow, setPaneLow as setPaneLowState, quitKills, setQuitKills as setQuitKillsState,
@@ -484,6 +483,14 @@ export function setLoosePlace(m: LoosePlace) {
   renderAll();
 }
 
+/** The "N earlier sessions" row: unfolds a project's older shelved rows in place, remembered per project. */
+export function togglePastOpen(path: string) {
+  const next = new Set(pastOpen);
+  if (!next.delete(path)) next.add(path);
+  setPastOpen(next);
+  localStorage.setItem("cc-past-open", JSON.stringify([...next].slice(-200)));
+  renderAll();
+}
 export function setShelvedTree(on: boolean) {
   setShelvedInTreeState(on);
   localStorage.setItem("cc-shelved-tree", on ? "1" : "0");
@@ -808,12 +815,8 @@ export function setProjectMaint(colorKey: string, on: boolean | null) {
 export function setSort(m: SortMode, announce = true) {
   setSortMode(m);
   localStorage.setItem("cc-sort", m);
-  const b = $("railSort");
-  b.innerHTML = glyphIcon(SORT_META[m].glyph);
-  b.title = `Sort: ${SORT_META[m].label} · click to change`;
-  b.classList.toggle("on", m !== "manual");
   if (announce) toast(SORT_META[m].label);
-  rearmRailHold(); // the button sits on the rail, so a held order would swallow the click
+  rearmRailHold(); // the Projects ⋯ sits on the rail, so a held order would swallow the pick
   renderSidebar(); renderMini();
 }
 export function cycleSort() { setSort(SORT_MODES[(SORT_MODES.indexOf(sortMode) + 1) % SORT_MODES.length]); }

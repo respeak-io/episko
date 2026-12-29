@@ -106,10 +106,11 @@ export const CHAPTERS: Chapter[] = [
     blurb: "Get an agent running, and learn to read the rail",
     steps: [
       {
-        anchor: "[data-add]", needs: ["rail"],
+        // Drawn only while no project is pinned; after that the Projects ⋯ holds it.
+        anchor: "[data-add]", dynamic: true, needs: ["rail"],
         title: "Add a project folder",
         body: "Point Episko at any folder with code in it — <b>a git repo shows the most</b>. Your system's folder "
-          + "picker opens in front of this card.",
+          + "picker opens in front of this card. Later ones come from the ⋯ beside <b>Projects</b>.",
         wait: "Pick a folder to continue",
         done: (w) => w.projects > 0,
       },

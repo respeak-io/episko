@@ -1,4 +1,4 @@
-// The two ⋯ menus: the top bar's "More" and the stage header's "More for this session". Verbs
+// The ⋯ menus: the top bar's "More", the stage header's "More for this session" and the rail's "Projects". Verbs
 // only, each still reachable elsewhere (docs/native-ui.md § The ⋯ menus). Pure.
 
 import type { MenuGroup } from "./menu";
@@ -50,3 +50,25 @@ export function stageMoreSpec(i: StageMoreIn): MenuGroup[] {
 
 /** The ⋯ is drawn only when its menu would hold something. */
 export const stageMoreShown = (i: StageMoreIn): boolean => stageMoreSpec(i).some((g) => g.items.length > 0);
+
+export type ProjMoreId = `sort:${string}` | "newGroup" | "addFolder" | "collapseAll" | "expandAll";
+
+export interface ProjMoreIn {
+  sort: string;
+  sorts: readonly { id: string; label: string }[];
+  /** How many project groups are open and how many folded: each fold-all row only where it changes something. */
+  open: number;
+  folded: number;
+}
+
+/** The ⋯ beside the PROJECTS heading. Sort order is a ticked group, since ./menu has no submenus. */
+export function projMoreSpec(i: ProjMoreIn): MenuGroup[] {
+  return [
+    { label: "Sort order", items: i.sorts.map((s) => ({ id: `sort:${s.id}`, label: s.label, checked: s.id === i.sort })) },
+    { items: [{ id: "newGroup", label: "New group…" }, { id: "addFolder", label: "Add a project folder…" }] },
+    { items: [
+      ...(i.open ? [{ id: "collapseAll", label: "Collapse all groups" }] : []),
+      ...(i.folded ? [{ id: "expandAll", label: "Expand all groups" }] : []),
+    ] },
+  ];
+}

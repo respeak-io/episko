@@ -14,7 +14,7 @@ import { setProtocolLogger } from "./providers/protocol";
 import { queuePermission } from "./permissions";
 import { $, chord, IS_MAC, IS_TAURI, IS_WIN, navHeld, setStageHome, setStageMoved, setTipCard, stageHeadPath, takeStage, toast, wireTips } from "./dom";
 import { menuOpenFrom, openMenu, wireMenu, type MenuSpec } from "./menu";
-import { stageMoreSpec, topMoreSpec } from "./moremenus";
+import { projMoreSpec, stageMoreSpec, topMoreSpec } from "./moremenus";
 import { ask } from "./confirm";
 import { updateTray } from "./tray";
 import {
@@ -41,7 +41,7 @@ import { closeImgViewer, imgViewerOpen, setImgPrefsSaver } from "./imgviewer";
 import { applyFontSize, bumpFont, isCopyChord, markPrompt, refit, trimScrollback } from "./terminal";
 import { setPrLinkOpener } from "./weblink";
 import {
-  addProject, addProjectPath, cycleSort, openProjectFolder,
+  addProject, addProjectPath, collapseAllProjGroups, cycleSort, openProjectFolder,
   followSessionDrift, openTouchedFile, removeFavorite, resolvePermission, revealActiveFolder,
   revealTouchedFile,
   copyPath, copyText, foldEveryCard, foldInspCard, seedFreshFoot, toggleFootSegUndoable, toggleInspCard, openTerminalIn, setActionsRenderAll, setAttnPrefs, setAutoFetchPrefs, setDefaultAgent, setKeyPrefs,
@@ -53,7 +53,7 @@ import {
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setLoosePlace, setCopyChord, setCloseAskIdle,
   setPaneLow, syncPanePriority, setQuitKills, syncQuitKills, setPaneKill, syncPaneKill, setClosePreview, setProcWatch, setCpuPerCore,
   openDevtools, onProposeStep, openTeamFile, proposeDeploy, proposeDeploys, stopDeploys, stopProposal, proposeMaint, proposeStack, saveMaintSetup, maintSwitchOff, hideMaintPromo, setProjectMaint, setMaintGlobal, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
-  toggleInsp, toggleProjGroup, toggleRail,
+  toggleInsp, togglePastOpen, toggleProjGroup, toggleRail,
   onLimitHit, syncShownAccount, launchTogether,
   saveClaudeAccts, listClaudeTokens, checkClaudeAcct, addClaudeToken, setupClaudeToken, removeClaudeAcct,
   listMaintTokens, addMaintToken, checkMaintToken, removeMaintToken,
@@ -149,7 +149,7 @@ import {
 import {
   activeId, ALL_ENGINES, availEngines, dashMirror, dirtyStale, dormants, externals, extMirrorId,
   claudeAccts, copyChord, FAVORITES, fleetMirror, reviewMirror, keyPrefs, markWorkdirStale, mirror, pastMirrorId, sessions, setAvailAgents, setAvailEngines,
-  setBgLogHealth, setDormants, setFleetDir, setLooseDir, setTelemetryUp, setTermEngine, setTermFontSize, sortMode, stageGroup, TERM_FONT_DEFAULT, termEngine, driftAuto,
+  setBgLogHealth, setDormants, setFleetDir, setLooseDir, setTelemetryUp, setTermEngine, setTermFontSize, sortMode, SORT_META, SORT_MODES, projGroups, stageGroup, TERM_FONT_DEFAULT, termEngine, driftAuto,
   vitalsPrefs, removingWt, openReviews, type BgLogHealthEvent,
 } from "./state";
 import { driftRepair } from "./gitwatch";
@@ -866,7 +866,7 @@ document.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
   if (t.closest("#tourCard")) return; // the tour card is not an outside-click for the closers below
   if (!t.closest("#colorPop, #ctxMenu, .pdot, .rm-dot")) closeColorPop();
-  if (!t.closest("#ctxMenu, #colorPop, #railNewGroup")) closeCtxMenu();
+  if (!t.closest("#ctxMenu, #colorPop")) closeCtxMenu();
   if (!t.closest("#enginePop, #fEngineSeg")) closeEnginePop();
   if (!t.closest("#cafPop, #caf")) closeCafPop();
   if (!t.closest("#soPop")) closeSignoffPop();
@@ -885,7 +885,7 @@ document.addEventListener("click", (e) => {
   if (dot) { const owner = dot.closest<HTMLElement>("[data-key]"); if (owner?.dataset.key) { openColorPopover(owner.dataset.key, e.clientX, e.clientY + 6); return; } }
   // One selector decides what `el` is: an inner target beats its row only if its attribute
   // is listed here (data-forget inside data-past). test/dispatch.test.ts checks the join.
-  const el = t.closest<HTMLElement>("[data-perm],[data-driftfollow],[data-drifttrack],[data-driftback],[data-brswitch],[data-git],[data-diff],[data-close],[data-remove],[data-add],[data-jump],[data-resume],[data-forget],[data-ext],[data-past],[data-rgtoggle],[data-gtoggle],[data-closerun],[data-runagain],[data-rungroup],[data-revclose],[data-review],[data-sel],[data-wtadd],[data-launch],[data-dash],[data-fleet],[data-pal],[data-rail],[data-toast],[data-freveal],[data-fopen],[data-fgroup],[data-fmode],[data-tlrow],[data-callsel],[data-callcopy],[data-oljump],[data-olmore],[data-olgrp],[data-olopen],[data-extlink],[data-fgo],[data-handsend],[data-handout],[data-handrecall],[data-handin],[data-nav],[data-pkill],[data-planmore],[data-cardfold]");
+  const el = t.closest<HTMLElement>("[data-perm],[data-driftfollow],[data-drifttrack],[data-driftback],[data-brswitch],[data-git],[data-diff],[data-close],[data-remove],[data-add],[data-jump],[data-resume],[data-forget],[data-ext],[data-past],[data-pastfold],[data-rgtoggle],[data-gtoggle],[data-closerun],[data-runagain],[data-rungroup],[data-revclose],[data-review],[data-sel],[data-wtadd],[data-launch],[data-dash],[data-fleet],[data-pal],[data-rail],[data-toast],[data-freveal],[data-fopen],[data-fgroup],[data-fmode],[data-tlrow],[data-callsel],[data-callcopy],[data-oljump],[data-olmore],[data-olgrp],[data-olopen],[data-extlink],[data-fgo],[data-handsend],[data-handout],[data-handrecall],[data-handin],[data-nav],[data-pkill],[data-planmore],[data-cardfold]");
   if (!el) return;
   if (el.dataset.perm) resolvePermission(el.dataset.permid || "", el.dataset.perm);
   else if (el.dataset.pkill) void killProc(el.dataset.pkill);
@@ -908,6 +908,7 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.forget) forgetDormant(el.dataset.forget);
   else if (el.dataset.ext) openExternal(el.dataset.ext);
   else if (el.dataset.past) openDormant(el.dataset.past);
+  else if (el.dataset.pastfold) togglePastOpen(el.dataset.pastfold);
   // The twisty sits inside the row, so it must be tested before data-rungroup.
   else if (el.dataset.rgtoggle) toggleRunGroup(el.dataset.rgtoggle);
   else if (el.dataset.closerun) void closeRunGroup(el.dataset.closerun);
@@ -991,11 +992,6 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) setWindowFocused(false); // only ever loses focus: visible is not focused
 });
 $("railCollapse").addEventListener("click", toggleRail);
-$("railSort").addEventListener("click", cycleSort);
-$("railNewGroup").addEventListener("click", (e) => {
-  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-  openNewGroup(r.left, r.bottom + 6);
-});
 $("inspBtn").addEventListener("click", toggleInsp);
 
 // "+ Session": launch into the project on stage (a dashboard counts), else the palette.
@@ -1035,6 +1031,21 @@ menuButton("btnMore", () => ({
     else if (id === "shelve") { if (activeId) void shelveSessionAsked(activeId); }
     else if (id === "copyPath") { const abs = stageHeadPath(); if (abs) void copyPath(abs); }
     else if (id === "reveal") revealActiveFolder();
+  },
+}));
+menuButton("railMore", (at) => ({
+  label: "Projects",
+  groups: projMoreSpec({
+    sort: sortMode, sorts: SORT_MODES.map((m) => ({ id: m, label: SORT_META[m].label })),
+    open: projGroups.groups.filter((g) => !g.collapsed).length, folded: projGroups.groups.filter((g) => g.collapsed).length,
+  }),
+  onPick: (id) => {
+    const m = SORT_MODES.find((x) => id === `sort:${x}`);
+    if (m) setSort(m);
+    else if (id === "newGroup") later(() => { const r = at.getBoundingClientRect(); openNewGroup(r.left, r.bottom + 6); });
+    else if (id === "addFolder") void addProject();
+    else if (id === "collapseAll") collapseAllProjGroups(true);
+    else if (id === "expandAll") collapseAllProjGroups(false);
   },
 }));
 initHistoryEvents();
@@ -1313,7 +1324,6 @@ setInterval(() => { void tickAutoFetch(); }, 20_000);
 setInterval(refreshGitViews, 4000);
 void refreshGitViews(); // seed the roster so the first paint isn't a checkout short
 
-setSort(sortMode, false); // paint the sort button's glyph/title for the persisted mode
 initProjectDnD();
 initSidebarPeek();
 initRailHold();

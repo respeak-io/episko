@@ -30,7 +30,7 @@ export const SYNC_KEYS: Readonly<Record<string, SyncClass>> = {
   "cc-task-prefs": "local", "cc-task-onstop": "local", "cc-task-runner": "local", "cc-task-inputs": "local",
   "cc-task-pins": "local", "cc-task-hidden": "local", "cc-digest-ok": "local", "cc-revive": "local",
   "cc-cost-base": "local", "cc-agent-token-base": "local", "cc-cmp-base": "local", "cc-restore": "local",
-  "cc-attn": "local", "cc-caffeinate": "local", "cc-caf-timer": "local", "cc-caf-await": "local",
+  "cc-attn": "local", "cc-past-open": "local", "cc-caffeinate": "local", "cc-caf-timer": "local", "cc-caf-await": "local",
   // Whether sessions should yield depends on this machine's cores and what else it runs.
   "cc-pane-priority": "local", "cc-quit-kills": "local",
   // What a close ends decides what runs on, so it stays with the machine.

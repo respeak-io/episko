@@ -30,6 +30,13 @@ Markers: `+` new · `~` changed · `!` fixed
 ~ The session header's History, Terminal and Shelve buttons moved into one ⋯ beside *＋ Session*,
   which can also copy or reveal the folder. ⌘T and ⌘⇧H work as before, and ▶ Run is now an icon.
 ~ The folder path is no longer a line in the session header: hover the project name to see it.
+~ The sidebar's sort, new group and add a folder buttons moved into one ⋯ beside *Projects*, which can
+  also collapse or expand every group. Collapse sidebar stays, and an empty sidebar still offers
+  *Add a project folder…* on its own.
+~ A session row shows its context % only while it is open or under the pointer; the inspector has
+  the figure. *Settings › Sidebar* still switches it off.
+~ A project keeps its newest shelved session in view and folds older ones into *N earlier sessions*,
+  which opens in place and stays open across restarts.
 ~ The link to Episko's GitHub repository moved from the status bar to *Settings › Updates › Source
   code*, and the status bar's sync segment shows only while this machine is not in step.
 

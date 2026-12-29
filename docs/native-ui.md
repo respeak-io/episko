@@ -140,6 +140,11 @@ another way, so a menu row is never the only door.
   path* and *Reveal the folder*. On the project pane and a review the first two are left out, as
   that pane has its own tiles; the ⋯ is hidden when it would open on nothing (the fleet). ▶ Run stays
   standing, as an icon.
+- **Rail, `#railMore` "Projects"**, beside the PROJECTS heading: *Sort order* as a ticked group
+  (./menu has no submenus; Settings › Sidebar and ⌘K change it too), *New group…*, *Add a project
+  folder…*, and *Collapse all groups* / *Expand all groups*, each only while it would change one.
+  Collapse sidebar stays a button. Until a project is pinned, the rail also draws its own *Add a
+  project folder…* row (`firstAddRow`, `[data-add]`), which is what the tour's first step lights.
 - **A shortcut is drawn at the row's right** (`MenuItem.kbd`), read from its binding through
   `comboText(activeBind(…))`, so a cleared chord shows none. ⌘⇧H opens History scoped to the
   project on stage, so the top bar's *all projects* row shows it only when nothing is on stage.

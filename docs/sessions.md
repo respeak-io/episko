@@ -443,6 +443,11 @@ its project, one click from carrying on. `canShelve` (./types) is the single gat
   Both shelve paths read it, so the single-session warning and the sign-off sheet cannot
   disagree about which sessions are still working.
 
+**Earlier shelved rows fold.** Under each project the newest shelved row stays, and from two
+older ones on the rest fold into one *N earlier sessions* row that unfolds in place (`foldPast` in
+./grouping; the row on stage is never folded away). The unfolded projects are `cc-past-open`,
+`local`: paths are this machine's. Rows under a ⑃ header (Settings › Sidebar) do not fold.
+
 **Shelve all sessions** (./signoff, still *sign off* in the code; the top bar's ⋯) is the bulk
 half. It opens a *sheet*
 rather than an `ask()`, because the answer is not yes/no: two of the three groups it

@@ -356,6 +356,9 @@ html.win .wctl { display: flex; }
 .sbranch { min-width: 0; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .srow.active .sbranch { color: var(--accent-ink); font-weight: 600; }
 .sctx { font: 10px var(--font-mono); color: var(--muted-2); }
+/* An agent's context % only on the open row and under the pointer, clear of the ✕ (pure CSS: hover is no render input). */
+.srow:not(.active):not(:hover) .sctx.pct { display: none; }
+.srow:hover .sctx.pct { margin-right: 18px; }
 .g-work{color:var(--st-working);} .g-attn{color:var(--st-attention);} .g-done{color:var(--st-done);} .g-idle{color:var(--st-idle);} .g-error{color:var(--st-error);} .g-ended{color:var(--muted-2);} .g-bg{color:var(--st-bg);}
 /* .g-bg pulses at half speed: work is happening, but not in this conversation */
 @media (prefers-reduced-motion: no-preference) { .g-work,.g-attn{ animation: pulse 1.5s ease-in-out infinite; } .g-bg{ animation: pulse 3s ease-in-out infinite; } @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.4;}} }
@@ -3094,6 +3097,14 @@ select.in-ctl { cursor: pointer; }
 /* ---------- dormant (restorable) sessions ---------- */
 /* a session from a previous run, dimmed with the ended glyph so "was running" never reads as "is running" */
 .srow.pastrow { grid-template-columns: 14px 1fr auto; opacity: .62; }
+/* "N earlier sessions": the fold under a project's newest shelved row (./grouping `foldPast`). */
+.pastfold { align-self: flex-start; display: flex; align-items: center; gap: 5px; margin: 1px 0 2px; padding: 3px 8px; border: 0; border-radius: 6px; background: none; color: var(--muted-2); font: inherit; font-size: 11px; cursor: pointer; --ic: 10px; }
+.pastfold:hover { color: var(--muted); background: var(--surface); }
+.pastfold .ic { transition: transform .15s ease; }
+.pastfold.open .ic { transform: rotate(90deg); }
+/* Until a project is pinned, the rail's own door to adding one (moves into the Projects ⋯ after). */
+.pfirst { display: flex; align-items: center; gap: 7px; width: 100%; margin: 0 0 8px; padding: 8px 10px; border: 1px dashed var(--hair-strong); border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; --ic: 12px; }
+.pfirst:hover { background: var(--surface); border-color: var(--accent-line); }
 .srow.pastrow.o3 { grid-template-columns: 14px minmax(0,1fr) fit-content(40%) auto; }
 .srow.pastrow:hover, .srow.pastrow.active { opacity: 1; }
 .srow.pastrow .sbranch { font-style: italic; }

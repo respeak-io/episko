@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { stageMoreShown, stageMoreSpec, topMoreSpec, type StageMoreIn } from "../src/moremenus";
+import { projMoreSpec, stageMoreShown, stageMoreSpec, topMoreSpec, type StageMoreIn } from "../src/moremenus";
 import type { MenuGroup } from "../src/menu";
 
 const ids = (g: MenuGroup[]) => g.flatMap((x) => x.items.map((i) => i.id));
@@ -50,5 +50,21 @@ describe("the header markup", () => {
   it("has the two ⋯ and none of the buttons they absorbed", () => {
     for (const id of ["moreBtn", "btnMore", "btnRun"]) expect(html).toContain(`id="${id}"`);
     for (const id of ["signoffBtn", "histBtn", "btnHist", "btnTerm", "btnShelve", "hPath"]) expect(html).not.toContain(`id="${id}"`);
+  });
+});
+
+describe("the Projects ⋯ beside the rail's heading", () => {
+  const sorts = [{ id: "manual", label: "Manual" }, { id: "active", label: "Latest" }, { id: "attention", label: "Needs you" }];
+  it("ticks the sort in use, then offers the two verbs", () => {
+    const g = projMoreSpec({ sort: "active", sorts, open: 0, folded: 0 });
+    expect(g[0].label).toBe("Sort order");
+    expect(g[0].items.map((i) => [i.id, i.checked])).toEqual([["sort:manual", false], ["sort:active", true], ["sort:attention", false]]);
+    expect(g[1].items.map((i) => i.label)).toEqual(["New group…", "Add a project folder…"]);
+    expect(g[2].items).toEqual([]);
+  });
+  it("offers each fold-all only where it changes something", () => {
+    expect(ids(projMoreSpec({ sort: "manual", sorts, open: 2, folded: 0 }))).toContain("collapseAll");
+    expect(ids(projMoreSpec({ sort: "manual", sorts, open: 2, folded: 0 }))).not.toContain("expandAll");
+    expect(ids(projMoreSpec({ sort: "manual", sorts, open: 1, folded: 1 })).slice(-2)).toEqual(["collapseAll", "expandAll"]);
   });
 });
