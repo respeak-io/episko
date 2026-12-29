@@ -138,10 +138,11 @@ describe("the manifest is well formed", () => {
   it("declares the panel every anchor lives in", () => {
     // ⌘I removes the inspector and ⌘B collapses the rail, so a step anchored inside either
     // must list it in `needs`, or it lights nothing for anyone who works with it collapsed.
+    // "cards": a folded or hidden inspector card takes its anchor with it.
     const PANEL: Record<string, TourNeed[]> = {
       "[data-add]": ["rail"], ".padd": ["rail"], ".phead": ["rail"], "#projects": ["rail"],
-      "#inspector": ["inspector"], ".attn-btns": ["inspector"], ".wset": ["inspector"],
-      '[data-fmode="tools"]': ["inspector"],
+      "#inspector": ["inspector"], ".attn-btns": ["inspector"], ".wset": ["inspector", "cards"],
+      '[data-fmode="tools"]': ["inspector", "cards"], '[data-cardfold="context"]': ["inspector", "cards"],
       // The dashboard's Next column is foldable by ⌘I, so a step lighting it must ask for it
       // the way an inspector step does — a folded column measures 0x0 and reads as absent.
       // Both Today columns are hidden outright behind the Maintenance tab.

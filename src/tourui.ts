@@ -26,10 +26,11 @@ export interface TourHost {
   pasteToActive: (text: string) => void;  // type a prompt into the active pane
   openSettingsAt: (tab: string) => void;
   ensure: (need: TourNeed) => void;       // open a collapsed panel before a step lights something in it
+  release: () => void;                    // drop what `ensure` holds without writing a pref ("cards")
   renderAll: () => void;
 }
 let host: TourHost = {
-  pasteToActive: () => {}, openSettingsAt: () => {}, ensure: () => {}, renderAll: () => {},
+  pasteToActive: () => {}, openSettingsAt: () => {}, ensure: () => {}, release: () => {}, renderAll: () => {},
 };
 export function setTourHost(h: TourHost) { host = h; }
 
@@ -164,6 +165,7 @@ function chapter(): Chapter | null { return plan[ci] ?? null; }
 // Per-chapter state, cleared wherever a chapter begins. Both latches would otherwise carry
 // into the next chapter: a stale `sawPermAnswered` makes its permission step arrive satisfied.
 function beginChapterState() {
+  host.release();
   seenCh = chapter()?.id ?? "";
   seenIdx.clear();
   sawPermAnswered = false;
@@ -258,6 +260,7 @@ function finishChapter() {
 function nextChapter() {
   if (ci + 1 < plan.length) { ci++; beginChapterState(); si = firstIndex(); enter(); return; }
   ci = -1;
+  host.release();
   renderDone();
 }
 
@@ -269,6 +272,7 @@ export function endTour() {
   if (c) write({ ...read(), at: { ch: c.id, step: si } });
   else seed();
   ci = -1;
+  host.release();
   hide();
 }
 

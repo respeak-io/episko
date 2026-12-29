@@ -141,6 +141,10 @@ coexists with them; `dropScrim()` stays a question only dialogs answer.
   has folded away is not a missing anchor, it is a panel to open. **`"next"` is the one
   arm ./tourui answers itself** rather than through `host.ensure`: the fold is the
   dashboard's own, and the only thing that may toggle it is ⌘I's verb.
+- **`"cards"` holds rather than writes.** A folded or hidden Context or Branch card would take
+  the inspector chapter's anchors with it, so `ensure("cards")` shows and unfolds both for the
+  chapter's length (`holdCardsForTour`) and `host.release()` drops the hold when the chapter
+  changes or the tour ends. `cc-insp-cards` is never touched: the tour must not undo a choice.
 - **A missing anchor skips the step and `dlog`s** rather than lighting a hole over
   nothing — this feature's version of the dead `[data-*]` branch. An element that is
   present but has a zero box (a hidden pane's children) counts as missing. This is what

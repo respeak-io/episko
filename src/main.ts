@@ -28,7 +28,7 @@ import {
   closeColorPop, closeCtxMenu, ctxMenuOpen, openAgentPicker, openColorPopover, openGhPicker, openNewGroup, setProjMenuHost,
 } from "./projmenu";
 import {
-  clickCardFold, jumpToPrompt, renderInspector, setCtxMode, setInspMenuHost, tickDwell, tickProcs, tickTask,
+  clickCardFold, holdCardsForTour, jumpToPrompt, renderInspector, setCtxMode, setInspMenuHost, tickDwell, tickProcs, tickTask,
   toggleFileGroup, toggleOutlineAll, toggleOutlineGroup, togglePlanAll, wireInspMenu, wireOutlineHover, wireTaskActs,
 } from "./inspector";
 import {
@@ -345,7 +345,9 @@ setTourHost({
     if (need === "rail" && app.classList.contains("rail-mini")) toggleRail();
     if (need === "inspector" && app.classList.contains("insp-off")) toggleInsp();
     if (need === "today") dashToday();
+    if (need === "cards") holdCardsForTour(true);
   },
+  release: () => holdCardsForTour(false),
   renderAll,
 });
 wireTips();
