@@ -324,7 +324,6 @@ export function renderPastHeader(d: Restorable) {
   const xb = $("btnClose") as HTMLButtonElement;
   xb.hidden = false;
   xb.title = "Close this mirror (Esc)";
-  ($("btnShelve") as HTMLButtonElement).hidden = true;
   $("extViewTxt").textContent = "Read-only mirror · shelved, not running · Resume to carry on";
   $("hProj").textContent = d.project;
   const hb = $("hBranch"); hb.textContent = "shelved"; hb.hidden = false; hb.classList.add("ext-chip");
@@ -454,7 +453,6 @@ export function renderExtHeader(e: ExtSession) {
   const xb = $("btnClose") as HTMLButtonElement;
   xb.hidden = false;
   xb.title = "Close this mirror (Esc)";
-  ($("btnShelve") as HTMLButtonElement).hidden = true;
   $("extViewTxt").textContent = "Read-only mirror · this session runs in another terminal";
   $("extActs").hidden = true;
   $("hProj").textContent = basename(e.cwd);

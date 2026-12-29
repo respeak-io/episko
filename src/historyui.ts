@@ -35,8 +35,8 @@ const HIST_TTL = 60000;           // re-scan on reopen if the last one is older
 export const histOpen = () => $("histDlg").classList.contains("show");
 const histSelected = (): HistEntry | undefined => histRows[histSel];
 
-// Two doors, differing only in scope: `◷ History` in the stage header opens scoped (its
-// neighbours all act on the project on stage), the top bar's opens global. ◧ switches.
+// Two doors, differing only in scope: the stage ⋯'s *History of this project* (and ⌘⇧H) opens
+// scoped, the top bar ⋯'s *History, all projects* global. The scope chip switches.
 export async function openHistory(scoped: boolean) {
   histScoped = scoped && !!activeProjectCtx();
   $("scrim").classList.add("show");

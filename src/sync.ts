@@ -17,7 +17,7 @@ export const SYNC_KEYS: Readonly<Record<string, SyncClass>> = {
   "cc-agent": "pref", "cc-diff-mode": "pref", "cc-diff-tree": "pref", "cc-scrollback": "pref", "cc-sort": "pref",
   "cc-fleet-sort": "pref", "cc-fleet-layout": "pref", "cc-fleet-group": "pref", "cc-fleet-range": "pref",
   "cc-fleet-view": "pref", "cc-maint-chip": "pref",
-  "cc-peek": "pref", "cc-outline": "pref", "cc-markdown": "pref", "cc-pr-links": "pref", "cc-shelved-tree": "pref", "cc-loose-place": "pref", "cc-worktree-group": "pref", "cc-dash-summaries": "pref",
+  "cc-peek": "pref", "cc-outline": "pref", "cc-insp-cards": "pref", "cc-markdown": "pref", "cc-pr-links": "pref", "cc-shelved-tree": "pref", "cc-loose-place": "pref", "cc-worktree-group": "pref", "cc-dash-summaries": "pref",
   "cc-cpu-core": "pref",
 
   "cc-usage": "account", "cc-usage-detail": "account",
@@ -30,7 +30,7 @@ export const SYNC_KEYS: Readonly<Record<string, SyncClass>> = {
   "cc-task-prefs": "local", "cc-task-onstop": "local", "cc-task-runner": "local", "cc-task-inputs": "local",
   "cc-task-pins": "local", "cc-task-hidden": "local", "cc-digest-ok": "local", "cc-revive": "local",
   "cc-cost-base": "local", "cc-agent-token-base": "local", "cc-cmp-base": "local", "cc-restore": "local",
-  "cc-attn": "local", "cc-caffeinate": "local", "cc-caf-timer": "local", "cc-caf-await": "local",
+  "cc-attn": "local", "cc-past-open": "local", "cc-caffeinate": "local", "cc-caf-timer": "local", "cc-caf-await": "local",
   // Whether sessions should yield depends on this machine's cores and what else it runs.
   "cc-pane-priority": "local", "cc-quit-kills": "local",
   // What a close ends decides what runs on, so it stays with the machine.
@@ -419,7 +419,7 @@ export const PREF_LABEL: Readonly<Record<string, string>> = {
   "cc-scrollback": "Scrollback", "cc-sort": "Sidebar sort", "cc-fleet-sort": "Fleet sort", "cc-fleet-layout": "Fleet layout",
   "cc-fleet-group": "Fleet grouping", "cc-fleet-range": "Fleet range", "cc-fleet-view": "Fleet view",
   "cc-maint-chip": "Maintenance filter", "cc-peek": "Hover to reveal",
-  "cc-outline": "Conversation outline", "cc-markdown": "Markdown reader", "cc-pr-links": "Pull request links", "cc-shelved-tree": "Shelved sessions under their checkout", "cc-loose-place": "Sessions without a project", "cc-cpu-core": "CPU per core", "cc-worktree-group": "Worktree grouping", "cc-dash-summaries": "Generated summaries",
+  "cc-outline": "Conversation outline", "cc-insp-cards": "Inspector cards", "cc-markdown": "Markdown reader", "cc-pr-links": "Pull request links", "cc-shelved-tree": "Shelved sessions under their checkout", "cc-loose-place": "Sessions without a project", "cc-cpu-core": "CPU per core", "cc-worktree-group": "Worktree grouping", "cc-dash-summaries": "Generated summaries",
 };
 export const prefLabel = (key: string) => PREF_LABEL[key] ?? key.replace(/^cc-/, "");
 

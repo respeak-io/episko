@@ -2,6 +2,7 @@
 // dispatcher. Adding a setting means adding a descriptor, not markup. It owns nothing it
 // changes: every setter arrives through the SettingsHost object main.ts hands over.
 
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { $, actToast, dropScrim, FILE_MANAGER, IS_MAC, IS_WIN, toast } from "./dom";
 import { glyphIcon, icon, keyCap, type IconName } from "./svgicons";
 import {
@@ -17,7 +18,7 @@ import {
   allAgents, attnPrefs, autoFetchPrefs, availEngines, briefClis, defaultAgentDef, engineDef, footPrefs,
   installedAgents, motionPrefs,
   keyPrefs, missingAgents,
-  mdPrefs, outlinePrefs, peekPrefs, permissionModeFor, revivePrefs, rowPrefs, sessions, termScrollback, titlePrefs, vitalsPrefs,
+  mdPrefs, outlinePrefs, inspCards, activeId, peekPrefs, permissionModeFor, revivePrefs, rowPrefs, sessions, termScrollback, titlePrefs, vitalsPrefs,
   setTermFontSize, TERM_FONT_DEFAULT,
   SORT_META, SORT_MODES, sortMode, soundPrefs, termEngine, termFontSize, termSplit, driftAuto, prLinksInApp, copyChord, closeAskIdle, paneLow, quitKills, paneKill, procWatch, cpuPerCore, closePreview, wtGroup, shelvedInTree, loosePlace,
   type LoosePlace, type SortMode, type WtGroup,
@@ -51,6 +52,7 @@ import {
 } from "./revive";
 import { LIT_COLOR } from "./sidebarview";
 import { DEFAULT_FOOT, FOOT_SEGS, footShown, type FootSeg } from "./footprefs";
+import { CARDS, cardShown, isCardId, type CardId } from "./inspcards";
 import { DEFAULT_ROWS, ROW_CELLS, ROW_KINDS, ROW_TAGS, isDefaultRows, isRowCell, rowShown, toggleRowCell, type RowPrefs } from "./rowprefs";
 import { DEFAULT_MOTION, fxOn, VISUAL_FX, type VisualFx } from "./motion";
 import {
@@ -155,6 +157,7 @@ export interface SettingsHost {
   setRevivePrefs: (p: RevivePrefs) => void;
   setVitalsPrefs: (p: VitalsPrefs) => void;
   setOutlinePrefs: (p: OutlinePrefs) => void;
+  setInspCard: (id: CardId) => void; // toggles whether a card shows; ./actions raises the Undo
   setMdPrefs: (p: MdPrefs) => void;
   setScrollback: (lines: number) => void;
   // macOS permission dialogs. This module reaches no IPC, so the probe, the pane and the
@@ -261,7 +264,7 @@ let host: SettingsHost = {
   setWtGroup: () => {}, setPermMode: () => {}, setDefaultAgent: () => {}, setPeekPrefs: () => {}, setSoundPrefs: () => {},
   setTitlePrefs: () => {},
   setKeyPrefs: () => {}, setAttnPrefs: () => {}, setAutoFetchPrefs: () => {}, setAgentTools: () => {}, setSpawnPrefs: () => {}, setFleetAuto: () => {}, setMaintOn: () => {}, openMaintSetup: () => {}, setFootSeg: () => {}, setRowPrefs: () => {}, setFx: () => {}, setRevivePrefs: () => {},
-  setVitalsPrefs: () => {}, setOutlinePrefs: () => {}, setMdPrefs: () => {}, setScrollback: () => {}, openDevtools: () => {}, reloadUi: () => {}, resetCompositor: () => {},
+  setVitalsPrefs: () => {}, setOutlinePrefs: () => {}, setInspCard: () => {}, setMdPrefs: () => {}, setScrollback: () => {}, openDevtools: () => {}, reloadUi: () => {}, resetCompositor: () => {},
   fullDiskAccess: () => Promise.resolve(false), openPrivacyPane: () => Promise.resolve(),
   resetAppDataPrompts: () => Promise.resolve(), privacyAsks: () => Promise.resolve([]),
   vitalsDrift: () => null,
@@ -346,6 +349,13 @@ const MD_WIDTH_LABEL: Record<MdWidth, { label: string; glyph: string; sub: strin
 const SET_IC: Record<string, IconName> = { "▤": "squareTerminal", "⧉": "appWindow", "◎": "circleUser", "🔧": "wrench" };
 const setIcon = (g?: string) => (!g ? "" : SET_IC[g] ? icon(SET_IC[g], "solo") : glyphIcon(g));
 const MD_SIZE_LABEL: Record<MdSize, string> = { s: "Small", m: "Medium", l: "Large" };
+// Why a card's switch decides nothing for the session on stage; the sentence is the same everywhere else.
+function cardIdle(id: CardId): string | undefined {
+  const s = activeId ? sessions.get(activeId) : undefined;
+  if (id === "plan" && !s?.todos.length) return "Only while the agent keeps a plan.";
+  if (id === "branch" && !s?.git) return "Only in a git checkout.";
+  return undefined;
+}
 const kindLabel = (k: SessKind) => ROW_KINDS.find((r) => r.id === k)?.label ?? k;
 const KIND_IC: Record<SessKind, IconName> = { agent: "bot", task: "playSolid", shell: "squareTerminal" };
 const IMG_BG_LABEL: Record<ImgBg, string> = { checker: "Checkerboard", dark: "Dark", light: "Light" };
@@ -538,20 +548,25 @@ const SET_TABS: SetTab[] = [
     ],
   },
   {
-    id: "inspector", label: "Inspector", glyph: "◨", group: "look", sub: "Your questions",
+    id: "inspector", label: "Inspector", glyph: "◨", group: "look", sub: "Cards, your questions",
     controls: () => [
-      { kind: "toggle", set: "outline:on", key: "cc-outline", label: "List your questions", hint: "Your prompts, newest first; click one to jump back to it.",
-        more: "A prompt that has scrolled out of the buffer stays in the list, greyed. On the fullscreen renderer the pane is asked to page there instead.",
-        aliases: ["prompts", "outline", "questions", "conversation", "jump"],
-        on: () => outlinePrefs.enabled, isDefault: () => outlinePrefs.enabled === OUTLINE_DEFAULTS.enabled,
-        reset: () => host.setOutlinePrefs({ ...outlinePrefs, enabled: OUTLINE_DEFAULTS.enabled }) },
+      // One question, so one row; it absorbed "List your questions" and keeps its search words.
+      { kind: "switches", set: "cards", key: "cc-insp-cards", label: "Cards the inspector shows",
+        hint: "Status, and anything that needs you, always shows. Click a card's title to fold it instead.",
+        more: "Right-click anywhere in the inspector for the same switches. A hidden card is gone from every session until it is switched back on.",
+        aliases: ["cards", "inspector", "hide", "panel", "prompts", "outline", "questions", "conversation", "jump", "processes", "plan", "todo", "context", "files", "branch", "working set"],
+        since: "0.44.0",
+        summary: () => { const n = inspCards.hidden.length; return !n ? "all of them" : `${n} hidden`; },
+        lines: () => CARDS.map((c) => ({ label: c.label, value: cardShown(inspCards, c.id) ? "shown" : "hidden" })),
+        items: () => CARDS.map((c) => ({ value: c.id, label: c.label, sub: c.hint, on: cardShown(inspCards, c.id), idle: cardIdle(c.id) })),
+        isDefault: () => !inspCards.hidden.length, reset: () => [...inspCards.hidden].forEach((id) => host.setInspCard(id)) },
       { kind: "seg", set: "outline:lines", key: "cc-outline", label: "Lines per question", hint: "How many lines of a long prompt a row shows.",
-        aliases: ["truncate", "clamp"], dim: () => !outlinePrefs.enabled,
+        aliases: ["truncate", "clamp"], dim: () => !cardShown(inspCards, "questions"),
         active: () => String(outlinePrefs.lines), isDefault: () => outlinePrefs.lines === OUTLINE_DEFAULTS.lines,
         reset: () => host.setOutlinePrefs({ ...outlinePrefs, lines: OUTLINE_DEFAULTS.lines }),
         segs: () => OUTLINE_LINES.map((n) => ({ value: String(n), label: n === 1 ? "One line" : `${n} lines`, glyph: "≡" })) },
       { kind: "toggle", set: "outline:hover", key: "cc-outline", label: "Expand a question on hover", hint: "Rest on a row and it unfolds to the whole prompt.",
-        more: "Off, the whole prompt is in the tooltip.", aliases: ["unfold", "tooltip"], dim: () => !outlinePrefs.enabled,
+        more: "Off, the whole prompt is in the tooltip.", aliases: ["unfold", "tooltip"], dim: () => !cardShown(inspCards, "questions"),
         on: () => outlinePrefs.hover, isDefault: () => outlinePrefs.hover === OUTLINE_DEFAULTS.hover,
         reset: () => host.setOutlinePrefs({ ...outlinePrefs, hover: OUTLINE_DEFAULTS.hover }) },
     ],
@@ -612,7 +627,7 @@ const SET_TABS: SetTab[] = [
     // One switch per ./footprefs segment. What that table omits cannot be switched off, hence the note.
     controls: () => [
       { kind: "note", label: "What the status bar shows",
-        hint: "The repo link, the version and What's new always stay, so the bar is never empty and an update can't be hidden by accident." },
+        hint: "The version and What's new always stay, so the bar is never empty and an update can't be hidden by accident. The repo link is in Settings › Updates." },
       ...FOOT_SEGS.map((seg): SetControl => ({
         kind: "toggle", set: `foot:${seg.id}`, key: "cc-foot", label: seg.label, hint: seg.hint, more: seg.more,
         aliases: ["footer", "status bar", ...(seg.aliases ?? [])],
@@ -1107,6 +1122,8 @@ const SET_TABS: SetTab[] = [
           { value: "stable", label: "Releases", sub: "Only versions that have shipped", glyph: "✓" },
           { value: "preview", label: "Preview", sub: "A build of what is coming, before it ships", glyph: "✦" },
         ] },
+      { kind: "action", set: "about:repo", label: "Source code", btn: "Open on GitHub", hint: "respeak-io/episko: the code, the issues and every release.",
+        aliases: ["github", "repository", "repo", "source", "issues", "bug report", "about"] },
     ],
   },
   {
@@ -1120,6 +1137,7 @@ const SET_TABS: SetTab[] = [
     ],
   },
 ];
+const REPO_URL = "https://github.com/respeak-io/episko";
 const attnOrderLabel = () => ATTN_ORDERS.find((o) => o.id === attnPrefs.order)?.label ?? attnPrefs.order;
 
 // Reports with a window of their own (0.26.0): not settings, so outside the count, but the
@@ -2492,7 +2510,7 @@ function applySetting(set: string, val: string) {
   else if (set.startsWith("foot:")) host.setFootSeg(set.slice(5) as FootSeg);
   else if (set === "rowtag") { if (isRowCell(val)) host.setRowPrefs(toggleRowCell(rowPrefs, val)); }
   else if (set.startsWith("fx:")) host.setFx(set.slice(3) as VisualFx);
-  else if (set === "outline:on") host.setOutlinePrefs({ ...outlinePrefs, enabled: val === "1" });
+  else if (set === "cards") { if (isCardId(val)) host.setInspCard(val); }
   else if (set === "outline:lines") host.setOutlinePrefs({ ...outlinePrefs, lines: +val });
   else if (set === "outline:hover") host.setOutlinePrefs({ ...outlinePrefs, hover: val === "1" });
   else if (set === "md:on") host.setMdPrefs({ ...mdPrefs, enabled: val === "1" });
@@ -2528,6 +2546,7 @@ function applySetting(set: string, val: string) {
   else if (set === "perf:reload") { void host.reloadUi(); return; }
   else if (set === "perf:compositor") { host.resetCompositor(); return; }
   else if (set === "perf:devtools") { host.openDevtools(); return; }
+  else if (set === "about:repo") { openUrl(REPO_URL).catch((e) => toast(`Couldn't open the link: ${e}`)); return; }
   else if (set === "untrust") untrustProject(val);
   else if (set === "unstop") clearStopRule(val);
   renderSettings();

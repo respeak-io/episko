@@ -16,7 +16,7 @@ export const ROW_KINDS: readonly { id: SessKind; label: string }[] = [
 
 // Settings lists them in this order; the row's own order is fixed in ./sidebarview.
 export const ROW_TAGS: readonly RowTagDef[] = [
-  { id: "ctx", label: "Context used", sub: "How full the context window is, at the row's right edge. A task keeps its state there either way.", kinds: ["agent"] },
+  { id: "ctx", label: "Context used", sub: "How full the context window is, at the right edge of the open row and of the one under the pointer. A task keeps its state there either way.", kinds: ["agent"] },
   { id: "procs", label: "Processes", sub: "How many processes a pane runs beyond itself: a dev server, a build, a watcher.", kinds: ["agent", "task", "shell"] },
   { id: "cpu", label: "CPU", sub: "How much of the machine those processes use.", kinds: ["agent", "task", "shell"] },
   { id: "checkout", label: "Checkout", sub: "The branch mark that opens to the branch's name on hover, in layouts that put several checkouts side by side.", kinds: ["agent", "task", "shell"] },

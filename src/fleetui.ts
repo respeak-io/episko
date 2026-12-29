@@ -672,7 +672,6 @@ export function renderFleetHeader(): void {
   const xb = $("btnClose") as HTMLButtonElement;
   xb.hidden = !backTo();
   xb.title = "Back to the session you left";
-  ($("btnShelve") as HTMLButtonElement).hidden = true;
   $("hProj").textContent = "All projects";
   const hb = $("hBranch");
   hb.classList.remove("ext-chip", "drifted"); hb.title = ""; hb.hidden = true;

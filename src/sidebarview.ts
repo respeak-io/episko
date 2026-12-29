@@ -10,12 +10,12 @@ import {
 } from "./types";
 import {
   accentFor, activeId, collapsedRuns, extMirrorId, folderDirty, handoffs, pastMirrorId, removingWt,
-  peekPrefs, reviewMirror, rowPrefs, sessions, shelvedInTree, stageGroup, wtGroup,
+  pastOpen, peekPrefs, reviewMirror, rowPrefs, sessions, shelvedInTree, stageGroup, wtGroup,
 } from "./state";
 import { loadShown, rowShown, type RowTag } from "./rowprefs";
 import type { TipFacts } from "./sesstip";
 import {
-  checkoutOf, clusterByWorktree, clusterIsLive, dormantBusy, foldRunGroups, placeDormants, placeReviews, reviewCheckout,
+  checkoutOf, clusterByWorktree, clusterIsLive, dormantBusy, foldPast, foldRunGroups, placeDormants, placeReviews, reviewCheckout,
   shellElsewhere, stageMembers, type GroupSummary, type ProjGroup, type RunItem, type WtCluster,
 } from "./grouping";
 import { openReviewTag, type OpenReview } from "./review";
@@ -44,6 +44,9 @@ export function foldHead(g: GroupDef, sum: GroupSummary, n: number): string {
     + `<span class="pfchev"></span><span class="pfname">${esc(g.name)}</span>${hidden}${count}</div>`;
 }
 export const foldEmpty = () => `<div class="pfempty">Drag a project here</div>`;
+// Until a project is pinned the rail's one door stands on its own; then the Projects ⋯ holds it (tour step 1).
+export const firstAddRow = () =>
+  `<button class="pfirst" data-add="1">${icon("plus", "solo")}<span>Add a project folder…</span></button>`;
 
 // Shared with the mini-rail, the tray and the inspector pill; a new status must also go in tray.ts's SHAPE.
 export const GLYPH: Record<string, string> = { attention: "◆", working: "●", thinking: "●", done: "✓", donebg: "⧗", idle: "○", error: "✕", ended: "·", background: "◐" };
@@ -139,7 +142,7 @@ function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
   return `<div class="srow${tags ? " o3" : ""}${s.drift ? " drifted" : ""} ${s.id === activeId ? "active" : ""}" data-sel="${s.id}" data-tipcard="s:${s.id}">
     <span class="sglyph ${gcls}">${glyphIcon(glyph)}</span>
     <span class="sbranch">${labelHtml(rowParts(s, nested))}</span>${tags ? `<span class="stags">${tags}</span>` : ""}
-    <span class="sctx">${ctx}</span>
+    <span class="sctx${s.kind === "task" ? "" : " pct"}">${ctx}</span>
     <span class="sclose" data-close="${s.id}" title="Close session">${icon("x", "solo")}</span></div>`;
 }
 /** What a pane runs beyond itself, as of the last servers poll; null while nothing works. */
@@ -276,7 +279,12 @@ export function wtMenuAttrs(p: ProjGroup, c: WtCluster): string {
 }
 // Below the live rows, outside any cluster; one shape for shelved-now and last-run rows.
 export function dormantRows(p: ProjGroup): string {
-  return (treeDormants(p)?.rest ?? p.dormants).map((d) => dormantRow(d, sentTag(d))).join("") + handedRows(p);
+  const open = pastOpen.has(p.path);
+  const f = foldPast(treeDormants(p)?.rest ?? p.dormants, open, pastMirrorId());
+  const n = open ? f.earlier : f.hidden;
+  const fold = !f.earlier ? "" : `<button class="pastfold${open ? " open" : ""}" data-pastfold="${escAttr(p.path)}" aria-expanded="${open}">`
+    + `${icon("chevronRight", "solo")}<span>${open ? "Fold " : ""}${n} earlier session${n === 1 ? "" : "s"}</span></button>`;
+  return f.shown.map((d) => dormantRow(d, sentTag(d))).join("") + fold + handedRows(p);
 }
 // Null unless shelved rows go under their ⑃ headers: the setting, subheader mode, and clusters to join.
 function treeDormants(p: ProjGroup): ReturnType<typeof placeDormants> | null {

@@ -6,7 +6,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { $, clearStageBadges, dashOnMaint, setHeadPath, takeStage, toast } from "./dom";
+import { $, clearStageBadges, dashOnMaint, IS_MAC, setHeadPath, stageHeadPath, takeStage, toast } from "./dom";
+import { activeBind, comboText, type KeyAction } from "./keys";
+import { stageMoreShown, type StageMoreIn } from "./moremenus";
 import { ask } from "./confirm";
 import { playSound } from "./chime";
 import { dlog } from "./debug";
@@ -55,7 +57,7 @@ import {
   defaultAgent, effectiveAgent, engineDef, episkoBackend, looseDir, looseDirReady,
   externals, extMirrorId, FAVORITES, ioAll, openReviews, pastMirrorId, permissionModeFor,
   fleetAuto, fleetAutoFor, fleetFlagAnywhere, shipsAnywhere, fleetDir, fleetDirReady, projPrefs, sessions, setActiveId, setBackendLive, setDormants, setStageGroup, spawnPrefs, stageGroup, termEngine,
-  termFontSize, termScrollback, termSplit, titlePrefs, worktreesByRepo, wtSig,
+  keyPrefs, termFontSize, termScrollback, termSplit, titlePrefs, worktreesByRepo, wtSig,
   closedPanes,
 } from "./state";
 import { providerAskMode, providerPermissionMode } from "./providers";
@@ -1094,8 +1096,6 @@ export function renderHeader(s: Sess | null) {
   const xb = $("btnClose") as HTMLButtonElement;
   xb.hidden = !s;
   xb.title = "Close session";
-  // canShelve is the one place that decides, so the header, palette and sign-off sheet agree.
-  ($("btnShelve") as HTMLButtonElement).hidden = !s || !canShelve(s);
   // Reset the shared chip: the drift arm sets `title` and the other arms would not clear it.
   const hb = $("hBranch"); hb.classList.remove("ext-chip", "drifted", "tracked"); hb.title = "";
   if (!s) { $("hProj").textContent = "no session"; hb.hidden = true; $("hTitle").textContent = ""; setHeadPath(""); return; }
@@ -1209,15 +1209,10 @@ export function syncStageButtons() {
     b.title = wd ? enabled : disabled;
   };
   set("btnRun", "Run a task or script from this project");
-  set("btnTerm", "Open a plain (non-Claude) terminal at the project root");
-  // ◷ History's disabled reason differs: the whole-machine view is one click away up top.
-  set("btnHist", "Reopen a past session in this project, including ones you closed (⌘⇧H)",
-      "No project selected. The History button up top opens history for every project");
-  // The project pane offers Terminal / Run / History as tiles in its own first column, so the
-  // header's copies are hidden there rather than sitting a hand's width from the originals.
-  // The fleet has no one project for them to act on at all.
-  const bare = !!dashMirror() || !!fleetMirror() || !!reviewMirror();
-  for (const id of ["btnRun", "btnTerm", "btnHist"]) ($(id) as HTMLButtonElement).hidden = bare;
+  // The project pane offers Terminal / Run / History as tiles in its own first column, and the
+  // fleet has no one project, so ▶ is hidden there and ⋯ keeps only what still applies.
+  ($("btnRun") as HTMLButtonElement).hidden = stageBare();
+  ($("btnMore") as HTMLButtonElement).hidden = !stageMoreShown(stageMoreIn());
   // ◨ stays on every stage: on the dashboard it folds the Next column, a verb this pane has
   // and no other surface offers. The fleet, the review and the dashboard's Maintenance tab
   // disable it, and a disabled button stays VISIBLE or its reason is a tooltip nobody reaches.
@@ -1230,6 +1225,17 @@ export function syncStageButtons() {
   ib.classList.toggle("on", !ib.disabled && (dashMirror()
     ? !$("dashPane").classList.contains("fold-next")
     : !$("app").classList.contains("insp-off")));
+}
+
+const stageBare = () => !!dashMirror() || !!fleetMirror() || !!reviewMirror();
+/** What the stage header's ⋯ can offer now; canShelve decides, so it, the palette and the shelve-all sheet agree. */
+export function stageMoreIn(): StageMoreIn {
+  const s = activeId ? sessions.get(activeId) : null;
+  const key = (id: KeyAction) => comboText(activeBind(keyPrefs, id), IS_MAC);
+  return {
+    bare: stageBare(), cwd: !!activeCwd(), path: !!stageHeadPath(), shelve: !!s && canShelve(s),
+    keys: { terminal: key("terminal"), history: key("history"), reveal: key("reveal") },
+  };
 }
 
 // Auto-fetch (./autofetch owns the rule, Settings > Git the switch): only the checkout on

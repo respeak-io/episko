@@ -10,7 +10,7 @@
 
 ## Project groups: the user's headings over the rail
 
-Named collapsible folds over projects and over each other (`projgroups.ts`, pure and tested, owns the store; `grouping.ts`'s `groupedProjects` derives the tree the rail draws; `sidebarview.foldHead` is the markup; `sidebar.ts` owns the element and the drag). Made from right-click → *Add to group…*, the rail header's folder button (an empty one), a group's *New group inside…*, or by dragging a project onto one.
+Named collapsible folds over projects and over each other (`projgroups.ts`, pure and tested, owns the store; `grouping.ts`'s `groupedProjects` derives the tree the rail draws; `sidebarview.foldHead` is the markup; `sidebar.ts` owns the element and the drag). Made from right-click → *Add to group…*, the rail's Projects ⋯ › *New group…* (an empty one), a group's *New group inside…*, or by dragging a project onto one.
 
 - **Nesting is a `parent` on the group, never a second tree.** `clampGroups` cuts a parent that is gone, a cycle and a chain past `MAX_DEPTH` (4: each level indents a 220px rail), so the render walk can trust it. `canMoveGroup` is the one rule a move obeys — never into its own subtree, never past the limit — and the drag asks the same question of the DOM (`fits`) before it shows a drop line. Deleting a group lifts what it held **one level**, not to the top. A nested group is named by its trail (`groupLabel`, "Work › Client") anywhere it is not drawn inside its parent: the pickers' subs, toasts, the fleet's sections.
 

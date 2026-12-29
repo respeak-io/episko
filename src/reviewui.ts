@@ -193,7 +193,6 @@ export function renderReviewHeader(): void {
   const xb = $("btnClose") as HTMLButtonElement;
   xb.hidden = false;
   xb.title = "Close the review and go back to the project (Esc)";
-  ($("btnShelve") as HTMLButtonElement).hidden = true;
   $("hProj").textContent = name();
   const hb = $("hBranch");
   hb.classList.remove("ext-chip", "drifted");

@@ -391,7 +391,7 @@ The third source asks the kernel rather than reading anything, and it is the one
 needs checking on **both** OSes: `session_ports` leans on `listeners`, whose Windows,
 macOS and Linux halves are three separate implementations of the same question.
 
-- [ ] **A server nobody announced still shows.** Open a plain `❯ Terminal` pane and run
+- [ ] **A server nobody announced still shows.** Open a plain terminal pane (⌘T) and run
       a dev server in it by hand. Within ~4s a row appears marked `◎`, named after the
       process (`node`, `python`), with a `localhost:<port>` button that opens. This is
       the only way that server has ever been visible, and it is the check that proves
@@ -417,6 +417,65 @@ macOS and Linux halves are three separate implementations of the same question.
       (the roster is checked first). With panes open and no servers, the pill stays
       hidden and the paint counter stays flat.
 
+### Inspector cards and the shows menus
+
+- [ ] **The title folds.** On an agent pane, click each of Processes, Your questions, Plan and
+      Context: it shrinks to its header and ▸ stays. Processes' total keeps ticking while folded,
+      Plan keeps `2 / 5` and its bar, Context reads `N files · M calls` with no Files|Tools pair.
+      At rest an open card looks as before: no chevron until you hover or ⇥ to the title.
+- [ ] **Keyboard.** ⇥ to a title, Space folds, Enter unfolds, and focus stays on the title across
+      the repaint. Alt/⌥-click one title folds every card; again unfolds them.
+- [ ] **One menu.** Right-click a card, the panel's empty space and the *Session* label: the same
+      *Inspector shows* menu, at the pointer. On Allow/Deny or the Drift card you get the native
+      menu instead. Select text in a card first and Copy leads. Shift+F10 (and the Menu key on
+      Windows) opens it under the focused title, with that card's row highlighted.
+- [ ] **Hiding never asks.** Untick Processes: it goes, a toast offers Undo and names the way
+      back; Undo brings it. Hide it again, then bring it back from Settings › Inspector and from
+      ⌘K *Inspector: show Processes*. Hide every card: Status stays, and right-click still opens the menu.
+- [ ] **Old switch carried over.** On a profile with *List your questions* off and no
+      `cc-insp-cards`, Your questions starts hidden and its Settings rows are dimmed.
+- [ ] **Plan window.** A plan of 8 with the third in progress shows `✓ 2 done`, the live step and
+      three more, then `+2 more`; that button shows all, then *Show fewer*.
+- [ ] **Status bar menu.** Right-click the status bar: one checkbox per segment and *Status bar
+      settings…*. Untick one: toast with Undo. A fresh profile (no `cc-tour`, no `cc-foot`) starts
+      with only usage limits and today's spend; an existing profile's bar is unchanged.
+- [ ] **Tour.** With Context folded and Branch hidden, replay *Read what your agent did*: both
+      show for the chapter and are folded/hidden again after it.
+- [ ] **Shell, task and terminal-only panes** look as before: no fold, no shows menu.
+
+### The ⋯ menus
+
+- [ ] **Top bar.** Beside Settings, ⋯ opens *History, all projects*, *Shelve all sessions…*,
+      *Maintenance* and *Keyboard shortcuts*; no History or Sign off button is left. With the fleet
+      on stage the History row shows ⌘⇧H; with a session on stage it shows none (the chord opens
+      that project's history). A second click on ⋯ closes the menu.
+- [ ] **Shelve all sessions.** The sheet opens under ⋯ and stays open; its headline, button,
+      question and toast say *shelve*, never *sign off*. The switches work as before.
+- [ ] **Maintenance.** Quiet projects: no chip in the top bar; ⋯ › *Maintenance* opens the popover
+      under ⋯. A red or amber project, or *Check*, brings the chip back. With Maintenance off the row
+      opens Settings › Maintenance. The *Set up Maintenance* offer is unchanged.
+- [ ] **Stage header.** On an agent pane: ▶ (icon), ＋ Session, ⋯, ✕, ◨. ⋯ lists *Open a terminal
+      here* ⌘T, *History of this project* ⌘⇧H, *Shelve this session*, *Copy the folder path* and
+      *Reveal the folder* ⌘⇧⏎, each doing what it says; ⌘T and ⌘⇧H work with the menu shut. A shell
+      or task pane has no Shelve row; the project pane keeps only Copy and Reveal; the fleet has no ⋯.
+- [ ] **Projects ⋯.** The rail's heading has ⋯ and Collapse, nothing else. ⋯ ticks the sort in use;
+      picking another re-sorts at once with the pointer still on the rail. *New group…* opens the
+      name field under ⋯, *Add a project folder…* the folder picker. With groups, *Collapse all* /
+      *Expand all* show only when they would change one. ⌘B still collapses the rail.
+- [ ] **First run.** A profile with no pinned project draws *Add a project folder…* at the top of
+      the rail; the Quick start's first step lights it, and it goes once a folder is added.
+- [ ] **Context %.** Only the open session's row and the row under the pointer show it, to the left
+      of the ✕; other rows give the name the room. Settings › Sidebar › *Context used* off hides it
+      everywhere. A task row keeps its state text on every row.
+- [ ] **Earlier sessions.** A project with three or more shelved rows shows the newest and *2
+      earlier sessions*; a click unfolds them in place (*Fold 2 earlier sessions* folds back), and a
+      reload keeps the choice. Open an older one from ⌘K or History: it stays visible while on stage.
+- [ ] **Repo link.** The status bar starts at the version; Settings › Updates › *Source code*
+      opens respeak-io/episko in the browser, and searching Settings for *github* finds it.
+- [ ] **Path on hover.** No path line beside the title; hovering the project name shows the full
+      folder, a drifted session's new one included. Clear a chord in Settings › Keys: its menu row
+      shows no shortcut.
+
 ### Processes and CPU
 
 The CPU figure is CPU time over wall time from `sysinfo` (`cpu_mark`), and the tree under each
@@ -425,7 +484,7 @@ not that the right process lands under the right pane. Run this on **both** OSes
 with the OS's own tool: Activity Monitor and `top` count percent of one core, as Episko does by
 default; Task Manager counts percent of the machine, as *Count CPU per core* off does.
 
-- [ ] **A spinning process shows, under its project.** In a `❯ Terminal` pane run `yes > /dev/null`
+- [ ] **A spinning process shows, under its project.** In a plain terminal pane (⌘T) run `yes > /dev/null`
       (macOS) or `node -e "for(;;){}"` (Windows). Within ~8s the home screen's *Processes* lists it
       under that project, red; the inspector's *Processes* card shows it too, and the sidebar
       chip shows CPU only once the CPU tag is on for shells (Settings › Sidebar › *What a session
@@ -479,7 +538,7 @@ Needs Docker and a project whose dev task brings up Compose containers (docs/sta
 - [ ] **Everything ends it all.** Settings › Launching › *When a session closes* ›
       *Everything*, repeat: VS Code closes with the pane.
 - [ ] **One question, never two.** ✕ a mid-turn agent that started a server: one dialog
-      carries both the mid-turn warning and the list. Sign off with several such panes:
+      carries both the mid-turn warning and the list. ⋯ › *Shelve all sessions…* with several such panes:
       one dialog for all of them. *Don't show this again* closes silently next time, and
       Settings › Launching › *List what a close will end* brings it back.
 - [ ] **Quit follows the mode.** With a server and an editor started from panes, quit:
@@ -543,8 +602,8 @@ pinned by the `--ignored` test above, but every surface below is DOM.
       tool into `<repo>/.claude/worktrees/<name>`. **No file need be written.** The same
       marker and card appear, but the button reads **Follow it here**.
 - [ ] **Follow it here is instant and lossless** — no confirm, no restart, the pane does
-      not blink and the terminal keeps its scrollback. Afterwards the header path, the
-      branch, ▶ Run and ❯ Terminal all point at the new checkout.
+      not blink and the terminal keeps its scrollback. Afterwards the project name's path
+      tip, the branch, ▶ Run and ⋯ › *Open a terminal here* all point at the new checkout.
 - [ ] **The conversation is still resumable afterwards** (Claude had already re-homed the
       transcript; Episko must not have moved it a second time).
 
@@ -557,7 +616,7 @@ pinned by the `--ignored` test above, but every surface below is DOM.
 
 ### Panes that aren't agents
 
-- [ ] **`❯ Terminal`** opens a working shell pane.
+- [ ] **⋯ › *Open a terminal here*** opens a working shell pane.
 - [ ] **Panes run below the desktop.** In that shell, start a child (`ping -n 60 127.0.0.1`
       / `sleep 60`). Task Manager › Details › Base priority (`ps -o ni`) reads *Below
       normal* (10) for the shell and the child. Switch *Settings › Launching › Run sessions
@@ -1115,13 +1174,14 @@ and `EPISKO_BIND` on a spare port, `episko-server invite` for a code).
       "0s ago". A wrong code says so in red under the form and leaves it standing.
 - [ ] **A change travels.** Flip any preference (the sort order is the cheapest). Open
       *What this machine sent* — a row with the stream and the key lands within a second,
-      and the count in the summary moves. The status bar's sync segment says *In step*.
+      and the count in the summary moves. In step, the status bar shows no sync segment.
 - [ ] **The server going away is said out loud.** Stop the server. The state box turns to
       *Reconnecting…* and, after two minutes without it, to *Unreachable* with a red
       **sync** badge in the top bar beside where the telemetry one appears. Start it
-      again: the badge clears and *Last exchange* restarts, with no reload.
+      again: the badge clears and *Last exchange* restarts, with no reload. While it is away the
+      status bar's ⇅ segment reads *Reconnecting…* / *Unreachable*; once back in step it goes.
 - [ ] **Forgetting.** *Forget this machine* asks first (red button), then the pairing form
-      is back and the status bar's ⇅ segment reads *Off*. Every setting stays as it was.
+      is back and the status bar shows no ⇅ segment. Every setting stays as it was.
 
 ### Updates and the preview channel
 

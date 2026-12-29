@@ -2,7 +2,7 @@
 // Reads are the live ESM binding (`activeId`, never `state.activeId`); a `setX` assigns and
 // nothing else. Preferences are read at module scope, so a test imports ./localstorage first.
 import { basename, clampTitlePrefs, hslToHex, nfcKeys, nfcPath, type TitlePrefs } from "./format";
-import { readList, safeParse } from "./store";
+import { readList, readObj, safeParse } from "./store";
 import { readHandoffs, type HandoffRec } from "./handoff";
 import { clampAttnPrefs, type AttnPrefs } from "./attn";
 import { clampAutoFetchPrefs, type AutoFetchPrefs, type FetchState } from "./autofetch";
@@ -22,6 +22,7 @@ import { clampScrollback, clampVitalsPrefs, type VitalsPrefs } from "./perf";
 import { agentInstalled, CLAUDE_CLI, pickAgent } from "./types";
 import type { AgentCli, DiffStat, Engine, ExtSession, Res, Restorable, Sess, WtHead } from "./types";
 import { parseFootPrefs, type FootPrefs } from "./footprefs";
+import { parseInspCards, type InspCards } from "./inspcards";
 import { parseRowPrefs, type RowPrefs } from "./rowprefs";
 import type { GhAccount } from "./ghwork";
 import type { HostInfo, ProxyStatus } from "./forge";
@@ -389,6 +390,9 @@ export function setPrLinksInApp(on: boolean) { prLinksInApp = on; }
 // Settings › Sidebar: shelved rows under their checkout's ⑃ header rather than below the project.
 export let shelvedInTree: boolean = localStorage.getItem("cc-shelved-tree") === "1";
 export function setShelvedInTree(on: boolean) { shelvedInTree = on; }
+// Projects whose earlier shelved rows are unfolded (./grouping `foldPast`); folded is the default.
+export let pastOpen: ReadonlySet<string> = new Set(strList(localStorage.getItem("cc-past-open")).map(nfcPath));
+export function setPastOpen(s: ReadonlySet<string>) { pastOpen = s; }
 // Settings › Sidebar: where the "No project" group (./loose) sits, or that it is left out.
 export type LoosePlace = "bottom" | "top" | "hidden";
 const LOOSE_PLACES: LoosePlace[] = ["bottom", "top", "hidden"];
@@ -479,6 +483,10 @@ export function setVitalsPrefs(p: VitalsPrefs) { vitalsPrefs = clampVitalsPrefs(
 // The inspector's conversation outline (./outline); one blob, like cc-peek.
 export let outlinePrefs: OutlinePrefs = clampOutlinePrefs(safeParse(localStorage.getItem("cc-outline")));
 export function setOutlinePrefs(p: OutlinePrefs) { outlinePrefs = clampOutlinePrefs(p); }
+// Which inspector cards show and fold (./inspcards). Before the key exists, cc-outline's switch decides Your questions.
+export let inspCards: InspCards = parseInspCards(
+  localStorage.getItem("cc-insp-cards") === null ? null : readObj<unknown>("cc-insp-cards"), outlinePrefs.enabled);
+export function setInspCards(p: InspCards) { inspCards = p; }
 // The markdown reader (./markdown); one blob, like cc-outline.
 export let mdPrefs: MdPrefs = clampMdPrefs(safeParse(localStorage.getItem("cc-markdown")));
 export function setMdPrefs(p: MdPrefs) { mdPrefs = clampMdPrefs(p); }

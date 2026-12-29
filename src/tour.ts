@@ -48,8 +48,9 @@ export interface TourAct { label: string; id: TourActId }
 // A collapsed panel the anchor lives in (⌘B minimises the rail; ⌘I hides the inspector on
 // a session and folds the dashboard's Next column away, which is "next"; the Maintenance tab
 // hides every Today column, which is "today", listed before "next" since ⌘I is off there);
-// ./tourui opens it before painting rather than stepping over the anchor.
-export type TourNeed = "rail" | "inspector" | "today" | "next";
+// ./tourui opens it before painting rather than stepping over the anchor. "cards" shows and
+// unfolds the inspector's Context and Branch for the chapter, writing no pref.
+export type TourNeed = "rail" | "inspector" | "today" | "next" | "cards";
 
 export interface TourStep {
   anchor?: string;  // CSS selector to light; omitted means a centred card over a plain dim
@@ -105,10 +106,11 @@ export const CHAPTERS: Chapter[] = [
     blurb: "Get an agent running, and learn to read the rail",
     steps: [
       {
-        anchor: "[data-add]", needs: ["rail"],
+        // Drawn only while no project is pinned; after that the Projects ⋯ holds it.
+        anchor: "[data-add]", dynamic: true, needs: ["rail"],
         title: "Add a project folder",
         body: "Point Episko at any folder with code in it — <b>a git repo shows the most</b>. Your system's folder "
-          + "picker opens in front of this card.",
+          + "picker opens in front of this card. Later ones come from the ⋯ beside <b>Projects</b>.",
         wait: "Pick a folder to continue",
         done: (w) => w.projects > 0,
       },
@@ -321,14 +323,14 @@ export const CHAPTERS: Chapter[] = [
   },
 
   {
-    id: "inspector", rev: 2,
+    id: "inspector", rev: 3,
     name: "Read what your agent did", mins: "60s",
     blurb: "Files, tools, and the diff it left",
     steps: [
       {
         // Every card here is built for an agent pane; a shell, task or dashboard on the
         // stage leaves nothing to light.
-        anchor: "#inspector", needs: ["inspector"],
+        anchor: "#inspector", needs: ["inspector", "cards"],
         title: "Files, as a set",
         body: "This panel is about whatever pane is on the stage. Its Context card lists every file the agent touched, "
           + "once each — <b>read</b>, <b>edited</b>, <b>created</b>. Not a log of calls: an agent re-reads what it just "
@@ -337,7 +339,7 @@ export const CHAPTERS: Chapter[] = [
         done: (w) => w.agentOnStage,
       },
       {
-        anchor: "[data-fmode=\"tools\"]", dynamic: true, needs: ["inspector"],
+        anchor: "[data-fmode=\"tools\"]", dynamic: true, needs: ["inspector", "cards"],
         title: "Tools, and what came back",
         body: "The same card flips to the running order of every tool call — searches and commands included, not just "
           + "the ones that moved a file.",
@@ -346,10 +348,15 @@ export const CHAPTERS: Chapter[] = [
       },
       {
         // `.wset` exists only in a git repo; a non-waiting step with no anchor is stepped over.
-        anchor: ".wset", dynamic: true, needs: ["inspector"],
+        anchor: ".wset", dynamic: true, needs: ["inspector", "cards"],
         title: "The working set",
         body: "What git thinks changed, live, while the agent works — plus how the branch sits against its upstream. "
           + "Click a file to read the diff without leaving the app.",
+      },
+      {
+        anchor: "[data-cardfold=\"context\"]", dynamic: true, needs: ["inspector", "cards"],
+        title: "Fold a card, or hide it",
+        body: "Click a card's title to fold it. <b>Right-click anywhere here</b> to choose which cards show.",
       },
     ],
   },

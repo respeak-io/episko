@@ -12,15 +12,16 @@ import { applyAgentEventToFleet, type ProviderEvent } from "./agents";
 import { providerAdapter } from "./providers";
 import { setProtocolLogger } from "./providers/protocol";
 import { queuePermission } from "./permissions";
-import { $, actToast, chord, IS_MAC, IS_TAURI, IS_WIN, navHeld, setStageHome, setStageMoved, setTipCard, takeStage, toast, wireTips } from "./dom";
-import { wireMenu } from "./menu";
+import { $, actToast, chord, IS_MAC, IS_TAURI, IS_WIN, navHeld, setStageHome, setStageMoved, setTipCard, stageHeadPath, takeStage, toast, wireTips } from "./dom";
+import { menuOpenFrom, openMenu, wireMenu, type MenuSpec } from "./menu";
+import { projMoreSpec, stageMoreSpec, topMoreSpec } from "./moremenus";
 import { ask } from "./confirm";
 import { updateTray } from "./tray";
 import {
   closeAttnPop, closeCostPop, closeEnginePop, closeFootMenus, closeIoPop, closeShortPop,
   closeUsagePop,
   renderAttn, renderFoot, renderTelemetry, setEngine, setFooterCloseColorPop,
-  setFooterSetActive,
+  setFooterMenuHost, setFooterSetActive,
 } from "./footer";
 import { closePalette, onAskText, openPalette, renderKbar, setPaletteHost } from "./palui";
 import { dropSheetOf, setSheetHook } from "./cleanupui";
@@ -28,8 +29,8 @@ import {
   closeColorPop, closeCtxMenu, ctxMenuOpen, openAgentPicker, openColorPopover, openGhPicker, openNewGroup, setProjMenuHost,
 } from "./projmenu";
 import {
-  jumpToPrompt, renderInspector, setCtxMode, tickDwell, tickProcs, tickTask, toggleFileGroup, toggleOutlineAll,
-  toggleOutlineGroup, wireOutlineHover, wireTaskActs,
+  clickCardFold, holdCardsForTour, jumpToPrompt, renderInspector, setCtxMode, setInspMenuHost, tickDwell, tickProcs, tickTask,
+  toggleFileGroup, toggleOutlineAll, toggleOutlineGroup, togglePlanAll, wireInspMenu, wireOutlineHover, wireTaskActs,
 } from "./inspector";
 import {
   callSheetOpen, closeCallSheet, copySelectedCall, openCallSheet, renderCallSheet, selectCall,
@@ -40,10 +41,10 @@ import { closeImgViewer, imgViewerOpen, setImgPrefsSaver } from "./imgviewer";
 import { applyFontSize, bumpFont, isCopyChord, markPrompt, refit, trimScrollback } from "./terminal";
 import { setPrLinkOpener } from "./weblink";
 import {
-  addProject, addProjectPath, cycleSort, openProjectFolder,
+  addProject, addProjectPath, collapseAllProjGroups, cycleSort, openProjectFolder,
   followSessionDrift, openTouchedFile, removeFavorite, resolvePermission, revealActiveFolder,
   revealTouchedFile,
-  copyPath, copyText, openTerminalIn, setActionsRenderAll, setAttnPrefs, setAutoFetchPrefs, setDefaultAgent, setKeyPrefs,
+  copyPath, copyText, foldEveryCard, foldInspCard, seedFreshFoot, toggleFootSegUndoable, toggleInspCard, openTerminalIn, setActionsRenderAll, setAttnPrefs, setAutoFetchPrefs, setDefaultAgent, setKeyPrefs,
   setPeekPrefs, setPermMode, setProjectAgent, setProjectGhAccount, setProjectShareMode, moveWorkLogToServer, setGhReload, refreshGhAccounts,
   setProjectPerm, setProjectFetch, setProjectTools, setAgentTools, setSpawnPrefs, setFleetAuto, setProjectFleet, setProjectShip,
   setRevivePrefs, setTitlePrefs,
@@ -52,7 +53,7 @@ import {
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setLoosePlace, setCopyChord, setCloseAskIdle,
   setPaneLow, syncPanePriority, setQuitKills, syncQuitKills, setPaneKill, syncPaneKill, setClosePreview, setProcWatch, setCpuPerCore,
   openDevtools, onProposeStep, openTeamFile, proposeDeploy, proposeDeploys, stopDeploys, stopProposal, proposeMaint, proposeStack, saveMaintSetup, maintSwitchOff, hideMaintPromo, setProjectMaint, setMaintGlobal, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
-  toggleInsp, toggleProjGroup, toggleRail,
+  toggleInsp, togglePastOpen, toggleProjGroup, toggleRail,
   onLimitHit, syncShownAccount, launchTogether,
   loadForgeHosts, saveForgeHost, checkForgeHost, forgetForgeHost, setForgeReload, loadProxy, saveProxy, testProxy,
   saveClaudeAccts, listClaudeTokens, checkClaudeAcct, addClaudeToken, setupClaudeToken, removeClaudeAcct,
@@ -74,7 +75,7 @@ import {
   noteGitCommand, openPlainTerminal, openRunGroup, openShellFor, pollIo, refreshGitViews,
   refreshPaneCaps, refreshSessionStats, renderHeader, requestLaunch, rerunRunGroup, runGit, tickAutoFetch,
   scheduleDismiss, setActive, setPanesOnClose, setPanesRenderAll, shelveSession,
-  syncStageButtons, toggleRunGroup, prefillFresh,
+  stageMoreIn, syncStageButtons, toggleRunGroup, prefillFresh,
 } from "./panes";
 import {
   maybeRunOnStop, setTaskRunCloseSession, setTaskRunLaunchTask, setTaskRunListens, setTaskRunSetActive,
@@ -108,7 +109,7 @@ import { basename, nfcPath, setHome } from "./format";
 import { keyCap } from "./svgicons";
 import { account, rl, setRlLogger } from "./rl";
 import { closeCafPop, initCaf, reconcileCaf, setCafHost } from "./caffeinate";
-import { closeSignoffPop, setSignoffHost } from "./signoff";
+import { closeSignoffPop, openSignoffPop, setSignoffHost } from "./signoff";
 import { confirmEnds, setClosePreviewOff } from "./closepreview";
 import { closeDiff, diffOpen, openDiff, setDiffCloseFootMenus, setDiffHost } from "./diffview";
 import { closeExplorer, explorerOpen, openExplorer, setExplorerCloseFootMenus } from "./explorer";
@@ -130,7 +131,7 @@ import {
 } from "./fleetui";
 import { MAINT_SUBS, tabName, type MaintSub } from "./maintview";
 import { maintAny, setMaintRender } from "./maintscan";
-import { closeMaintPop, maintPopOpen, renderMaintBadge, setMaintPopHost, wireMaintPop } from "./maintpop";
+import { closeMaintPop, maintPopOpen, openMaintPop, renderMaintBadge, setMaintPopHost, wireMaintPop } from "./maintpop";
 import { closeMaintGuide, maintGuideOpen } from "./maintui";
 import { closeMaintSetup, maintSetupOpen, openMaintSetup, setMaintSetupHost } from "./maintsetupui";
 import {
@@ -156,7 +157,7 @@ import {
 import {
   activeId, ALL_ENGINES, availEngines, dashMirror, dirtyStale, dormants, externals, extMirrorId,
   claudeAccts, copyChord, FAVORITES, fleetMirror, reviewMirror, keyPrefs, markWorkdirStale, mirror, pastMirrorId, sessions, setAvailAgents, setAvailEngines,
-  setBgLogHealth, setDormants, setFleetDir, setLooseDir, setTelemetryUp, setTermEngine, setTermFontSize, sortMode, stageGroup, TERM_FONT_DEFAULT, termEngine, driftAuto,
+  setBgLogHealth, setDormants, setFleetDir, setLooseDir, setTelemetryUp, setTermEngine, setTermFontSize, sortMode, SORT_META, SORT_MODES, projGroups, stageGroup, TERM_FONT_DEFAULT, termEngine, driftAuto,
   vitalsPrefs, removingWt, openReviews, type BgLogHealthEvent,
   proxyStatus,
   closedPanes, episkoBackend, installedAgents,
@@ -264,11 +265,16 @@ function openProjectFiles() {
   if (!wd) { toast("No project on screen"); return; }
   void openExplorer(wd, basename(wd));
 }
+// Switched off, Settings › Maintenance; else the fleet's board (⌘K and the top bar's ⋯).
+function openMaintView(sub: "overview" | "security") {
+  if (!maintAny()) { openSettingsOn("maint"); return; }
+  showFleetMaint(sub); if (!fleetMirror()) openFleet();
+}
 setPaletteHost({
   setActive, resolvePermission, openPlainTerminal, closeSession: closeSessionAsked, shelveSession: shelveSessionAsked, addProject,
   cycleSort, toggleInsp, toggleRail, requestLaunch,
   revealActiveFolder, openProjectFolder, openProjectFiles, openUsage, openFleet, openFleetAgent: (prompt) => { void openFleetAgent(prompt); }, newFleetAgent: () => { void newFleetAgent(); },
-  openMaint: (sub) => { if (!maintAny()) { openSettingsOn("maint"); return; } showFleetMaint(sub); if (!fleetMirror()) openFleet(); },
+  openMaint: openMaintView,
   settingsItems: () => settingsIndex().map((s) => ({ key: `${s.tab}/${s.row}`, label: s.label, sub: s.sub, tabLabel: s.tabLabel, hint: s.hint, run: () => openSettingsOn(s.tab, s.row) })),
   openSettings: (tab, row) => { if (tab) openSettingsOn(tab, row); else openSettings(); },
   setEntries: settingRegistry,
@@ -311,7 +317,7 @@ setSettingsHost({
   setMaintOn: setMaintGlobal, openMaintSetup,
   setRevivePrefs,
   startTour: startChapter, openSetup, setDashSummaries,
-  setFootSeg, setRowPrefs, setFx,
+  setFootSeg, setRowPrefs, setFx, setInspCard: toggleInspCard,
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setLoosePlace, setCopyChord, setCloseAskIdle,
   setPaneLow,
   setQuitKills, setPaneKill, setClosePreview,
@@ -339,6 +345,11 @@ setSettingsHost({
   loadProxy, saveProxy, testProxy,
   openLink: (url) => { openUrl(url).catch((e) => toast("Couldn't open the link: " + e)); },
 });
+setInspMenuHost({
+  toggle: toggleInspCard, fold: foldInspCard, foldAll: foldEveryCard,
+  settings: () => openSettingsOn("inspector", "cards"), copy: (text) => { void copyText(text); },
+});
+setFooterMenuHost({ toggle: toggleFootSegUndoable, settings: () => openSettingsOn("statusbar") });
 setTourHost({
   pasteToActive: (text) => {
     const s = activeId ? sessions.get(activeId) : null;
@@ -354,12 +365,15 @@ setTourHost({
     if (need === "rail" && app.classList.contains("rail-mini")) toggleRail();
     if (need === "inspector" && app.classList.contains("insp-off")) toggleInsp();
     if (need === "today") dashToday();
+    if (need === "cards") holdCardsForTour(true);
   },
+  release: () => holdCardsForTour(false),
   renderAll,
 });
 wireTips();
 setTipCard(sessCard);
 wireMenu();
+wireInspMenu();
 setSoundLogger(dlog);
 // ./menu dismisses on pointerdown, which has already passed by the time a click reaches here,
 // so unlike #ctxMenu these need no deferral.
@@ -523,7 +537,7 @@ function renderAllNow() {
   syncAttn(); // first, before anything paints: the one place attnAt is stamped
   if (!navHeld()) nav = visit(nav, here()); // the one place history records; a back/forward step already moved its cursor
   renderNav();
-  renderSidebar(); renderMini(); renderFoot(); renderAttn(); renderKbar(); renderTelemetry(); renderSync(); renderMaintBadge(); renderServers(); syncStageButtons();
+  renderSidebar(); renderMini(); renderFoot(); renderAttn(); renderKbar(); renderTelemetry(); renderSync(); renderMaintBadge(); renderServers();
   refreshPaneCaps(); // panes sit outside the sweep; no-op unless a group is tiled
   // A mirror owns the stage while activeId is null: paint it, not the "no session" state.
   if (fleetMirror()) {
@@ -542,6 +556,7 @@ function renderAllNow() {
     const s = activeId ? sessions.get(activeId) ?? null : null;
     renderInspector(s); renderHeader(s);
   }
+  syncStageButtons(); // after the header: ⋯ reads the folder the header just set (setHeadPath)
   renderCallSheet(); // no-op when closed; guarded inside against reassigning a selection
   renderQuestions(); // likewise
   renderProjSettings(); // likewise: its rows carry a proposal while one is out
@@ -876,10 +891,10 @@ document.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
   if (t.closest("#tourCard")) return; // the tour card is not an outside-click for the closers below
   if (!t.closest("#colorPop, #ctxMenu, .pdot, .rm-dot")) closeColorPop();
-  if (!t.closest("#ctxMenu, #colorPop, #railNewGroup")) closeCtxMenu();
+  if (!t.closest("#ctxMenu, #colorPop")) closeCtxMenu();
   if (!t.closest("#enginePop, #fEngineSeg")) closeEnginePop();
   if (!t.closest("#cafPop, #caf")) closeCafPop();
-  if (!t.closest("#soPop, #signoffBtn")) closeSignoffPop();
+  if (!t.closest("#soPop")) closeSignoffPop();
   if (!t.closest("#usagePop, #fUsageSeg")) closeUsagePop();
   if (!t.closest("#costPop, #fCostSeg")) closeCostPop();
   if (!t.closest("#ioPop, #fIoSeg")) closeIoPop();
@@ -895,7 +910,7 @@ document.addEventListener("click", (e) => {
   if (dot) { const owner = dot.closest<HTMLElement>("[data-key]"); if (owner?.dataset.key) { openColorPopover(owner.dataset.key, e.clientX, e.clientY + 6); return; } }
   // One selector decides what `el` is: an inner target beats its row only if its attribute
   // is listed here (data-forget inside data-past). test/dispatch.test.ts checks the join.
-  const el = t.closest<HTMLElement>("[data-perm],[data-driftfollow],[data-drifttrack],[data-driftback],[data-brswitch],[data-git],[data-diff],[data-close],[data-remove],[data-add],[data-jump],[data-resume],[data-forget],[data-ext],[data-past],[data-rgtoggle],[data-gtoggle],[data-closerun],[data-runagain],[data-rungroup],[data-revclose],[data-review],[data-sel],[data-wtadd],[data-launch],[data-dash],[data-fleet],[data-pal],[data-rail],[data-toast],[data-freveal],[data-fopen],[data-fgroup],[data-fmode],[data-tlrow],[data-callsel],[data-callcopy],[data-oljump],[data-olmore],[data-olgrp],[data-olopen],[data-extlink],[data-fgo],[data-handsend],[data-handout],[data-handrecall],[data-handin],[data-nav],[data-pkill]");
+  const el = t.closest<HTMLElement>("[data-perm],[data-driftfollow],[data-drifttrack],[data-driftback],[data-brswitch],[data-git],[data-diff],[data-close],[data-remove],[data-add],[data-jump],[data-resume],[data-forget],[data-ext],[data-past],[data-pastfold],[data-rgtoggle],[data-gtoggle],[data-closerun],[data-runagain],[data-rungroup],[data-revclose],[data-review],[data-sel],[data-wtadd],[data-launch],[data-dash],[data-fleet],[data-pal],[data-rail],[data-toast],[data-freveal],[data-fopen],[data-fgroup],[data-fmode],[data-tlrow],[data-callsel],[data-callcopy],[data-oljump],[data-olmore],[data-olgrp],[data-olopen],[data-extlink],[data-fgo],[data-handsend],[data-handout],[data-handrecall],[data-handin],[data-nav],[data-pkill],[data-planmore],[data-cardfold]");
   if (!el) return;
   if (el.dataset.perm) resolvePermission(el.dataset.permid || "", el.dataset.perm);
   else if (el.dataset.pkill) void killProc(el.dataset.pkill);
@@ -918,6 +933,7 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.forget) forgetDormant(el.dataset.forget);
   else if (el.dataset.ext) openExternal(el.dataset.ext);
   else if (el.dataset.past) openDormant(el.dataset.past);
+  else if (el.dataset.pastfold) togglePastOpen(el.dataset.pastfold);
   // The twisty sits inside the row, so it must be tested before data-rungroup.
   else if (el.dataset.rgtoggle) toggleRunGroup(el.dataset.rgtoggle);
   else if (el.dataset.closerun) void closeRunGroup(el.dataset.closerun);
@@ -949,6 +965,9 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.olmore) toggleOutlineAll();
   else if (el.dataset.olgrp) toggleOutlineGroup(el.dataset.olgrp);
   else if (el.dataset.olopen) openQuestions(el.dataset.olopen);
+  else if (el.dataset.planmore) togglePlanAll();
+  // Last of the inspector's: ↗ and Files|Tools sit beside the title button, never inside it.
+  else if (el.dataset.cardfold) clickCardFold(el.dataset.cardfold, e.altKey);
   else if (el.dataset.extlink) { if (/^https:\/\//.test(el.dataset.extlink)) openUrl(el.dataset.extlink).catch((e) => toast("Couldn't open the link: " + e)); }
   else if (el.dataset.callsel) selectCall(el.dataset.callsel);
   else if (el.dataset.callcopy) copySelectedCall(el.dataset.callcopy);
@@ -998,11 +1017,6 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) setWindowFocused(false); // only ever loses focus: visible is not focused
 });
 $("railCollapse").addEventListener("click", toggleRail);
-$("railSort").addEventListener("click", cycleSort);
-$("railNewGroup").addEventListener("click", (e) => {
-  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-  openNewGroup(r.left, r.bottom + 6);
-});
 $("inspBtn").addEventListener("click", toggleInsp);
 
 // "+ Session": launch into the project on stage (a dashboard counts), else the palette.
@@ -1010,24 +1024,61 @@ $("btnNew").addEventListener("click", () => {
   const c = activeProjectCtx();
   if (c) requestLaunch(c.project, c.path, dashLaunchHint()); else openPalette();
 });
-$("btnTerm").addEventListener("click", () => openPlainTerminal());
-// The header path copies in full: the label is `~`-shortened, so the absolute one rides
-// on the element (./dom's setHeadPath) rather than being read back off the text.
-$("hPath").addEventListener("click", (e) => {
-  const abs = (e.currentTarget as HTMLElement).dataset.abs;
-  if (abs) void copyPath(abs);
-});
-// btnHist scopes History to the project on screen; histBtn opens every project.
-$("btnHist").addEventListener("click", () => { void openHistory(true); });
-$("histBtn").addEventListener("click", () => { void openHistory(false); });
+// The two ⋯ menus (./moremenus). A pick that opens a popover waits a tick: this click is still
+// bubbling to the document's outside-click closers, which would shut it again.
+const later = (fn: () => void) => { setTimeout(fn, 0); };
+// ./menu closes on pointerdown, before this click: a press on the ⋯ whose menu is open only closes it.
+function menuButton(id: string, spec: (at: HTMLElement) => MenuSpec) {
+  const b = $(id);
+  let shut = false;
+  b.addEventListener("pointerdown", () => { shut = menuOpenFrom(b); });
+  b.addEventListener("click", () => {
+    if (shut) { shut = false; return; }
+    openMenu(b, spec(b));
+  });
+}
+menuButton("moreBtn", (at) => ({
+  label: "More",
+  groups: topMoreSpec({ scoped: !!activeProjectCtx(), historyKey: comboText(activeBind(keyPrefs, "history"), IS_MAC) }),
+  onPick: (id) => {
+    if (id === "history") void openHistory(false);
+    else if (id === "shelveAll") later(() => openSignoffPop(at));
+    else if (id === "maint") later(() => { if (!maintAny() || !openMaintPop(at)) openMaintView("overview"); });
+    else if (id === "keys") openSettingsOn("keys");
+  },
+}));
+menuButton("btnMore", () => ({
+  label: "More for this session",
+  groups: stageMoreSpec(stageMoreIn()),
+  onPick: (id) => {
+    if (id === "terminal") openPlainTerminal();
+    else if (id === "history") void openHistory(true);
+    else if (id === "shelve") { if (activeId) void shelveSessionAsked(activeId); }
+    else if (id === "copyPath") { const abs = stageHeadPath(); if (abs) void copyPath(abs); }
+    else if (id === "reveal") revealActiveFolder();
+  },
+}));
+menuButton("railMore", (at) => ({
+  label: "Projects",
+  groups: projMoreSpec({
+    sort: sortMode, sorts: SORT_MODES.map((m) => ({ id: m, label: SORT_META[m].label })),
+    open: projGroups.groups.filter((g) => !g.collapsed).length, folded: projGroups.groups.filter((g) => g.collapsed).length,
+  }),
+  onPick: (id) => {
+    const m = SORT_MODES.find((x) => id === `sort:${x}`);
+    if (m) setSort(m);
+    else if (id === "newGroup") later(() => { const r = at.getBoundingClientRect(); openNewGroup(r.left, r.bottom + 6); });
+    else if (id === "addFolder") void addProject();
+    else if (id === "collapseAll") collapseAllProjGroups(true);
+    else if (id === "expandAll") collapseAllProjGroups(false);
+  },
+}));
 initHistoryEvents();
 wireOutlineHover();
 wireTaskActs();
 $("btnRun").addEventListener("click", () => { void openRunPicker(); });
 $("setClose").addEventListener("click", closeSettings);
-$("fRepo").addEventListener("click", (e) => { e.preventDefault(); openUrl("https://github.com/respeak-io/episko").catch(() => {}); });
-// ✕ closes what is on the stage (a dashboard, not its project); ⇩ shelves the session.
-$("btnShelve").addEventListener("click", () => { if (activeId) void shelveSessionAsked(activeId); });
+// ✕ closes what is on the stage (a dashboard, not its project); ⋯ › Shelve this session shelves it.
 $("btnClose").addEventListener("click", () => {
   if (fleetMirror()) { closeFleet(); renderAll(); return; }
   if (reviewMirror()) { closePrReview(); renderAll(); return; }
@@ -1306,16 +1357,17 @@ setInterval(() => { void tickAutoFetch(); }, 20_000);
 setInterval(refreshGitViews, 4000);
 void refreshGitViews(); // seed the roster so the first paint isn't a checkout short
 
-setSort(sortMode, false); // paint the sort button's glyph/title for the persisted mode
 initProjectDnD();
 initSidebarPeek();
 initRailHold();
 // The setup goes first: on a first run it takes the window, and the release notes stay quiet.
-initChangelog(initSetup({
+const firstRun = initSetup({
   refreshAgents: () => refreshAgents(false),
   openProject: (name, path) => openDashboard(name, path),
   tour: startPlan, seen: seed,
-}, initTour()));
+}, initTour());
+if (firstRun) seedFreshFoot(); // a fresh install's quieter bar; renderAll below paints it
+initChangelog(firstRun);
 initCompositorReset();
 initFileDrop();
 // caffeinate starts off: the last run's assertion died with its process, and cafArmed is

@@ -18,7 +18,7 @@ import {
   checkoutBusy, foldRunGroups, groupFocus, groupKey, holdOrder, inStageGroup, memberTakesStage, paneCapName, railProjects, railRanks, splitAnchorFor, splitShells,
   stageKeyOf, stageMembers,
   fleetDormant, fleetDot, fleetSession, groupedProjects, groupPhase, groupSummary, needsYou, needsYouSessions,
-  nextAfterClose, nextInGroup, orderedSessions, orphanAdoptions, placeDormants, placeReviews, projectList, realProjects,
+  foldPast, nextAfterClose, nextInGroup, orderedSessions, orphanAdoptions, placeDormants, placeReviews, projectList, realProjects,
   groupReviews, reactorLabel, reactorState, reviewCheckout, shellElsewhere, splitByWorktree, syncAttn, urgencyRank,
   type ProjGroup, type SidebarSlot,
 } from "../src/grouping";
@@ -2115,5 +2115,29 @@ describe("fleetDot — the fleet session's dot on the header's search field", ()
     expect(fleetDormant()?.id).toBe("old");
     setDormants([dorm({ id: "p", workdir: "/w/epi" })]);
     expect(fleetDormant()).toBeUndefined();
+  });
+});
+
+describe("foldPast: a project's earlier shelved rows", () => {
+  const d = (id: string, lastActivity: number) => ({ id, lastActivity });
+  const ids = (r: { shown: { id: string }[] }) => r.shown.map((x) => x.id);
+  it("folds nothing until two would hide behind the newest", () => {
+    expect(foldPast([d("a", 2), d("b", 1)], false, null)).toEqual({ shown: [d("a", 2), d("b", 1)], hidden: 0, earlier: 0 });
+    expect(foldPast([], false, null).earlier).toBe(0);
+  });
+  it("keeps the newest by its activity, not its place in the list", () => {
+    const r = foldPast([d("a", 1), d("b", 3), d("c", 2)], false, null);
+    expect(ids(r)).toEqual(["b"]);
+    expect(r).toMatchObject({ hidden: 2, earlier: 2 });
+  });
+  it("never folds away the row on stage", () => {
+    const r = foldPast([d("a", 3), d("b", 2), d("c", 1)], false, "c");
+    expect(ids(r)).toEqual(["a", "c"]);
+    expect(r.hidden).toBe(1);
+  });
+  it("shows every row unfolded and still counts the earlier ones for the fold back", () => {
+    const r = foldPast([d("a", 3), d("b", 2), d("c", 1)], true, null);
+    expect(ids(r)).toEqual(["a", "b", "c"]);
+    expect(r).toMatchObject({ hidden: 0, earlier: 2 });
   });
 });

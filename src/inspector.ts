@@ -9,7 +9,9 @@ import { icon } from "./svgicons";
 import { pageName, procStat, setStat, splitLaunch } from "./servers";
 import { apiErrText, hasSessionState, isAgent, phaseText, runElapsed, statusKey, type Sess } from "./types";
 import { runnableIn, pinnedIds, togglePin } from "./tasks";
-import { activeId, dirtyByFolder, outlinePrefs, revivePrefs, sessions } from "./state";
+import { activeId, dirtyByFolder, inspCards, outlinePrefs, revivePrefs, sessions } from "./state";
+import { cardFolded, cardShown, inspMenuSpec, isCardId, type CardId, type InspCards } from "./inspcards";
+import { openMenu } from "./menu";
 import { reviveStatus } from "./revive";
 import { quotaText } from "./accounts";
 import { rerunTask, revealSource, sendOutputToSession } from "./taskrun";
@@ -43,6 +45,25 @@ export function setCtxMode(m: string) {
 let outlineAll = false;
 export function toggleOutlineAll() { outlineAll = !outlineAll; repaintActive(); }
 const openRelays = new Set<string>(); // by the run's first prompt id, which is unique app-wide
+let planAll = false; // the plan's "+N more", held like outlineAll
+export function togglePlanAll() { planAll = !planAll; repaintActive(); }
+
+// The tour's hold: Context and Branch show, unfolded, for a chapter, and the prefs stay as written.
+// A fold clicked during the hold ends the hold's unfold, so the click shows and the pref matches it.
+let tourHold = false;
+let heldOpen = false;
+export function holdCardsForTour(on: boolean) { if (tourHold !== on) { tourHold = on; heldOpen = on; repaintActive(); } }
+function viewCards(): InspCards {
+  if (!tourHold) return inspCards;
+  const folded = heldOpen ? inspCards.folded.filter((id) => id !== "context") : inspCards.folded;
+  return { hidden: inspCards.hidden.filter((id) => id !== "context" && id !== "branch"), folded };
+}
+
+// What the shows menu does is ./actions' (toggle, fold, Settings); this module only opens it.
+let menuHost: { toggle: (id: CardId) => void; fold: (id: CardId) => void; foldAll: (fold: boolean) => void; settings: () => void; copy: (text: string) => void } = {
+  toggle: () => {}, fold: () => {}, foldAll: () => {}, settings: () => {}, copy: () => {},
+};
+export function setInspMenuHost(h: typeof menuHost) { menuHost = h; }
 export function toggleOutlineGroup(id: string) {
   if (!openRelays.delete(id)) openRelays.add(id);
   repaintActive();
@@ -121,17 +142,19 @@ export function renderInspector(s: Sess | null) {
   else if (s.home) html.push(trackedHtml(s));
   html.push(vitalHtml(s));
   html.push(fanoutHtml(s));
-  html.push(procsHtml(s));
+  const v = viewCards();
+  const on = (id: CardId) => cardShown(v, id), folded = (id: CardId) => cardFolded(v, id);
+  if (on("procs")) html.push(procsHtml(s, { folded: folded("procs") }));
   // Above the plan and the Context card: what you asked and what the tree looks like are
   // both read far more often than the file set, which is the card you scroll to.
-  if (s.git) html.push(wsetHtml(s));
+  if (on("branch") && s.git) html.push(wsetHtml(s));
   // `dirtyByFolder` is what separates "still reading" from "not a repo": a null it holds is
   // an answer, an absent key is not one yet. An external-engine pane never gets a card.
-  else if (!s.external && s.workdir && !dirtyByFolder.has(s.workdir)) html.push(wsetSkeleton());
-  if (outlinePrefs.enabled) html.push(outlineHtml(s, outlinePrefs, anchoredPrompts(s), outlineAll, openRelays));
-  if (s.todos.length) html.push(planHtml(s));
-  html.push(contextHtml(s, openGroups, ctxMode));
-  paintInspector(html.join(""));
+  else if (on("branch") && !s.external && s.workdir && !dirtyByFolder.has(s.workdir)) html.push(wsetSkeleton());
+  if (on("questions")) html.push(outlineHtml(s, outlinePrefs, anchoredPrompts(s), outlineAll, openRelays, folded("questions")));
+  if (on("plan") && s.todos.length) html.push(planHtml(s, planAll, folded("plan")));
+  if (on("context")) html.push(contextHtml(s, openGroups, ctxMode, folded("context")));
+  paintInspector(html.join(""), true);
   // After the assignment, so a fresh #iDwell has its text before the frame paints.
   tickDwell(s);
   tickProcs(s);
@@ -143,12 +166,26 @@ export function renderInspector(s: Sess | null) {
 // bites; stageGen is in the key because ./mirror and ./dashboard write the same element.
 let lastInspHtml: string | null = null;
 let lastInspGen = -1;
-function paintInspector(html: string) {
+let lastAgent = false;
+function paintInspector(html: string, agent = false) {
+  lastAgent = agent;
   if (html === lastInspHtml && stageGen === lastInspGen) return;
   lastInspHtml = html;
   lastInspGen = stageGen;
-  $("inspector").innerHTML = html;
+  const root = $("inspector");
+  const keep = focusKey(document.activeElement, root);
+  root.innerHTML = html;
+  // A fold re-renders the card under the key that folded it; focus goes back to its new node.
+  if (keep) root.querySelector<HTMLElement>(keep)?.focus({ preventScroll: true });
 }
+const FOCUS_KEYS = ["cardfold", "fmode", "olopen", "olmore", "planmore", "fgroup"];
+function focusKey(el: Element | null, root: HTMLElement): string | null {
+  if (!(el instanceof HTMLElement) || !root.contains(el)) return null;
+  const k = FOCUS_KEYS.find((x) => el.dataset[x] !== undefined);
+  return k ? `[data-${k}="${CSS.escape(el.dataset[k]!)}"]` : null;
+}
+/** The agent cards own #inspector right now (./mirror and ./dashboard paint it too). */
+const agentInspOnScreen = () => lastAgent && lastInspGen === stageGen;
 
 /** The Processes card's figures, written into markup the guard keeps; main.ts's 1s tick too. */
 export function tickProcs(s: Sess | null | undefined) {
@@ -273,5 +310,67 @@ export function wireTaskActs() {
     else if (el.dataset.reveal) revealSource(r.root, r.sourceFile);
     else if (el.dataset.kill) void stopSessionAsked(s.id);
     else if (el.dataset.send) sendOutputToSession(s, el.dataset.send);
+  });
+}
+
+// ---------- the one "Inspector shows" menu (docs/native-ui.md § Inspector cards) ----------
+// The act cards keep the native menu: a pending command or a path must stay copyable.
+const ACT_CARDS = ".attn, .drift";
+function selectedText(root: HTMLElement): string {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.anchorNode || !root.contains(sel.anchorNode)) return "";
+  return sel.toString().trim() ? sel.toString() : "";
+}
+function cardUnder(el: Element | null): CardId | null {
+  const id = el?.closest<HTMLElement>(".icard")?.querySelector<HTMLElement>("[data-cardfold]")?.dataset.cardfold
+    ?? (el?.closest(".wset") ? "branch" : null);
+  return isCardId(id) ? id : null;
+}
+export function openInspMenu(at: DOMRect, card: CardId | null) {
+  const root = $("inspector");
+  const text = selectedText(root);
+  openMenu(at, {
+    groups: inspMenuSpec(inspCards, !!text),
+    initial: card ? `show:${card}` : undefined,
+    onPick: (id) => {
+      if (id === "copy") menuHost.copy(text);
+      else if (id === "fold" || id === "unfold") { heldOpen = false; menuHost.foldAll(id === "fold"); }
+      else if (id === "settings") menuHost.settings();
+      else if (id.startsWith("show:") && isCardId(id.slice(5))) menuHost.toggle(id.slice(5) as CardId);
+    },
+  });
+}
+// Alt/⌥-click folds or unfolds every card, to the state the clicked one is going to.
+export function clickCardFold(id: string, alt: boolean) {
+  if (!isCardId(id)) return;
+  const shownFolded = cardFolded(viewCards(), id);
+  if (heldOpen) {
+    heldOpen = false;
+    // Already folded in the pref and only held open: dropping the hold is the fold.
+    if (!alt && id === "context" && cardFolded(inspCards, id)) { repaintActive(); return; }
+  }
+  if (alt) menuHost.foldAll(!shownFolded);
+  else menuHost.fold(id);
+}
+// Wired from main.ts. Shift+F10 and the Menu key raise no contextmenu in WKWebView, hence keydown.
+export function wireInspMenu() {
+  const panel = $("inspector").closest<HTMLElement>(".insp") ?? $("inspector");
+  let keyedAt = 0;
+  panel.addEventListener("contextmenu", (e) => {
+    const t = e.target as HTMLElement;
+    if (!agentInspOnScreen() || t.closest(ACT_CARDS)) return;
+    e.preventDefault();
+    if (performance.now() - keyedAt < 400) return; // the key's own contextmenu, already answered
+    openInspMenu(new DOMRect(e.clientX, e.clientY, 0, 0), cardUnder(t));
+  });
+  panel.addEventListener("keydown", (e) => {
+    if (!(e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) || !agentInspOnScreen()) return;
+    const t = e.target as HTMLElement;
+    if (t.closest(ACT_CARDS)) return;
+    e.preventDefault();
+    keyedAt = performance.now();
+    const head = t.closest(".ch") ?? t.closest(".icard, .wset, .vital") ?? $("inspector");
+    const r = head.getBoundingClientRect();
+    openInspMenu(new DOMRect(r.left, r.top, r.width, r.height), cardUnder(t));
   });
 }

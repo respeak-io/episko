@@ -44,6 +44,11 @@ Markers: `+` new · `~` changed · `!` fixed
 + Episko knows whether Claude Code, Codex and `gh` are signed in. The setup and a project's page
   offer *Sign in*, which types the command into a terminal and leaves the Enter to you.
 + *Settings › Model › Day summaries* switches the generated sentence per day off.
++ Right-click the inspector to choose which cards it shows: the branch and working set, processes,
+  your questions, the plan and context. Hiding one offers Undo, and *Settings › Inspector › Cards
+  the inspector shows* and ⌘K bring it back. It replaces the *List your questions* switch.
++ Right-click the status bar to choose which segments it shows. A new install starts with only
+  usage limits and today's spend.
 ~ A session an agent started still knows who started it after a restart.
 ~ On Windows, tools that read a window's address, such as Claude's dictation, now show
   `http://episko.localhost` for Episko instead of `http://tauri.localhost`, which every app built
@@ -56,6 +61,25 @@ Markers: `+` new · `~` changed · `!` fixed
   whichever account `gh` had active.
 ~ The tour starts in its first chapter, past the steps the setup already did, and its chapters come
   in a new order: worktrees, the project page and costs first.
+~ A card in the inspector folds when you click its title, and keeps its summary while folded: the
+  processes' total, the plan's progress, the number of questions, files and calls. Alt-click folds
+  every card.
+~ The top bar has one ⋯ beside Settings for *History, all projects*, *Shelve all sessions…* (what
+  Sign off was), Maintenance and the keyboard shortcuts. Its own History and Sign off buttons are gone.
+~ The Maintenance chip in the top bar shows only while a project needs something or a check is
+  running. The top bar's ⋯, ⌘K and the all-projects screen still open Maintenance.
+~ The session header's History, Terminal and Shelve buttons moved into one ⋯ beside *＋ Session*,
+  which can also copy or reveal the folder. ⌘T and ⌘⇧H work as before, and ▶ Run is now an icon.
+~ The folder path is no longer a line in the session header: hover the project name to see it.
+~ The sidebar's sort, new group and add a folder buttons moved into one ⋯ beside *Projects*, which can
+  also collapse or expand every group. Collapse sidebar stays, and an empty sidebar still offers
+  *Add a project folder…* on its own.
+~ A session row shows its context % only while it is open or under the pointer; the inspector has
+  the figure. *Settings › Sidebar* still switches it off.
+~ A project keeps its newest shelved session in view and folds older ones into *N earlier sessions*,
+  which opens in place and stays open across restarts.
+~ The link to Episko's GitHub repository moved from the status bar to *Settings › Updates › Source
+  code*, and the status bar's sync segment shows only while this machine is not in step.
 ! A brief from Maintenance that starts an agent in its own checkout no longer tells it both to
   commit nothing and to commit its work there. It commits on its branch, and pushing stays with you.
 ! An agent whose task could not start is told so at once, rather than that it is still running.
@@ -66,6 +90,8 @@ Markers: `+` new · `~` changed · `!` fixed
 ! When a project's day summary fails, the debug console now says why, in Claude's own words (*Not
   logged in*, for one), instead of only *claude exited exit status: 1*.
 ! Closing a session no longer logs a warning about its last status message.
+! The plan card showed only its first five steps, so a long plan hid the step in progress. It now
+  shows the done steps as one line, the live step and the three after it, and a button for the rest.
 
 ## 0.43.0 — 2026-12-21
 Ask Episko a question about the app in ⌘K and it answers from its own guide, with the setting or
