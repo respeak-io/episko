@@ -25,6 +25,7 @@ Markers: `+` new · `~` changed · `!` fixed
   gives a red one a second run on its own, and waits for the CI before a merge. The session can put
   itself away afterwards. In a project's settings you write down what a release means there and pick
   the branch and the deploy task. Off until you choose a level.
++ **What's new lists a release's new settings.** Each one opens its row in Settings, and a button opens them all at once with a search such as `@since:0.44.0`, which also works when typed into Settings.
 ~ A session an agent started still knows who started it after a restart.
 ! A brief from Maintenance that starts an agent in its own checkout no longer tells it both to
   commit nothing and to commit its work there. It commits on its branch, and pushing stays with you.

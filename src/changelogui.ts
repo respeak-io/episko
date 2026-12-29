@@ -8,10 +8,11 @@ import raw from "../CHANGELOG.md?raw";
 import { $, dropScrim } from "./dom";
 import { dlog } from "./debug";
 import { startChapter, tourForVersion } from "./tourui";
+import { openSettingsOn, openSettingsSearch, settingsSince } from "./settings";
 import { esc } from "./format";
 import {
   grouped, inlineMd, MARK_GLYPH, MARK_LABEL, parseChangelog, parseSeen, recordSeen, releaseFor,
-  shouldAnnounce, type Release,
+  settingsFor, shouldAnnounce, type Release,
 } from "./changelog";
 
 const LOG: Release[] = parseChangelog(raw);
@@ -83,6 +84,7 @@ function render() {
       ${guide ? `<button class="cl-guide" data-clstart="${esc(guide.id)}">Show me &rarr;</button>` : ""}</div>`
     // A lede carries entry markup (a bold opening clause), so inlineMd rather than esc.
     + (r.lede ? `<p class="cl-lede">${inlineMd(r.lede)}</p>` : "")
+    + setsHtml(r)
     + grouped(r).map((g) => `<div class="cl-group">
         <div class="cl-gh"><span class="t">${esc(MARK_LABEL[g.mark])}</span></div>
         ${g.entries.map((e) => `<div class="cl-item ${g.mark}">
@@ -91,6 +93,21 @@ function render() {
       </div>`).join("");
 
   ($("clGh") as HTMLButtonElement).hidden = !r.released;
+}
+
+const SETS_SHOWN = 8;
+// The release's new settings, read from Settings' own `since`, so this list cannot drift from it.
+// Each lands on its row; the button opens Settings searched on the release, with the rest.
+function setsHtml(r: Release): string {
+  const sets = settingsFor(r, LOG, settingsSince());
+  if (!sets.length) return "";
+  const q = [...new Set(sets.map((s) => `@since:${s.since}`))].join(" ");
+  const rest = sets.length - SETS_SHOWN;
+  return `<div class="cl-group cl-sets"><div class="cl-gh"><span class="t">New settings</span></div>
+    <div class="cl-setl">${sets.slice(0, SETS_SHOWN).map((s) =>
+      `<button class="cl-set" data-clset="${esc(s.tab)}" data-clrow="${esc(s.row)}" title="Open it in Settings">${esc(s.label)}</button>`).join("")}
+      ${rest > 0 ? `<span class="cl-setmore">and ${rest} more</span>` : ""}</div>
+    <button class="cl-guide" data-clsets="${esc(q)}">${sets.length === 1 ? "Open in Settings" : `All ${sets.length} in Settings`} &rarr;</button></div>`;
 }
 
 const shortDate = (d: string) => (d ? d.slice(5).replace("-", "/") : "—");
@@ -121,7 +138,11 @@ export function initChangelog(quiet = false) {
   });
   // Close first: every anchor the chapter lights is behind this dialog.
   $("clMain").addEventListener("click", (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-clstart]");
+    const t = e.target as HTMLElement;
+    const set = t.closest<HTMLElement>("[data-clset]"), sets = t.closest<HTMLElement>("[data-clsets]");
+    if (set) { closeChangelog(); openSettingsOn(set.dataset.clset!, set.dataset.clrow); return; }
+    if (sets) { closeChangelog(); openSettingsSearch(sets.dataset.clsets!); return; }
+    const b = t.closest<HTMLElement>("[data-clstart]");
     if (!b) return;
     closeChangelog();
     startChapter(b.dataset.clstart!);
