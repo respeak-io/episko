@@ -58,6 +58,7 @@ import {
   saveClaudeAccts, listClaudeTokens, checkClaudeAcct, addClaudeToken, setupClaudeToken, removeClaudeAcct,
   listMaintTokens, addMaintToken, checkMaintToken, removeMaintToken,
   setEpiskoModel, setEpiskoCodex, probeClaude, listApiKeys, saveEpiskoApi, testEpiskoApi, removeEpiskoApi,
+  checkLogin, recheckLogins, setOnSignedIn,
 } from "./actions";
 import { playSound, setSoundLogger } from "./chime";
 import { endBg, foldPages, joinWraps, liveServers, type ProcWatch } from "./servers";
@@ -112,10 +113,12 @@ import { closeExplorer, explorerOpen, openExplorer, setExplorerCloseFootMenus } 
 import { closeGraph, graphEscape, graphOpen, openGraph as openGraphFor } from "./graphview";
 import { changelogOpen, closeChangelog, initChangelog, openChangelog, versionUnread } from "./changelogui";
 import { initCompositorReset, resetCompositor } from "./compositorresetui";
-import { initTour, setTourHost, spotlight, startChapter, tourTick } from "./tourui";
+import { BACKEND_AGENTS } from "./providers/signin";
+import { initSetup, openSetup, setupExit, setupFocus, setupOutput } from "./setupui";
+import { initTour, seed, setTourHost, spotlight, startChapter, startPlan, tourTick } from "./tourui";
 import {
   closeDashboard, dashBranchSwitched, dashEscape, dashKey, dashLaunchHint, dashPlace, dashToday, openDashboard,
-  openDashboardAt, openDashboardMaint, refreshDashWorkset, releaseClaimFor, reloadDashGh, renderDash, renderDashHeader,
+  openDashboardAt, openDashboardMaint, refreshDashWorkset, releaseClaimFor, resumeSummaries, setDashSummaries, reloadDashGh, renderDash, renderDashHeader,
   reloadDashForge,
   setDashHost, wireDashboard,
 } from "./dashboard";
@@ -154,6 +157,7 @@ import {
   setBgLogHealth, setDormants, setFleetDir, setLooseDir, setTelemetryUp, setTermEngine, setTermFontSize, sortMode, stageGroup, TERM_FONT_DEFAULT, termEngine, driftAuto,
   vitalsPrefs, removingWt, openReviews, type BgLogHealthEvent,
   proxyStatus,
+  closedPanes, episkoBackend, installedAgents,
 } from "./state";
 import { driftRepair } from "./gitwatch";
 import { activeBind, comboMatches, comboText, digitOf, matchAction, type KeyAction } from "./keys";
@@ -303,7 +307,7 @@ setSettingsHost({
   setWtGroup, setPermMode, setDefaultAgent, setPeekPrefs, setTitlePrefs, setSoundPrefs, setKeyPrefs, setAttnPrefs, setAutoFetchPrefs, setAgentTools, setSpawnPrefs,
   setMaintOn: setMaintGlobal, openMaintSetup,
   setRevivePrefs,
-  startTour: startChapter,
+  startTour: startChapter, openSetup, setDashSummaries,
   setFootSeg, setRowPrefs, setFx,
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setLoosePlace, setCopyChord, setCloseAskIdle,
   setPaneLow,
@@ -636,8 +640,9 @@ for (const type of ["mousedown", "mouseup", "auxclick"] as const) {
 
 // ---------- events ----------
 listen<{ sessionId: string; data: string; seq: number }>("pty-output", (e) => {
-  const s = sessions.get(e.payload.sessionId); if (!s?.term) return;
+  const s = sessions.get(e.payload.sessionId);
   const bytes = Uint8Array.from(atob(e.payload.data), (c) => c.charCodeAt(0));
+  if (!s?.term) { setupOutput(e.payload.sessionId, bytes); return; }
   // Mid-adoption, queue: the scrollback snapshot must land first, and seq decides
   // whether this chunk is already inside it when adoptSession flushes (#47).
   if (s.adopt) { s.adopt.pending.push({ seq: e.payload.seq, bytes }); return; }
@@ -672,7 +677,7 @@ listen<{ sessionId: string; code: number }>("pty-exit", (e) => {
   if (waiter) { exitWaiters.delete(e.payload.sessionId); waiter(e.payload.code); }
   mcpExit(e.payload.sessionId, e.payload.code);
   releaseClaimFor(e.payload.sessionId); // also before the early return: no dead claims linger
-  const s = sessions.get(e.payload.sessionId); if (!s) return;
+  const s = sessions.get(e.payload.sessionId); if (!s) { setupExit(e.payload.sessionId); return; }
   if (isClaude(s)) void syncMemory(); // a session's last memories are written by now
   const code = e.payload.code;
   s.attention = null;
@@ -768,6 +773,7 @@ listen<{ kind: string; data: any }>("telemetry", (e) => {
   telem.rx++;
   const sid: string | undefined = data.session_id?.toLowerCase?.();
   const s = sid ? sessions.get(sid) : undefined;
+  if (!s && sid && closedPanes.has(sid)) { dlog("info", `${kind} from a session just closed (${sid.slice(0, 8)}): ignored`); return; }
   if (!s) { telem.dropped++; dlog("warn", `${kind} telemetry for unrouted session ${sid ? sid.slice(0, 8) : "?"}: dropped`); return; }
   telem.routed++;
   // Claude's own id (preserved by the server before ours was forced on) rotates on
@@ -804,6 +810,7 @@ setProtocolLogger((msg) => dlog("warn", msg));
 listen<ProviderEvent>("agent-event", (e) => {
   const raw = e.payload;
   const s = sessions.get(raw.sessionId);
+  if (!s && closedPanes.has(raw.sessionId)) return;
   if (!s || s.provider !== raw.provider) {
     telem.dropped++;
     dlog("warn", `${raw.provider} event for unrouted session ${raw.sessionId?.slice(0, 8) || "?"}: dropped`);
@@ -979,7 +986,7 @@ if (IS_TAURI && (IS_MAC || IS_WIN)) {
 // DOM's focus/blur also fire for the webview's internal moves; the DOM pair is only the
 // browser fallback. visibilitychange is a third source: minimised can still be "focused".
 if (IS_TAURI) {
-  void getCurrentWindow().onFocusChanged(({ payload }) => { setWindowFocused(payload); if (payload) void syncMemory(); });
+  void getCurrentWindow().onFocusChanged(({ payload }) => { setWindowFocused(payload); if (payload) { void syncMemory(); recheckLogins(); setupFocus(); } });
 } else {
   window.addEventListener("focus", () => setWindowFocused(true));
   window.addEventListener("blur", () => setWindowFocused(false));
@@ -1185,6 +1192,7 @@ setInterval(() => tickVitals(vitalsPrefs.enabled, vitalsPrefs.everyMs), 20_000);
 // Sends what the last half-minute left owed, and ages the sync badge past its window.
 setInterval(() => tickSync((sid) => { const s = sessions.get(sid); return !!s && !isExited(s); }), 30_000);
 setInterval(() => { void syncMemory(); }, 10 * 60_000);
+setInterval(() => { if (!episkoBackend()) recheckLogins(); }, 30_000); // while nothing answers for Episko
 // Presence: what this machine has open, for the team's fleet screen. Titles never go (docs/sync.md).
 setInterval(() => beatPresence([...sessions.values()].filter((s) => isAgent(s) && !isExited(s)).map((s) => ({
   pid: projectIdOf(s.colorKey) ?? "", project: s.project, branch: s.branch || "", state: statusKey(s),
@@ -1208,6 +1216,9 @@ function refreshAgents(initial = false): Promise<void> {
 const agentDiscovery = refreshAgents(true);
 // Auto takes Claude only when one is there; until this answers it counts as there.
 void probeClaude();
+// Who is signed in: asked once each, then only while somebody is not (docs/setup.md).
+setOnSignedIn(resumeSummaries);
+void agentDiscovery.then(() => { for (const id of BACKEND_AGENTS) if (installedAgents().some((a) => a.id === id)) void checkLogin(id); });
 
 invoke<string[]>("available_terminals").then((ids) => {
   setAvailEngines(ALL_ENGINES.map((e) => e.id).filter((id) => id === "embedded" || ids.includes(id)));
@@ -1292,8 +1303,12 @@ setSort(sortMode, false); // paint the sort button's glyph/title for the persist
 initProjectDnD();
 initSidebarPeek();
 initRailHold();
-// The tour goes first: on a first run it takes the screen, and the release notes stay quiet.
-initChangelog(initTour());
+// The setup goes first: on a first run it takes the window, and the release notes stay quiet.
+initChangelog(initSetup({
+  refreshAgents: () => refreshAgents(false),
+  openProject: (name, path) => openDashboard(name, path),
+  tour: startPlan, seen: seed,
+}, initTour()));
 initCompositorReset();
 initFileDrop();
 // caffeinate starts off: the last run's assertion died with its process, and cafArmed is

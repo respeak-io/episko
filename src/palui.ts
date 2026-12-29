@@ -19,7 +19,7 @@ import {
   type Answer, type Offer, type SetRow, type Target, type Turn, type ViewId,
 } from "./askepisko";
 import { valueLabel, type SetEntry } from "./setreg";
-import { backendLabel, NO_MODEL } from "./eskmodel";
+import { backendLabel } from "./eskmodel";
 import { inlineMd } from "./changelog";
 import { openMarkdown } from "./mdreader";
 import { dlog } from "./debug";
@@ -40,6 +40,7 @@ import { discoverTasks, execCmd } from "./tasks";
 import {
   accentFor, activeId, agentDef, availEngines, briefClis, dormants, engineDef, episkoApis, episkoBackend, externals, fleetDir, keyPrefs,
   looseDir, mirror, sessions, termEngine,
+  noModelNow,
 } from "./state";
 import { activeBind, comboKeys, type KeyAction } from "./keys";
 
@@ -635,7 +636,7 @@ async function startAsk(q: string, earlier?: Turn) {
   try { v.hits = search(await askIndex(askChunks()), earlier ? `${question} ${earlier.q}` : question, 8); }
   catch (e) { dlog("warn", `ask: the index failed: ${e}`); }
   if (my !== askReq) return;
-  if (!backend) { v.phase = "fallback"; v.note = NO_MODEL; showAsk(); return; }
+  if (!backend) { v.phase = "fallback"; v.note = noModelNow(); showAsk(); return; }
   v.phase = "asking";
   showAsk();
   const live = [...sessions.values()].filter((s) => s.kind === "agent").map((s) => ({ id: s.id, label: `${s.project} · ${s.title || s.branch || "session"}` }));

@@ -136,7 +136,9 @@ describe("the project dashboard's verbs", () => {
   const lcard = [...new Set([...LANDEDVIEW.matchAll(/data-dashact="([a-z]+)"/g)].map((m) => m[1]))];
   // The band's "Full trail" is a third literal: it reuses a tile's verb rather than minting one.
   const sband = [...new Set([...body(DASHVIEW, "const TRAIL =").matchAll(/data-dashact="([a-z]+)"/g)].map((m) => m[1]))];
-  const offered = [...new Set([...rows, ...foot, ...lhere, ...gcard, ...ghpick, ...lcard, ...sband])];
+  // The band's note offers the sign-in a day summary is missing.
+  const snote = [...new Set([...body(DASHVIEW, "export function sinceBand(").matchAll(/data-dashact="([a-z]+)"/g)].map((m) => m[1]))];
+  const offered = [...new Set([...rows, ...foot, ...lhere, ...gcard, ...ghpick, ...lcard, ...sband, ...snote])];
   const handled = [...new Set(
     [...body(DASHBOARD, "function dashAction(act: string): void {")
       .matchAll(/act === "([a-z]+)"/g)].map((m) => m[1]),

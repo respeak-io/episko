@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  ASKING_MODES, CHAPTERS, chapterKey, isDone, parseTourState, permAsks, pickerChapters,
-  planFor, RAIL_LEGEND, recordDone, releaseChapter, setTourPlatform, shouldOfferPicker,
+  ASKING_MODES, CHAPTERS, chapterKey, firstOpen, isDone, parseTourState, permAsks, pickerChapters,
+  planFor, RAIL_LEGEND, recordDone, releaseChapter, setTourPlatform, firstRun,
   shouldOfferRelease,
   stepApplies, stepBlocked, stepSatisfied, tourDefaults, type TourNeed, type TourWorld,
 } from "../src/tour";
@@ -203,12 +203,12 @@ describe("the manifest is well formed", () => {
 describe("parseTourState", () => {
   it("treats a missing key as a first run", () => {
     expect(parseTourState(null)).toEqual(tourDefaults());
-    expect(shouldOfferPicker(null)).toBe(true);
+    expect(firstRun(null)).toBe(true);
   });
 
   it("does NOT treat a present-but-empty record as a first run", () => {
     // Writing anything ends the first run; never guard on "does this look used" (docs/releases.md).
-    expect(shouldOfferPicker(JSON.stringify(tourDefaults()))).toBe(false);
+    expect(firstRun(JSON.stringify(tourDefaults()))).toBe(false);
   });
 
   it("survives anything hand-edited into the key, and stays quiet", () => {
@@ -283,6 +283,14 @@ describe("release intros", () => {
 });
 
 describe("walking a chapter", () => {
+  it("starts past what the setup already did, and never past the first open step", () => {
+    const steps = CHAPTERS[0].steps;
+    expect(firstOpen(steps, W0)).toBe(0);
+    expect(firstOpen(steps, { ...W0, projects: 1 })).toBe(1);
+    expect(firstOpen(steps, { ...W0, projects: 1, stage: "dash" })).toBe(2);
+    expect(firstOpen([], W0)).toBe(0);
+  });
+
   it("orders a plan by the manifest, not by the order boxes were ticked", () => {
     expect(planFor(["cost", "quickstart"]).map((c) => c.id)).toEqual(["quickstart", "cost"]);
   });

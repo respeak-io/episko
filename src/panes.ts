@@ -54,6 +54,7 @@ import {
   externals, extMirrorId, FAVORITES, ioAll, openReviews, pastMirrorId, permissionModeFor,
   fleetDir, fleetDirReady, sessions, setActiveId, setBackendLive, setDormants, setStageGroup, spawnPrefs, stageGroup, termEngine,
   termFontSize, termScrollback, termSplit, titlePrefs, worktreesByRepo, wtSig,
+  closedPanes,
 } from "./state";
 import { providerAskMode, providerPermissionMode } from "./providers";
 import { CODEX_ID } from "./providers/ids";
@@ -705,6 +706,7 @@ export function closeSession(id: string) {
   try { s.term?.dispose(); } catch { /* */ }
   s.pane.remove();
   sessions.delete(id);
+  closedPanes.add(id);
   // Its shells outlive it as plain rows: a command running in one is not this close's to kill.
   for (const x of splitShells(id)) x.splitOf = undefined;
   flushRoster(); // an explicit close means done — it should not come back on restart
