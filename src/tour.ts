@@ -344,7 +344,7 @@ export const CHAPTERS: Chapter[] = [
         anchor: "#projects", needs: ["rail"],
         title: "A project is a page, not a terminal",
         body: "The <b>＋</b> starts a session; clicking the project <em>name</em> opens its homepage. Three tiers, "
-          + "depending on whether it has GitHub, git, or neither.",
+          + "depending on whether it has a code host, git, or neither.",
         wait: "Open a project",
         done: (w) => w.stage === "dash",
       },

@@ -2,7 +2,7 @@
 
 Loaded once you touch a file under `src-tauri/`. Area rules live in `.claude/rules/` (they load with the files they name); design notes in `docs/`.
 
-`main.rs` only calls `episko_lib::run()`; `lib.rs` is the bootstrap and the logic is the modules under it. Dependencies point downward, `platform.rs` at the bottom. Tests are in-file `#[cfg(test)] mod tests`, several driving real `git` or the real `tiny_http` server; there is deliberately no `src-tauri/tests/` dir. `episko-proto` and `episko-server` are crates of their own, not workspace members: run their gates from their own folders.
+`main.rs` only calls `episko_lib::run()`; `lib.rs` is the bootstrap and the logic is the modules under it. Dependencies point downward, `platform.rs` at the bottom and `proxy.rs` on it. Tests are in-file `#[cfg(test)] mod tests`, several driving real `git` or the real `tiny_http` server; there is deliberately no `src-tauri/tests/` dir. `episko-proto` and `episko-server` are crates of their own, not workspace members: run their gates from their own folders.
 
 ## Conventions
 
@@ -36,11 +36,17 @@ Loaded once you touch a file under `src-tauri/`. Area rules live in `.claude/rul
 | `protocol.rs` | the agent protocol: a bundled extension per launch with a token in env, token minting shared with `agent.rs`, the `/agent` route; launch shape from vendored `src/providers/integrations.json`, never a vendor branch (docs/agent-protocol.md) |
 | `platform.rs` | OS leaves (top half: `norm_path`, `loose_dir`, `physical_cwd`, `path_holders`, `remove_tree`) + OS integrations (bottom: `seal_secret`/`open_secret`, `resolve_link_path`) |
 | `external.rs` | the `~/.claude/sessions` registry, `ProcTable`, terminal focus, `session_ports`, `process_poll`, `kill_proc_tree`, `kill_plan`/`carry_out` (docs/stack.md, docs/sessions.md § Closing a pane) |
-| `github.rs` | `gh`: issues/PRs, one thread in full, claim writes, closing, the keep list, merged-PR evidence; `gh()`/`classify()` are shared with `deps.rs` |
-| `review.rs` | one PR under review: one GraphQL read, its diff against the merge base (missing commits fetched by oid, no ref written), a file at an oid, review writes, a merge pinned to the head you saw (docs/review.md) |
+| `github.rs` | GitHub through `gh`: accounts, issues/PRs, one thread in full, claim writes; `gh()`/`classify()` are the one account-and-token path |
+| `review.rs` | one PR under review, on any host: the whole PR, the merge and branch deletion policy, its diff against the merge base (missing commits fetched by oid, no ref written), a file at an oid, review writes, a merge pinned to the head you saw (docs/review.md) |
 | `deps.rs` | Dependabot alerts and update-bot PRs as shared reads (`Shared<K, T>`, reuse it for any new shared read), `bot_of`, `coverage_of`, manifests (read, never run), `<pm> outdated` (a `tool`: click only) (docs/dependencies.md) |
 | `maint.rs` | Maintenance's backend: wire types, the compiled-in `src/maintmanifest.json` (`SOURCES`, `MAINT_CAPS`), detection, `[maintenance]` setup, the `exec` seam (`SysExec`/`FakeExec`, `TRUSTED_BINS`, `resolve_bin`, `ssh_cmd`, `sealed_ok`), the cost gate, the report cache, `gh_coverage`/`github_repo`/`gitlab_project`. Facts only (docs/maintenance.md) |
-| `forge.rs` | which forge a remote lives on (pin, host table, ssh alias, self-naming host); GitLab's transport (`glab`, `classify_glab`, `pct`) |
+| `proxy.rs` | how Episko and what it starts reach the network: the setting, a child's environment (`net_command`, `child_env`, `git_env`, `ssh_through`), our own connections (`http_client`, `api_route`, `dial`, `updater_route`), `episko --proxy-connect`, `redact`. Imports only `platform.rs` (docs/network.md) |
+| `codehost.rs` | the code-host seam: wire types, `IssueTracker`/`CodeReview`/`Ci`, `Caps`, `CheckState`/`ChecksRollup`, `Cache<T>`. Names no provider, does no I/O (docs/forges.md) |
+| `hosts.rs` | the hosts set up in Settings and their sealed tokens, matching `origin` to one, `forge_for`, `project_facts` |
+| `work.rs` | the board's commands over any host (still named `gh_`): threads, claims, closing, `pr_checks`, merged-PR evidence, protected branches, the keep list |
+| `forgejo.rs` | Forgejo and Gitea over REST, all three traits |
+| `github_pr.rs` | GitHub's pull requests behind `CodeReview` and `Ci` |
+| `forge.rs` | detection for Maintenance, not the seam: which forge a remote lives on (pin, host table, ssh alias, self-naming host); GitLab's transport (`glab`, `classify_glab`, `pct`) |
 | `maint_ci.rs` | CI facet: `norm_status`/`check_status`, the ONE map to `CiStatus` (an unknown word is `unknown`, never a pass); `github-actions`, `forge-commit-status`, `gitlab-ci`, `github-actions-reruns` |
 | `maint_sec.rs` | security facet, reporter-neutral `Advisory`: Dependabot, code/secret scanning, `sarif-files`, `osv` (public), `npm-audit`/`pnpm-audit`/`cargo-audit` (tool; `cargo-audit` as its own binary, since `.cargo/config.toml` can alias `cargo audit`) |
 | `maint_eol.rs` | `runtime-eol` (public): declared runtimes read, never run; cycles from endoflife.date. A range or a word is a gap, an unmatched version unknown |

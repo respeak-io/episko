@@ -1,10 +1,10 @@
-// What `finish_session` needs of git and GitHub to bring a session's branch home once its checks
+// What `finish_session` needs of git and the code host to bring a session's branch home once its checks
 // are green (docs/mcp.md § When everything is green). Each step refuses rather than repairs.
 
-use serde_json::{json, Value};
-
+use crate::codehost::OpenedPr;
 use crate::git::{git_cmd, git_run, list_protected_branches, protected_by};
-use crate::review::{api, is_oid, remote_for, slug_for};
+use crate::hosts::forge_for;
+use crate::review::is_oid;
 
 #[derive(serde::Serialize, Clone, Debug, Default, PartialEq)]
 pub(crate) struct LandState {
@@ -31,9 +31,8 @@ fn branch_ok(dir: &str, b: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn remote(dir: &str, account: Option<&str>) -> String {
-    let remotes = read(dir, &["remote", "-v"]).unwrap_or_default();
-    slug_for(dir, account).ok().and_then(|s| remote_for(&s, &remotes)).unwrap_or_else(|| "origin".into())
+fn remote(dir: &str, account: Option<&str>) -> Result<String, String> {
+    Ok(forge_for(dir, account)?.pulls.fetch_remote())
 }
 
 fn state(dir: &str, remote: &str, into: &str) -> Result<LandState, String> {
@@ -76,7 +75,7 @@ fn push(dir: &str, remote: &str, into: &str, head: &str) -> Result<String, Strin
 
 #[tauri::command(async)]
 pub(crate) fn land_state(workdir: String, into: String, account: Option<String>) -> Result<LandState, String> {
-    state(&workdir, &remote(&workdir, account.as_deref()), &into)
+    state(&workdir, &remote(&workdir, account.as_deref())?, &into)
 }
 
 /// Publishes the checked commit `head` under the checkout's own branch, and nothing that came after it.
@@ -85,36 +84,17 @@ pub(crate) fn land_push(workdir: String, into: String, head: String, account: Op
     if !is_oid(&head) {
         return Err("a push names the full commit its checks ran on".into());
     }
-    push(&workdir, &remote(&workdir, account.as_deref()), &into, &head)
-}
-
-#[derive(serde::Serialize, Clone, Debug, PartialEq)]
-pub(crate) struct LandPr {
-    number: i64,
-    url: String,
-    existed: bool,
-}
-
-fn pr_of(v: &Value, existed: bool) -> Option<LandPr> {
-    Some(LandPr { number: v.get("number")?.as_i64()?, url: v.get("html_url")?.as_str()?.to_string(), existed })
+    push(&workdir, &remote(&workdir, account.as_deref())?, &into, &head)
 }
 
 /// The open pull request of `branch` into `into`, or a new one.
 #[tauri::command(async)]
-pub(crate) fn land_pr(root: String, branch: String, into: String, title: String, body: String, account: Option<String>) -> Result<LandPr, String> {
+pub(crate) fn land_pr(root: String, branch: String, into: String, title: String, body: String, account: Option<String>) -> Result<OpenedPr, String> {
     branch_ok(&root, &branch)?;
     branch_ok(&root, &into)?;
-    let acct = account.as_deref();
-    let slug = slug_for(&root, acct)?;
-    let owner = slug.split('/').next().unwrap_or_default();
-    let q = |s: &str| s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>();
-    let open = crate::github::gh(&root, acct, &["api", &format!("repos/{slug}/pulls?state=open&head={owner}:{}&base={}", q(&branch), q(&into))])?;
-    if let Some(pr) = serde_json::from_str::<Value>(&open).ok().and_then(|l| pr_of(l.get(0)?, true)) {
-        return Ok(pr);
-    }
-    let made = api(&root, acct, "POST", &format!("repos/{slug}/pulls"), &json!({ "title": title, "head": branch, "base": into, "body": body }))?;
-    crate::github::gh_invalidate(root);
-    pr_of(&made, false).ok_or_else(|| "GitHub made the pull request but did not name it".into())
+    let said = forge_for(&root, account.as_deref())?.pulls.open_pull(&branch, &into, &title, &body);
+    crate::work::gh_invalidate(root);
+    said
 }
 
 #[cfg(test)]
@@ -195,12 +175,5 @@ mod tests {
         let ours = git(&work, &["rev-parse", "HEAD"]);
         assert!(push(&d, "origin", "dev", &ours).unwrap_err().contains("refused"));
         assert!(git(&work, &["ls-remote", "origin", "refs/heads/agent/x"]).starts_with(&theirs));
-    }
-
-    #[test]
-    fn a_pull_request_is_read_from_the_list_and_from_the_answer() {
-        let v = json!({ "number": 7, "html_url": "https://github.com/o/r/pull/7" });
-        assert_eq!(pr_of(&v, true), Some(LandPr { number: 7, url: "https://github.com/o/r/pull/7".into(), existed: true }));
-        assert_eq!(pr_of(&json!({ "message": "Validation Failed" }), false), None);
     }
 }

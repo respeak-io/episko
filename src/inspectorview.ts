@@ -424,14 +424,14 @@ export function pastFactRows(f: ConversationFacts): string {
   return out.join("");
 }
 
-export interface PrState { state: string; title: string } // gh's answer for that very URL
+export interface PrState { state: string; title: string } // the host's answer for that very URL
 
 export function pastPrsHtml(prs: ConversationFacts["prs"], states: ReadonlyMap<string, PrState>): string {
   if (!prs.length) return "";
   const rows = prs.map((p) => {
     const st = states.get(p.url);
     const state = (st?.state ?? "").toLowerCase();
-    return `<div class="ext-pr" data-extlink="${escAttr(p.url)}" title="${escAttr(`${p.url}\nOpen it on GitHub`)}">`
+    return `<div class="ext-pr" data-extlink="${escAttr(p.url)}" title="${escAttr(`${p.url}\nOpen it ${/^https:\/\/github\.com\//i.test(p.url) ? "on GitHub" : "in your browser"}`)}">`
       + `<span class="ext-pr-n">#${p.number}</span><span class="ext-pr-t">${esc(st?.title || p.repo)}</span>`
       + (state ? `<span class="ext-pr-s ${escAttr(state)}">${esc(state)}</span>` : "") + `</div>`;
   }).join("");

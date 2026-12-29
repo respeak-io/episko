@@ -1136,6 +1136,38 @@ needs a preview on `preview-build` newer than this build (push `preview` if ther
 - [ ] **Dictation names Episko.** Claude's dictation over a pane asks about
       `http://episko.localhost`.
 
+### Code hosts (Forgejo, Gitea)
+
+Needs a Forgejo you may write to; a throwaway container will do. Never a repository people use.
+
+- [ ] A project whose `origin` is on a host Episko does not know says so on its dashboard. *Set it
+      up* opens Settings › Code hosts with the address filled in; the token field is empty.
+- [ ] *Save and check* with a token names the login, and the open dashboard turns into the full
+      board **without a restart**. A wrong token shows its reason in red and keeps what you typed.
+- [ ] An `http://` address asks first. *Cancel* saves nothing.
+- [ ] A pull request with a failing status shows ✕ on its row, and the tooltip names the check. One
+      where nothing ran shows no chip.
+- [ ] On the review stage: the diff, the commits oldest first, a line comment, a submitted verdict
+      and a merge all arrive on the host. No reply, resolve or draft button is drawn.
+- [ ] *Forget* takes the board away again, and a GitHub project looks as it did all along.
+
+### The proxy
+
+Needs a local HTTP proxy that logs its requests (`tinyproxy`, `mitmdump`).
+
+- [ ] Settings › Network: save its address, then *Test*. github.com answers *through the proxy*, and
+      the log shows it.
+- [ ] With it on, a **new** Claude session, a fetch over https, a fetch over ssh, the dashboard and
+      the update check all show up in the log. Nothing for 127.0.0.1 does, and the session still has
+      its phase, model and context.
+- [ ] Sync reconnects on Save and stays in step.
+- [ ] Stop the proxy: *Test*, fetch and the dashboard fail with a reason. Nothing gets through.
+- [ ] Quit, break `proxy.json` in the app's config folder by hand, start again. A toast says nothing
+      connects, and Settings › Network reads *Blocked* in red.
+- [ ] A markdown file with a web image shows a link and the reason, with *Load images from the web* on.
+- [ ] Back to *From the environment* and Save: everything connects as before.
+- [ ] **Windows:** the same with Git Bash's curl on PATH, and a session in Windows Terminal.
+
 ### Handoff
 
 Two machines paired to one server started with `EPISKO_HANDOFF=1` (docs/handoff.md), a

@@ -24,6 +24,7 @@ import type { AgentCli, DiffStat, Engine, ExtSession, Res, Restorable, Sess, WtH
 import { parseFootPrefs, type FootPrefs } from "./footprefs";
 import { parseRowPrefs, type RowPrefs } from "./rowprefs";
 import type { GhAccount } from "./ghwork";
+import type { HostInfo, ProxyStatus } from "./forge";
 import { parseMotionPrefs, type MotionPrefs } from "./motion";
 import { clampAccts, type ClaudeAcct } from "./accounts";
 import { paneKillMode, type PaneKill } from "./closeplan";
@@ -358,6 +359,13 @@ export function setGhLogins(a: GhAccount[]) { ghLogins = a; }
 // The installed gh's version when it is too old to list accounts, else null.
 export let ghOutdated: string | null = null;
 export function setGhOutdated(v: string | null) { ghOutdated = v; }
+// Runtime only as well: Rust owns the configured code hosts and the proxy setting.
+export let forgeHosts: HostInfo[] = [];
+export function setForgeHosts(h: HostInfo[]) { forgeHosts = h; }
+export let forgeHostsErr: string | null = null; // the stored list could not be read
+export function setForgeHostsErr(e: string | null) { forgeHostsErr = e; }
+export let proxyStatus: ProxyStatus | null = null; // null until it was asked
+export function setProxyStatus(s: ProxyStatus | null) { proxyStatus = s; }
 // Ignores project overrides but keeps a launch's fallback, so the row names what would run.
 export function defaultAgentDef(): AgentCli { return pickAgent("", defaultAgent, {}, availAgents); }
 export let termEngine: Engine = (localStorage.getItem("cc-term-engine") as Engine) || "embedded";

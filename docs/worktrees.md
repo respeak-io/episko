@@ -125,7 +125,7 @@ The working-set overlay (`diffview.ts`) is where you read what an agent did, so 
   by a click: dropping `release/*` because one branch under it was unprotected would quietly
   unprotect its siblings, so `Lock.exact` is false there and the menu row says what to edit
   instead. A re-protect that is already true writes nothing, because this file lands in a diff.
-- **GitHub's own protection is read beside the merged PRs and is a second source, never the
+- **The code host's own protection (GitHub's here; Forgejo's is read the same way) is read beside the merged PRs and is a second source, never the
   same one.** `gh_protected_branches` reads the `protected` flag off the repo's branch listing
   (one paginated call, read access is enough). Whether that flag covers a **ruleset** as well
   as a classic protection rule is GitHub's answer rather than ours; if a ruleset-only repo ever

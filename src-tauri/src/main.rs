@@ -6,5 +6,8 @@ fn main() {
     if let Some(code) = episko_lib::wait_if_asked() {
         std::process::exit(code);
     }
+    if let Some(code) = episko_lib::proxy_connect() {
+        std::process::exit(code);
+    }
     episko_lib::run()
 }

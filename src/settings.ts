@@ -23,6 +23,7 @@ import {
   type LoosePlace, type SortMode, type WtGroup,
   FAVORITES, projOrder, shareModeOf, agentByProject, projPrefs, agentTools, spawnPrefs, fleetAuto,
   claudeAccts, acctChecks, foundTokens, maintTokens, maintTokenChecks,
+  forgeHosts, forgeHostsErr, proxyStatus,
   episkoModel, episkoApis, apiKeys, apiTests, claudeFound, episkoBackend, episkoCodex, codexState,
 } from "./state";
 import { acctFull, acctReady, addAcct, moveAcct, pickAcct, toggleAcct, validLabel, type ClaudeAcct } from "./accounts";
@@ -31,6 +32,9 @@ import {
   API_PREFIX, backendLabel, codexModelsText, codexProblem, contextOf, entryProblem, formatOf, FORMATS, modelOptions, newEntryId,
   type ApiEntry, type ApiFormat, type CodexModels, type ModelChoice,
 } from "./eskmodel";
+import { tokenPage, type HostInfo, type HostSetup, type ProxyProbe } from "./forge";
+import { forgesPanelHtml, webAddress, type ForgeCheck, type ForgeDraft } from "./forgesview";
+import { networkPanelHtml, proxySummary, type NetDraft } from "./proxyview";
 import {
   ATTN_DEFAULTS, ATTN_HIGHLIGHT_RANGE, ATTN_HIGHLIGHT_STEP, ATTN_ORDERS,
   isDefaultAttnPrefs, type AttnOrder, type AttnPrefs,
@@ -191,6 +195,17 @@ export interface SettingsHost {
   saveEpiskoApi: (entry: ApiEntry, key: string) => Promise<boolean>;
   testEpiskoApi: (id: string) => Promise<void>;
   removeEpiskoApi: (id: string) => Promise<void>;
+  // Code hosts (docs/forges.md) and the proxy (docs/network.md): Rust owns both, a refusal rejects
+  // with a sentence. `saveForge` answers null when the unencrypted address was declined; `token`
+  // absent keeps the stored one, "" removes it.
+  loadForges: () => Promise<void>;
+  saveForge: (webUrl: string, sshHosts: string[], token?: string) => Promise<HostInfo | null>;
+  checkForge: (webUrl: string) => Promise<void>;
+  forgetForge: (webUrl: string) => Promise<boolean>;
+  loadProxy: () => Promise<void>;
+  saveProxy: (d: NetDraft) => Promise<void>;
+  testProxy: () => Promise<ProxyProbe[]>;
+  openLink: (url: string) => void;
   // Keeps the choice and checks at once (./update), so a switch is offered from here.
   setUpdateChannel: (c: Channel) => void;
   // Re-probe the agent catalogue after installing/removing a provider plugin so capabilities update.
@@ -259,6 +274,8 @@ let host: SettingsHost = {
   testEpiskoApi: () => Promise.resolve(), removeEpiskoApi: () => Promise.resolve(),
   setUpdateChannel: () => {},
   refreshAgents: () => Promise.resolve(),
+  loadForges: () => Promise.resolve(), saveForge: () => Promise.resolve(null), checkForge: () => Promise.resolve(), forgetForge: () => Promise.resolve(false),
+  loadProxy: () => Promise.resolve(), saveProxy: () => Promise.resolve(), testProxy: () => Promise.resolve([]), openLink: () => {},
 };
 export function setSettingsHost(h: SettingsHost) { host = h; }
 
@@ -299,6 +316,8 @@ type SetShape =
   | { kind: "maintTokens"; token: TokenDef }
   | { kind: "eskApis" }
   | { kind: "eskCodex" }
+  | { kind: "forges" }
+  | { kind: "network" }
   | { kind: "multi"; set: string; on: () => string[]; segs: () => SetSeg[]; empty?: string }
   // Named switches behind one fold, each with the sentence that decides it; `data-val` is the item, and toggles.
   | { kind: "switches"; set: string; items: () => SetSwitch[] }
@@ -562,9 +581,11 @@ const SET_TABS: SetTab[] = [
           aliases: ["pictures", "screenshots", "png", "svg"], dim: off,
           on: () => mdPrefs.images, isDefault: () => mdPrefs.images === MD_DEFAULTS.images, reset: put({ images: MD_DEFAULTS.images }) },
         { kind: "toggle", set: "md:remote", key: "cc-markdown", label: "Load images from the web",
-          hint: "Badges and pictures a document links from the internet.",
+          hint: proxyStatus?.mode === "manual"
+            ? "Held back while a proxy is set in Network: the reader's window would fetch them without it."
+            : "Badges and pictures a document links from the internet.",
           more: "Off by default: drawing one fetches it, which tells that server you opened the file. Off, each is a link you can open in your browser.",
-          aliases: ["badges", "shields", "network", "privacy", "tracking", "remote"], dim: off,
+          aliases: ["badges", "shields", "network", "privacy", "tracking", "remote"], dim: () => off() || proxyStatus?.mode === "manual",
           on: () => mdPrefs.remote, isDefault: () => mdPrefs.remote === MD_DEFAULTS.remote, reset: put({ remote: MD_DEFAULTS.remote }) },
         { kind: "toggle", set: "md:img", key: "cc-markdown", label: "Open images in Episko",
           hint: "An image in a pane, the Context card, ⌘P or a document opens in a viewer here instead of your default app.",
@@ -576,8 +597,8 @@ const SET_TABS: SetTab[] = [
           active: () => mdPrefs.imgBg, isDefault: () => mdPrefs.imgBg === MD_DEFAULTS.imgBg, reset: put({ imgBg: MD_DEFAULTS.imgBg }),
           segs: () => IMG_BGS.map((b) => ({ value: b, label: IMG_BG_LABEL[b] })) },
         { kind: "toggle", set: "prlinks", key: "cc-pr-links", label: "Open pull request links in Episko",
-          hint: "A github.com pull request link in a pane, a conversation's questions or the reader opens on the review stage instead of your browser.",
-          more: "Only when one of your projects is that repository; any other link still goes to the browser. The review's GitHub button still opens it in the browser.",
+          hint: "A pull request link in a pane, a conversation's questions or the reader, on GitHub or a code host you set up, opens on the review stage instead of your browser.",
+          more: "Only when one of your projects is that repository; any other link still goes to the browser. The review's own link still opens it in the browser.",
           aliases: ["github", "pr", "pull request", "review", "browser", "link", "url"], since: "0.35.0",
           on: () => prLinksInApp, isDefault: () => prLinksInApp, reset: () => host.setPrLinks(true) },
       ];
@@ -995,6 +1016,27 @@ const SET_TABS: SetTab[] = [
     ],
   },
   {
+    id: "forges", label: "Code hosts", glyph: "⑃", group: "app", sub: "Forgejo and Gitea, beside GitHub",
+    controls: () => [
+      { kind: "forges", id: "forgehosts", label: "Forgejo and Gitea hosts",
+        hint: "Issues, pull requests, reviews and checks for projects on these hosts.",
+        more: "A project belongs to a host when its origin remote points there; nothing in a repository can add a host or choose where a token goes. Checks are whatever your runners report to the host on a commit, so Forgejo Actions, Woodpecker, Drone and Jenkins all show. Their runs and logs stay on the host. A host has one login. What it does not offer, such as an advisory feed, is hidden rather than greyed out.",
+        aliases: ["codeberg", "github", "gitlab", "forge", "git server", "self-hosted", "issues", "pull requests", "ci", "checks", "pipeline", "runner", "woodpecker", "token"], since: "0.44.0",
+        summary: () => (forgeHostsErr ? "Cannot be read" : forgeHosts.length ? forgeHosts.map((h) => h.web_url.replace(/^https?:\/\//, "")).join(", ") : "GitHub only") },
+    ],
+  },
+  {
+    id: "network", label: "Network", glyph: "⇄", group: "app", sub: "The proxy connections go through",
+    controls: () => [
+      { kind: "network", id: "proxy", label: "Proxy",
+        hint: "One proxy for Episko's own connections and for the agents, shells and tasks it starts.",
+        more: "What Episko starts gets the proxy as environment variables, which is what git, gh, npm, cargo and the agents read. Sync, updates and code hosts use it directly. If the saved setting cannot be read, everything is blocked rather than sent around the proxy.",
+        aliases: ["http proxy", "https proxy", "no_proxy", "corporate", "firewall", "vpn", "socks", "bypass", "cntlm", "px", "offline", "connection"], since: "0.44.0",
+        summary: () => proxySummary(proxyStatus),
+        isDefault: () => proxyStatus?.mode !== "manual", reset: () => saveNet({ ...netFields(), mode: "env" }) },
+    ],
+  },
+  {
     id: "sync", label: "Sync", glyph: "⇅", group: "app", sub: "Your settings and spend on every machine",
     controls: () => [
       { kind: "sync", id: "syncserver", label: "Sync server", hint: "Carries your preferences, spend and limits between your machines.",
@@ -1097,6 +1139,8 @@ export function openSettings() {
   void host.listClaudeTokens(); // a token added by hand since shows up without a restart
   void host.listMaintTokens();
   void host.listApiKeys();
+  void host.loadForges().then(renderSettings);
+  void host.loadProxy().then(renderSettings);
   $("setQ").focus(); // typing filters at once
 }
 // `setTab` is a module `let` and an ESM import of it is read-only, so this is the seam.
@@ -1119,7 +1163,15 @@ export function openSettingsOn(tab: string, row?: string) {
   if (hit) { hit.classList.remove("set-lit"); void hit.offsetWidth; hit.classList.add("set-lit"); landed = { row: row ?? tab, at: Date.now() }; }
   markTab(tab);
 }
+/** The dashboard's way in: a host its project's remote names, filled in and ready for a token. */
+export function openForgeSettings(h: HostSetup) {
+  const known = forgeHosts.find((x) => x.web_url === h.webUrl);
+  forgeDraft = { url: h.webUrl, ssh: known ? known.ssh_hosts.join(", ") : h.sshHost, token: "" };
+  forgeErr = null;
+  openSettingsOn("forges", "forgehosts");
+}
 export function closeSettings() {
+  forgeDraft.token = "";
   // Disarm first: the recorder listens on `window` and would go on swallowing every chord.
   stopKeyRec();
   $("setDlg").classList.remove("show");
@@ -1903,6 +1955,16 @@ function renderSetControl(c: SetControl, hit: SearchHit | null, words: string[])
       always = true;
       break;
     }
+    case "forges":
+      ctl = `<span class="set-nil">${esc(c.summary!())}</span>`;
+      panel = forgesPanelHtml({ hosts: forgeHosts, checks: forgeChecks, draft: forgeDraft, busy: forgeBusy, err: forgeErr, listErr: forgeHostsErr });
+      always = true;
+      break;
+    case "network":
+      ctl = `<span class="set-nil${proxyStatus?.error ? " set-nil-bad" : ""}">${esc(c.summary!())}</span>`;
+      panel = networkPanelHtml({ st: proxyStatus, draft: netFields(), dirty: netDirty(), busy: netBusy, err: netErr, probes: netProbes });
+      always = true;
+      break;
     case "sync":
       ctl = `<span class="set-nil">${esc(c.summary!())}</span>`;
       panel = syncPanelHtml({
@@ -2279,6 +2341,81 @@ function applyEskSetting(verb: string) {
   renderSettings();
 }
 
+// Settings › Code hosts. The token field is write-only: emptied once saved, never filled back in.
+let forgeDraft: ForgeDraft = { url: "", ssh: "", token: "" };
+let forgeBusy = false, forgeErr: string | null = null;
+const forgeChecks: Record<string, ForgeCheck> = {};
+
+function saveForge(webUrl: string, sshHosts: string[], token?: string) {
+  if (forgeBusy) return;
+  forgeBusy = true; forgeErr = null; renderSettings();
+  host.saveForge(webUrl, sshHosts, token)
+    .then((h) => {
+      if (!h) return;
+      forgeDraft = { url: "", ssh: "", token: "" };
+      forgeChecks[h.web_url] = { error: null };
+      toast(h.login ? `Saved. Signed in as ${h.login}` : h.has_token ? "Saved" : "Saved without a token");
+    })
+    .catch((e) => { forgeErr = String(e); })
+    .finally(() => { forgeBusy = false; renderSettings(); });
+}
+
+function applyForgeSetting(verb: string) {
+  const at = verb.indexOf("|");
+  const v = at < 0 ? verb : verb.slice(0, at), url = at < 0 ? "" : verb.slice(at + 1);
+  const known = forgeHosts.find((h) => h.web_url === url);
+  if (v === "save" || v === "page") {
+    const web = webAddress(forgeDraft.url);
+    if (!web) { forgeErr = "Write the host's web address first, such as https://codeberg.org"; renderSettings(); return; }
+    if (v === "page") { host.openLink(tokenPage(web)); return; }
+    saveForge(web, forgeDraft.ssh.split(/[\s,;]+/).filter(Boolean), forgeDraft.token.trim() || undefined);
+  } else if (v === "notoken" && known) saveForge(url, known.ssh_hosts, "");
+  else if (v === "edit" && known) {
+    forgeDraft = { url, ssh: known.ssh_hosts.join(", "), token: "" };
+    forgeErr = null;
+    renderSettings();
+    $("fg-token").focus();
+  } else if (v === "check") {
+    forgeChecks[url] = { busy: true, error: null };
+    renderSettings();
+    host.checkForge(url).then(() => { forgeChecks[url] = { error: null }; }, (e) => { forgeChecks[url] = { error: String(e) }; })
+      .finally(renderSettings);
+  } else if (v === "forget") {
+    host.forgetForge(url).then((gone) => { if (gone) delete forgeChecks[url]; }).catch((e) => toast(String(e))).finally(renderSettings);
+  }
+}
+
+// Settings › Network. Null while nothing was typed: the fields then show what is saved.
+let netDraft: NetDraft | null = null;
+let netBusy: "save" | "test" | null = null, netErr: string | null = null, netProbes: ProxyProbe[] | null = null;
+const savedNet = (): NetDraft => ({ mode: proxyStatus?.mode ?? "env", url: proxyStatus?.url ?? "", bypass: proxyStatus?.bypass ?? "" });
+const netFields = (): NetDraft => netDraft ?? savedNet();
+function netDirty(): boolean {
+  const s = savedNet(), d = netFields();
+  return d.mode !== s.mode || d.mode === "manual" && (d.url !== s.url || d.bypass !== s.bypass);
+}
+
+function saveNet(d: NetDraft) {
+  if (netBusy) return;
+  netBusy = "save"; netErr = null; netProbes = null; renderSettings();
+  host.saveProxy(d)
+    .then(() => { netDraft = null; toast(sessions.size ? "Saved. Sessions already open keep the old setting" : "Saved"); })
+    .catch((e) => { netErr = String(e); })
+    .finally(() => { netBusy = null; renderSettings(); });
+}
+
+function applyNetSetting(verb: string) {
+  if (verb.startsWith("mode|")) { netDraft = { ...netFields(), mode: verb === "mode|manual" ? "manual" : "env" }; netErr = null; renderSettings(); }
+  else if (verb === "save") saveNet(netFields());
+  else if (verb === "test") {
+    if (netBusy) return;
+    if (netDirty()) { toast("Save first: the test uses the saved setting"); return; }
+    netBusy = "test"; netErr = null; netProbes = null; renderSettings();
+    host.testProxy().then((p) => { netProbes = p; }).catch((e) => { netErr = String(e); })
+      .finally(() => { netBusy = null; renderSettings(); });
+  }
+}
+
 function syncProjects(): ProjectSyncRow[] {
   const keys = [...new Set([...projOrder.filter((e) => !isGroupToken(e)), ...FAVORITES.map((f) => f.path)])].filter(Boolean);
   return keys.map((key) => ({ key, name: basename(key), mode: shareModeOf(key) }));
@@ -2629,6 +2766,10 @@ $("setBody").addEventListener("click", (e) => {
   if (tk) { applyTokSetting(tk.dataset.settok!); return; }
   const ek = (e.target as HTMLElement).closest<HTMLElement>("[data-setesk]");
   if (ek) { applyEskSetting(ek.dataset.setesk!); return; }
+  const fg = (e.target as HTMLElement).closest<HTMLElement>("[data-setforge]");
+  if (fg) { applyForgeSetting(fg.dataset.setforge!); return; }
+  const nt = (e.target as HTMLElement).closest<HTMLElement>("[data-setnet]");
+  if (nt) { applyNetSetting(nt.dataset.setnet!); return; }
   const rv = (e.target as HTMLElement).closest<HTMLElement>("[data-setrevive]");
   if (rv) { applyReviveSetting(rv.dataset.setrevive!); return; }
   const sd = (e.target as HTMLElement).closest<HTMLElement>("[data-setsound]");
@@ -2664,6 +2805,10 @@ $("setBody").addEventListener("input", (e) => {
   const en = ef?.dataset.eskfield;
   if (ef && (en === "name" || en === "baseUrl" || en === "quick" || en === "strong" || en === "context" || en === "key")) apiDraft[en] = ef.value;
   if (ef && (en === "cxquick" || en === "cxstrong")) cxDraft[en === "cxquick" ? "quick" : "strong"] = ef.value;
+  const ff = (e.target as HTMLElement).closest<HTMLInputElement>("[data-forgefield]");
+  if (ff) forgeDraft[ff.dataset.forgefield as keyof ForgeDraft] = ff.value;
+  const nf = (e.target as HTMLElement).closest<HTMLInputElement>("[data-netfield]");
+  if (nf) netDraft = { ...netFields(), [nf.dataset.netfield as "url" | "bypass"]: nf.value };
 });
 
 // Delegated on the persistent #setBody: renderSettings() replaces the demo DOM on every press.

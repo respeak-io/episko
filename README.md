@@ -66,7 +66,7 @@ Episko finds the tasks a repo already defines: `.vscode/tasks.json` and `launch.
 
 ## Also in the box
 
-- A dashboard for every project: what moved since you last looked, the working set, a small commit graph across branches, and one ranked list of issues, pull requests, Dependabot advisories and notes. Another one covers all your projects at once.
+- A dashboard for every project: what moved since you last looked, the working set, a small commit graph across branches, and one ranked list of issues, pull requests with their checks, Dependabot advisories and notes. GitHub works through `gh`; Forgejo and Gitea hosts such as Codeberg are added in Settings. Another one covers all your projects at once.
 - Each day's commits summarised in a sentence by Haiku, through your own `claude` CLI. It's opt-in per project, and the team can share one log by committing it as `.episko/digest.md`.
 - Branches in one table wherever their refs live, with sweeps for merged, gone and stale ones. The default branch and locked branches can't be deleted from it.
 - Auto-fetch for the checkout on screen, so "2 behind" is current.

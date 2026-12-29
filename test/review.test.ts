@@ -3,8 +3,8 @@ import { parsePatch, type DiffFile, type DiffHunk } from "../src/diff";
 import {
   agentBrief, anchorOf, canComment, checkTally, clampDrafts, clampOpenReviews, clampViewed, commentableIn, commitsHeading, commitsSince,
   commitTotal, dirStates, draftBrief, expandGap, filesUnder, fileSig, gapAt, isLargeDiff, isViewed, LARGE_ROWS, lastReviewed, liveSides,
-  mergeBlock, mergeWarn, noteOpenReview, OPEN_REVIEWS_MAX, openReviewTag, place, prFromUrl, rangeArgs, rangeLabel,
-  reviewComments, setViewed, sortChecks, submitBlock, threadBrief, threadPin, timeline, treeOrder, treeRows, withDraft,
+  mergeBlock, mergeWarn, noteOpenReview, OPEN_REVIEWS_MAX, openReviewTag, place, prFromUrl, prKey, rangeArgs, rangeLabel,
+  GITHUB_WEB, reviewComments, sameRepo, setViewed, sortChecks, submitBlock, threadBrief, threadPin, timeline, treeOrder, treeRows, withDraft,
   withOpenReview, withoutOpenReview, type OpenReview, type PrReview, type PrThread, type ReviewDraft,
 } from "../src/review";
 
@@ -379,6 +379,7 @@ describe("the header's facts", () => {
     expect(mergeBlock(pr({ draft: true }))).toMatch(/draft/);
     expect(mergeBlock(pr({ mergeable: "CONFLICTING" }))).toMatch(/conflicts/);
     expect(mergeBlock(pr({ state: "MERGED" }))).toMatch(/merged/);
+    expect(mergeBlock(pr({ merge_methods: [] }))).toMatch(/none of the merge methods/); // or the menu opens with no merge in it
     expect(mergeWarn(pr())).toBeNull();
     expect(mergeWarn(pr({ checks: [ck("x", "fail")] }))).toMatch(/1 check failed/);
     expect(mergeWarn(pr({ merge_state: "BLOCKED" }))).toMatch(/rules/);
@@ -410,9 +411,9 @@ describe("the brief an agent is handed", () => {
 
 describe("prFromUrl", () => {
   it("reads the repo and number off any tab of a pull request", () => {
-    expect(prFromUrl("https://github.com/respeak-io/pii-reduction/pull/390")).toEqual({ slug: "respeak-io/pii-reduction", number: 390 });
-    expect(prFromUrl("https://github.com/o/r/pull/7/files#diff-abc")).toEqual({ slug: "o/r", number: 7 });
-    expect(prFromUrl("http://www.github.com/o/r.js/pull/12?w=1")).toEqual({ slug: "o/r.js", number: 12 });
+    expect(prFromUrl("https://github.com/respeak-io/pii-reduction/pull/390")).toEqual({ webUrl: GITHUB_WEB, slug: "respeak-io/pii-reduction", number: 390 });
+    expect(prFromUrl("https://github.com/o/r/pull/7/files#diff-abc")).toEqual({ webUrl: GITHUB_WEB, slug: "o/r", number: 7 });
+    expect(prFromUrl("http://www.github.com/o/r.js/pull/12?w=1")).toEqual({ webUrl: GITHUB_WEB, slug: "o/r.js", number: 12 });
   });
   it("is null for anything that is not a github.com pull request", () => {
     expect(prFromUrl("https://github.com/o/r/issues/7")).toBeNull();
@@ -420,6 +421,47 @@ describe("prFromUrl", () => {
     expect(prFromUrl("https://github.com/o/r/pull/0")).toBeNull();
     expect(prFromUrl("https://github.example.com/o/r/pull/7")).toBeNull();
     expect(prFromUrl("https://evil.com/github.com/o/r/pull/7")).toBeNull();
+  });
+
+  const HOSTS = ["https://git.example.org", "https://git.example.org/forge", "http://localhost:3000"];
+  it("takes a configured host's own spelling, its port and its path included", () => {
+    expect(prFromUrl("https://git.example.org/o/r/pulls/7/files?x=1", HOSTS)).toEqual({ webUrl: HOSTS[0], slug: "o/r", number: 7 });
+    // The path is another forge, not an owner on the first one.
+    expect(prFromUrl("https://git.example.org/forge/o/r/pulls/7", HOSTS)).toEqual({ webUrl: HOSTS[1], slug: "o/r", number: 7 });
+    expect(prFromUrl("http://localhost:3000/o/r/pulls/9#issuecomment-1", HOSTS)?.number).toBe(9);
+  });
+  it("is null for a host nobody configured, or a neighbour of one", () => {
+    expect(prFromUrl("https://git.example.org/o/r/pulls/7")).toBeNull();
+    expect(prFromUrl("https://git.example.org.evil.com/o/r/pulls/7", HOSTS)).toBeNull();
+    expect(prFromUrl("http://localhost:3001/o/r/pulls/7", HOSTS)).toBeNull();
+    expect(prFromUrl("https://git.example.org/o/r/pull/7", HOSTS)).toBeNull();
+    expect(prFromUrl("https://github.com/o/r/pulls/7", HOSTS)).toBeNull();
+  });
+  it("only opens here when the project is that very repository", () => {
+    const link = prFromUrl("https://git.example.org/O/r/pulls/7", HOSTS)!;
+    expect(sameRepo(link, { web_url: "https://git.example.org", slug: "o/R" })).toBe(true);
+    expect(sameRepo(link, { web_url: GITHUB_WEB, slug: "o/r" })).toBe(false);
+    expect(sameRepo(link, null)).toBe(false);
+  });
+});
+
+describe("a pull request on another host", () => {
+  const forge = {
+    kind: "forgejo", label: "Forgejo", host: "git.example.org", web_url: "https://git.example.org", slug: "o/r", login: "me",
+    caps: { ranges: false, review_extras: false, advisories: false, accounts: false },
+  } as const;
+
+  it("keeps its drafts apart from a GitHub repo of the same name, whose key never changed", () => {
+    expect(prKey("o/r", 7)).toBe("o/r#7");
+    expect(prKey("o/r", 7, { kind: "github", web_url: GITHUB_WEB })).toBe("o/r#7");
+    expect(prKey("o/r", 7, forge)).toBe("git.example.org/o/r#7");
+  });
+
+  it("names its host, warns where it says less than GitHub, and refuses nothing for it", () => {
+    const stuck = pr({ forge, mergeable: "UNKNOWN", merge_state: "NOT_MERGEABLE" });
+    expect(mergeBlock(stuck)).toBeNull();
+    expect(mergeWarn(stuck)).toMatch(/^Forgejo says it cannot be merged yet/);
+    expect(mergeWarn(pr({ forge, checks_error: "the token may not read them." }))).toMatch(/could not be read: the token/);
   });
 });
 

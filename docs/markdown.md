@@ -21,7 +21,8 @@ got into a rendered README could call every `#[tauri::command]` the app has. The
   Any other scheme renders as text. mdreader's own click listener decides what each means.
 - **Images.** A local image is `data-mdimg` with no `src`; mdreader reads it through
   `read_md_image` as a data URI (there is no asset protocol). A web image gets a `src` only when
-  *Load images from the web* is on (off by default: a fetch tells the server you opened the file).
+  *Load images from the web* is on (off by default: a fetch tells the server you opened the file)
+  and no proxy is set in Settings › Network, which the webview's own fetch would go around.
 - Heading anchors are `data-mdh`, never `id`: a document's `#settings` must not collide with the
   app's own ids.
 

@@ -42,6 +42,7 @@ import {
 import { inLoose } from "./loose";
 import { ghPickable, ghWho } from "./ghwork";
 import { overrideCount } from "./projsettings";
+import { accountsHere, factsOf } from "./projfacts";
 import { handoffBusy } from "./handoff";
 import { openSend, recallable, sendGateFor, takeBack } from "./handoffui";
 import { stopSessionAsked } from "./closepreview";
@@ -287,8 +288,8 @@ export function openCtxMenu(key: string, x: number, y: number) {
     // place that says which agents Episko supports and looked for.
     { act: "agents", logo: agentLogo(agent.id), label: `Agent · ${agent.label}`, sub: agentSub(key), chev: true },
     // Only with more than one GitHub account logged in, the only case where it can change
-    // an answer; "GitHub · you" on every menu would be noise.
-    ghPickable(ghLogins)
+    // an answer; "GitHub · you" on every menu would be noise, and so it is off GitHub.
+    ghPickable(ghLogins) && accountsHere(key)
       ? { act: "ghacct", icn: "circleUser", label: `GitHub · ${ghWho(ghAccountFor(key), ghLogins).login ?? "—"}`, sub: ghSub(key), chev: true }
       : null,
     { act: "sharing", ic: "⇄", label: `Sharing · ${SHARE_LABEL[shareModeOf(key)]}`, sub: SHARE_SUB[shareModeOf(key)], chev: true },
@@ -329,6 +330,10 @@ export function openCtxMenu(key: string, x: number, y: number) {
     const sub = menu.querySelector('[data-ctx="worktree"] .mp-s');
     if (sub) sub.textContent = `branch off ${h.branch}`;
   }).catch(() => {});
+  if (ghPickable(ghLogins)) void factsOf(key).then(() => {
+    const row = ctxKey === key && !accountsHere(key) ? menu.querySelector('[data-ctx="ghacct"]') : null;
+    if (row) { row.remove(); placePop(menu, x, y); }
+  });
 }
 export function closeCtxMenu() { $("ctxMenu").classList.remove("show", "agent-all"); ctxKey = wtTarget = gTarget = pickPath = brTarget = sessTarget = naming = null; }
 export const ctxMenuOpen = () => $("ctxMenu").classList.contains("show");
@@ -640,7 +645,7 @@ export interface BranchTarget {
   root: string;   // the project's own folder: what a session here is keyed and coloured by
   dir: string;    // where a session would start; "" when the branch has no checkout yet
   live: number;   // sessions already running there
-  lock: { by: "episko" | "github"; exact: boolean; text: string } | null;
+  lock: { by: "episko" | "forge"; exact: boolean; text: string } | null;
   // The switch moves `root` and nothing else, so the row NAMES it: in a repo with five
   // worktrees "this folder" points at nothing, and the one it would move is the one the
   // dashboard is open on. `hereBranch` is what that folder is on now.
@@ -650,14 +655,14 @@ export interface BranchTarget {
 let brTarget: BranchTarget | null = null;
 let brRun: (act: string) => void = () => {};
 
-// Four states, because two of them cannot be lifted from here: GitHub's rule is not ours to
+// Four states, because two of them cannot be lifted from here: the code host's rule is not ours to
 // edit, and a glob covers siblings nobody named on this row.
 function lockRow(t: BranchTarget): CtxRow {
   if (!t.lock) {
     return { act: "brprotect", ic: "🔒", label: "Protect branch", sub: "no delete here, for everyone who pulls the repo" };
   }
-  if (t.lock.by === "github") {
-    return { act: "", ic: "🔒", label: "Protected on GitHub", sub: "a branch protection rule or ruleset guards it", cls: "dis" };
+  if (t.lock.by === "forge") {
+    return { act: "", ic: "🔒", label: t.lock.text[0].toUpperCase() + t.lock.text.slice(1), sub: "a branch protection rule or ruleset guards it", cls: "dis" };
   }
   if (!t.lock.exact) {
     return { act: "", ic: "🔒", label: "Protected by a pattern", sub: `${t.lock.text} — edit the file to change it`, cls: "dis" };

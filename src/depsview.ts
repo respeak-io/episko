@@ -5,9 +5,10 @@
 import { esc, escAttr } from "./format";
 import { glyphIcon, icon } from "./svgicons";
 import { shortAge, overlayHtml, pickButtons, pickHead } from "./dashview";
+import { CHECK_GLYPH, rollupState } from "./forge";
 import type { PickKind, PickState } from "./pick";
 import {
-  checkState, FIX_TEXT, declaredIn, lockedText, prBlockers, prFor,
+  FIX_TEXT, declaredIn, lockedText, prFor, prHolds,
   type Advisory, type DepManifest, type DepPr, type DepTally, type DepTool, type OutRow,
 } from "./deps";
 import type { GhThread } from "./ghwork";
@@ -27,8 +28,6 @@ const FIX_CLS: Record<string, string> = {
 };
 const fixChip = (f: keyof typeof FIX_TEXT) =>
   `<span class="dfix ${FIX_CLS[f] ?? "fx-unk"}">${esc(FIX_TEXT[f])}</span>`;
-
-const CHECK_GLYPH: Record<string, string> = { passing: "✓", failing: "✕", pending: "◐", none: "·" };
 
 /** A probability worth a column only when it is not vanishing; EPSS is mostly noise near zero. */
 function epssText(p: number): string {
@@ -55,11 +54,13 @@ export interface DepsView {
   headState: PickState;
   outHeadState: PickState;
   slug: string;
+  host: string;          // what the code host is called
+  feed: boolean;         // whether it keeps advisories at all; without one the tab is not there
   loading: boolean;
   scanning: string;      // the tool id running right now, "" for none
   scanned: string;       // the tool id whose answer is on screen
   scanError: string;
-  reason: string;        // why the GitHub half is unavailable, if it is
+  reason: string;        // why the code host's half is unavailable, if it is
   dashboard: GhThread | null; // renovate's own control issue
 }
 
@@ -70,10 +71,10 @@ const TAB_LABEL: Record<DepTab, string> = {
 export function depsOverlay(v: DepsView): string {
   const tab = (k: DepTab, n: number) =>
     `<button class="bvtab${v.tab === k ? " on" : ""}" data-dashdeptab="${k}">${esc(TAB_LABEL[k])}<span class="n">${n}</span></button>`;
-  const body = `<div class="bvtabs">${tab("vulns", v.tally.vulns)}${tab("prs", v.tally.prs)}${tab("stale", v.out.length)}</div>`
+  const body = `<div class="bvtabs">${v.feed ? tab("vulns", v.tally.vulns) : ""}${tab("prs", v.tally.prs)}${tab("stale", v.out.length)}</div>`
     + (v.reason ? `<div class="dep-note">${esc(v.reason)}</div>` : "")
     + (v.tab === "vulns" ? vulnsTab(v) : v.tab === "prs" ? prsTab(v) : staleTab(v));
-  return overlayHtml("Dependencies", `${esc(v.slug)} · ${v.tally.vulns} open · ${v.tally.prs} bot PR${v.tally.prs === 1 ? "" : "s"}`,
+  return overlayHtml("Dependencies", `${esc(v.slug)} · ${v.feed ? `${v.tally.vulns} open · ` : ""}${v.tally.prs} bot PR${v.tally.prs === 1 ? "" : "s"}`,
     body,
     `Every verb here starts an <b>agent</b> with the advisory, the declared range and this project's own checks in its brief — nothing is merged, dismissed or commented on your behalf. <b>${esc(FIX_TEXT.lockfile)}</b> means the fix already sits inside what your manifest declares; <b>${esc(FIX_TEXT.major)}</b> means somebody has to read a changelog.`);
 }
@@ -85,6 +86,8 @@ function actionBar(count: number, kind: PickKind, verb: string): string {
     <button class="act primary" data-dashdeprun="${escAttr(verb)}"${count ? "" : " disabled"}>${icon("playSolid")}Start an agent${count > 1 ? ` on ${count}` : ""}</button></div>`;
 }
 
+const reading = (v: DepsView) => `<div class="ac-empty"><span class="u-spin"></span> Reading ${esc(v.host)}…</div>`;
+
 function clearedNote(list: Advisory[]): string {
   if (!list.length) return "";
   const held = [...new Set(list.flatMap((a) => a.alerts.map((x) => lockedText(x.manifest, x.pkg, x.installed ?? []))))];
@@ -95,7 +98,7 @@ function clearedNote(list: Advisory[]): string {
 }
 
 function vulnsTab(v: DepsView): string {
-  if (v.loading) return `<div class="ac-empty"><span class="u-spin"></span> Reading GitHub…</div>`;
+  if (v.loading) return reading(v);
   const note = clearedNote(v.cleared);
   // "nothing is open" and "nothing could be read" are different facts, and only one of
   // them is good news; the reason row above has already said which this is.
@@ -129,26 +132,27 @@ function advBigRow(a: Advisory, v: DepsView): string {
     <span class="dpkgs">${pkgs}</span>
     <span class="r">${fixChip(a.worst)}</span>
     <span class="age">${esc(shortAge(a.alerts[0]?.createdAt ?? ""))}</span>
-    <span class="r"><button class="gx" data-dashdepopen="${escAttr(a.url)}" title="Open on GitHub">${icon("externalLink", "solo")}</button></span>
+    <span class="r"><button class="gx" data-dashdepopen="${escAttr(a.url)}" title="Open on ${escAttr(v.host)}">${icon("externalLink", "solo")}</button></span>
   </div>`;
 }
 
 function prsTab(v: DepsView): string {
+  if (v.loading) return reading(v);
   if (!v.prs.length) {
-    return `<div class="ac-empty">No open pull request from Dependabot or Renovate.</div>`
+    return `<div class="ac-empty">${v.reason ? "No bot pull request to show." : "No open pull request from Dependabot or Renovate."}</div>`
       + (v.dashboard ? dashboardRow(v.dashboard) : "");
   }
   const head = `<div class="lst-hd dep-hd prs"><span class="r">#</span><span>Title</span><span>Checks</span>
     <span>Standing</span><span class="r">Age</span><span class="r">Action</span></div>`;
   const rows = v.prs.map((p) => {
-    const st = checkState(p);
-    const blockers = prBlockers(p);
+    const st = rollupState(p.checks);
+    const holds = prHolds(p);
     return `<div class="dbr prs">
       <span class="num">${p.number}</span>
       <span class="mid"><span class="ti">${esc(p.title)}</span>
         <span class="sub"><span class="mono">${esc(p.bot)}</span><span class="dim">${esc(p.branch)}</span></span></span>
-      <span class="dck ${st}">${glyphIcon(CHECK_GLYPH[st], "")}${p.checks.passed}/${Math.max(1, p.checks.total - p.checks.skipped)}</span>
-      <span class="dstand">${blockers.length ? esc(blockers[0]) : `<span class="ok">ready to land</span>`}</span>
+      <span class="dck ${st}">${glyphIcon(CHECK_GLYPH[st], "")}${p.checks.total ? `${p.checks.passed}/${Math.max(1, p.checks.total - p.checks.skipped)}` : "—"}</span>
+      <span class="dstand">${holds ? esc(holds) : `<span class="ok">ready to land</span>`}</span>
       <span class="age">${esc(shortAge(p.updatedAt))}</span>
       <span class="r"><button class="go" data-dashdeppr="${p.number}">${icon("playSolid")}Review</button></span>
     </div>`;

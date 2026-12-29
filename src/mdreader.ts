@@ -9,12 +9,14 @@ import { basename, esc, escAttr, tilde } from "./format";
 import { icon } from "./svgicons";
 import { isImagePath, isMarkdownPath, renderMarkdown, type MdHeading } from "./markdown";
 import { openImage } from "./imgviewer";
-import { mdPrefs, sessions } from "./state";
+import { mdPrefs, proxyStatus, sessions } from "./state";
 import { bundledDoc } from "./askindex";
 import { dlog } from "./debug";
 import { openWebLink } from "./weblink";
 
 interface MdText { path: string; text: string; truncated: boolean }
+const PROXY_WHY = "Web images are held back while a proxy is set in Settings › Network, since they would go around it";
+
 interface Page { path: string; slug: string; top: number }
 
 // A back stack of documents, so following a link through a docs folder is a walk, not a trap.
@@ -130,13 +132,17 @@ function paintHead() {
 function paint(page: Page) {
   if (!doc) return;
   paintHead();
-  const note = doc.truncated ? `<div class="mdr-note">Only the first 4 MiB of this file is shown.</div>` : "";
+  let note = doc.truncated ? `<div class="mdr-note">Only the first 4 MiB of this file is shown.</div>` : "";
   if (source) {
     $("mdToc").innerHTML = "";
     $("mdDoc").innerHTML = note + `<pre class="mdr-src">${esc(doc.text)}</pre>`;
   } else {
     const own = bundledDoc(doc.path) != null;
-    const r = renderMarkdown(doc.text, { docPath: doc.path, root: rootOf(doc.path), images: mdPrefs.images && !own, remote: mdPrefs.remote });
+    // The webview fetches past the proxy, so a manual one holds web images back; so does not knowing yet.
+    const direct = proxyStatus?.mode === "env";
+    const r = renderMarkdown(doc.text, { docPath: doc.path, root: rootOf(doc.path), images: mdPrefs.images && !own, remote: mdPrefs.remote && direct,
+      remoteWhy: mdPrefs.remote && !direct ? PROXY_WHY : undefined });
+    if (r.html.includes(PROXY_WHY)) note += `<div class="mdr-note">${PROXY_WHY}. Each is a link instead.</div>`;
     $("mdToc").innerHTML = tocHtml(r.headings);
     $("mdDoc").innerHTML = note + (r.html.trim() || `<p class="mdr-empty">This file is empty.</p>`);
     void fillImages(gen);

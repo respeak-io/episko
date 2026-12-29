@@ -75,6 +75,9 @@ describe("ciSays", () => {
     expect(says({ checks: [] }, 0)).toMatchObject({ is: "no" });
     expect(says({ checks: [check("docs", "skip")] }, 0)).toMatchObject({ is: "no" });
   });
+  it("never takes checks it could not read for no checks", () => {
+    expect(says({ checks: [], checks_error: "the token may not read them" }).is).toBe("wait");
+  });
   it("stops at whatever a person would have to decide", () => {
     for (const o of [{ state: "CLOSED" }, { draft: true }, { mergeable: "CONFLICTING" }, { merge_state: "DIRTY" }, { merge_state: "BLOCKED" }, { merge_state: "BEHIND" }]) expect(says(o).is, JSON.stringify(o)).toBe("no");
     expect(says({ mergeable: "UNKNOWN" }).is).toBe("wait");

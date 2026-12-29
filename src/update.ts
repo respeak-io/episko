@@ -101,7 +101,14 @@ const carried = (s: Sess) => canShelve(s) && !isExited(s);
 
 async function runUpdate() {
   if (!pendingUpdate || updateBusy) return;
-  const v = pendingUpdate.version;
+  // Found again: an Update keeps the proxy of the moment it was found, and that may have changed.
+  updateBusy = true;
+  const upd = await findUpdate().catch((e) => { dlog("error", `update check failed: ${String(e)}`); return undefined; });
+  updateBusy = false;
+  if (upd === null) $("fUpdate").hidden = true;
+  if (!upd) { toast(upd === null ? "That update is no longer offered" : "Update check failed. See debug console"); return; }
+  pendingUpdate = upd;
+  const v = upd.version;
   const live = [...sessions.values()].filter((s) => !s.external && !isExited(s));
   const back = live.filter(carried);
   const carry = carryText(back.length, back.filter((s) => midWork(s)).length, live.length - back.length);
@@ -119,12 +126,12 @@ async function runUpdate() {
   updateBusy = true;
   let ended = false;
   try {
-    toast(`Downloading v${pendingUpdate.version}…`);
-    await pendingUpdate.download();
+    toast(`Downloading v${v}…`);
+    await upd.download();
     toast("Installing update…");
     // Last moment the webview runs: on Windows `install` exits the app itself, before any unload.
     leaveMark();
-    await pendingUpdate.install();
+    await upd.install();
     // Windows never gets here (its installer exits the app; the backend's hook ends the panes).
     // Elsewhere the install is done by now, and a relaunch skips the quit's own end.
     ended = await invoke<boolean>("end_panes_for_update").catch((e) => { dlog("warn", `end panes for update: ${e}`); return false; });

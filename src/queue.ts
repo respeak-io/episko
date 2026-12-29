@@ -1,7 +1,7 @@
 // One ranked queue over what were four cards (open work, triage, dependencies and notes) and a red default branch.
 // The rules only — no DOM, no fetch, no state; ./dashview draws it. See docs/dashboard.md.
 
-import { prBlockers, prFor, prReady, sevRank, type Advisory, type DepPr, type OutRow } from "./deps";
+import { prFor, prHolds, prReady, sevRank, type Advisory, type DepPr, type OutRow } from "./deps";
 import type { GhThread, Holder } from "./ghwork";
 import { span, type CiRow } from "./maint";
 import type { Note, SharedNote } from "./notes";
@@ -108,7 +108,6 @@ function advItem(a: Advisory, pr: DepPr | null): QueueItem {
 }
 
 function prItem(p: DepPr): QueueItem {
-  const blockers = prBlockers(p);
   const ready = prReady(p);
   return {
     key: `deps:pr:${p.number}`,
@@ -116,7 +115,7 @@ function prItem(p: DepPr): QueueItem {
     rank: ready ? 2 : 3,
     moved: at(p.updatedAt),
     title: p.title,
-    sub: `${p.bot || "bot"} · ${blockers[0] ?? (ready ? "ready to merge" : "no check has run")}`,
+    sub: `${p.bot || "bot"} · ${prHolds(p) || "ready to merge"}`,
     pr: p,
   };
 }
@@ -245,7 +244,7 @@ function foldOf(run: QueueItem[], key: string): QueueFold {
   const n = run.length;
   const bot = run[0].pr?.bot;
   if (bot) {
-    const why = run.map((i) => prBlockers(i.pr!)[0] ?? (prReady(i.pr!) ? "" : "no check has run"));
+    const why = run.map((i) => prHolds(i.pr!));
     return { key, open: false, items: run, title: `${n} pull requests from ${bot}`,
       sub: why.some(Boolean) ? topReasons(why.filter(Boolean)) : "all ready to merge" };
   }

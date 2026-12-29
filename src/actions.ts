@@ -67,6 +67,7 @@ import {
   maintTokens, setMaintTokens, maintTokenChecks, type MaintToken,
   episkoModel, setEpiskoModel as setEpiskoModelState, episkoApis, episkoBackend, setEpiskoApis, episkoCodex, setEpiskoCodex as setEpiskoCodexState, apiKeys, setApiKeys, apiTests, setClaudeFound, type ApiTest,
   proposals, whereAnswering, whereQueued, looseDir,
+  setForgeHosts, forgeHostsErr, setForgeHostsErr, proxyStatus, setProxyStatus,
   type SortMode, type WtGroup,
 } from "./state";
 import { inLoose } from "./loose";
@@ -77,6 +78,7 @@ import { acctReading, applyAccountReadings, limitHits, loginAcct, rlAccts, saveA
 import { footPrefsJson, toggleFootSeg, type FootSeg } from "./footprefs";
 import { rowPrefsJson, type RowPrefs } from "./rowprefs";
 import type { GhAccount, GhAccounts } from "./ghwork";
+import type { HostInfo, ProxyProbe, ProxyStatus } from "./forge";
 import { ALL_FX_CLASSES, motionPrefsJson, rootFxClasses, toggleFx, type VisualFx } from "./motion";
 import { vitalsPrefsJson, type VitalsPrefs } from "./perf";
 import type { AutoFetchPrefs } from "./autofetch";
@@ -103,7 +105,7 @@ import type { MdPrefs } from "./markdown";
 import { childAgent, type SpawnPrefs } from "./spawn";
 import { shipBrief } from "./ship";
 import { lineageIn, lineageOf, type FleetAuto, type FleetFlag } from "./fleetauto";
-import { projectIdOf, publishDigest, publishShare, serverHandoff, status as syncStatus } from "./synclink";
+import { projectIdOf, publishDigest, publishShare, reconnectSync, serverHandoff, status as syncStatus } from "./synclink";
 import { onCaps, reduce, type HandoffEv, type HandoffRec } from "./handoff";
 import { forgetMaint, forgetTokenReads, maintInput, maintOf, maintPrefs, maintProjectList, scanProject, setMaintPrefs } from "./maintscan";
 import { applySetup, switchOff, type SetupChoice } from "./maintsetup";
@@ -115,6 +117,8 @@ export function setActionsRenderAll(fn: typeof renderAll) { renderAll = fn; }
 // above this layer and owns the fetch, so it arrives as a hook rather than an import.
 let ghReload: (root: string) => void = () => {};
 export function setGhReload(fn: typeof ghReload) { ghReload = fn; }
+let forgeReload: () => Promise<void> = async () => {};
+export function setForgeReload(fn: typeof forgeReload) { forgeReload = fn; }
 
 // One pane per row, tiled as one group, each prefilled and never sent: Enter stays the person's.
 // `by`: the Fleet agent starts them unasked, so each gets its brief as start_session gives one.
@@ -1098,6 +1102,69 @@ export async function proposeStack(root: string): Promise<void> {
     proposeFailed("dev stack", e);
   }
 }
+
+// ---------- code hosts and the proxy (Rust owns both: docs/forges.md, docs/network.md) ----------
+
+async function readForgeHosts() {
+  try {
+    setForgeHosts(await invoke<HostInfo[]>("forge_hosts"));
+    setForgeHostsErr(null);
+  } catch (e) {
+    setForgeHostsErr(String(e));
+    dlog("warn", `code hosts: ${e}`);
+  }
+}
+
+/** A list repaired by hand reads again here, and the dashboard still shows what the broken one said. */
+export async function loadForgeHosts() {
+  const broken = forgeHostsErr !== null;
+  await readForgeHosts();
+  if (broken && forgeHostsErr === null) await forgeReload();
+}
+
+// Before any repaint: a PR link and an open dashboard both read the list (docs/forges.md).
+async function forgesChanged() {
+  await readForgeHosts();
+  await forgeReload();
+}
+
+/** Null when an unencrypted address was declined; a refusal rejects with the backend's sentence. */
+export async function saveForgeHost(webUrl: string, sshHosts: string[], token?: string): Promise<HostInfo | null> {
+  const allowHttp = /^http:/i.test(webUrl);
+  if (allowHttp && !await ask(`${webUrl} is not encrypted.\n\nAnyone on the network between you and it, a proxy included, can read your token and everything Episko reads or writes there. Use https:// if the host offers it.`,
+    { title: "Connect without encryption?", kind: "warning", okLabel: "Use it anyway", cancelLabel: "Cancel" })) return null;
+  const h = await invoke<HostInfo>("forge_host_save", { webUrl, sshHosts, token, allowHttp });
+  await forgesChanged();
+  return h;
+}
+
+export async function checkForgeHost(webUrl: string) {
+  try { await invoke<HostInfo>("forge_host_check", { webUrl }); } finally { await forgesChanged(); }
+}
+
+export async function forgetForgeHost(webUrl: string): Promise<boolean> {
+  if (!await ask(`Remove ${webUrl}?\n\nIts token is deleted from this machine. Projects there keep their git half; their issues and pull requests are no longer shown.`,
+    { title: "Remove code host", kind: "warning", okLabel: "Remove", cancelLabel: "Cancel" })) return false;
+  await invoke("forge_host_forget", { webUrl });
+  await forgesChanged();
+  return true;
+}
+
+export async function loadProxy() {
+  const p = await invoke<ProxyStatus>("proxy_status").catch(() => null);
+  if (!p) return;
+  const was = proxyStatus?.mode;
+  setProxyStatus(p);
+  if (p.mode !== was) renderMdReader(); // its web images wait for this answer
+}
+
+export async function saveProxy(d: { mode: ProxyStatus["mode"]; url: string; bypass: string }) {
+  setProxyStatus(await invoke<ProxyStatus>("proxy_save", { mode: d.mode, url: d.url, bypass: d.bypass }));
+  reconnectSync(); // the open socket still takes the old way
+  renderMdReader();
+}
+
+export const testProxy = () => invoke<ProxyProbe[]>("proxy_check");
 
 // ---------- Claude accounts (./accounts decides, docs/accounts.md) ----------
 

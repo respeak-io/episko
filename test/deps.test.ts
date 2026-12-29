@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  advisoryBrief, alertCleared, bumpKind, cardAdvisories, checkState, cmpVer, declaredIn, depReason, depSilent, depTally,
-  fixKind, groupAdvisories, lockCleared, lockedText, outdatedBrief, outRows, parseVer, prBlockers, prBrief, prFor,
+  advisoryBrief, alertCleared, bumpKind, cardAdvisories, cmpVer, declaredIn, depReason, depSilent, depTally,
+  fixKind, groupAdvisories, lockCleared, lockedText, outdatedBrief, outRows, parseVer, prBlockers, prHolds, prBrief, prFor,
   prPackages, prReady, renovateDashboard, satisfies, sevRank, verifyCommands,
-  type DepAlert, type DepManifest, type DepPr, type OutdatedRun,
+  type DepAlert, type DepManifest, type DepPr, type DepReport, type OutdatedRun,
 } from "../src/deps";
+import { rollupState } from "../src/forge";
 import type { GhThread } from "../src/ghwork";
 
 const alert = (o: Partial<DepAlert> = {}): DepAlert => ({
@@ -218,18 +219,19 @@ describe("advisories", () => {
 
 describe("the bots' pull requests", () => {
   it("reads one word out of a check rollup", () => {
-    expect(checkState(pr())).toBe("passing");
-    expect(checkState(pr({ checks: { total: 2, passed: 1, failed: 1, pending: 0, skipped: 0 } }))).toBe("failing");
+    expect(rollupState(pr().checks)).toBe("pass");
+    expect(rollupState(pr({ checks: { total: 2, passed: 1, failed: 1, pending: 0, skipped: 0 } }).checks)).toBe("fail");
     // Failing beats pending: a run still going does not soften one that already failed.
-    expect(checkState(pr({ checks: { total: 3, passed: 1, failed: 1, pending: 1, skipped: 0 } }))).toBe("failing");
-    expect(checkState(pr({ checks: { total: 1, passed: 0, failed: 0, pending: 1, skipped: 0 } }))).toBe("pending");
-    expect(checkState(pr({ checks: { total: 0, passed: 0, failed: 0, pending: 0, skipped: 0 } }))).toBe("none");
+    expect(rollupState(pr({ checks: { total: 3, passed: 1, failed: 1, pending: 1, skipped: 0 } }).checks)).toBe("fail");
+    expect(rollupState(pr({ checks: { total: 1, passed: 0, failed: 0, pending: 1, skipped: 0 } }).checks)).toBe("pending");
+    expect(rollupState(pr({ checks: { total: 0, passed: 0, failed: 0, pending: 0, skipped: 0 } }).checks)).toBe("none");
   });
 
   it("names what is in the way, and calls nothing ready on no evidence", () => {
     expect(prBlockers(pr())).toEqual([]);
     expect(prReady(pr())).toBe(true);
     expect(prBlockers(pr({ mergeable: "CONFLICTING" }))[0]).toContain("conflicts");
+    expect(prBlockers(pr({ mergeable: "UNKNOWN", mergeState: "NOT_MERGEABLE" }))[0]).toBe("not mergeable yet");
     expect(prBlockers(pr({ draft: true }))[0]).toBe("draft");
     expect(prBlockers(pr({ mergeState: "BLOCKED" }))[0]).toContain("branch rule");
     // Nothing blocking, but nothing ran either — that is not evidence it is safe.
@@ -306,15 +308,6 @@ describe("the tally the card reads", () => {
     expect(depSilent(empty, [{ id: "pnpm", label: "pnpm outdated", cmd: "c", blocked: null }])).toBe(false);
     // A blocked one is not: it could not answer anything either.
     expect(depSilent(empty, [{ id: "pnpm", label: "pnpm outdated", cmd: "c", blocked: "not on PATH" }])).toBe(true);
-  });
-
-  it("says why the GitHub half is absent, and nothing when it is not", () => {
-    const rep = (enabled: boolean, reason: string | null = null) => ({ available: true, reason, alerts: [], prs: [], enabled });
-    expect(depReason(false, rep(true), "no GitHub")).toBe("no GitHub");
-    expect(depReason(true, rep(false, "alerts are off"), "no GitHub")).toBe("alerts are off");
-    expect(depReason(true, rep(false), "no GitHub")).toBe("");
-    expect(depReason(true, rep(true), "no GitHub")).toBe("");
-    expect(depReason(true, null, "no GitHub")).toBe("");
   });
 });
 
@@ -396,5 +389,36 @@ describe("the checks a brief names", () => {
   it("names a command once and caps the list", () => {
     const dupes = Array.from({ length: 8 }, (_, i) => task(`c${i % 2}`, "test"));
     expect(verifyCommands(dupes)).toEqual(["c0", "c1"]);
+  });
+});
+
+describe("what the report says is missing", () => {
+  const rep = (o: Partial<DepReport> = {}): DepReport => ({ available: true, reason: null, alerts: [], prs: [], enabled: false, ...o });
+  it("names every failed read on a host without a feed, and not the missing feed itself", () => {
+    expect(depReason(null, false)).toBe("");
+    expect(depReason(rep({ reason: "Forgejo has no advisory feed" }), false)).toBe("");
+    expect(depReason(rep({ reason: "Forgejo has no advisory feed; the branches of 7 of 12 could not be read; the checks could not be read: x" }), false))
+      .toBe("the branches of 7 of 12 could not be read; the checks could not be read: x");
+    expect(depReason(rep({ available: false, reason: "no answer" }), false)).toBe("no answer");
+  });
+  it("speaks up on GitHub only while the alerts are missing", () => {
+    expect(depReason(rep({ reason: "no scope" }), true)).toBe("no scope");
+    expect(depReason(rep({ reason: "no scope", enabled: true }), true)).toBe("");
+  });
+});
+
+describe("a pull request nothing proves ready", () => {
+  const none = { total: 0, passed: 0, failed: 0, pending: 0, skipped: 0 };
+  const ctx = { slug: "o/r", project: "r", verify: [] } as unknown as Parameters<typeof prBrief>[1];
+  it("says whether no check ran or none could be read, and only calls a passing one ready", () => {
+    expect(prHolds(pr())).toBe("");
+    expect(prHolds(pr({ checks: none, checksRead: true }))).toBe("no check has run");
+    expect(prHolds(pr({ checks: none, checksRead: false }))).toBe("checks could not be read");
+  });
+  it("never briefs an agent that nothing blocks a PR whose checks were not read", () => {
+    const b = prBrief(pr({ checks: none, checksRead: false }), ctx);
+    expect(b).not.toContain("nothing is blocking it");
+    expect(b).not.toContain("0 passed");
+    expect(prBrief(pr(), ctx)).toContain("nothing is blocking it");
   });
 });

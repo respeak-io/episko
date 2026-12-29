@@ -106,19 +106,20 @@ export interface BranchRow {
 
 // ---------- the lock ----------
 // A branch nobody here deletes. The list is committed (`[branches] protect` in
-// .episko/episko.toml) so the whole team's app refuses it; GitHub's own protection is read
+// .episko/episko.toml) so the whole team's app refuses it; the code host's own protection is read
 // beside it and guards the remote ref alone, which is why the two sources stay named apart.
 
 export interface ProtectCtx {
   patterns: readonly string[];
   readable: boolean;          // false = the file exists and does not parse, so it protects NOTHING
-  github: readonly string[];  // what GitHub says it protects; [] when gh could not be asked
+  forge: readonly string[];   // what the code host says it protects; [] when it could not be asked
+  label?: string;             // and what that host is called
 }
-export const NO_PROTECT: ProtectCtx = { patterns: [], readable: true, github: [] };
+export const NO_PROTECT: ProtectCtx = { patterns: [], readable: true, forge: [] };
 
 /** `by` is which list, `pattern` the entry that matched, `exact` whether a click can lift it:
  *  a glob covers siblings, so removing it here would unprotect branches nobody named. */
-export type Lock = { by: "episko" | "github"; pattern: string; exact: boolean } | null;
+export type Lock = { by: "episko" | "forge"; pattern: string; exact: boolean; label?: string } | null;
 
 /** `*` matches any run of characters, `/` included; nothing else is special. The mirror of
  *  `glob_match` in git.rs, which is what actually refuses the delete. */
@@ -140,13 +141,13 @@ export function globMatch(pat: string, name: string): boolean {
 export function branchLock(name: string, p: ProtectCtx): Lock {
   const pat = p.patterns.find((q) => globMatch(q, name));
   if (pat) return { by: "episko", pattern: pat, exact: pat === name };
-  // GitHub's answer is never editable from here, so it is never `exact`.
-  return p.github.includes(name) ? { by: "github", pattern: name, exact: false } : null;
+  // The host's answer is never editable from here, so it is never `exact`.
+  return p.forge.includes(name) ? { by: "forge", pattern: name, exact: false, label: p.label } : null;
 }
 
 export function lockText(l: Lock): string {
   if (!l) return "";
-  if (l.by === "github") return "protected on GitHub";
+  if (l.by === "forge") return `protected on ${l.label || "the code host"}`;
   return l.exact ? "protected in .episko/episko.toml" : `protected by ${l.pattern} in .episko/episko.toml`;
 }
 

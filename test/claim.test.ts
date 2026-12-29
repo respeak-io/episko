@@ -4,7 +4,7 @@ import {
   ALLOW_ALL, CLAIM_STALE_MS, claimForSession, claimIsStale, claims, claimText,
   DEFAULT_POLICY, dropClaim, policyWritesAnything, recordClaim, reloadClaims,
   resolveClaim, type ClaimAllow, type ClaimPolicy,
-  defaultBase, defaultWhere, dispatchBases, dispatchBranch, whereProblem,
+  defaultBase, defaultWhere, dispatchBases, dispatchBranch, headProblem, whereProblem,
 } from "../src/claim";
 import type { BranchInfo } from "../src/branches";
 import type { WtHead } from "../src/types";
@@ -114,6 +114,14 @@ describe("the ledger of what we claimed", () => {
     expect(dropClaim("issue:33")).toBeNull();
   });
 
+  it("keeps the account it was made with, and leaves an older record unpinned", () => {
+    recordClaim(rec({ account: "ana-work" }));
+    recordClaim(rec({ threadId: "issue:34", number: 34, sessionId: "s2" }));
+    reloadClaims();
+    expect(claimForSession("s1")?.account).toBe("ana-work");
+    expect(claimForSession("s2")?.account ?? null).toBeNull();
+  });
+
   it("persists, because a claim outlives the window that made it", () => {
     recordClaim(rec());
     expect(JSON.parse(store.get("cc-claims")!)).toHaveLength(1);
@@ -169,10 +177,13 @@ describe("where a dispatched agent runs", () => {
     expect(dispatchBases([])).toEqual([{ name: "", note: "" }]);
   });
 
-  it("starts a PR from its remote head when the clone has it, else the trunk", () => {
+  it("starts a PR from its remote head, fetched or not, and never from the trunk", () => {
     const bases = [{ name: "origin/main" }, { name: "origin/fix/thing" }];
     expect(defaultBase(pr("fix/thing"), bases)).toBe("origin/fix/thing");
-    expect(defaultBase(pr("gone"), bases)).toBe("origin/main");
+    expect(defaultBase(pr("feat/y"), bases)).toBe("origin/feat/y");
+    expect(defaultBase(pr("feat/y"), [{ name: "" }])).toBe("origin/feat/y"); // the list has not landed yet
+    expect(defaultBase({ ...pr("theirs"), fork: "ana" }, bases)).toBe("origin/main"); // origin has no such ref
+    expect(defaultBase(pr(null), bases)).toBe("origin/main");
     expect(defaultBase(issue("x"), bases)).toBe("origin/main");
   });
 
@@ -182,6 +193,23 @@ describe("where a dispatched agent runs", () => {
     expect(defaultWhere(pr("main"), heads, "new", "")).toEqual({ kind: "here" });
     expect(defaultWhere(issue("y"), heads, "new", "origin/main")).toEqual({ kind: "new", branch: "issue-42-y", base: "origin/main" });
     expect(defaultWhere(issue("y"), heads, "here", "origin/main")).toEqual({ kind: "here" });
+  });
+
+  it("never cuts a worktree for a PR whose own branch is unknown", () => {
+    const heads = [head("main", "/repo", true), head("busy")];
+    const nw = { kind: "new" as const, branch: "pr-7", base: "origin/main" };
+    const hint = "gh pr checkout 7";
+    for (const read of ["reading", "failed", "away"] as const) {
+      const p = headProblem(7, read, hint);
+      expect(p).toContain("#7");
+      expect(whereProblem(nw, heads, p)).toBe(p);
+      // Only a new worktree is cut from somewhere; the folders that exist stay on offer.
+      expect(whereProblem({ kind: "here" }, heads, p)).toBeNull();
+      expect(whereProblem({ kind: "wt", path: "/wt/busy" }, heads, p)).toBeNull();
+    }
+    expect(headProblem(7, "away", hint)).toContain(hint);
+    expect(headProblem(7, "known", hint)).toBeNull();
+    expect(headProblem(7, null, hint)).toBeNull();
   });
 
   it("refuses a new branch git would refuse, or one already checked out", () => {

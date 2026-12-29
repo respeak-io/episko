@@ -4,6 +4,7 @@
 // See docs/review.md.
 
 import type { DiffFile, DiffHunk, DiffLine } from "./diff";
+import { forgeLabel, type Forge } from "./forge";
 import type { GhComment } from "./issue";
 import type { PickState } from "./pick";
 
@@ -28,6 +29,8 @@ export interface PrReview {
   checks: PrCheck[]; commits: PrCommit[]; threads: PrThread[]; reviews: PrReviewEntry[]; comments: GhComment[];
   commit_count: number; // the whole PR's; `commits` is only its latest 100
   forced_at: string | null; // the latest force-push
+  forge?: Forge | null;
+  checks_error?: string | null; // set: `checks` is empty because it was not read
 }
 export interface PrDiff { patch: string; truncated: boolean; dropped: number }
 
@@ -35,15 +38,32 @@ export type Side = "LEFT" | "RIGHT";
 export interface Anchor { side: Side; line: number }
 export type ReviewEvent = "COMMENT" | "APPROVE" | "REQUEST_CHANGES";
 
-export const prKey = (slug: string, n: number) => `${slug}#${n}`;
+const bare = (webUrl: string) => webUrl.replace(/^https?:\/\//i, "").replace(/\/+$/, "").toLowerCase();
 
-/** A github.com pull request URL (any tab of it) → its repo and number; anything else is null. */
-export function prFromUrl(url: string): { slug: string; number: number } | null {
-  const m = /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)(?:[/?#]|$)/i.exec(url.trim());
-  if (!m) return null;
-  const number = Number(m[3]);
-  return number > 0 ? { slug: `${m[1]}/${m[2].replace(/\.git$/i, "")}`, number } : null;
+/** What drafts and Viewed are kept under. GitHub's carry no host, so what is stored already still fits. */
+export const prKey = (slug: string, n: number, f?: Pick<Forge, "kind" | "web_url"> | null) =>
+  `${f && f.kind !== "github" ? `${bare(f.web_url)}/` : ""}${slug}#${n}`;
+
+export const GITHUB_WEB = "https://github.com";
+export interface PrLink { webUrl: string; slug: string; number: number }
+
+/** A pull request URL (any tab of it) on github.com or a configured host → where it is; else null. */
+export function prFromUrl(url: string, webUrls: readonly string[] = []): PrLink | null {
+  const at = /^https?:\/\/([^?#]+)/i.exec(url.trim())?.[1].replace(/^www\.(?=github\.com\/)/i, "");
+  if (!at) return null;
+  const rest = (webUrl: string) => (at.toLowerCase().startsWith(`${bare(webUrl)}/`) ? at.slice(bare(webUrl).length + 1) : null);
+  // The longest address first: one host may serve a second forge under a path of the first.
+  const hosts = [...webUrls].sort((a, b) => bare(b).length - bare(a).length);
+  for (const [webUrl, word] of [[GITHUB_WEB, "pull"], ...hosts.map((h) => [h, "pulls"])]) {
+    const m = new RegExp(`^([\\w.-]+)/([\\w.-]+)/${word}/(\\d+)(?:/|$)`, "i").exec(rest(webUrl) ?? "");
+    if (m && Number(m[3]) > 0) return { webUrl, slug: `${m[1]}/${m[2].replace(/\.git$/i, "")}`, number: Number(m[3]) };
+  }
+  return null;
 }
+
+/** Whether a link points at this project's own repository. */
+export const sameRepo = (l: PrLink, f: Pick<Forge, "web_url" | "slug"> | null | undefined): boolean =>
+  !!f && bare(f.web_url) === bare(l.webUrl) && f.slug.toLowerCase() === l.slug.toLowerCase();
 
 // ---------- which diff a view shows ----------
 
@@ -269,7 +289,7 @@ export function reviewComments(d: ReviewDraft) {
 /** Why Submit is refused, or null. Approving with nothing said is a review; commenting with nothing is not. */
 export function submitBlock(d: ReviewDraft | undefined, ev: ReviewEvent, pr: PrReview): string | null {
   if (pr.state !== "OPEN") return `This pull request is ${pr.state.toLowerCase()}`;
-  if (ev !== "COMMENT" && pr.viewer && pr.author === pr.viewer) return "GitHub does not let you approve or request changes on your own pull request";
+  if (ev !== "COMMENT" && pr.viewer && pr.author === pr.viewer) return `${forgeLabel(pr.forge)} does not let you approve or request changes on your own pull request`;
   if (ev === "REQUEST_CHANGES" && !d?.body.trim() && !d?.comments.length) return "Say what needs to change";
   if (ev === "COMMENT" && !d?.body.trim() && !d?.comments.length) return "Write a comment first";
   return null;
@@ -536,21 +556,23 @@ export function decisionWord(pr: PrReview): { text: string; tone: "ok" | "bad" |
   return { text: "", tone: "" };
 }
 
-/** Why a merge is refused outright; GitHub has the last word on everything else. */
+/** Why a merge is refused outright; the host has the last word on everything else. */
 export function mergeBlock(pr: PrReview): string | null {
   if (pr.state !== "OPEN") return `It is already ${pr.state.toLowerCase()}`;
   if (pr.draft) return "It is a draft. Mark it ready for review first";
   if (pr.mergeable === "CONFLICTING" || pr.merge_state === "DIRTY") return "It conflicts with the base branch";
-  if (!pr.merge_methods.length) return "This repository allows no merge method you can use";
+  if (!pr.merge_methods.length) return "This repository allows none of the merge methods Episko offers";
   return null;
 }
 
-/** What a merge would be going against, said before the confirm rather than after GitHub refuses. */
+/** What a merge would be going against, said before the confirm rather than after the host refuses. */
 export function mergeWarn(pr: PrReview): string | null {
   const t = checkTally(pr.checks);
-  if (pr.merge_state === "BLOCKED") return "GitHub says the branch's rules are not met yet (reviews or required checks)";
+  if (pr.merge_state === "BLOCKED") return `${forgeLabel(pr.forge)} says the branch's rules are not met yet (reviews or required checks)`;
+  if (pr.merge_state === "NOT_MERGEABLE") return `${forgeLabel(pr.forge)} says it cannot be merged yet: it conflicts, or is still being checked`;
   if (t.fail) return `${t.fail} check${t.fail === 1 ? "" : "s"} failed`;
   if (t.pending) return `${t.pending} check${t.pending === 1 ? " is" : "s are"} still running`;
+  if (pr.checks_error) return `Its checks could not be read: ${pr.checks_error.replace(/\.$/, "")}`;
   if (pr.merge_state === "BEHIND") return `It is behind ${pr.base_ref}`;
   return null;
 }

@@ -26,14 +26,32 @@ Markers: `+` new · `~` changed · `!` fixed
   itself away afterwards. In a project's settings you write down what a release means there and pick
   the branch and the deploy task. Off until you choose a level.
 + **What's new lists a release's new settings.** Each one opens its row in Settings, and a button opens them all at once with a search such as `@since:0.44.0`, which also works when typed into Settings.
++ Projects on Forgejo or Gitea, Codeberg included, get their issues, pull requests, claims and
+  review stage, as GitHub projects do. Add the host and a token under *Settings › Code hosts*, or
+  press *Set it up* on the project's dashboard. What a host does not offer, such as an advisory
+  feed or replying to a review thread, is hidden.
++ A pull request in the project's list shows how its checks stand, and its tooltip names what
+  failed. That is whatever your runners report to the host: GitHub Actions, Forgejo Actions,
+  Woodpecker, Drone, Jenkins.
++ *Settings › Network* sends Episko's connections, and the agents, shells and tasks it starts,
+  through one proxy. *Test* tries GitHub and your code hosts through it. The page lists what it
+  cannot reach, such as an agent's own ssh. The address takes no login, since every pane could read
+  it; a proxy that needs one works through a local relay such as cntlm or px.
 ~ A session an agent started still knows who started it after a restart.
 ~ On Windows, tools that read a window's address, such as Claude's dictation, now show
   `http://episko.localhost` for Episko instead of `http://tauri.localhost`, which every app built
   with Tauri shares. Projects, sessions, notes and settings move over on the first start. If you
   chose *Always* for the old address, you will be asked once more.
+~ A project whose issues cannot be read still shows its pull requests, and the other way round, with
+  a line saying what is missing. A failed issue read used to empty the whole list, and a failed
+  pull request read was not mentioned at all.
+~ Claiming or releasing an issue uses the GitHub account the project is set to. It used to go out as
+  whichever account `gh` had active.
 ! A brief from Maintenance that starts an agent in its own checkout no longer tells it both to
   commit nothing and to commit its work there. It commits on its branch, and pushing stays with you.
 ! An agent whose task could not start is told so at once, rather than that it is still running.
+! Behind a proxy set by `http_proxy` or in `~/.curlrc`, a session no longer sends its status, its
+  prompts and its tool calls to the proxy on their way to Episko on the same machine.
 
 ## 0.43.0 — 2026-12-21
 Ask Episko a question about the app in ⌘K and it answers from its own guide, with the setting or

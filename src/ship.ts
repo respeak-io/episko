@@ -47,12 +47,13 @@ export type CiSays = { is: "green" | "wait" } | { is: "no"; why: string };
  * Whether the pull request may be merged now. `head` is the commit that was checked here, `quietMs`
  * how long it has been open: a CI registers its checks late, and none yet is not none at all.
  */
-export function ciSays(pr: Pick<PrReview, "state" | "draft" | "head_oid" | "mergeable" | "merge_state" | "checks">, head: string, local: number, quietMs: number): CiSays {
+export function ciSays(pr: Pick<PrReview, "state" | "draft" | "head_oid" | "mergeable" | "merge_state" | "checks" | "checks_error">, head: string, local: number, quietMs: number): CiSays {
   const no = (why: string): CiSays => ({ is: "no", why });
   if (pr.state.toUpperCase() !== "OPEN") return no(`the pull request is ${pr.state.toLowerCase()}`);
   if (pr.head_oid !== head) return no("somebody pushed to it since the checks ran");
   if (pr.draft) return no("the pull request is a draft");
   if (pr.mergeable.toUpperCase() === "CONFLICTING" || pr.merge_state === "DIRTY") return no("it conflicts with the branch it goes into");
+  if (pr.checks_error) return { is: "wait" }; // unread is not the same as none
   const t = checkTally(pr.checks);
   if (t.fail) return no(`the CI failed: ${pr.checks.filter((c) => c.state === "fail").slice(0, 5).map((c) => c.name).join(", ")}`);
   if (t.pending || (!t.total && quietMs < CI_QUIET_MS)) return { is: "wait" };

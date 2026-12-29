@@ -39,6 +39,12 @@ struct PendingApproval {
 type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
 
 pub(crate) fn process_command(bin: &str) -> Command {
+    let mut cmd = bare_command(bin);
+    crate::proxy::apply(&mut cmd);
+    cmd
+}
+
+fn bare_command(bin: &str) -> Command {
     #[cfg(windows)]
     {
         // Codex is commonly an npm `.cmd` shim. std runs one through cmd.exe itself and quotes the
@@ -916,10 +922,10 @@ fn antigravity_permission_args(mode: Option<&str>) -> &'static [&'static str] {
 fn antigravity_statusline_settings() -> String {
     #[cfg(windows)]
     // Unverified on Windows: mirrors telemetry.rs's System32 curl form with cmd env expansion.
-    let cmd = r#"C:/Windows/System32/curl.exe -s -o NUL --max-time 1 -X POST "%EPISKO_URL%&kind=status" -H @"%EPISKO_AUTH%" --data-binary @-"#;
+    let cmd = r#"C:/Windows/System32/curl.exe -s -o NUL --noproxy 127.0.0.1 --max-time 1 -X POST "%EPISKO_URL%&kind=status" -H @"%EPISKO_AUTH%" --data-binary @-"#;
     // The header comes from a file: a token on curl's command line is readable to every user via `ps`.
     #[cfg(not(windows))]
-    let cmd = r#"/usr/bin/curl -s -o /dev/null --max-time 1 -X POST "$EPISKO_URL&kind=status" -H @"$EPISKO_AUTH" --data-binary @-"#;
+    let cmd = r#"/usr/bin/curl -s -o /dev/null --noproxy 127.0.0.1 --max-time 1 -X POST "$EPISKO_URL&kind=status" -H @"$EPISKO_AUTH" --data-binary @-"#;
     json!({
         "statusLine": {
             "type": "command",
@@ -1813,11 +1819,12 @@ mod tests {
         let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert_eq!(args, ["app-server", "--listen", "ws://127.0.0.1:9", "-c", "mcp_servers.episko.url='http://x'"]);
         assert!(!args.iter().any(|a| a.contains(&mcp.token)));
-        let env: Vec<_> = cmd.get_envs().filter_map(|(k, v)| Some((k.to_string_lossy().into_owned(), v?.to_string_lossy().into_owned()))).collect();
-        assert_eq!(env, [(crate::mcp::CODEX_TOKEN_ENV.to_string(), mcp.token.clone())]);
+        // The proxy variables every network child gets stand beside it (./proxy).
+        let has = |cmd: &Command, what: &str| cmd.get_envs().filter(|(k, v)| *k == what || v.is_some_and(|v| *v == *mcp.token)).count();
+        assert_eq!(has(&cmd, crate::mcp::CODEX_TOKEN_ENV), 1);
         let bare = app_server_command("codex.exe", ".", "ws://127.0.0.1:9", None);
         assert_eq!(bare.get_args().count(), 3, "tools off: no server, no token");
-        assert_eq!(bare.get_envs().count(), 0);
+        assert_eq!(has(&bare, crate::mcp::CODEX_TOKEN_ENV), 0);
         assert!(takes_brief("codex") && !takes_brief("antigravity") && !takes_brief("opencode"));
     }
 

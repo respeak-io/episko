@@ -125,12 +125,12 @@ async function waitForCi(root: string, number: number, head: string, local: numb
   while (Date.now() - opened < CI_MAX_MS) {
     still();
     const pr = await invoke<PrReview>("pr_review", { root, number, account });
-    if (pr.available) {
+    if (pr.available && !pr.checks_error) {
       misses = 0;
       const says = ciSays(pr, head, local, Date.now() - opened);
       if (says.is === "green") return pr;
       if (says.is === "no") throw new Stop(`pull request #${number} was not merged: ${says.why}`);
-    } else if (++misses >= 5) throw new Stop(`pull request #${number} could not be read: ${pr.reason ?? "no answer"}`);
+    } else if (++misses >= 5) throw new Stop(`pull request #${number} could not be read: ${pr.reason ?? pr.checks_error ?? "no answer"}`);
     await sleep(CI_EVERY_MS);
   }
   throw new Stop(`pull request #${number} was not merged: its CI took longer than ${CI_MAX_MS / 60_000} minutes`);

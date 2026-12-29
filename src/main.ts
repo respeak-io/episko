@@ -12,7 +12,7 @@ import { applyAgentEventToFleet, type ProviderEvent } from "./agents";
 import { providerAdapter } from "./providers";
 import { setProtocolLogger } from "./providers/protocol";
 import { queuePermission } from "./permissions";
-import { $, chord, IS_MAC, IS_TAURI, IS_WIN, navHeld, setStageHome, setStageMoved, setTipCard, takeStage, toast, wireTips } from "./dom";
+import { $, actToast, chord, IS_MAC, IS_TAURI, IS_WIN, navHeld, setStageHome, setStageMoved, setTipCard, takeStage, toast, wireTips } from "./dom";
 import { wireMenu } from "./menu";
 import { ask } from "./confirm";
 import { updateTray } from "./tray";
@@ -54,6 +54,7 @@ import {
   openDevtools, onProposeStep, openTeamFile, proposeDeploy, proposeDeploys, stopDeploys, stopProposal, proposeMaint, proposeStack, saveMaintSetup, maintSwitchOff, hideMaintPromo, setProjectMaint, setMaintGlobal, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
   toggleInsp, toggleProjGroup, toggleRail,
   onLimitHit, syncShownAccount, launchTogether,
+  loadForgeHosts, saveForgeHost, checkForgeHost, forgetForgeHost, setForgeReload, loadProxy, saveProxy, testProxy,
   saveClaudeAccts, listClaudeTokens, checkClaudeAcct, addClaudeToken, setupClaudeToken, removeClaudeAcct,
   listMaintTokens, addMaintToken, checkMaintToken, removeMaintToken,
   setEpiskoModel, setEpiskoCodex, probeClaude, listApiKeys, saveEpiskoApi, testEpiskoApi, removeEpiskoApi,
@@ -117,6 +118,7 @@ import { initTour, setTourHost, spotlight, startChapter, tourTick } from "./tour
 import {
   closeDashboard, dashBranchSwitched, dashEscape, dashKey, dashLaunchHint, dashPlace, dashToday, openDashboard,
   openDashboardAt, openDashboardMaint, refreshDashWorkset, releaseClaimFor, reloadDashGh, renderDash, renderDashHeader,
+  reloadDashForge,
   setDashHost, wireDashboard,
 } from "./dashboard";
 import {
@@ -138,6 +140,7 @@ import {
 import {
   applySettingChange, closeSettings, keyRecording, openSettings, openSettingsOn, refreshProviderPlugins, setSettingsHost, settingRegistry,
   settingsIndex, settingsOpen,
+  openForgeSettings,
   type PrivacyAsk,
 } from "./settings";
 import { closeUsage, openUsage, refreshTokens, renderUsage, usageOpen } from "./usagedlg";
@@ -152,6 +155,7 @@ import {
   claudeAccts, copyChord, FAVORITES, fleetMirror, reviewMirror, keyPrefs, markWorkdirStale, mirror, pastMirrorId, sessions, setAvailAgents, setAvailEngines,
   setBgLogHealth, setDormants, setFleetDir, setLooseDir, setTelemetryUp, setTermEngine, setTermFontSize, sortMode, stageGroup, TERM_FONT_DEFAULT, termEngine, driftAuto,
   vitalsPrefs, removingWt, openReviews, type BgLogHealthEvent,
+  proxyStatus,
 } from "./state";
 import { driftRepair } from "./gitwatch";
 import { activeBind, comboMatches, comboText, digitOf, matchAction, type KeyAction } from "./keys";
@@ -327,6 +331,9 @@ setSettingsHost({
   saveClaudeAccts, listClaudeTokens, checkClaudeAcct, addClaudeToken, setupClaudeToken, removeClaudeAcct,
   listMaintTokens, addMaintToken, checkMaintToken, removeMaintToken,
   setEpiskoModel, setEpiskoCodex, listApiKeys, saveEpiskoApi, testEpiskoApi, removeEpiskoApi,
+  loadForges: loadForgeHosts, saveForge: saveForgeHost, checkForge: checkForgeHost, forgetForge: forgetForgeHost,
+  loadProxy, saveProxy, testProxy,
+  openLink: (url) => { openUrl(url).catch((e) => toast("Couldn't open the link: " + e)); },
 });
 setTourHost({
   pasteToActive: (text) => {
@@ -384,6 +391,7 @@ setDashHost({
   openAgentPicker: (root) => openAgentPicker(chipAt('#dashHere [data-dashact="agent"]'), root),
   openGhPicker: (root) => openGhPicker(chipAt('#dashHere [data-dashact="ghpick"]'), root),
   openProjectSettings,
+  setupForge: openForgeSettings,
   setActive,
   renderAll,
 });
@@ -436,6 +444,12 @@ wireReview();
 setStageHome(() => openFleet());
 setStageMoved(renderAll); // the pass after a handover is where ./nav records it
 setGhReload(reloadDashGh);
+setForgeReload(reloadDashForge);
+void loadForgeHosts(); // or a pull request link on one of them would go to the browser
+void loadProxy().then(() => {
+  if (!proxyStatus?.error) return;
+  actToast("The proxy setting cannot be read, so nothing connects", [{ label: "Open Network settings", run: () => openSettingsOn("network", "proxy") }], 60_000);
+});
 void refreshGhAccounts(); // once at startup; no answer means no account picker
 syncShownAccount(); // the meters open on the account a new session would take (docs/accounts.md)
 if (claudeAccts.length) void listClaudeTokens(); // a token deleted by hand is skipped rather than failing a launch
