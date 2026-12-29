@@ -27,6 +27,10 @@ Markers: `+` new · `~` changed · `!` fixed
   the branch and the deploy task. Off until you choose a level.
 + **What's new lists a release's new settings.** Each one opens its row in Settings, and a button opens them all at once with a search such as `@since:0.44.0`, which also works when typed into Settings.
 ~ A session an agent started still knows who started it after a restart.
+~ On Windows, tools that read a window's address, such as Claude's dictation, now show
+  `http://episko.localhost` for Episko instead of `http://tauri.localhost`, which every app built
+  with Tauri shares. Projects, sessions, notes and settings move over on the first start. If you
+  chose *Always* for the old address, you will be asked once more.
 ! A brief from Maintenance that starts an agent in its own checkout no longer tells it both to
   commit nothing and to commit its work there. It commits on its branch, and pushing stays with you.
 ! An agent whose task could not start is told so at once, rather than that it is still running.

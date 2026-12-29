@@ -102,6 +102,7 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `outline.ts` | the conversation outline: questions, normalisation, hunt direction, transcript seed, envelopes, search |
 | `perf.ts` | Diagnostics: counter kinds, drift, the log line |
 | `store.ts` | reading a `cc-` key without trusting it: `safeParse`, `readObj`, `readList` |
+| `origin.ts` | moving the store to Episko's own address: `packStore`/`unpackStore`, all or nothing (docs/architecture.md § The page's address) |
 | `channel.ts` | preview builds: every `cc-` key `own` or `shared`, `overlay`, first-run adopt/drop (docs/releases.md) |
 | `sync.ts` | what may leave the machine: `SYNC_KEYS` allowlist, last-writer-wins, per-device usage (docs/sync.md) |
 | `stack.ts` | a dev stack: panes + the repo's Compose containers, one summed state (docs/stack.md) |

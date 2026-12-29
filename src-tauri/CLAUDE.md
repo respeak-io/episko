@@ -53,6 +53,7 @@ Loaded once you touch a file under `src-tauri/`. Area rules live in `.claude/rul
 | `maint_sweep.rs` | the advisory sweep: `parse_query`, OSV's record on a click, `match_project`, `parse_check` (held to `test/fixtures/sweep-wire.json`) |
 | `maint_repo.rs` | forge records: `dependabot-prs`/`renovate-prs`, `github-releases`, `github-deployments` (`norm_deploy`), `github-work`/`gitlab-work` |
 | `maint_git.rs` | local sources `git-local`, `git-tags`, `changelog`, `deploy-tags`; `measure` (`behind: None` is a gap, never 0, never a lazy fetch), `env_tier` |
+| `origin.rs` | the page's address: the `episko` scheme, and the two hops that bring localStorage to it (docs/architecture.md § The page's address) |
 | `notes.rs` | shared notes (`.episko/notes.toml`) |
 | `headless.rs` | Episko's own LLM jobs, one adapter per backend (`BackendSpec` per invoke, `Tier`): `ask`/`episko_ask`/`stop_ask` (Claude: prompt on stdin, nothing of the user's loaded; Codex: `headless_codex`; an API: `headless_api`), `fork_ask` (the session's own provider), `read_agent`/`stop_propose` (any backend, never in the home folder), `claude_found`; `run_bounded`, `scratch_cwd`, `model_or`, `codex_model` (docs/headless.md) |
 | `headless_codex.rs` | Codex's jobs over one `codex app-server` (stdio) each: ephemeral read-only threads with no tools that never ask, a fork or kept thread archived on every way out, requests answered no, a too-old Codex named by version (docs/headless.md § Codex) |
