@@ -52,12 +52,13 @@ needs the session's own transcript, so it refuses an API by name. Codex has no f
   `claude_found` says a `claude` is there, then Codex when the agent list has it installed, then
   the first API, else nothing. Until a probe answers, an explicit choice counts as there, so
   nothing changes at boot; Auto takes Codex only once it is known. A choice naming a removed API
-  reads as Auto. With nothing, the caller says so instead of asking (`NO_MODEL`).
+  reads as Auto. A CLI that `login_state` calls signed out counts as missing (docs/setup.md). With
+  nothing, the caller says so instead of asking (`noModelNow`).
 - Codex is offered only while it is installed (`list_agents`, the same detection as the agent
   picker), and so is the *Codex models* row.
 - The setting decides Episko's own questions, and the reads behind Describe, Propose and the
   sweep's checks: each invoke carries `backend: episkoBackend()`, and a missing one is Claude. With
-  no model at all the click says so (`NO_MODEL`) and starts nothing. A fork-ask (`ask_session`,
+  no model at all the click says so (`noModelNow`) and starts nothing. A fork-ask (`ask_session`,
   the handoff brief) runs on the asked session's own agent.
 
 ## Codex (`headless_codex.rs`)

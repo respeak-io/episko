@@ -755,10 +755,21 @@ real answers and the spotlight are not.
       an answer page goes back to the search. Tab from an answer reaches the follow-up field;
       Enter there asks with the earlier answer in mind. ⌘2 runs the second offer, and on an
       answer with fewer offers ⌘3 does nothing (no session switch).
+- [ ] **First-run setup.** On a fresh profile it opens by itself, over the whole window, with the
+      window's own buttons working. The agents show their real logins. *Sign in* on one that is
+      signed out types the command and presses nothing; after your Enter and the browser, the
+      terminal closes and the cable plugs in. Pick a mode, Maintenance with one question off,
+      *With a label*, a folder, two chapters: the tour starts in the first one without a dialog in
+      between, and Settings shows every answer.
+- [ ] **Setup again.** Settings › Guide › *Setup* opens on what is set now. *Close* halfway changes
+      nothing. *Skip, use defaults* on a fresh profile lands on the folder, and nothing opens later.
+- [ ] **Signed out.** After `claude auth logout`, a project's band says Claude Code is not signed in
+      and *Sign in* types the command; once back in, the day summaries go on by themselves. With
+      Codex installed they run on Codex instead and the band says nothing.
 - [ ] **Spotlight.** Ask *where is the fleet agent* and take a *show me* offer: the palette closes
       and the search field is lit with Episko's card. *Back to the answer* reopens the same answer
-      without asking again; *Got it*, ✕ or a click anywhere else ends it, and Settings › Guide's
-      first-run picker is still offered on a fresh profile afterwards (nothing written to
+      without asking again; *Got it*, ✕ or a click anywhere else ends it, and the
+      first-run setup still opens on a fresh profile afterwards (nothing written to
       `cc-tour`). A *Projects* spotlight with the sidebar collapsed opens it first. A Settings or
       History spotlight has *Open*, which opens it; a *Run* or *New session* spotlight has none.
       Start a tour chapter, then take a *show me* offer from ⌘K: the answer page comes back with a

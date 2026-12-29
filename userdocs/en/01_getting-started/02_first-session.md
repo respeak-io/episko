@@ -1,5 +1,9 @@
 # Your first session
 
+The first time Episko starts, it asks a few questions: which agent does the work, how far it may go alone, whether you want Maintenance, how sessions are sorted, and which folder to start with. If your agent is not signed in, *Sign in* types the command into a terminal and you press Enter. The last page offers a tour. *Skip, use defaults* goes straight to the folder, and *Settings › Guide* opens the setup again later.
+
+The steps below are the same without the setup.
+
 :::steps
 ### Add a project
 

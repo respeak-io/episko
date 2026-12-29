@@ -13,6 +13,13 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
++ A first start opens a setup instead of a welcome card: which agent does the work, how far it may
+  go alone, whether you want Maintenance and what it may ask, how sessions are sorted and heard, a
+  first project and its code host, and which parts of the tour you want. Nothing is stored before
+  its last page. *Settings › Guide* opens it again whenever you like.
++ Episko knows whether Claude Code, Codex and `gh` are signed in. The setup and a project's page
+  offer *Sign in*, which types the command into a terminal and leaves the Enter to you.
++ *Settings › Model › Day summaries* switches the generated sentence per day off.
 + Projects on Forgejo or Gitea, Codeberg included, get their issues, pull requests, claims and
   review stage, as GitHub projects do. Add the host and a token under *Settings › Code hosts*, or
   press *Set it up* on the project's dashboard. What a host does not offer, such as an advisory
@@ -29,6 +36,13 @@ Markers: `+` new · `~` changed · `!` fixed
   pull request read was not mentioned at all.
 ~ Claiming or releasing an issue uses the GitHub account the project is set to. It used to go out as
   whichever account `gh` had active.
+~ The tour starts in its first chapter, past the steps the setup already did, and its chapters come
+  in a new order: worktrees, the project page and costs first.
+! With Claude Code signed out, day summaries stop and the project's page says why. They used to fail
+  once per day in the debug console. With Codex signed in, Codex writes them.
+! When a project's day summary fails, the debug console now says why, in Claude's own words (*Not
+  logged in*, for one), instead of only *claude exited exit status: 1*.
+! Closing a session no longer logs a warning about its last status message.
 ! Behind a proxy set by `http_proxy` or in `~/.curlrc`, a session no longer sends its status, its
   prompts and its tool calls to the proxy on their way to Episko on the same machine.
 
