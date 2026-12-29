@@ -97,7 +97,7 @@ export async function rerunTask(s: Sess, withParams = false) {
   const r = s.run; if (!r) return;
   const spec = runnableIn(r.root, r.id);
   if (!spec) { toast("Task definition is gone. Rescan"); return; }
-  const grp = { groupId: r.groupId, groupLabel: r.groupLabel, groupRoot: r.groupRoot };
+  const grp = { ownCwd: r.ownCwd, args: r.args, shows: r.shows, groupId: r.groupId, groupLabel: r.groupLabel, groupRoot: r.groupRoot, groupRun: r.groupRun };
   // Reuses the last values silently; ⋯ Parameters is how you change them.
   const ready = resolveRunInputs(spec, s.project, withParams);
   if (!ready) { openInputPrompt(spec, s.project, { colorKey: s.colorKey, worktree: s.worktree, branch: s.branch, discoveredIn: r.root, ...grp }); return; }

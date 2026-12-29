@@ -12,6 +12,7 @@ import { report as reportTo, sendTo, standOn } from "./notices";
 import { finishArgs, shipBrief, shipLine } from "./ship";
 import { finishing, finishSession, type RunResult, type ShipHost } from "./shiprun";
 import { rowLabel } from "./sidebarview";
+import { offerShow } from "./atlasui";
 import { briefClis, cmpBase, dormants, effectiveAgent, episkoCodex, FAVORITES, fleetAutoFor, fleetDir, fleetFlagAnywhere, looseDir, sessions, shipRuleFor, spawnPrefs, worktreesByRepo } from "./state";
 import { providerAdapter } from "./providers";
 import { inLoose } from "./loose";
@@ -770,6 +771,12 @@ export async function onMcpCall(call: McpCall) {
         .map((x) => ({ handle: x.id, id: x.run!.id, label: x.run!.label, checkout: x.run!.root, startedAt: x.run!.startedAt, ports: portsOf(x.id) }));
       const stacks = mine.length || !others.length ? stacksText(mine, s.workdir) : ""; // never "nothing runs" above a list
       return answer(call.id, [stacks, otherRunsText(others, s.workdir, Date.now())].filter(Boolean).join("\n\n"));
+    }
+    if (call.tool === "show_in_atlas") {
+      const place = await placeOf(s, call.args.cwd);
+      if (typeof place === "string") return answer(call.id, place.replace("run tasks", "look for an atlas"), true);
+      const r = await offerShow(s, place.dir, call.args);
+      return answer(call.id, r.text, r.isError);
     }
     if (call.tool === "task_status") return await taskStatus(call);
     if (call.tool === "start_session") return await startSession(call);

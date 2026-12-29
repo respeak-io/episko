@@ -978,10 +978,15 @@ unit-tested; the launch, the prefill, the trust dialog and the sidebar are not.
 
 ### Maintenance
 
+- [ ] **Before it is set up** the *Maintenance* tab is on the main dashboard and on a project's, in the same place:
+      words, *Set up Maintenance* and an example that fills in once. The debug console shows no `maint_*` call.
+      Switch it on for other projects only: this project's tab says so, and *Switch on for this project* starts
+      its first check there. With reduced motion the example stands still.
+
 - [ ] **Booting onto Maintenance scans nothing; switching to it does.** On the fleet, pick
       *Maintenance* in the head, wait for the cards, then quit and relaunch. The app must open on
       Maintenance with the head saying *Not checked this session · Check* and no cards under it,
-      and stay that way: a card appearing on its own means a boot started a sweep. Switch to *Activity* and back:
+      and stay that way: a card appearing on its own means a boot started a sweep. Switch to *Overview* and back:
       that one scans (every card shimmers, then fills), and a second switch within ten minutes
       does not. ⟳ always does.
 - [ ] **Unknown is never green.** A folder that is not a repo says *not a git repository*, a repo
@@ -995,13 +1000,13 @@ unit-tested; the launch, the prefill, the trust dialog and the sidebar are not.
       project's rows come back and the fleet stays. Press it again: the fleet closes (when a session
       is open). On any tab, a row's *Fix ↗* / *Patch ↗* / *Set up ↗* starts an agent with the brief
       typed and **not sent**, and *Review* on a Work row opens that project's dashboard.
-- [ ] **The project tab hides Today, never rebuilds it.** On a project dashboard, type a note in
+- [ ] **The project tab hides Overview, never rebuilds it.** On a project dashboard, type a note in
       *What's next here?* without sending it, open *Maintenance*, wait for its cards, go back to
-      *Today*: the draft is still there, and *Landed* draws as many rows as before (not three).
-      On Maintenance, ◨ is greyed and ⌘I does nothing; on Today it folds the queue again.
+      *Overview*: the draft is still there, and *Landed* draws as many rows as before (not three).
+      On Maintenance, ◨ is greyed and ⌘I does nothing; on Overview it folds the queue again.
 - [ ] **Switching project mid-scan shows no foreign findings.** Open Maintenance on a GitHub
       project and, while its cells still shimmer, open another project from the sidebar: it lands on
-      *Today*. Switch it to Maintenance: every line and card names that project only, and a cell
+      *Overview*. Switch it to Maintenance: every line and card names that project only, and a cell
       click scrolls to its card. A Dependencies ⤢ opens the overlay; Git hygiene's ⤢ opens Branches;
       *all projects* opens the fleet's Maintenance on that tab.
 - [ ] **A maintenance session tiles.** On the fleet's Maintenance Overview, tick 3 lines across 2
@@ -1037,7 +1042,7 @@ unit-tested; the launch, the prefill, the trust dialog and the sidebar are not.
       log and *Fix* prefills an agent and does not send. Refuse the token the re-run read needs
       (or point at a repo it cannot see): the board goes and Coverage has a row saying why.
 - [ ] **Deployments.** On *Delivery* the *Behind* column names the project's trunk (on a repo
-      whose trunk is `dev`, not *main*). A number opens Today's Landed, a failed attempt's link
+      whose trunk is `dev`, not *main*). A number opens Overview's Landed, a failed attempt's link
       opens its log, and an environment idle past 180 days is listed but colours nothing.
 - [ ] **Since last week.** The band appears only once a project has two marks a week apart, a
       line opens its board, and opening the view triggers no scan of its own. A project with a
@@ -1133,6 +1138,56 @@ unit-tested; the launch, the prefill, the trust dialog and the sidebar are not.
       to a host's *Check* and press Enter: when it turns to *checking…*, focus lands on what stands
       there rather than on nothing, and Tab carries on from there. Scroll a wide board sideways and
       let an answer land: it stays where you left it.
+
+### The Atlas tab
+
+Needs a project with a project-atlas capture (`atlas/.out`), at best one in a worktree as well.
+
+- [ ] **The viewer comes up, on both platforms.** Open the project, then *Atlas*: the map with its
+      pictures. On macOS this is the first thing to check: an empty frame means WKWebView refused
+      `http://127.0.0.1` inside the app's page (docs/atlas.md, *Platforms*). Do it in the **bundled**
+      app, not only in `tauri dev`, whose own page is http already.
+- [ ] **The place stays.** Open a story, switch to *Overview* and back, visit a session and come back:
+      the same story, and the frame does not flash. The tabs do not move when you click through them. Back and forward walk through the views, also with
+      the mouse's side buttons and Alt+←/→ (not macOS) pressed inside the frame.
+- [ ] **Shortcuts work from inside.** Click into the map, then ⌘K, then Esc: the palette opens, takes
+      the typing, and closes. Ctrl+Alt+← (⌘[ on macOS) goes back. Esc in the map closes what is open
+      in the viewer first and leaves the dashboard after that.
+- [ ] **The switch in the header.** Map, Screens, Stories, Changes: the mark slides, and the arrow keys
+      work in the viewer right after the click. `/` finds a screen without clicking into it first.
+- [ ] **Pages without a picture.** Open a screen large whose links lead to pages nobody captured, unfold
+      *not captured* and press *Add … to the atlas*: a question names the pages, and only then an agent
+      opens with a brief typed and not sent. Cancel starts nothing.
+- [ ] **An agent shows something.** With Episko's tools on, ask a new session in a project with an atlas to
+      show you a screen: a button with its note in the header, a mark on its row, a toast, and nothing
+      opens. Press it: the atlas stands there, and *Back to the session* leads back.
+- [ ] **A menu over the frame closes** when you click into the frame, also onto a *Live page*.
+- [ ] **Colours.** The atlas wears the project's accent and follows when you change it in the project's
+      menu. Press *Capture*, wait on *Overview* until it ends, go back: still Episko's colours.
+      Narrow the window to 900 px and collapse the sidebar: nothing in the header wraps or is cut.
+- [ ] **A project without an atlas** shows the offer beside the drawing, whose journey draws itself once.
+      *Not for this project*: the tab goes, *Undo* brings it back, and so does *Project settings*.
+- [ ] **Capture.** The camera starts the project's `atlas` task in a pane without leaving the tab,
+      says *capturing* with the time (*starting* while the task's dependencies run), a double-click starts one run,
+      and the new capture is on screen when it ends. On Windows, also while the
+      viewer is open: the capture must not fail on a file in use.
+- [ ] **Compared with** the suggested capture, from the button's popover: *Changes* fills up and gets its number.
+- [ ] **An earlier commit.** In the commit graph pick a branch's newest commit, *Atlas*, *What … changed*: a
+      pane captures, `git status` and `git worktree list` stay as they were, and at the end the atlas shows
+      *Changes*, or a toast offers it from another tab. Run the pane again: the same comparison. Commit
+      to the branch and run it once more: the comparison with the new commit, and no *ended without a comparison*.
+      The capture button never says *capture failed* over it, also when a journey broke off.
+- [ ] **Two commits.** Capture, commit a change to a screen, capture again. In the graph both commits have a
+      camera. Click one, Shift+click the other: the rows between are lit and *Atlas* offers *What changed from …
+      to …* under *From the captures so far*. The atlas shows it within seconds, with both short shas above the
+      list. Shift+↓ moves the end, a plain click ends it, and no text gets marked.
+- [ ] **The Atlas menu in the graph.** A branch that is merged has no *What … changed* of its own. Press *Atlas*
+      and at once Esc: the graph closes and no menu opens. Press it while more commits load: the menu opens.
+- [ ] **The commits arrive.** Open the comparison of a branch while its pane still looks for the commits. When the
+      pane is done, *Changes* names them without *Read the captures again*. A screen that several commits
+      changed has a picture before and after each; N and P go through them.
+- [ ] **Update with an agent**, *Set up with an agent* and ⌘K *Set up an atlas* on a project without one: the brief is typed
+      and **not sent**.
 
 ### Sessions Episko doesn't own
 

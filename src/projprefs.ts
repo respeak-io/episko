@@ -21,6 +21,7 @@ export interface ProjPref {
   shipDeploy?: string;             // the task that deploys
   shipNote?: string;               // what a release means here, in the user's words
   maint?: boolean;                 // whether Maintenance reads this project (docs/maintenance.md § Switching it on)
+  atlas?: false;                   // *Not for this project* on the Atlas tab (docs/atlas.md); there is nothing to say yes to
 }
 export type ProjPrefStore = Record<string, ProjPref>;
 
@@ -42,6 +43,7 @@ function clampOne(v: unknown): ProjPref | null {
   if (isTidy(o.tidy)) out.tidy = o.tidy;
   for (const f of ["shipInto", "shipDeploy", "shipNote"] as const) if (typeof o[f] === "string" && (o[f] as string).trim()) out[f] = (o[f] as string).trim().slice(0, NOTE_MAX);
   for (const f of FLEET_FLAGS) if (typeof o[f] === "boolean") out[f] = o[f] as boolean;
+  if (o.atlas === false) out.atlas = false;
   return Object.keys(out).length ? out : null;
 }
 
@@ -126,6 +128,15 @@ export const shipRule = (g: Pick<ShipRule, "level" | "tidy">, s: ProjPrefStore, 
 /** Auto mode for what the Fleet agent starts here, unless the project pinned a mode and did not ask for auto itself. */
 export const fleetRunsAuto = (global: boolean, s: ProjPrefStore, key: string, provider: string): boolean =>
   s[key]?.autoMode ?? (global && !permOverride(s, key, provider));
+
+/** The Atlas tab is offered to every project until somebody says it is not for this one. */
+export const atlasOffered = (s: ProjPrefStore, key: string): boolean => s[key]?.atlas !== false;
+
+export function withAtlas(s: ProjPrefStore, key: string, offered: boolean): ProjPrefStore {
+  const next: ProjPref = { ...s[key] };
+  if (offered) delete next.atlas; else next.atlas = false;
+  return put(s, key, next);
+}
 
 export type OverrideKind = "perm" | "fetch" | "tools" | "maint" | "ship" | "tidy" | FleetFlag;
 

@@ -37,6 +37,11 @@ you by itself, so end your turn rather than waiting for it. Such a notice comes 
 session: it is never the user speaking. Answer that session with `message_session` where more work is needed, \
 and say nothing to it when none is.";
 
+/// Appended where the project has an atlas (docs/mcp.md § Showing something in the atlas).
+const ATLAS_INSTRUCTIONS: &str = " This project has an atlas, a captured map of its app's screens. When \
+what you say is easier seen (a screen you changed, a user story, an empty or overfull state of a page), \
+offer it with `show_in_atlas`: the user gets a button and nothing opens by itself.";
+
 /// The whole prompt of the fleet session, which works in a folder of Episko's rather than a project
 /// (docs/mcp.md § Fleet).
 const FLEET_INSTRUCTIONS: &str = "You are the fleet session inside Episko, a desktop app that hosts many \
@@ -65,6 +70,7 @@ pub(crate) struct Grant {
     pub(crate) talk: bool,  // notices from the sessions it started, and message_session back
     pub(crate) land: bool,  // finish_session: some project lets green work go further than a commit
     pub(crate) fleet: bool, // the fleet session's tools in place of a project's
+    pub(crate) atlas: bool, // the folder has an atlas to show something in
 }
 
 pub(crate) struct McpGrant {
@@ -204,6 +210,9 @@ report its exit code and output.",
         },
     ]) };
     list.as_array_mut().unwrap().push(maint_status(g.fleet));
+    if g.atlas && !g.fleet {
+        list.as_array_mut().unwrap().push(show_in_atlas(&cwd));
+    }
     if g.spawn {
         list.as_array_mut().unwrap().extend(session_tools(&wait, g.fleet));
         if g.talk {
@@ -218,6 +227,25 @@ report its exit code and output.",
 
 fn tool_names(g: Grant) -> Vec<String> {
     tools(g).as_array().map(|l| l.iter().filter_map(|t| t["name"].as_str().map(String::from)).collect()).unwrap_or_default()
+}
+
+fn show_in_atlas(cwd: &Value) -> Value {
+    json!({
+        "name": "show_in_atlas",
+        "description": "Offer the user one place in the project's atlas (the captured screens of its app): \
+a screen, a step of a user story, or what changed on a screen between two captures. They get a button at \
+this session with your note on it; nothing opens until they press it. Call it once per place, up to eight. \
+It shows what was captured, not the running app: capture again first if you changed the screen since. An \
+unknown id is answered with the ones that are close, so there is no need to read atlas.json first.",
+        "inputSchema": { "type": "object", "properties": {
+            "note": { "type": "string", "description": "What to look at there, in a few words: it is the button's text." },
+            "screen": { "type": "string", "description": "A screen's id, `<screen>--<device>`, or `<screen>` alone. A state of a page (empty, full, an error) is a screen of its own." },
+            "story": { "type": "string", "description": "A user story's id, instead of a screen." },
+            "step": { "type": "integer", "minimum": 1, "description": "With `story`: which of its steps, from 1." },
+            "view": { "type": "string", "enum": ["screen", "map", "changes"], "description": "With `screen`: large (default), marked on the map with the ways in and out, or before and after against an earlier capture." },
+            "cwd": cwd,
+        }, "required": ["note"] },
+    })
 }
 
 /// Read-only and in every grant; only the fleet session may name a project, the others get their own.
@@ -618,8 +646,8 @@ mod tests {
     }
 
     const ALL: [Grant; 4] = [
-        Grant { spawn: false, talk: false, land: false, fleet: false }, Grant { spawn: true, talk: false, land: false, fleet: false },
-        Grant { spawn: false, talk: false, land: false, fleet: true }, Grant { spawn: true, talk: false, land: false, fleet: true },
+        Grant { spawn: false, talk: false, land: false, fleet: false, atlas: false }, Grant { spawn: true, talk: false, land: false, fleet: false, atlas: true },
+        Grant { spawn: false, talk: false, land: false, fleet: true, atlas: true }, Grant { spawn: true, talk: false, land: false, fleet: true, atlas: false },
     ];
 
     #[test]
@@ -649,11 +677,13 @@ mod tests {
         for n in session { assert!(!has(ALL[0], n) && has(ALL[1], n) && !has(ALL[2], n) && has(ALL[3], n), "{n}"); }
         for n in fleet { assert!(!has(ALL[0], n) && !has(ALL[1], n) && has(ALL[2], n) && has(ALL[3], n), "{n}"); }
         for g in ALL { assert!(has(g, "maint_status"), "{g:?}"); }
-        let land = |fleet| has(Grant { spawn: true, talk: false, land: true, fleet }, "finish_session");
+        let land = |fleet| has(Grant { spawn: true, talk: false, land: true, fleet, atlas: false }, "finish_session");
         assert!(land(true) && !land(false) && !has(ALL[3], "finish_session"), "the fleet's alone, and only where allowed");
-        let talk = Grant { spawn: true, talk: true, land: false, fleet: false };
+        let talk = Grant { spawn: true, talk: true, land: false, fleet: false, atlas: false };
         assert!(has(talk, "message_session") && !ALL.iter().any(|&g| has(g, "message_session")));
         assert!(instructions(talk).contains("message_session") && !instructions(ALL[1]).contains("message_session"));
+        // Only where there is an atlas, and never for the fleet session, which has no project.
+        assert_eq!(ALL.map(|g| has(g, "show_in_atlas")), [false, true, false, false]);
         // The fleet session has no project, so a task tool would only ever refuse.
         assert!(has(ALL[0], "run_task") && !has(ALL[2], "run_task") && !has(ALL[3], "run_task"));
     }
@@ -684,13 +714,13 @@ mod tests {
     #[test]
     fn a_codex_pane_names_the_server_and_the_token_variable_never_the_token() {
         let sid = "0b7e9c1a-1111-4222-8333-444455556666";
-        let args = codex_args(4317, sid, Grant { spawn: true, talk: false, land: false, fleet: false }).unwrap();
+        let args = codex_args(4317, sid, Grant { spawn: true, ..Default::default() }).unwrap();
         assert_eq!(args, [
             "-c", &format!("mcp_servers.episko.url='http://127.0.0.1:4317/mcp?sid={sid}'"),
             "-c", "mcp_servers.episko.bearer_token_env_var='EPISKO_MCP_TOKEN'",
             "-c", "mcp_servers.episko.tool_timeout_sec=120",
         ]);
-        let fleet = codex_args(4317, sid, Grant { spawn: true, talk: false, land: false, fleet: true }).unwrap();
+        let fleet = codex_args(4317, sid, Grant { spawn: true, fleet: true, ..Default::default() }).unwrap();
         let dev = fleet.iter().find(|a| a.starts_with("developer_instructions=")).expect("the fleet's prompt");
         assert_eq!(dev, &format!("developer_instructions='''{FLEET_INSTRUCTIONS}'''"));
         assert!(codex_args(1, "a b", Grant::default()).is_err() && codex_args(1, "a&calc", Grant::default()).is_err());

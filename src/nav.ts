@@ -4,7 +4,8 @@
 
 // Where inside a screen: its tab, a sub-tab, the project a tab is narrowed to. Spelled by the
 // screen that owns it (./fleetui, ./dashboard) and only compared here; `mirror` never carries it.
-export interface Place { tab: string; sub?: string; only?: string }
+// `hash` is where exactly the atlas viewer stood: kept with the entry, but no step of its own.
+export interface Place { tab: string; sub?: string; only?: string; hash?: string }
 
 // A tiled run group is one place: clicking its tiles moves `activeId` but not the location.
 export type Loc =

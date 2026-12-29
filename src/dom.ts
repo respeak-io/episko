@@ -81,8 +81,37 @@ export function takeStage(show: Stage) {
 
 // ⌘I on the dashboard folds the third column instead of an inspector it does not have.
 export function foldDashNext(): boolean { return $("dashPane").classList.toggle("fold-next"); }
-// Its Maintenance tab hides that column, so there ⌘I has nothing to fold. ./dashboard sets the class.
-export const dashOnMaint = (): boolean => $("dashPane").classList.contains("tab-maint");
+// Its other tabs hide that column, so there ⌘I has nothing to fold. ./dashboard sets the attribute.
+export const dashFolds = (): boolean => $("dashPane").dataset.tab === "today";
+
+// The mark under the tab in front. Its place and width are set at once and only a transform plays, so sliding
+// never costs a layout; a second click starts from where it is seen. Asked twice for one place, it does nothing.
+const SLIDE = { duration: 220, easing: "cubic-bezier(.32,.72,0,1)" };
+const stillFx = () => document.documentElement.classList.contains("fx-still") || matchMedia("(prefers-reduced-motion: reduce)").matches;
+export function slideMark(mark: HTMLElement, on: HTMLElement | null, move = true): void {
+  if (!on?.offsetWidth) { mark.style.width = ""; return; }
+  const x = on.offsetLeft, w = on.offsetWidth, was = mark.style.width;
+  if (was === `${w}px` && mark.dataset.x === String(x)) return;
+  const box = mark.offsetParent?.getBoundingClientRect(), seen = mark.getBoundingClientRect();
+  for (const a of mark.getAnimations()) a.cancel();
+  mark.dataset.x = String(x);
+  mark.style.width = `${w}px`;
+  mark.style.transform = `translateX(${x}px)`;
+  if (!was || !move || !box || stillFx()) return;
+  mark.animate([{ transform: `translateX(${seen.left - box.left}px) scaleX(${seen.width / w})` }, { transform: `translateX(${x}px)` }], SLIDE);
+}
+
+/** Arrow keys, Home and End along a row of tabs. They move the focus only: opening one can ask a server something. */
+export function tabRowKeys(box: HTMLElement): void {
+  box.addEventListener("keydown", (e) => {
+    const all = [...box.querySelectorAll<HTMLElement>("[role=tab]")].filter((t) => t.offsetWidth), i = all.indexOf(e.target as HTMLElement);
+    const to = i < 0 || e.ctrlKey || e.metaKey || e.altKey ? -1 : e.key === "ArrowRight" ? (i + 1) % all.length : e.key === "ArrowLeft" ? (i - 1 + all.length) % all.length
+      : e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    all[to].focus();
+  });
+}
 
 // The stage header's folder: the project name's tip, and what ⋯ copies. Every stage taker hands
 // over the absolute path, so nothing re-derives it from a label.

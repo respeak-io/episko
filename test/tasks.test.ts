@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { runElapsed, taskStateText, type InputSpec, type Runnable, type Sess } from "../src/types";
 import { store } from "./localstorage"; // must precede the subject import
 import {
-  applyInputs, applyRunner, defSpan, execCmd, exitWaiters, findDepCycle, runnableIn,
+  applyInputs, applyRunner, defSpan, execCmd, exitWaiters, findDepCycle, isUnderway, runnableIn,
   runnablesByRoot,
   launchWithDeps, prefillInputs, rememberedInput, rememberInput, replacedRuns, resolveDeps, resolveRunInputs,
   setTaskLauncher, setTaskLogger, setTaskToast, stopRuleBlocked, taskInputs, taskRunner,
@@ -350,6 +350,23 @@ describe("launchWithDeps — the chain", () => {
     expect(labels()).toEqual(["build", "test"]);
     await expect(p).resolves.toEqual({ ok: true, id: "run2" });
   });
+  it("is underway from the call until its own pane started, or it never will", async () => {
+    seed(run({ id: "npm:build", label: "build" }));
+    const start = () => launchWithDeps(run({ dependsOn: ["build"] }), "epi", AT);
+    void start();
+    expect(isUnderway("npm:test", ROOT)).toBe(true); // at once, so a double-click finds it
+    expect(isUnderway("npm:test", "/w/other")).toBe(false);
+    await settle();
+    expect(isUnderway("npm:test", ROOT)).toBe(true);
+    finish("run1", 0);
+    await settle();
+    expect(isUnderway("npm:test", ROOT)).toBe(false);
+    void start();
+    await settle();
+    finish("run3", 1);
+    await settle();
+    expect(isUnderway("npm:test", ROOT)).toBe(false);
+  });
   it("starts parallel dependencies together — VS Code's default", async () => {
     seed(run({ id: "npm:a", label: "a" }), run({ id: "npm:b", label: "b" }));
     const p = launchWithDeps(run({ dependsOn: ["a", "b"] }), "epi", AT);
@@ -566,6 +583,19 @@ describe("launchWithDeps — what a dependency inherits", () => {
       expect(launched[0].r.label).toBe("build");
       expect(launched[0].opts.discoveredIn).toBe("/w/wt-feat");
     });
+  });
+  it("keeps the root's own arguments on every step, and gives them to the root alone", async () => {
+    // The group's ⟳ reads them, also from a chain whose root never started.
+    seed(run({ id: "npm:build", label: "build" }));
+    const asked = { args: ["--since", "abcd"], shows: ".out-abcd" };
+    const p = launchWithDeps(run({ dependsOn: ["build"] }), "epi", { ...AT, ...asked });
+    await settle();
+    expect(launched[0].opts.args).toBeUndefined();
+    expect(launched[0].opts.groupRun).toEqual(asked);
+    finish("run1", 0);
+    await settle();
+    expect(launched[1].opts).toMatchObject({ ...asked, groupRun: asked });
+    await p;
   });
   it("still withholds forSession — a dep is not the run being verified", async () => {
     seed(run({ id: "npm:build", label: "build" }));

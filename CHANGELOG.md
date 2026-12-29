@@ -49,6 +49,33 @@ Markers: `+` new · `~` changed · `!` fixed
   the inspector shows* and ⌘K bring it back. It replaces the *List your questions* switch.
 + Right-click the status bar to choose which segments it shows. A new install starts with only
   usage limits and today's spend.
++ A project's dashboard has an *Atlas* tab: every screen of its app as a map, the user stories step by
+  step, and what changed between two captures, made with project-atlas. A project that has none yet
+  gets an offer there: *Set up with an agent* starts a session with a brief typed and leaves sending
+  it to you, *Not for this project* takes the tab away, and ⌘K *Set up an atlas* brings it back.
++ The atlas's controls are in the project's header, so the map has the whole pane. One button names the
+  capture on screen and its age. It lists the captures of all worktrees with how many commits each is
+  behind and compares one with another, and its camera runs the project's own `atlas` task in a pane.
+  The place in the atlas survives switching tabs, and back and forward know it.
++ *Full pages* (F) on the atlas's map and sheet shows every screen in its whole height at once. Beside a
+  large screen the atlas names the pages its links lead to that were not captured, and hands one or all
+  of them to an agent with a brief that adds them to the config and captures again.
++ An agent can point at something in the atlas: a screen, a step of a user story, or what changed on a
+  screen. Its session gets a *Show in atlas* button with a note on it, and nothing opens until you press
+  it. New sessions in a project with an atlas have it when *Settings › Launching* gives agents Episko's
+  tools.
++ *Atlas* beside a commit in the commit graph shows what that commit or its whole branch changed on the
+  app's screens, or everything since. Episko captures both states in a pane, without touching your
+  checkout, and the atlas opens on the changes. For a branch it also finds the commits behind each one
+  and shows the screen before and after every one of them.
++ Pick two commits in the commit graph, the second with Shift+click, and *Atlas* shows what changed on the
+  screens between them. Every capture is kept from now on, in the repository's git folder and only on this
+  machine, so a comparison of commits that were captured takes seconds and starts nothing. A camera marks
+  those commits.
++ *Maintenance* has its tab on every dashboard before it is set up, with an example of what it shows. It
+  still reads nothing until you switch it on.
++ A header, footer or menu that changed on many screens is one entry in the atlas's changes. The screens
+  that only share it no longer count as changed.
 ~ A session an agent started still knows who started it after a restart.
 ~ On Windows, tools that read a window's address, such as Claude's dictation, now show
   `http://episko.localhost` for Episko instead of `http://tauri.localhost`, which every app built
@@ -80,6 +107,8 @@ Markers: `+` new · `~` changed · `!` fixed
   which opens in place and stays open across restarts.
 ~ The link to Episko's GitHub repository moved from the status bar to *Settings › Updates › Source
   code*, and the status bar's sync segment shows only while this machine is not in step.
+~ The project's tabs moved into its header, which gives the dashboard a row back. *Today* is called
+  *Overview* now: it always showed more than today. The main dashboard has the same tabs in the same place.
 ! A brief from Maintenance that starts an agent in its own checkout no longer tells it both to
   commit nothing and to commit its work there. It commits on its branch, and pushing stays with you.
 ! An agent whose task could not start is told so at once, rather than that it is still running.

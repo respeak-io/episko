@@ -5,6 +5,7 @@ import type { FitAddon } from "@xterm/addon-fit";
 import type { WebglAddon } from "@xterm/addon-webgl";
 
 import { fmtShort } from "./format";
+import type { AtlasShow } from "./atlasshow";
 import providerManifest from "./providers/manifest.json";
 import integrations from "./providers/integrations.json";
 
@@ -467,6 +468,7 @@ export interface Sess {
   owes?: Lineage["owes"];
   owesSince?: number;  // when it was last sent something: a turn that ended before that is no answer to it
   autoRounds?: number; // turns Episko's notices started here since the user last wrote (./notices)
+  atlasShows?: AtlasShow[]; // places in the atlas the agent offered, newest first (./atlasshow); in memory only
   group?: { id: string; label: string; what: string; n: number }; // agent panes started together (a maintenance session): tiled like a run's steps, never persisted
   // copied at launch so the session stays self-describing if the catalogue changes
   capabilities: AgentCapability[];
@@ -481,11 +483,13 @@ export interface Sess {
     partial?: string; // the unfinished last line, so a URL split across two chunks is read whole
     endedAt?: number; // freezes the duration at exit
     root: string; // where discovery ran; sourceFile is rooted here
+    ownCwd?: boolean; args?: string[]; shows?: string; // as in TaskLaunchOpts, for a re-run
     forSession?: string; // the session a run-on-stop rule was verifying; a failure goes back to it
     tag?: string; // the MCP call that launched it, so its output reaches that caller alone
     groupId?: string; // one dependsOn chain, minted per launch so two runs compare; absent on a lone task
     groupLabel?: string; // the root task's label; not derivable once all are panes
     groupRoot?: string; // the root task's id, so the group's ⟳ can launch the chain again
+    groupRun?: { args?: string[]; shows?: string }; // and what it was asked for, also when it never started
   };
 }
 

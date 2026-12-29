@@ -33,14 +33,14 @@ export function foldHead(g: GroupDef, sum: GroupSummary, n: number): string {
   // Only while collapsed: open, the rows say this; collapsed, a hidden permission is a trap.
   const hidden = g.collapsed
     ? (sum.dirty ? `<span class="pfdirty" title="Uncommitted changes in this group"></span>` : "")
-      + (sum.urgent ? `<span class="pfattn ${GCLASS[statusKey(sum.urgent)]}" title="${esc(`${sum.urgent.title || sum.urgent.project} needs you`)}">${glyphIcon(GLYPH[statusKey(sum.urgent)])}</span>` : "")
+      + (sum.urgent ? `<span class="pfattn ${GCLASS[statusKey(sum.urgent)]}" title="${escAttr(`${sum.urgent.title || sum.urgent.project} needs you`)}">${glyphIcon(GLYPH[statusKey(sum.urgent)])}</span>` : "")
     : "";
   const count = sum.count
-    ? `<span class="pfcount live" title="${esc(plural(sum.count, "session"))}">${sum.count}</span>`
+    ? `<span class="pfcount live" title="${escAttr(plural(sum.count, "session"))}">${sum.count}</span>`
     : `<span class="pfcount">${n}</span>`;
   const tip = `${g.name} · ${plural(n, "project")}${sum.count ? `, ${plural(sum.count, "session")}` : ""}`
     + ` · click to ${g.collapsed ? "expand" : "collapse"}`;
-  return `<div class="pfhead" data-gtoggle="${esc(g.id)}" data-gid="${esc(g.id)}" title="${esc(tip)}">`
+  return `<div class="pfhead" data-gtoggle="${escAttr(g.id)}" data-gid="${escAttr(g.id)}" title="${escAttr(tip)}">`
     + `<span class="pfchev"></span><span class="pfname">${esc(g.name)}</span>${hidden}${count}</div>`;
 }
 export const foldEmpty = () => `<div class="pfempty">Drag a project here</div>`;
@@ -68,7 +68,7 @@ const clusterName = (c: WtCluster) => (c.branch === "(detached)" ? `${basename(c
 const clusterTip = (c: WtCluster) => (c.isMain ? `${c.branch} · the project folder itself`
   : c.branch === "(detached)" ? `${clusterName(c)} · detached HEAD, on no branch` : c.branch);
 const clusterChip = (c: WtCluster) =>
-  `<span class="chip" style="--wtc:${branchHue(c)}" title="${esc(clusterTip(c))}">`
+  `<span class="chip" style="--wtc:${branchHue(c)}" title="${escAttr(clusterTip(c))}">`
   + `<span class="fork">${glyphIcon(clusterGlyph(c))}</span><span class="lbl">${esc(clusterName(c))}</span></span>`;
 // A shelved row sits outside every cluster, so it names its checkout the way a live row's chip does.
 const dormantChip = (d: Restorable) => clusterChip({
@@ -109,7 +109,14 @@ function spawnTag(s: Sess): string {
     kids.length ? `Started ${kids.length} session${kids.length === 1 ? "" : "s"}: ${kids.map((k) => rowLabel(k)).join(", ")}` : "",
   ].filter(Boolean);
   if (!tips.length) return "";
-  return `<span class="sspawn" title="${esc(tips.join("\n"))}">${icon("bot")}${kids.length || ""}</span>`;
+  return `<span class="sspawn" title="${escAttr(tips.join("\n"))}">${icon("bot")}${kids.length || ""}</span>`;
+}
+
+/** An agent offers a place in the atlas nobody has looked at yet; a click goes there and not to the session. */
+function shownTag(s: Sess): string {
+  const n = s.atlasShows?.filter((x) => !x.seen) ?? [];
+  if (!n.length) return "";
+  return `<span class="sshown" data-atlasshow="${s.id}" title="${escAttr(`Show in the atlas: ${n[0].note}${n.length > 1 ? `\nand ${n.length - 1} more` : ""}`)}">${icon("map")}${n.length > 1 ? n.length : ""}</span>`;
 }
 
 function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
@@ -118,9 +125,9 @@ function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
   const fan = fanoutTally(s);
   // The row stays under the checkout it was launched in: its identity, and where --resume goes.
   const drift = s.drift
-    ? `<span class="sdrift" title="${esc(`Writing to ${s.drift.dir}`)}">${icon("route")}${esc(s.drift.branch)}</span>`
-    : s.home ? `<span class="sdrift tracked" title="${esc(`Started in ${s.home.workdir}`)}">from ${esc(s.home.branch || basename(s.home.workdir))}</span>` : "";
-  const fanHtml = fan ? `<span class="sfan" title="${esc(`${fan.done} of ${fan.total} background agents done`)}">${fan.done}/${fan.total}</span>` : "";
+    ? `<span class="sdrift" title="${escAttr(`Writing to ${s.drift.dir}`)}">${icon("route")}${esc(s.drift.branch)}</span>`
+    : s.home ? `<span class="sdrift tracked" title="${escAttr(`Started in ${s.home.workdir}`)}">from ${esc(s.home.branch || basename(s.home.workdir))}</span>` : "";
+  const fanHtml = fan ? `<span class="sfan" title="${escAttr(`${fan.done} of ${fan.total} background agents done`)}">${fan.done}/${fan.total}</span>` : "";
   const load = sessLoad(s);
   // Empty on purpose: the figures move every poll and are patched in (./sidebar `applyLoads`),
   // or the row's markup would change every 4s and defeat #projects' innerHTML guard.
@@ -133,11 +140,11 @@ function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
   // Inside the row's data-sel: the dispatcher's closest() lands on the tag first, and tiles the group again.
   const tiles = s.group ? stageMembers(s.group.id).length : 0;
   const grpHtml = s.group && tiles >= 2
-    ? `<span class="sgrp" data-rungroup="${esc(s.group.id)}" title="${esc(`${s.group.label} · ${tiles} panes: show them side by side`)}">${icon("layoutGrid", "solo")}${tiles}</span>` : "";
+    ? `<span class="sgrp" data-rungroup="${escAttr(s.group.id)}" title="${escAttr(`${s.group.label} · ${tiles} panes: show them side by side`)}">${icon("layoutGrid", "solo")}${tiles}</span>` : "";
   // One cell for every tag: `.srow`'s columns are fixed by CSS (`.o3` adds the fourth).
   const on = (t: RowTag, html: string) => (rowShown(rowPrefs, t, s.kind) ? html : "");
   const tags = on("drift", drift) + on("fanout", fanHtml) + on("group", grpHtml) + on("spawn", spawnTag(s))
-    + loadHtml + on("checkout", chipHtml);
+    + shownTag(s) + loadHtml + on("checkout", chipHtml);
   const ctx = s.kind === "task" ? esc(taskStateText(s)) : s.ctxPct != null && rowShown(rowPrefs, "ctx", s.kind) ? Math.round(s.ctxPct) + "%" : "";
   return `<div class="srow${tags ? " o3" : ""}${s.drift ? " drifted" : ""} ${s.id === activeId ? "active" : ""}" data-sel="${s.id}" data-tipcard="s:${s.id}">
     <span class="sglyph ${gcls}">${glyphIcon(glyph)}</span>
@@ -161,14 +168,14 @@ function runGroupRow(it: Extract<RunItem, { kind: "group" }>, chip?: WtCluster):
   const chipHtml = chip
     ? `<span class="chip" style="--wtc:${branchHue(chip)}"><span class="fork">${icon("gitBranch", "solo")}</span><span class="lbl">${esc(chip.branch)}</span></span>`
     : "";
-  const head = `<div class="rgrow${tiled ? " on" : ""}" data-rungroup="${esc(it.id)}"
-      title="${esc(it.label)} · ${it.members.length} steps · open them side by side">
-    <span class="rgtwist${open ? " open" : ""}" data-rgtoggle="${esc(it.id)}" title="${open ? "Collapse" : "Expand"} the steps">${icon("chevronRight", "solo")}</span>
+  const head = `<div class="rgrow${tiled ? " on" : ""}" data-rungroup="${escAttr(it.id)}"
+      title="${escAttr(it.label)} · ${it.members.length} steps · open them side by side">
+    <span class="rgtwist${open ? " open" : ""}" data-rgtoggle="${escAttr(it.id)}" title="${open ? "Collapse" : "Expand"} the steps">${icon("chevronRight", "solo")}</span>
     <span class="sglyph ${gcls}">${glyphIcon(GLYPH[it.phase] || GLYPH.idle)}</span>
-    <span class="rgname" title="${esc(it.label)}">${esc(it.label)}</span>${chipHtml}
+    <span class="rgname" title="${escAttr(it.label)}">${esc(it.label)}</span>${chipHtml}
     <span class="rgtally${failed ? " bad" : ""}">${esc(tally)}</span>
-    <span class="sclose rgredo" data-runagain="${esc(it.id)}" title="Stop this run and start the whole stack again">${icon("rotateCw", "solo")}</span>
-    <span class="sclose" data-closerun="${esc(it.id)}" title="Close every pane in this run">${icon("x", "solo")}</span></div>`;
+    <span class="sclose rgredo" data-runagain="${escAttr(it.id)}" title="Stop this run and start the whole stack again">${icon("rotateCw", "solo")}</span>
+    <span class="sclose" data-closerun="${escAttr(it.id)}" title="Close every pane in this run">${icon("x", "solo")}</span></div>`;
   const body = open ? `<div class="rgsteps">${it.members.map((m) => sessionRow(m, undefined, true)).join("")}</div>` : "";
   return `<div class="rgroup${tiled ? " on" : ""}${open ? " open" : ""}">${head}${body}</div>`;
 }
@@ -207,11 +214,11 @@ export function groupBody(p: ProjGroup, revs: OpenReview[] = []): string {
       // the menu may stay live, or a second right-click queues a second removal of one folder.
       const going = removingWt.has(c.key);
       // `data-root` is the repo root, the colorKey every session in the project groups by.
-      const add = `<span class="wtadd" data-wtadd="${esc(c.key)}" data-proj="${esc(p.name)}" data-root="${esc(p.path)}"`
-        + ` data-branch="${esc(c.branch)}" title="New session in ${esc(clusterName(c))}">${icon("plus", "solo")}</span>`;
+      const add = `<span class="wtadd" data-wtadd="${escAttr(c.key)}" data-proj="${escAttr(p.name)}" data-root="${escAttr(p.path)}"`
+        + ` data-branch="${escAttr(c.branch)}" title="New session in ${escAttr(clusterName(c))}">${icon("plus", "solo")}</span>`;
       return `<div class="wthead${going ? " going" : ""}"${going ? ` aria-busy="true"` : ` ${wtMenuAttrs(p, c)}`}>`
         + (going ? `<span class="u-spin"></span>` : `<span class="wtglyph" style="color:${col}">${glyphIcon(clusterGlyph(c))}</span>`)
-        + `<span class="wtname" style="color:${col}" title="${esc(going ? "removing this checkout…" : clusterTip(c))}">${esc(clusterName(c))}</span>`
+        + `<span class="wtname" style="color:${col}" title="${escAttr(going ? "removing this checkout…" : clusterTip(c))}">${esc(clusterName(c))}</span>`
         + `<span class="wtcount">${going || !n ? "" : n}</span>${going ? "" : add}</div>`
         + `<div class="wtsessions${going ? " going" : ""}" style="--wtc:${col}">${body}</div>`;
     }).join("") + revRows(rv.rest);
@@ -233,9 +240,9 @@ function reviewRow(r: OpenReview, chip?: WtCluster): string {
   const on = m?.root === r.root && m.number === r.number;
   const tag = openReviewTag(r);
   const tip = `Review of #${r.number}${r.title ? ` · ${r.title}` : ""}${r.head ? ` · from ${r.head}` : ""}`;
-  const attrs = `data-revroot="${esc(r.root)}" data-proj="${esc(r.name)}"`;
+  const attrs = `data-revroot="${escAttr(r.root)}" data-proj="${escAttr(r.name)}"`;
   return `<div class="srow revrow${chip ? " o3" : ""}${tag === "merged" || tag === "closed" ? " gone" : ""}${on ? " active" : ""}"`
-    + ` data-review="${r.number}" ${attrs} title="${esc(tip)}">`
+    + ` data-review="${r.number}" ${attrs} title="${escAttr(tip)}">`
     + `<span class="sglyph">${icon("pullRequest", "solo")}</span>`
     + `<span class="sbranch"><span class="revnum">#${r.number}</span>${esc(r.title || "pull request")}</span>`
     + (chip ? `<span class="stags">${clusterChip(chip)}</span>` : "")
@@ -266,16 +273,16 @@ function peekRow(p: ProjGroup, c: WtCluster): string {
   // Dirty is the one state worth a git process per checkout; the rest is the ⑃ dialog's.
   const dirty = folderDirty(c.key)
     ? `<span class="pkdirty" title="Uncommitted changes in this checkout"></span>` : "";
-  return `<div class="pkrow" data-wtadd="${esc(c.key)}" ${wtMenuAttrs(p, c)}`
-    + ` title="${esc(`Start a session in ${clusterName(c)} · ${tilde(c.key)}`)}">`
+  return `<div class="pkrow" data-wtadd="${escAttr(c.key)}" ${wtMenuAttrs(p, c)}`
+    + ` title="${escAttr(`Start a session in ${clusterName(c)} · ${tilde(c.key)}`)}">`
     + `<span class="pkglyph" style="color:${col}">${glyphIcon(clusterGlyph(c))}</span>`
     + `<span class="pkname">${esc(clusterName(c))}</span>${dirty}`
     + `<span class="pkgo">${icon("plus", "solo")}</span></div>`;
 }
 // `data-wt` must be matched ahead of the `data-key` project menu (./projmenu): a checkout, not its repo.
 export function wtMenuAttrs(p: ProjGroup, c: WtCluster): string {
-  return `data-wt="${esc(c.key)}" data-root="${esc(p.path)}" data-proj="${esc(p.name)}"`
-    + ` data-branch="${esc(c.branch)}"${c.isMain ? ` data-main="1"` : ""}`;
+  return `data-wt="${escAttr(c.key)}" data-root="${escAttr(p.path)}" data-proj="${escAttr(p.name)}"`
+    + ` data-branch="${escAttr(c.branch)}"${c.isMain ? ` data-main="1"` : ""}`;
 }
 // Below the live rows, outside any cluster; one shape for shelved-now and last-run rows.
 export function dormantRows(p: ProjGroup): string {
@@ -313,7 +320,7 @@ function dormantRow(d: Restorable, sent?: ReturnType<typeof sentTag>, nested = f
     : `<span class="sclose" data-forget="${d.id}" title="Take off the shelf; the conversation stays on disk">${icon("x", "solo")}</span>`;
   // Untitled, the label already is the branch.
   const chip = !nested && d.title && d.branch ? dormantChip(d) : "";
-  return `<div class="srow pastrow${chip ? " o3" : ""}${busy ? " busy" : ""}${out ? " out" : ""} ${d.id === pastMirrorId() ? "active" : ""}" data-past="${d.id}" data-key="${esc(d.colorKey)}" title="${esc(tip)}">
+  return `<div class="srow pastrow${chip ? " o3" : ""}${busy ? " busy" : ""}${out ? " out" : ""} ${d.id === pastMirrorId() ? "active" : ""}" data-past="${d.id}" data-key="${escAttr(d.colorKey)}" title="${escAttr(tip)}">
     <span class="sglyph g-ended">${glyphIcon(out ? "⇢" : "·")}</span>
     <span class="sbranch">${labelHtml(pastParts(d))}</span>${chip ? `<span class="stags">${chip}</span>` : ""}
     <span class="past-tag">${esc(sent?.tag ?? (busy ? "busy" : when))}</span>
@@ -326,10 +333,10 @@ function handedRows(p: ProjGroup): string {
 function extRow(e: ExtSession, chip?: WtCluster): string {
   const working = extWorking(e);
   const chipHtml = chip ? clusterChip(chip) : "";
-  return `<div class="srow extrow${chip ? " o3e" : ""} ${e.session_id === extMirrorId() ? "active" : ""}" data-ext="${e.session_id}" data-key="${esc(e.cwd)}">
+  return `<div class="srow extrow${chip ? " o3e" : ""} ${e.session_id === extMirrorId() ? "active" : ""}" data-ext="${e.session_id}" data-key="${escAttr(e.cwd)}">
     <span class="sglyph ${working ? "g-work" : "g-idle"}">${glyphIcon(working ? GLYPH.working : GLYPH.idle)}</span>
     <span class="sbranch">${esc(e.name || basename(e.cwd))}</span>${chipHtml}
-    <span class="ext-tag" title="Running outside Episko · Claude v${esc(e.version)} · pid ${e.pid}">ext</span>
+    <span class="ext-tag" title="Running outside Episko · Claude v${escAttr(e.version)} · pid ${e.pid}">ext</span>
     <span class="sjump" data-jump="${e.pid}" title="Jump to its terminal">${icon("externalLink", "solo")}</span></div>`;
 }
 

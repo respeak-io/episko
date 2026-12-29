@@ -84,6 +84,7 @@ On every launch `write_instrument_settings` writes a throwaway `--settings` file
 - `providers.md` / `agent-protocol.md`: the provider contract; how community agents report (vendored, never hand-edited).
 - `tasks.md`: runnables. Discovery never executes the project; `dependsOn` is memoised.
 - `worktrees.md`: project groups, the worktree roster, removal, drift, the Branches view.
+- `atlas.md`: the Atlas tab: project-atlas's viewer in a frame, its server, its messages.
 - `dashboard.md`, `commit-graph.md`, `explorer.md`, `review.md`: the project pane and its surfaces.
 - `dependencies.md`, `maintenance.md`: dependency work and the Maintenance view.
 - `forges.md`, `network.md`: GitHub and Forgejo behind three traits; the one proxy and what it cannot reach.

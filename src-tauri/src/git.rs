@@ -103,10 +103,10 @@ pub(crate) fn create_worktree(repo_dir: String, branch: String, base: Option<Str
 /// One checkout as seen by `worktree_heads`: only what can be answered from files.
 #[derive(serde::Serialize, Debug, PartialEq)]
 pub(crate) struct WorktreeHead {
-    path: String,   // physical spelling, as `repo_root_of` uses
-    branch: String, // "(detached)" when HEAD holds a raw sha
-    is_main: bool,
-    exists: bool,   // a hand-deleted folder stays registered until pruned, like `Worktree::exists`
+    pub(crate) path: String,   // physical spelling, as `repo_root_of` uses
+    pub(crate) branch: String, // "(detached)" when HEAD holds a raw sha
+    pub(crate) is_main: bool,
+    pub(crate) exists: bool,   // a hand-deleted folder stays registered until pruned, like `Worktree::exists`
 }
 
 /// Read a `HEAD` file into a branch label without spawning git.
@@ -1487,7 +1487,7 @@ pub(crate) fn git_branch(workdir: String) -> Option<String> {
 #[derive(serde::Serialize, Debug)]
 pub(crate) struct HeadInfo {
     branch: Option<String>, // None when HEAD is detached
-    short: String,          // short sha of HEAD, labels a detached checkout
+    pub(crate) short: String, // short sha of HEAD, labels a detached checkout
 }
 
 /// The per-worktree git dir (where `HEAD` lives) and the common dir (`refs/`, `packed-refs`),
@@ -2255,6 +2255,21 @@ pub(crate) fn git_commit_message(workdir: String, sha: String) -> Result<String,
         return Ok(format!("{}\n\n[… message truncated at {CAP} characters]", &msg[..cut]));
     }
     Ok(msg.to_string())
+}
+
+/// Whether a local branch holds a commit already. `Err` when git cannot say.
+#[tauri::command(async)]
+pub(crate) fn git_contains(workdir: String, branch: String, sha: String) -> Result<bool, String> {
+    if !(4..=64).contains(&sha.len()) || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("not an object name: {sha}"));
+    }
+    let head = format!("refs/heads/{branch}");
+    let out = git_run(git_cmd(&workdir, &["merge-base", "--is-ancestor", &sha, &head]), 15)?;
+    match out.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err(String::from_utf8_lossy(&out.stderr).trim().to_string()),
+    }
 }
 
 #[derive(serde::Serialize, Debug, Default)]
@@ -5070,6 +5085,13 @@ canonicalizehostname false
 
         let tabbed = p.commits.iter().find(|c| c.subject.contains('\t')).expect("tab subject survived");
         assert_eq!(tabbed.subject, "side\twork with\ttabs");
+
+        // What a branch holds: itself and what was merged into it, not what came after it left.
+        let holds = |branch: &str, sha: &str| git_contains(path.clone(), branch.into(), sha.into());
+        assert_eq!(holds("main", &merge.parents[1]), Ok(true));
+        assert_eq!(holds("main", &merge.sha), Ok(true));
+        assert_eq!(holds("side", &merge.sha), Ok(false));
+        assert!(holds("gone", &merge.sha).is_err() && holds("main", "--all").is_err());
 
         // The layout matches on full shas, so a parent must never be abbreviated.
         assert!(merge.parents.iter().all(|sha| sha.len() == merge.sha.len()));

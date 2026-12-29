@@ -23,6 +23,7 @@ import {
   renderAttn, renderFoot, renderTelemetry, setEngine, setFooterCloseColorPop,
   setFooterMenuHost, setFooterSetActive,
 } from "./footer";
+import { atlasRunEnded, atlasTurnEnded, capturedCommits, hasAtlas, openHistory as openAtlasHistory, openShows, paintShown, setAtlasHost, setupAtlas, wireAtlas } from "./atlasui";
 import { closePalette, onAskText, openPalette, renderKbar, setPaletteHost } from "./palui";
 import { dropSheetOf, setSheetHook } from "./cleanupui";
 import {
@@ -52,7 +53,7 @@ import {
   setCmpBase, shelveSessionAsked, closeSessionAsked, tickRevive,
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setLoosePlace, setCopyChord, setCloseAskIdle,
   setPaneLow, syncPanePriority, setQuitKills, syncQuitKills, setPaneKill, syncPaneKill, setClosePreview, setProcWatch, setCpuPerCore,
-  openDevtools, onProposeStep, openTeamFile, proposeDeploy, proposeDeploys, stopDeploys, stopProposal, proposeMaint, proposeStack, saveMaintSetup, maintSwitchOff, hideMaintPromo, setProjectMaint, setMaintGlobal, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
+  openDevtools, onProposeStep, openTeamFile, proposeDeploy, proposeDeploys, stopDeploys, stopProposal, proposeMaint, proposeStack, saveMaintSetup, maintSwitchOff, setMaintSwitched, hideMaintPromo, setProjectAtlas, setProjectMaint, setMaintGlobal, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
   toggleInsp, togglePastOpen, toggleProjGroup, toggleRail,
   onLimitHit, syncShownAccount, launchTogether,
   loadForgeHosts, saveForgeHost, checkForgeHost, forgetForgeHost, setForgeReload, loadProxy, saveProxy, testProxy,
@@ -113,7 +114,7 @@ import { closeSignoffPop, openSignoffPop, setSignoffHost } from "./signoff";
 import { confirmEnds, setClosePreviewOff } from "./closepreview";
 import { closeDiff, diffOpen, openDiff, setDiffCloseFootMenus, setDiffHost } from "./diffview";
 import { closeExplorer, explorerOpen, openExplorer, setExplorerCloseFootMenus } from "./explorer";
-import { closeGraph, graphEscape, graphOpen, openGraph as openGraphFor } from "./graphview";
+import { closeGraph, graphEscape, graphOpen, openGraph as openGraphFor, setGraphHost } from "./graphview";
 import { changelogOpen, closeChangelog, initChangelog, openChangelog, versionUnread } from "./changelogui";
 import { initCompositorReset, resetCompositor } from "./compositorresetui";
 import { BACKEND_AGENTS } from "./providers/signin";
@@ -121,12 +122,14 @@ import { initSetup, openSetup, setupExit, setupFocus, setupOutput } from "./setu
 import { initTour, seed, setTourHost, spotlight, startChapter, startPlan, tourTick } from "./tourui";
 import {
   closeDashboard, dashBranchSwitched, dashEscape, dashKey, dashLaunchHint, dashPlace, dashToday, openDashboard,
-  openDashboardAt, openDashboardMaint, refreshDashWorkset, releaseClaimFor, resumeSummaries, setDashSummaries, reloadDashGh, renderDash, renderDashHeader,
+  atlasTabChanged, openDashboardAt, openDashboardAtlas, openDashboardMaint, refreshDashWorkset, releaseClaimFor, resumeSummaries, setDashSummaries, reloadDashGh, renderDash, renderDashHeader,
   reloadDashForge,
   setDashHost, wireDashboard,
+  dashPlaceLive,
+  dashMaintSwitched, dashMaintUp,
 } from "./dashboard";
 import {
-  closeFleet, fleetEscape, fleetPlace, fleetPlaceLive, maintOnBoot, openFleet, openFleetAt, renderFleet, renderFleetHeader, tickFleetLoad,
+  closeFleet, fleetEscape, fleetMaintSwitched, fleetPlace, fleetPlaceLive, maintOnBoot, openFleet, openFleetAt, renderFleet, renderFleetHeader, tickFleetLoad,
   setFleetHost, showFleetMaint, wireFleet,
 } from "./fleetui";
 import { MAINT_SUBS, tabName, type MaintSub } from "./maintview";
@@ -158,10 +161,12 @@ import {
   activeId, ALL_ENGINES, availEngines, dashMirror, dirtyStale, dormants, externals, extMirrorId,
   claudeAccts, copyChord, FAVORITES, fleetMirror, reviewMirror, keyPrefs, markWorkdirStale, mirror, pastMirrorId, sessions, setAvailAgents, setAvailEngines,
   setBgLogHealth, setDormants, setFleetDir, setLooseDir, setTelemetryUp, setTermEngine, setTermFontSize, sortMode, SORT_META, SORT_MODES, projGroups, stageGroup, TERM_FONT_DEFAULT, termEngine, driftAuto,
-  vitalsPrefs, removingWt, openReviews, type BgLogHealthEvent,
+  vitalsPrefs, removingWt, openReviews, fleetDir, looseDir, type BgLogHealthEvent,
   proxyStatus,
   closedPanes, episkoBackend, installedAgents,
 } from "./state";
+import { inLoose } from "./loose";
+import { inFleet } from "./fleetagent";
 import { driftRepair } from "./gitwatch";
 import { activeBind, comboMatches, comboText, digitOf, matchAction, type KeyAction } from "./keys";
 import { emptyNav, navTip, peek, step, visit, type Loc, type NavDir, type Place } from "./nav";
@@ -229,7 +234,7 @@ homeDir().then((h) => { setHome(h.replace(/[/\\]+$/, "")); }).catch(() => {});
 // Seam wiring: leaf modules reach this layer through setters that default to a no-op,
 // so each stands alone in a test (the settable-hook rule in src/CLAUDE.md).
 setRlLogger(dlog);
-setOnTurnEnd((s) => { void maybeRunOnStop(s); });
+setOnTurnEnd((s) => { void maybeRunOnStop(s); atlasTurnEnded(s); });
 // The outline's anchor has to be taken now: the marker records where the pane's buffer was
 // when the question was asked, and a line number found later would have moved.
 setOnPrompt((s, p) => { userSpoke(s, p); markPrompt(s, p.id); });
@@ -274,6 +279,11 @@ setPaletteHost({
   setActive, resolvePermission, openPlainTerminal, closeSession: closeSessionAsked, shelveSession: shelveSessionAsked, addProject,
   cycleSort, toggleInsp, toggleRail, requestLaunch,
   revealActiveFolder, openProjectFolder, openProjectFiles, openUsage, openFleet, openFleetAgent: (prompt) => { void openFleetAgent(prompt); }, newFleetAgent: () => { void newFleetAgent(); },
+  setupAtlas: () => {
+    const at = activeProjectCtx();
+    if (!at || inLoose(at.path, looseDir) || inFleet(at.path, fleetDir)) { toast("Open the project first, then set up its atlas"); return; }
+    void setupAtlas(at.project, at.path);
+  },
   openMaint: openMaintView,
   settingsItems: () => settingsIndex().map((s) => ({ key: `${s.tab}/${s.row}`, label: s.label, sub: s.sub, tabLabel: s.tabLabel, hint: s.hint, run: () => openSettingsOn(s.tab, s.row) })),
   openSettings: (tab, row) => { if (tab) openSettingsOn(tab, row); else openSettings(); },
@@ -286,8 +296,9 @@ setProjMenuHost({
   addProjectPath, removeFavorite, setGhAccount: setProjectGhAccount, openShellFor, closeSession: closeSessionAsked,
   setShareMode: setProjectShareMode, openProjectSettings,
 });
+const offerAtlas = (root: string, on: boolean) => { setProjectAtlas(root, on); atlasTabChanged(); };
 setProjSetHost({
-  setAgent: setProjectAgent, setPerm: setProjectPerm, setFetch: setProjectFetch, setTools: setProjectTools, setFleet: setProjectFleet, setShip: setProjectShip, setMaint: setProjectMaint, setGh: setProjectGhAccount,
+  setAgent: setProjectAgent, setPerm: setProjectPerm, setFetch: setProjectFetch, setTools: setProjectTools, setFleet: setProjectFleet, setShip: setProjectShip, setMaint: setProjectMaint, setAtlas: offerAtlas, setGh: setProjectGhAccount,
   setShare: setProjectShareMode, moveLog: moveWorkLogToServer, refreshGh: refreshGhAccounts,
   hasDigest: (root) => invoke<boolean>("has_digest", { root }).catch(() => false),
   setupStack: (root) => void proposeStack(root), openStackFile: (root) => void openFileOrRead(`${root}/.episko/episko.toml`),
@@ -379,6 +390,7 @@ setSoundLogger(dlog);
 // so unlike #ctxMenu these need no deferral.
 const chipAt = (sel: string) => document.querySelector<HTMLElement>(sel) ?? $("dashHere");
 setDashHost({
+  openMaintSetup, setMaint: setProjectMaint,
   launch: (project, workdir, opts) => launch(project, workdir, opts),
   requestLaunch: (project, path, known) => { requestLaunch(project, path, known); },
   openTerminal: (dir) => { openTerminalIn(dashMirror()?.name ?? basename(dir), dir); },
@@ -414,8 +426,16 @@ setDashHost({
   renderAll,
 });
 wireDashboard();
+setAtlasHost({
+  launch: (project, workdir, opts) => launch(project, workdir, { ...opts, embedded: true }), // a brief is typed in after
+  prefill: prefillFresh, setActive, goNav, closeMenus: () => closeFootMenus(),
+  openTab: openDashboardAtlas, openGraph: (dir, project) => { void openGraphFor(dir, project); }, offer: offerAtlas, tabChanged: atlasTabChanged, render: renderAll,
+});
+wireAtlas();
+setGraphHost({ hasAtlas, captured: capturedCommits, atlas: (from, dir, project, c, range) => { void openAtlasHistory(from, dir, project, c, range); } });
 // The fleet pane's own host, for the same reason: ./fleetui imports neither main.ts nor ./panes.
 setFleetHost({
+  openMaintSetup,
   setActive, closeSession: closeSessionAsked, openDashboard, renderAll, openFleetAgent: () => { void openFleetAgent(); },
   openUsage, openHistory: () => { void openHistory(true); },
   refreshUsage: () => { void refreshTokens().then(renderAll); },
@@ -444,10 +464,11 @@ setMaintPopHost({
   hidePromo: hideMaintPromo,
 });
 wireMaintPop();
+setMaintSwitched((on) => { fleetMaintSwitched(on.length > 0); dashMaintSwitched(on); });
 // Switched on, the board is where it lands: looking at it is the first ask (docs/maintenance.md).
 setMaintSetupHost({
   save: saveMaintSetup, off: maintSwitchOff,
-  after: () => { showFleetMaint("overview"); if (!fleetMirror()) openFleet(); },
+  after: () => { if (dashMaintUp()) return; showFleetMaint("overview"); if (!fleetMirror()) openFleet(); },
 });
 // The review stage's host: the same one-object seam, so ./reviewui imports neither main.ts nor ./panes.
 setImgPrefsSaver(setMdPrefs);
@@ -537,7 +558,7 @@ function renderAllNow() {
   syncAttn(); // first, before anything paints: the one place attnAt is stamped
   if (!navHeld()) nav = visit(nav, here()); // the one place history records; a back/forward step already moved its cursor
   renderNav();
-  renderSidebar(); renderMini(); renderFoot(); renderAttn(); renderKbar(); renderTelemetry(); renderSync(); renderMaintBadge(); renderServers();
+  renderSidebar(); renderMini(); renderFoot(); renderAttn(); renderKbar(); renderTelemetry(); renderSync(); renderMaintBadge(); renderServers(); paintShown(activeId ? sessions.get(activeId) ?? null : null);
   refreshPaneCaps(); // panes sit outside the sweep; no-op unless a group is tiled
   // A mirror owns the stage while activeId is null: paint it, not the "no session" state.
   if (fleetMirror()) {
@@ -592,12 +613,14 @@ function navAlive(l: Loc): boolean {
     case "ext": return externals.some((e) => e.pid === l.pid);
     case "past": return dormants.some((d) => d.id === l.id);
     case "fleet": return fleetPlaceLive(l.at);
-    case "dash": case "review": return knownRoot(l.root);
+    case "dash": return knownRoot(l.root) && dashPlaceLive(l.root, l.at);
+    case "review": return knownRoot(l.root);
   }
 }
 // A place as its tab strip spells it; Today and an absent place say nothing.
 function placeName(at?: Place): string {
-  if (at?.tab === "activity") return "Activity";
+  if (at?.tab === "activity") return "Overview";
+  if (at?.tab === "atlas") return "Atlas";
   if (at?.tab !== "maint") return "";
   const sub = at.sub && at.sub !== "overview" && MAINT_SUBS.includes(at.sub as MaintSub) ? ` › ${tabName(at.sub as MaintSub)}` : "";
   return `Maintenance${sub}${at.only ? ` · ${basename(at.only)}` : ""}`;
@@ -713,6 +736,7 @@ listen<{ sessionId: string; code: number }>("pty-exit", (e) => {
     // A run-on-stop task has no pane on screen; the badge alone would be the only sign.
     else if (s.run!.forSession) toast(`${s.run!.label} failed after that turn · exit ${code}`);
     dlog(code === 0 ? "info" : "warn", `task ${s.run!.id} exit ${code}`);
+    atlasRunEnded(s);
   } else {
     s.phase = "ended";
     const what = s.kind === "shell" ? "shell" : isAgent(s) ? (s.provider ?? "agent") : "task";
@@ -910,9 +934,10 @@ document.addEventListener("click", (e) => {
   if (dot) { const owner = dot.closest<HTMLElement>("[data-key]"); if (owner?.dataset.key) { openColorPopover(owner.dataset.key, e.clientX, e.clientY + 6); return; } }
   // One selector decides what `el` is: an inner target beats its row only if its attribute
   // is listed here (data-forget inside data-past). test/dispatch.test.ts checks the join.
-  const el = t.closest<HTMLElement>("[data-perm],[data-driftfollow],[data-drifttrack],[data-driftback],[data-brswitch],[data-git],[data-diff],[data-close],[data-remove],[data-add],[data-jump],[data-resume],[data-forget],[data-ext],[data-past],[data-pastfold],[data-rgtoggle],[data-gtoggle],[data-closerun],[data-runagain],[data-rungroup],[data-revclose],[data-review],[data-sel],[data-wtadd],[data-launch],[data-dash],[data-fleet],[data-pal],[data-rail],[data-toast],[data-freveal],[data-fopen],[data-fgroup],[data-fmode],[data-tlrow],[data-callsel],[data-callcopy],[data-oljump],[data-olmore],[data-olgrp],[data-olopen],[data-extlink],[data-fgo],[data-handsend],[data-handout],[data-handrecall],[data-handin],[data-nav],[data-pkill],[data-planmore],[data-cardfold]");
+  const el = t.closest<HTMLElement>("[data-perm],[data-atlasshow],[data-driftfollow],[data-drifttrack],[data-driftback],[data-brswitch],[data-git],[data-diff],[data-close],[data-remove],[data-add],[data-jump],[data-resume],[data-forget],[data-ext],[data-past],[data-pastfold],[data-rgtoggle],[data-gtoggle],[data-closerun],[data-runagain],[data-rungroup],[data-revclose],[data-review],[data-sel],[data-wtadd],[data-launch],[data-dash],[data-fleet],[data-pal],[data-rail],[data-toast],[data-freveal],[data-fopen],[data-fgroup],[data-fmode],[data-tlrow],[data-callsel],[data-callcopy],[data-oljump],[data-olmore],[data-olgrp],[data-olopen],[data-extlink],[data-fgo],[data-handsend],[data-handout],[data-handrecall],[data-handin],[data-nav],[data-pkill],[data-planmore],[data-cardfold]");
   if (!el) return;
   if (el.dataset.perm) resolvePermission(el.dataset.permid || "", el.dataset.perm);
+  else if (el.dataset.atlasshow) openShows(el.dataset.atlasshow);
   else if (el.dataset.pkill) void killProc(el.dataset.pkill);
   else if (el.dataset.driftfollow) void followSessionDrift(el.dataset.driftfollow);
   else if (el.dataset.drifttrack) void followSessionDrift(el.dataset.drifttrack, "track");
@@ -1076,6 +1101,7 @@ menuButton("railMore", (at) => ({
 initHistoryEvents();
 wireOutlineHover();
 wireTaskActs();
+$("btnShown").addEventListener("click", () => { if (activeId) openShows(activeId, $("btnShown")); });
 $("btnRun").addEventListener("click", () => { void openRunPicker(); });
 $("setClose").addEventListener("click", closeSettings);
 // ✕ closes what is on the stage (a dashboard, not its project); ⋯ › Shelve this session shelves it.

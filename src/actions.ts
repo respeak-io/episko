@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { homeDir } from "@tauri-apps/api/path";
 import { open } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { $, actToast, dashOnMaint, foldDashNext, holdNav, IS_MAC, toast } from "./dom";
+import { $, actToast, dashFolds, foldDashNext, holdNav, IS_MAC, toast } from "./dom";
 import { ask, askOpt } from "./confirm";
 import { closePlan, closePreviewOff, oneAtATime, planLines, PREVIEW_OPT_OUT, PREVIEW_OPT_OUT_MERGED } from "./closepreview";
 import type { PaneKill } from "./closeplan";
@@ -85,7 +85,7 @@ import type { HostInfo, ProxyProbe, ProxyStatus } from "./forge";
 import { ALL_FX_CLASSES, motionPrefsJson, rootFxClasses, toggleFx, type VisualFx } from "./motion";
 import { vitalsPrefsJson, type VitalsPrefs } from "./perf";
 import type { AutoFetchPrefs } from "./autofetch";
-import { withFetch, withFleetFlag, withShip, type ShipPatch, withMaint, withPerm, withTools } from "./projprefs";
+import { withAtlas, withFetch, withFleetFlag, withShip, type ShipPatch, withMaint, withPerm, withTools } from "./projprefs";
 import type { OutlinePrefs } from "./outline";
 import {
   assignGroup, cleanGroupName, collapseAll, createGroup, deleteGroup, groupById,
@@ -110,7 +110,7 @@ import { shipBrief } from "./ship";
 import { lineageIn, lineageOf, type FleetAuto, type FleetFlag } from "./fleetauto";
 import { projectIdOf, publishDigest, publishShare, reconnectSync, serverHandoff, status as syncStatus } from "./synclink";
 import { onCaps, reduce, type HandoffEv, type HandoffRec } from "./handoff";
-import { forgetMaint, forgetTokenReads, maintInput, maintOf, maintPrefs, maintProjectList, scanProject, setMaintPrefs } from "./maintscan";
+import { forgetMaint, forgetTokenReads, maintInput, maintOf, maintOn, maintPrefs, maintProjectList, scanProject, setMaintPrefs } from "./maintscan";
 import { applySetup, switchOff, type SetupChoice } from "./maintsetup";
 
 let renderAll: () => void = () => {};
@@ -812,12 +812,24 @@ export function setProjectShip(colorKey: string, patch: ShipPatch) {
   renderSettings();
 }
 
+/** The Atlas tab's offer to a project that has no atlas (docs/atlas.md). */
+export function setProjectAtlas(colorKey: string, offered: boolean) {
+  setProjPrefs(withAtlas(projPrefs, colorKey, offered));
+  localStorage.setItem("cc-proj-prefs", JSON.stringify(projPrefs));
+  renderAll();
+}
+
 // Maintenance's switch (docs/maintenance.md § Switching it on): this machine's answer and each
 // project's own, written together so the board, its tabs and the header chip agree on the next paint.
+// A pane that stood on the offer has its first look when its project is switched on, wherever that was done.
+let maintSwitched: (on: string[]) => void = () => {};
+export function setMaintSwitched(f: (on: string[]) => void) { maintSwitched = f; }
 function saveMaint(r: { prefs: typeof maintPrefs; proj: typeof projPrefs }) {
+  const were = maintProjectList().map((p) => p.root).filter((x) => !maintOn(x));
   setProjPrefs(r.proj);
   localStorage.setItem("cc-proj-prefs", JSON.stringify(projPrefs));
   setMaintPrefs(r.prefs);
+  maintSwitched(were.filter(maintOn));
   renderSettings();
   renderAll();
 }
@@ -929,7 +941,7 @@ export function toggleRail() { $("app").classList.toggle("rail-mini"); }
 // The fleet has neither: CSS already hides that column, so flipping `insp-off` there
 // changes nothing on screen and only shows up on the session you go back to.
 export function toggleInsp() {
-  if (fleetMirror() || reviewMirror() || (dashMirror() && dashOnMaint())) return;
+  if (fleetMirror() || reviewMirror() || (dashMirror() && !dashFolds())) return;
   const app = $("app");
   if (dashMirror()) {
     const folded = foldDashNext();

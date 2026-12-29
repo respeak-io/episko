@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { icon } from "../src/svgicons";
 import {
-  chipText, foldBots, GRAPH_COLORS, graphWidth, inSpan, laneColor, laneX, layoutGraph,
-  lineRef, lineTip, mergeBranchName, parseRefs, refChips, refChipsHtml, rowSvg, rowSvgAt,
+  capturedIn, chipText, foldBots, GRAPH_COLORS, graphWidth, inSpan, laneColor, laneX, layoutGraph,
+  lineRef, lineTip, mergeBranchName, parseRefs, rangeOf, refChips, refChipsHtml, rowSvg, rowSvgAt,
   shortRef, shortRel, spanNeedsMore, type GraphCommit, type GraphMark, type LiteRow,
 } from "../src/graph";
 
@@ -694,5 +694,30 @@ describe("a marked span — the ribbon's day, opened in the graph", () => {
       const many = Array.from({ length: CAP }, () => at(span.to + 99 * DAY));
       expect(spanNeedsMore(many, span, SLACK, CAP)).toBe(false);
     });
+  });
+});
+
+describe("two picked commits", () => {
+  // main: a b d f; a branch c e left at d and is merged by a.
+  const all = [c("a", ["b", "c"]), c("b", ["d"]), c("c", ["e"]), c("e", ["d"]), c("d", ["f"]), c("f")];
+  const of = (x: string, y: string) => { const r = rangeOf(all, x, y)!; return [r.from.sha, r.to.sha, [...r.between].sort().join("")]; };
+  it("come in the order they were made, whichever was picked first", () => {
+    expect(of("d", "a")).toEqual(["d", "a", "abce"]);
+    expect(of("a", "d")).toEqual(["d", "a", "abce"]);
+  });
+  it("need not lie on one line", () => {
+    expect(of("b", "c")).toEqual(["c", "b", "b"]);
+    expect(of("e", "b")).toEqual(["e", "b", "b"]);
+  });
+  it("say how much of them was captured the way the marks do, the older end counted", () => {
+    const say = (...has: string[]) => capturedIn(rangeOf(all, "d", "a")!, (x) => has.includes(x));
+    expect([say(), say("a"), say("d"), say("d", "a"), say("a", "b", "d")]).toEqual(["none captured", "1 captured", "1 captured", "both ends captured", "both ends captured, and 1 between"]);
+  });
+  it("on two lines are what is new since they parted, where the earlier one's capture says nothing", () => {
+    expect([rangeOf(all, "d", "a")!.line, rangeOf(all, "e", "b")!.line]).toEqual([true, false]);
+    expect(capturedIn(rangeOf(all, "e", "b")!, () => true)).toBe("1 captured");
+  });
+  it("are two, and loaded", () => {
+    for (const [x, y] of [["a", "a"], ["a", null], ["a", "gone"], [null, null]] as const) expect(rangeOf(all, x, y)).toBeNull();
   });
 });

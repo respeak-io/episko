@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  clampProjPrefs, fetchFor, maintFor, overriders, permOverride, toolsFor, withFetch, withMaint, withPerm, withTools, type ProjPrefStore,
+  atlasOffered, clampProjPrefs, fetchFor, maintFor, overriders, permOverride, toolsFor, withAtlas, withFetch, withMaint, withPerm, withTools, type ProjPrefStore,
 } from "../src/projprefs";
 
 const G = { enabled: true, everyMs: 300_000 };
@@ -107,5 +107,17 @@ describe("the Maintenance switch", () => {
     const s = withMaint({}, "/a", true);
     expect(overriders(s, "maint")).toEqual(["/a"]);
     expect(withMaint(s, "/a", null)).toEqual({});
+  });
+});
+
+describe("Not for this project, on the Atlas tab", () => {
+  it("is remembered, and leaves nothing behind when it is taken back", () => {
+    const s = withAtlas(withMaint({}, "/a", true), "/a", false);
+    expect([atlasOffered(s, "/a"), atlasOffered(s, "/b")]).toEqual([false, true]);
+    expect(withAtlas(s, "/a", true)).toEqual({ "/a": { maint: true } });
+    expect(withAtlas(withAtlas({}, "/a", false), "/a", true)).toEqual({});
+  });
+  it("is the only answer a stored one can give", () => {
+    expect(clampProjPrefs({ "/a": { atlas: false }, "/b": { atlas: true }, "/c": { atlas: "no" } })).toEqual({ "/a": { atlas: false } });
   });
 });

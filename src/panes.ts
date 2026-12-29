@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { $, clearStageBadges, dashOnMaint, IS_MAC, setHeadPath, stageHeadPath, takeStage, toast } from "./dom";
+import { $, clearStageBadges, dashFolds, IS_MAC, setHeadPath, stageHeadPath, takeStage, toast } from "./dom";
 import { activeBind, comboText, type KeyAction } from "./keys";
 import { stageMoreShown, type StageMoreIn } from "./moremenus";
 import { ask } from "./confirm";
@@ -43,7 +43,7 @@ import { openWt, refreshWtDialog } from "./worktree";
 import { adoptIdentity, fleetDormant, fleetSession, groupFocus, groupKey, inStageGroup, memberTakesStage, nextAfterClose, nextInGroup, orphanAdoptions, paneCapName, splitAnchorFor, splitShells, stageMembers } from "./grouping";
 import { probeIcon } from "./icons";
 import { addIo, ioCreditBps, ioExcludedMb } from "./usage";
-import { execCmd, exitWaiters, replacedRuns, runnableIn, taskPrefs, type TaskLaunchOpts } from "./tasks";
+import { execCmd, exitWaiters, replacedRuns, runnableIn, taskPrefs, withArgs, type TaskLaunchOpts } from "./tasks";
 import { runRunnable } from "./taskui";
 import { mayStart, takesBrief } from "./spawn";
 import { lineageIn } from "./fleetauto";
@@ -339,7 +339,7 @@ async function start(project: string, workdir: string, opts: LaunchOpts): Promis
       // No tools without a project: start_session would cut a worktree of the home folder.
       const tools = fleet || (!loose && agentToolsFor(colorKey));
       const spawn = tools && mayStart(spawnPrefs, s.spawnDepth ?? 0);
-      await invoke("spawn_claude", { sessionId: id, workdir, rows: term!.rows || 24, cols: term!.cols || 80, resume: opts.resume ?? null, mode, tools, spawn, fleet,
+      await invoke("spawn_claude", { sessionId: id, workdir, project: colorKey, rows: term!.rows || 24, cols: term!.cols || 80, resume: opts.resume ?? null, mode, tools, spawn, fleet,
         wake: fleet ? fleetFlagAnywhere("notify") : !!s.underFleet && fleetAutoFor("notify", colorKey), allowTools: fleet && fleetFlagAnywhere("unasked"), land: fleet && shipsAnywhere(),
         prompt: opts.prompt ?? null, account });
     }
@@ -619,7 +619,7 @@ export async function launchAgent(agent: AgentCli, project: string, workdir: str
   let spawned = true;
   try {
     await invoke("spawn_agent", {
-      sessionId: id, workdir, agent: agent.id, rows: term.rows || 24, cols: term.cols || 80, resume: opts.resume ?? null, mode: permission.mode,
+      sessionId: id, workdir, project: colorKey, agent: agent.id, rows: term.rows || 24, cols: term.cols || 80, resume: opts.resume ?? null, mode: permission.mode,
       tools, spawn, fleet, prompt: opts.prompt ?? null,
     });
     if (opts.resume) {
@@ -640,11 +640,12 @@ export async function launchAgent(agent: AgentCli, project: string, workdir: str
 // One run of a Runnable in its own pane; same PTY and xterm setup as launchShell.
 export async function launchTask(r: Runnable, project: string, opts: TaskLaunchOpts = {}): Promise<string | null> {
   if (r.blocked) { toast(`${r.label}: ${r.blocked}`); return null; }
+  r = withArgs(r, opts.args);
   const id = crypto.randomUUID();
   const colorKey = opts.colorKey ?? r.cwd;
   // Settings › Tasks: "root" redirects to the repo root, "session" keeps the discovering
   // folder. A task that declared its own cwd (tasks.toml, VS Code options.cwd) keeps it.
-  const declaredOwnCwd = !!opts.discoveredIn && r.cwd !== opts.discoveredIn;
+  const declaredOwnCwd = opts.ownCwd || (!!opts.discoveredIn && r.cwd !== opts.discoveredIn);
   const cwd = taskPrefs.cwd === "root" && !declaredOwnCwd ? colorKey : r.cwd;
   const pane = newPane(id);
   const term = new Terminal({
@@ -671,7 +672,7 @@ export async function launchTask(r: Runnable, project: string, opts: TaskLaunchO
     lastEvent: "", activity: [], prompts: [],
     files: [], tally: {}, servers: [],
     resumeId: id, kind: "task", provider: null, capabilities: [], external: false, term, fit, pane,
-    run: { id: r.id, label: r.label, source: r.source, sourceFile: r.sourceFile, cmd, background: r.background, startedAt: Date.now(), exitCode: null, tail: [], root, forSession: opts.forSession, tag: opts.tag, kind: r.kind, ready: r.ready, describedPages: r.describedPages, stops: r.stops, groupId: opts.groupId, groupLabel: opts.groupLabel, groupRoot: opts.groupRoot },
+    run: { id: r.id, label: r.label, source: r.source, sourceFile: r.sourceFile, cmd, background: r.background, startedAt: Date.now(), exitCode: null, tail: [], root, forSession: opts.forSession, tag: opts.tag, kind: r.kind, ready: r.ready, describedPages: r.describedPages, stops: r.stops, groupId: opts.groupId, groupLabel: opts.groupLabel, groupRoot: opts.groupRoot, groupRun: opts.groupRun, ownCwd: opts.ownCwd, args: opts.args, shows: opts.shows },
   };
   sessions.set(id, s);
   if (opts.focus !== false) stageNew(s);
@@ -810,7 +811,7 @@ export async function rerunRunGroup(gid: string) {
   const { project, colorKey, worktree, branch } = members[0];
   for (const id of members.map((x) => x.id)) closeSession(id);
   // The attended door, so an ${input:…} still asks and a dependency cycle still refuses.
-  runRunnable(root, project, { colorKey, worktree, branch, discoveredIn: head.root });
+  runRunnable(root, project, { colorKey, worktree, branch, discoveredIn: head.root, ownCwd: head.ownCwd, ...head.groupRun });
 }
 
 // Presentational only, so it repaints the sidebar and nothing else.
@@ -1214,10 +1215,10 @@ export function syncStageButtons() {
   ($("btnRun") as HTMLButtonElement).hidden = stageBare();
   ($("btnMore") as HTMLButtonElement).hidden = !stageMoreShown(stageMoreIn());
   // ◨ stays on every stage: on the dashboard it folds the Next column, a verb this pane has
-  // and no other surface offers. The fleet, the review and the dashboard's Maintenance tab
+  // and no other surface offers. The fleet, the review and the dashboard's other tabs
   // disable it, and a disabled button stays VISIBLE or its reason is a tooltip nobody reaches.
   const ib = $("inspBtn") as HTMLButtonElement;
-  ib.disabled = !!fleetMirror() || !!reviewMirror() || (!!dashMirror() && dashOnMaint());
+  ib.disabled = !!fleetMirror() || !!reviewMirror() || (!!dashMirror() && !dashFolds());
   ib.title = ib.disabled ? "Nothing to fold on this screen" : "Toggle inspector (⌘I)";
   // Lit from the truth for whichever stage is up, never left over from the last one: the
   // dashboard's fold and the inspector's own switch are different classes on different

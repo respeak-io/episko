@@ -8,8 +8,8 @@ import { $, dropScrim, toast } from "./dom";
 import { basename, esc, escAttr, tilde } from "./format";
 import { icon, keyCap } from "./svgicons";
 import {
-  inSpan, laneColor, layoutGraph, lineTip, refChips, refChipsHtml, rowSvg, shortRel, spanNeedsMore,
-  type GraphCommit, type GraphLayout, type GraphMark,
+  capturedIn, inSpan, laneColor, layoutGraph, lineTip, rangeOf, refChips, refChipsHtml, rowSvg, shortRel, spanNeedsMore,
+  type GraphCommit, type GraphLayout, type GraphMark, type GraphRange,
 } from "./graph";
 
 const PAGE = 60; // commits per page; enough to fill a window at 26px a row, one git call
@@ -37,6 +37,7 @@ let loading = false;
 let settled = false; // any page back yet; without it the first paint would say "No commits yet"
 let err: string | null = null;
 let sel: string | null = null; // selected sha, for the detail strip
+let other: string | null = null; // the other end of a range (Shift+click, Shift+arrow)
 let open1: string | null = null; // full-message overlay, by sha; closing it leaves `sel` alone
 // Messages by sha, fetched when the overlay opens (a page field had to be length-capped)
 // and cached so ↑/↓ doesn't re-ask git.
@@ -49,6 +50,18 @@ let marked = false; // the span has been paged to and shown once; ↻ and a resc
 
 export let graphOpen = false;
 
+// The atlas is ./atlasui's and arrives as a hook. `hasAtlas`: only then is there a button.
+export interface GraphHost {
+  hasAtlas: (dir: string) => Promise<boolean>;
+  atlas: (from: HTMLElement, dir: string, name: string, c: GraphCommit, range: GraphRange | null) => void;
+  /** Commits somebody captured, with what to say about each. */
+  captured: (dir: string) => Promise<Map<string, string>>;
+}
+let host: GraphHost = { hasAtlas: async () => false, atlas: () => {}, captured: async () => new Map() };
+export function setGraphHost(h: GraphHost) { host = h; }
+let atlas = false;
+let shots = new Map<string, string>();
+
 // ---------- opening & loading ----------
 
 export async function openGraph(dir: string, name: string, span: GraphMark | null = null) {
@@ -57,6 +70,9 @@ export async function openGraph(dir: string, name: string, span: GraphMark | nul
   label = name || basename(dir);
   scope = "all";
   graphOpen = true;
+  atlas = false;
+  shots = new Map();
+  void host.hasAtlas(dir).then((has) => { if (has && graphOpen && root === dir) { atlas = true; render(); void readShots(); } });
   reset();
   $("scrim").classList.add("show");
   $("graphDlg").classList.add("show");
@@ -65,6 +81,11 @@ export async function openGraph(dir: string, name: string, span: GraphMark | nul
   $("graphBody").focus(); // so ↑/↓ reach the panel, not the terminal underneath
   render();
   await loadMore();
+}
+
+async function readShots() {
+  const dir = root, got = await host.captured(dir);
+  if (graphOpen && root === dir) { shots = got; render(); }
 }
 
 export function closeGraph() {
@@ -76,6 +97,7 @@ export function closeGraph() {
   loading = false;
   commits = [];
   layout = EMPTY_LAYOUT;
+  $("graphDetail").innerHTML = "";   // the Atlas menu may still be on its way to a button in here
   $("graphDlg").classList.remove("show");
   dropScrim();
 }
@@ -90,6 +112,7 @@ function reset() {
   settled = false;
   err = null;
   sel = null;
+  other = null;
   marked = false;   // `mark` itself is deliberately kept: a rescope re-hunts the same span
   $("graphBody").scrollTop = 0;
 }
@@ -138,6 +161,7 @@ async function rescope(s: Scope) {
 
 async function refresh() {
   reset();
+  if (atlas) void readShots();
   render();
   await loadMore();
 }
@@ -156,6 +180,7 @@ function render() {
     .map((s) => `<button class="gseg-b ${s === scope ? "on" : ""}" data-gscope="${s}">${s === "all" ? "All branches" : "This branch"}</button>`)
     .join("");
 
+  const range = rangeOf(commits, sel, other);
   const rows = layout.rows.map((r) => {
     const chips = refChips(r.c.refs);
     const head = chips.some((x) => x.kind === "head");
@@ -163,11 +188,13 @@ function render() {
     const tip = escAttr(lineTip(r));
     // Graph and chips share one cell, so the chips sit against the graph's actual silhouette.
     const hit = mark && inSpan(r.c, mark) ? " hit" : "";
-    return `<div class="grow${r.c.sha === sel ? " on" : ""}${hit}" data-gsha="${r.c.sha}" role="option" aria-selected="${r.c.sha === sel}">`
+    const on = r.c.sha === sel || (range !== null && r.c.sha === other), shot = shots.get(r.c.sha);
+    return `<div class="grow${on ? " on" : range?.between.has(r.c.sha) ? " mid" : ""}${hit}" data-gsha="${r.c.sha}" role="option" aria-selected="${on}">`
       + `<span class="gleft">`
       + `<span class="gcol" data-tip="${tip}">${rowSvg(r, { head })}</span>`
       + `<span class="grefs">${refChipsHtml(chips)}</span></span>`
       + `<span class="gsubj" data-tip="${escAttr(r.c.subject)}">${esc(r.c.subject) || "<em>no subject</em>"}</span>`
+      + (!shots.size ? "" : shot ? `<span class="gshot" role="img" aria-label="${escAttr(shot)}" data-tip="${escAttr(shot)}">${icon("camera")}</span>` : `<span></span>`)
       + `<span class="gsha">${esc(r.c.short)}</span>`
       + `<span class="gwho">${esc(r.c.author)}</span>`
       + `<span class="gwhen" data-tip="${escAttr(r.c.rel)}"><span class="w-l">${esc(r.c.rel)}</span><span class="w-s">${esc(shortRel(r.c.rel))}</span></span>`
@@ -175,7 +202,7 @@ function render() {
   }).join("");
 
   $("graphBody").innerHTML = rows
-    ? `<div class="grows" role="listbox" aria-label="Commits">${rows}</div>${footHtml()}`
+    ? `<div class="grows${shots.size ? " shots" : ""}" role="listbox" aria-multiselectable="true" aria-label="Commits">${rows}</div>${footHtml()}`
     : `<div class="diff-empty">${!settled || loading ? "Reading history…" : err ? esc(err) : "No commits yet."}</div>`;
   $("graphDetail").innerHTML = detailHtml();
   sizeLeftColumn();
@@ -226,9 +253,25 @@ function footHtml(): string {
   return `<div class="gmore"><button class="gmore-b" data-gmore="1">Load ${PAGE} more</button></div>`;
 }
 
+/** Which button a menu was asked from: the strip is drawn again meanwhile, and its selection may be another one. */
+const atlasKey = (c: GraphCommit, r: GraphRange | null) => r ? `${r.from.sha}..${r.to.sha}` : c.sha;
+
+function rangeHtml(r: GraphRange): string {
+  const { from, to, between, line } = r;
+  const end = (c: GraphCommit) => `<button class="gp" data-gsha="${esc(c.sha)}" data-tip="${escAttr(c.subject)}">${esc(c.short)}</button>`;
+  const n = between.size;
+  return `<div class="gd-l1"><span class="gd-subj">${n} commit${n === 1 ? "" : "s"}${line ? "" : " since they parted"}, up to: ${esc(to.subject)}</span></div>`
+    + `<div class="gd-l2">${line ? `${end(from)}<span class="gd-sep">→</span>${end(to)}` : `${end(to)}<span class="g-dim">since it parted from</span>${end(from)}`}`
+    + (shots.size ? `<span class="g-dim">${capturedIn(r, (s) => shots.has(s))}</span>` : "")
+    + (atlas ? `<button class="gd-b gatl" data-gatlas="${esc(atlasKey(to, r))}" data-tip="${line ? "What changed between them on the app's screens" : "What the later one changed on the app's screens since they parted"}">${icon("map")}Atlas</button>` : "")
+    + `<button class="gd-b gswap" data-gone="1">${icon("x")}One commit</button></div>`;
+}
+
 function detailHtml(): string {
+  const range = rangeOf(commits, sel, other);
+  if (range) return rangeHtml(range);
   const c = commits.find((x) => x.sha === sel);
-  if (!c) return `<span class="g-dim">Pick a commit to see its branch, author and parents. ${keyCap("⏎")} opens the whole message.</span>`;
+  if (!c) return `<span class="g-dim">Pick a commit to see its branch, author and parents. ${keyCap("⏎")} opens the whole message, ${keyCap("⇧")} and a click on a second one picks all between.</span>`;
   const when = c.unix > 0 ? new Date(c.unix * 1000).toLocaleString() : "";
   const parents = c.parents.length
     ? c.parents.map((p) => {
@@ -253,6 +296,7 @@ function detailHtml(): string {
     + `<button class="gd-sha-b" data-gcopy="${esc(c.sha)}" data-tip="Copy the full sha\n${esc(c.sha)}">${icon("copy")}${esc(c.short)}</button>`
     + `<span class="gd-par">parents ${parents}</span>`
     // Shares the `gswap` footprint with the overlay's close button, so closing lands under the pointer.
+    + (atlas ? `<button class="gd-b gatl" data-gatlas="${esc(c.sha)}" data-tip="What it changed on the app's screens">${icon("map")}Atlas</button>` : "")
     + `<button class="gd-b gswap" data-gopen="${esc(c.sha)}" data-tip="Show the whole commit (⏎)">`
     + `${icon("arrowUpRight")}Full message</button></div>`;
 }
@@ -332,16 +376,25 @@ export function graphEscape() {
 
 function select(sha: string | null, reveal = false) {
   sel = sha;
+  other = null;
   render();
   if (reveal && sha) $("graphBody").querySelector<HTMLElement>(`.grow[data-gsha="${sha}"]`)?.scrollIntoView({ block: "nearest" });
 }
 
-function step(delta: number) {
+function extend(sha: string) {
+  if (!sel) { select(sha); return; }
+  other = sha === sel ? null : sha;
+  render();
+  $("graphBody").focus({ preventScroll: true });   // Shift's mousedown is held back, and the focus with it
+  $("graphBody").querySelector<HTMLElement>(`.grow[data-gsha="${sha}"]`)?.scrollIntoView({ block: "nearest" });
+}
+
+function step(delta: number, further = false) {
   const rows = layout.rows;
   if (!rows.length) return;
-  const at = rows.findIndex((r) => r.c.sha === sel);
+  const at = rows.findIndex((r) => r.c.sha === (other ?? sel));
   const next = at < 0 ? (delta > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, at + delta));
-  select(rows[next].c.sha, true);
+  if (further) extend(rows[next].c.sha); else select(rows[next].c.sha, true);
 }
 
 // ---------- the panel's own wiring ----------
@@ -377,15 +430,23 @@ for (const id of ["graphBody", "graphDetail", "graphCommit"]) {
     }
     if (t.closest("[data-gclose1]")) { closeCommit(); return; }
     if (t.closest("[data-gmore]")) { void loadMore(); return; }
+    const shot = t.closest<HTMLElement>("[data-gatlas]"), range = shot && rangeOf(commits, sel, other);
+    const of = shot && (range?.to ?? commits.find((x) => x.sha === shot.dataset.gatlas));
+    if (of) { host.atlas(shot!, root, label, of, range); return; }
+    if (t.closest("[data-gone]")) { select(sel); return; }
     const opener = t.closest<HTMLElement>("[data-gopen]");
     if (opener) { openCommit(opener.dataset.gopen!); return; }
     const row = t.closest<HTMLElement>("[data-gsha]");
     if (!row) return;
+    if (id === "graphBody" && (e as MouseEvent).shiftKey) { extend(row.dataset.gsha!); return; }
     // A parent chip in the strip or the overlay jumps; a row toggles its selection.
     if (row.dataset.gjump) { select(row.dataset.gsha!, true); closeCommit(); return; }
-    select(row.dataset.gsha === sel ? null : row.dataset.gsha!, id !== "graphBody");
+    // Out of a range, the one clicked stays: only a commit picked alone is let go by a second click.
+    select(row.dataset.gsha === sel && !other ? null : row.dataset.gsha!, id !== "graphBody");
   });
 }
+// Shift+click would mark the text between the two rows.
+$("graphBody").addEventListener("mousedown", (e) => { if (e.shiftKey) e.preventDefault(); });
 // The left block's cap is a share of the panel's width, so a resize has to re-measure it.
 window.addEventListener("resize", () => { if (graphOpen) sizeLeftColumn(); });
 // ↑/↓ keep working while a commit is open, so messages can be read one commit at a time.
@@ -407,8 +468,8 @@ $("graphBody").addEventListener("scroll", () => {
 // Stopped here, so arrow keys never reach the terminal or the sidebar underneath.
 $("graphBody").addEventListener("keydown", (e) => {
   if (!graphOpen) return;
-  if (e.key === "ArrowDown") { e.preventDefault(); step(1); }
-  else if (e.key === "ArrowUp") { e.preventDefault(); step(-1); }
+  if (e.key === "ArrowDown") { e.preventDefault(); step(1, e.shiftKey); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); step(-1, e.shiftKey); }
   else if (e.key === "Home") { e.preventDefault(); if (layout.rows.length) select(layout.rows[0].c.sha, true); }
-  else if (e.key === "Enter" && sel) { e.preventDefault(); openCommit(sel); }
+  else if (e.key === "Enter" && sel) { e.preventDefault(); openCommit(other ?? sel); }
 });
