@@ -48,6 +48,7 @@ impl ProcTable {
         let procs = sys
             .processes()
             .iter()
+            .filter(|(pid, _)| !crate::wake::is_waiter(pid.as_u32()))
             .map(|(pid, p)| {
                 (
                     pid.as_u32(),

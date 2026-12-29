@@ -116,6 +116,9 @@ pub(crate) fn spawn_claude(
     tools: bool,
     spawn: bool,
     fleet: bool,
+    wake: bool,
+    allow_tools: bool,
+    land: bool,
     prompt: Option<String>,
     account: Option<String>,
 ) -> Result<(), String> {
@@ -137,11 +140,16 @@ pub(crate) fn spawn_claude(
         return Err(format!("can't resume: {workdir} no longer exists"));
     }
     std::fs::create_dir_all(&workdir).map_err(|e| format!("create workdir: {e}"))?;
-    let settings_path =
-        write_instrument_settings(port, &session_id).map_err(|e| format!("write settings: {e}"))?;
+    // A pane that starts sessions hears from them, and one that was started hears back (docs/mcp.md § Notices).
+    let wake_path = wake
+        .then(|| crate::wake::write_wake_file(&state, port, &session_id))
+        .transpose()
+        .map_err(|e| format!("write wake file: {e}"))?;
+    let settings_path = crate::telemetry::write_instrument_with(port, &session_id, wake_path.as_deref(), allow_tools)
+        .map_err(|e| format!("write settings: {e}"))?;
     // Settings › Launching, off by default: no file, no token, no flag (docs/mcp.md).
     let mcp_path = tools
-        .then(|| crate::mcp::write_mcp_config(&state, port, &session_id, crate::mcp::Grant { spawn, fleet }))
+        .then(|| crate::mcp::write_mcp_config(&state, port, &session_id, crate::mcp::Grant { spawn, talk: wake && spawn, land, fleet }))
         .transpose()
         .map_err(|e| format!("write mcp config: {e}"))?;
 
@@ -1010,7 +1018,7 @@ fn agent_tools(
         // Over JSON-RPC, not argv, so no shim to refuse; the rest is start_session's own rule.
         first_prompt_ok(p, true)?;
     }
-    Ok((tools.then_some(crate::mcp::Grant { spawn, fleet }), prompt))
+    Ok((tools.then_some(crate::mcp::Grant { spawn, talk: false, land: false, fleet }), prompt))
 }
 
 /// Run a coding-agent provider in an embedded PTY. Codex starts a loopback App Server

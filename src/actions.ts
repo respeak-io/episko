@@ -32,7 +32,7 @@ import {
   activeId, attnPrefs, autoFetchPrefs, dashMirror, FAVORITES, fleetMirror, reviewMirror, footPrefs, keyPrefs,
   markWorkdirStale, worktreesByRepo,
   setAutoFetchPrefs as setAutoFetchPrefsState,
-  peekPrefs, permissionModes, spawnPrefs,
+  peekPrefs, permissionModes, spawnPrefs, fleetAuto, briefClis, shipRuleFor,
   projGroups, projOrder, saveProjOrder, setProjOrder,
   saveFavorites, saveProjGroups, sessions, termEngine,
   setAttnPrefs as setAttnPrefsState,
@@ -45,7 +45,7 @@ import {
   soundPrefs, setSoundPrefs as setSoundPrefsState,
   revivePrefs, setRevivePrefs as setRevivePrefsState,
   vitalsPrefs, setVitalsPrefs as setVitalsPrefsState,
-  setTermSplit as setTermSplitState, setDriftAuto as setDriftAutoState, setAgentTools as setAgentToolsState, setSpawnPrefs as setSpawnPrefsState, setPrLinksInApp as setPrLinksInAppState,
+  setTermSplit as setTermSplitState, setDriftAuto as setDriftAutoState, setAgentTools as setAgentToolsState, setSpawnPrefs as setSpawnPrefsState, setFleetAuto as setFleetAutoState, setPrLinksInApp as setPrLinksInAppState,
   setShelvedInTree as setShelvedInTreeState,
   setCopyChord as setCopyChordState,
   closeAskIdle, setCloseAskIdle as setCloseAskIdleState,
@@ -80,7 +80,7 @@ import type { GhAccount, GhAccounts } from "./ghwork";
 import { ALL_FX_CLASSES, motionPrefsJson, rootFxClasses, toggleFx, type VisualFx } from "./motion";
 import { vitalsPrefsJson, type VitalsPrefs } from "./perf";
 import type { AutoFetchPrefs } from "./autofetch";
-import { withFetch, withMaint, withPerm, withTools } from "./projprefs";
+import { withFetch, withFleetFlag, withShip, type ShipPatch, withMaint, withPerm, withTools } from "./projprefs";
 import type { OutlinePrefs } from "./outline";
 import {
   assignGroup, cleanGroupName, collapseAll, createGroup, deleteGroup, groupById,
@@ -100,7 +100,9 @@ import { playSound } from "./chime";
 import { dlog } from "./debug";
 import { openFileOrRead, renderMdReader } from "./mdreader";
 import type { MdPrefs } from "./markdown";
-import type { SpawnPrefs } from "./spawn";
+import { childAgent, type SpawnPrefs } from "./spawn";
+import { shipBrief } from "./ship";
+import { lineageIn, lineageOf, type FleetAuto, type FleetFlag } from "./fleetauto";
 import { projectIdOf, publishDigest, publishShare, serverHandoff, status as syncStatus } from "./synclink";
 import { onCaps, reduce, type HandoffEv, type HandoffRec } from "./handoff";
 import { forgetMaint, forgetTokenReads, maintInput, maintOf, maintPrefs, maintProjectList, scanProject, setMaintPrefs } from "./maintscan";
@@ -115,25 +117,29 @@ let ghReload: (root: string) => void = () => {};
 export function setGhReload(fn: typeof ghReload) { ghReload = fn; }
 
 // One pane per row, tiled as one group, each prefilled and never sent: Enter stays the person's.
+// `by`: the Fleet agent starts them unasked, so each gets its brief as start_session gives one.
 // Roots run in parallel and one root's rows in turn, since git holds a repo's worktree lock.
-export async function launchTogether(label: string, rows: readonly SessionLaunch[], notes: readonly string[] = []): Promise<SessionsStarted> {
+export async function launchTogether(label: string, rows: readonly SessionLaunch[], notes: readonly string[] = [], by?: Sess): Promise<SessionsStarted> {
   if (termEngine !== "embedded") { toast(SESSION_EXTERNAL); return { started: [], failed: rows.map((_, n) => ({ n, why: SESSION_EXTERNAL })) }; }
   const id = crypto.randomUUID(), failed: SessionsStarted["failed"] = [], started: SessionsStarted["started"] = [];
   const one = async (row: SessionLaunch, n: number) => {
     const w = row.where;
     try {
+      const agent = by && childAgent("", effectiveAgent(row.root), briefClis());
+      if (typeof agent === "string") { failed.push({ n, why: `${row.project}: ${agent}` }); return; }
       const dir = w.kind === "here" ? row.root : w.kind === "wt" ? w.path
         : await invoke<string>("create_worktree", { repoDir: row.root, branch: w.branch, base: w.base || null });
       const sid = await launch(row.project, dir, {
         colorKey: row.root, worktree: dir === row.root ? null : row.branch, branch: row.branch ?? undefined,
         group: { id, label, what: row.what, n },
+        ...(by && agent ? { agent: agent.id, prompt: row.text + (w.kind === "here" ? "" : shipBrief(shipRuleFor(row.root))), focus: false, title: row.what.slice(0, 80), lineage: lineageOf(by, true) } : {}),
       });
       if (typeof sid !== "string") {
         failed.push({ n, why: `${row.project}: it did not start${w.kind === "new" ? `; its worktree stays at ${dir}` : ""}` });
         return;
       }
       started.push({ n, sid });
-      prefillFresh(sid, row.text, true);
+      if (!by) prefillFresh(sid, row.text, true);
     } catch (e) { failed.push({ n, why: `${row.project}: worktree: ${e}` }); }
   };
   const byRoot = new Map<string, number[]>();
@@ -385,6 +391,13 @@ export function setAgentTools(on: boolean) {
 export function setSpawnPrefs(p: SpawnPrefs) {
   setSpawnPrefsState(p);
   localStorage.setItem("cc-agent-spawn", JSON.stringify(spawnPrefs));
+  renderSettings();
+}
+
+// Read at each start and at every notice; what a pane was launched with stays until its next launch.
+export function setFleetAuto(p: FleetAuto) {
+  setFleetAutoState(p);
+  localStorage.setItem("cc-fleet-auto", JSON.stringify(fleetAuto));
   renderSettings();
 }
 
@@ -770,6 +783,19 @@ export function setProjectTools(colorKey: string, on: boolean | null) {
   renderAll();
 }
 
+export function setProjectFleet(colorKey: string, f: FleetFlag, on: boolean | null) {
+  setProjPrefs(withFleetFlag(projPrefs, colorKey, f, on));
+  localStorage.setItem("cc-proj-prefs", JSON.stringify(projPrefs));
+  renderSettings();
+  renderAll();
+}
+
+export function setProjectShip(colorKey: string, patch: ShipPatch) {
+  setProjPrefs(withShip(projPrefs, colorKey, patch));
+  localStorage.setItem("cc-proj-prefs", JSON.stringify(projPrefs));
+  renderSettings();
+}
+
 // Maintenance's switch (docs/maintenance.md § Switching it on): this machine's answer and each
 // project's own, written together so the board, its tabs and the header chip agree on the next paint.
 function saveMaint(r: { prefs: typeof maintPrefs; proj: typeof projPrefs }) {
@@ -943,7 +969,7 @@ export async function followSessionDrift(id: string, mode: "follow" | "track" | 
   if (!ok) return;
 
   // Captured before the close: the fallback relaunch rebuilds the session as it was.
-  const { project, colorKey, resumeId } = s;
+  const { project, colorKey, resumeId } = s, lineage = lineageIn(s);
   const { workdir, worktree: wasWt, branch: wasBranch } = filedAt(s);   // where the conversation is
   await stopForTranscript(id);
   // The neighbour the close hands the stage to is a hop, not a place you went (./nav).
@@ -963,7 +989,7 @@ export async function followSessionDrift(id: string, mode: "follow" | "track" | 
       // Drifting into the repo's main checkout is not a worktree; `colorKey` is the repo root.
       worktree: moved ? (dir === colorKey ? null : branch) : wasWt,
       branch: moved ? branch : wasBranch,
-      resume: resumeId, resumeProvider: s.provider ?? undefined,
+      resume: resumeId, resumeProvider: s.provider ?? undefined, lineage,
     });
   } finally {
     release();
@@ -1348,13 +1374,13 @@ export function onLimitHit(s: Sess) {
 export async function resumeOnAccount(id: string, label: string) {
   const s = sessions.get(id);
   if (!s) return;
-  const { project, colorKey, resumeId } = s;
+  const { project, colorKey, resumeId } = s, lineage = lineageIn(s);
   const { workdir, worktree, branch } = filedAt(s);
   await stopForTranscript(id);
   const release = holdNav();
   try {
     closeSession(id);
-    await launch(project, workdir, { colorKey, worktree, branch, resume: resumeId, account: label });
+    await launch(project, workdir, { colorKey, worktree, branch, resume: resumeId, account: label, lineage });
   } finally {
     release();
   }

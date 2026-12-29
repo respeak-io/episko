@@ -155,7 +155,7 @@ pub(crate) struct DraftComment {
 static SLUGS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None); // a repo's slug never changes
 
 /// `owner/repo` as gh resolves it for `root`, which is the repo every other gh call here infers.
-fn slug_for(root: &str, account: Option<&str>) -> Result<String, String> {
+pub(crate) fn slug_for(root: &str, account: Option<&str>) -> Result<String, String> {
     if let Some(s) = SLUGS.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(root).cloned())) {
         return Ok(s);
     }
@@ -549,7 +549,7 @@ pub(crate) async fn pr_blob(root: String, oid: String, path: String) -> Result<S
 
 // ---------- the writes ----------
 
-fn api(root: &str, account: Option<&str>, method: &str, path: &str, body: &Value) -> Result<Value, String> {
+pub(crate) fn api(root: &str, account: Option<&str>, method: &str, path: &str, body: &Value) -> Result<Value, String> {
     let out = gh_input(root, account, &["api", "--method", method, path, "--input", "-"], &body.to_string())
         .map_err(|e| classify(&e, who_for(account).as_deref()))?;
     Ok(serde_json::from_str(&out).unwrap_or(Value::Null))

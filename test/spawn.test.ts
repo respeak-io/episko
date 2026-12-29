@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  SPAWN_DEFAULTS, childAgent, childDepth, clampSpawnPrefs, freeBranch, mayStart, sessionsText, settled, slugBranch, startArgs,
+  SPAWN_DEFAULTS, childAgent, clampSpawnPrefs, freeBranch, mayStart, sessionsText, settled, slugBranch, startArgs,
   startedText, statusText, takesBrief, type SessFacts,
 } from "../src/spawn";
 import { CODEX_ID } from "../src/providers/ids";
@@ -24,11 +24,7 @@ describe("clampSpawnPrefs", () => {
   });
 });
 
-describe("childDepth / mayStart", () => {
-  it("counts from the parent's own depth, which a person's session does not have", () => {
-    expect(childDepth(undefined)).toBe(1);
-    expect(childDepth(2)).toBe(3);
-  });
+describe("mayStart", () => {
   it("grants start_session below the limit, always with no limit, never when off", () => {
     expect(mayStart({ on: true, ask: false, depth: 1 }, 0)).toBe(true);
     expect(mayStart({ on: true, ask: false, depth: 1 }, 1)).toBe(false);
@@ -125,6 +121,8 @@ describe("texts", () => {
   it("says where a started session works", () => {
     expect(startedText("c1", "Fix login", "/w/wt", "agent/fix-login", true)).toContain("new worktree on branch agent/fix-login");
     expect(startedText("c1", "Fix login", "/w/epi", "main", false)).toContain("It works in /w/epi (branch main).");
+    expect(startedText("c1", "Fix login", "/w/epi", "main", false)).toContain("to wait for its answer");
+    expect(startedText("c1", "Fix login", "/w/epi", "main", false, true)).toContain("Episko tells you by itself");
   });
   it("reports the answer, the change and a pending question", () => {
     const t = statusText(facts({ phase: "done", state: "your turn", answer: "Fixed it.", question: "fix  the\nlogin", changed: { files: 2, added: 10, removed: 3 }, costUsd: 0.5 }), false);
