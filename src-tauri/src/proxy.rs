@@ -906,7 +906,13 @@ mod tests {
             let e = env(vars);
             assert_eq!((get(&e, "no_proxy"), get(&e, "NO_PROXY"), e.set.len(), e.remove.len()), (Some(L), Some(L), 2, 0), "{vars:?}");
         }
-        assert_eq!(env(&[("NO_PROXY", "corp")]).set, [("NO_PROXY".to_string(), format!("corp,{L}"))]);
+        assert_eq!(get(&env(&[("http_proxy", "http://p:1"), ("no_proxy", "*")]), "no_proxy"), Some("*"));
+        assert_eq!(get(&env(&[("NO_PROXY", "corp")]), "NO_PROXY"), Some(format!("corp,{L}").as_str()));
+        // Windows folds the names: both spellings are one variable there, set twice to the same list.
+        if cfg!(windows) {
+            assert_eq!(get(&env(&[("NO_PROXY", "corp")]), "no_proxy"), Some(format!("corp,{L}").as_str()));
+            return;
+        }
         // Never one list for both: the tool that read the shorter one would skip the proxy.
         let e = env(&[("ALL_PROXY", "http://p:1"), ("no_proxy", "a"), ("NO_PROXY", "b, 127.0.0.1")]);
         assert_eq!(get(&e, "no_proxy"), Some(format!("a,{L}").as_str()));
@@ -914,7 +920,6 @@ mod tests {
         // Ours under the other name would hide theirs.
         let e = env(&[("http_proxy", "http://p:1"), ("NO_PROXY", "corp")]);
         assert_eq!((get(&e, "no_proxy"), e.set.len()), (None, 1));
-        assert_eq!(get(&env(&[("http_proxy", "http://p:1"), ("no_proxy", "*")]), "no_proxy"), Some("*"));
     }
 
     #[test]
