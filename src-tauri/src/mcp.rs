@@ -513,12 +513,11 @@ fn authorised(state: &AppState, req: &tiny_http::Request, sid: &str) -> Option<G
 }
 
 fn instructions(g: Grant) -> String {
-    let base = match (g.fleet, g.spawn) {
-        (true, _) => FLEET_INSTRUCTIONS.to_string(),
-        (false, true) => format!("{INSTRUCTIONS}{SPAWN_INSTRUCTIONS}"),
-        (false, false) => INSTRUCTIONS.to_string(),
-    };
-    if g.talk && g.spawn { base + TALK_INSTRUCTIONS } else { base }
+    let mut said = if g.fleet { FLEET_INSTRUCTIONS } else { INSTRUCTIONS }.to_string();
+    for (on, more) in [(g.spawn && !g.fleet, SPAWN_INSTRUCTIONS), (g.atlas && !g.fleet, ATLAS_INSTRUCTIONS), (g.talk && g.spawn, TALK_INSTRUCTIONS)] {
+        if on { said += more; }
+    }
+    said
 }
 
 /// One `/mcp` request. Only `tools/call` is held open: it goes to the frontend as `mcp-call`
@@ -684,6 +683,7 @@ mod tests {
         assert!(instructions(talk).contains("message_session") && !instructions(ALL[1]).contains("message_session"));
         // Only where there is an atlas, and never for the fleet session, which has no project.
         assert_eq!(ALL.map(|g| has(g, "show_in_atlas")), [false, true, false, false]);
+        assert_eq!(ALL.map(|g| instructions(g).contains("show_in_atlas")), [false, true, false, false]);
         // The fleet session has no project, so a task tool would only ever refuse.
         assert!(has(ALL[0], "run_task") && !has(ALL[2], "run_task") && !has(ALL[3], "run_task"));
     }
