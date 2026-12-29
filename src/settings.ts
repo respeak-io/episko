@@ -25,6 +25,7 @@ import {
   claudeAccts, acctChecks, foundTokens, maintTokens, maintTokenChecks,
   forgeHosts, forgeHostsErr, proxyStatus,
   episkoModel, episkoApis, apiKeys, apiTests, claudeFound, episkoBackend, episkoCodex, codexState,
+  dashSummaries, signedOut,
 } from "./state";
 import { acctFull, acctReady, addAcct, moveAcct, pickAcct, toggleAcct, validLabel, type ClaudeAcct } from "./accounts";
 import { accountsPanelHtml, apisPanelHtml, codexPanelHtml, maintTokensHtml, type ApiDraft } from "./accountsview";
@@ -110,6 +111,8 @@ import { checkSet, registryOf, valueLabel, type SetEntry, type SetOutcome } from
 export interface SettingsHost {
   /** Replay a tour chapter; ./tourui owns the walking. */
   startTour: (chapterId: string) => void;
+  openSetup: () => void;
+  setDashSummaries: (on: boolean) => void;
   setSort: (m: SortMode, announce?: boolean) => void;
   setEngine: (id: Engine) => void;
   setTermSplit: (on: boolean) => void;
@@ -252,7 +255,7 @@ function permissionControl(): SetControl {
 }
 
 let host: SettingsHost = {
-  startTour: () => {},
+  startTour: () => {}, openSetup: () => {}, setDashSummaries: () => {},
   setSort: () => {}, setEngine: () => {}, setTermSplit: () => {}, setDriftAuto: () => {}, setPrLinks: () => {}, setShelvedTree: () => {}, setLoosePlace: () => {}, setCopyChord: () => {}, setCloseAskIdle: () => {}, setPaneLow: () => {}, setQuitKills: () => {}, setPaneKill: () => {}, setProcWatch: () => {}, setCpuPerCore: () => {}, setClosePreview: () => {},
   bumpFont: () => {}, applyFontSize: () => {},
   setWtGroup: () => {}, setPermMode: () => {}, setDefaultAgent: () => {}, setPeekPrefs: () => {}, setSoundPrefs: () => {},
@@ -777,7 +780,12 @@ const SET_TABS: SetTab[] = [
         more: "Asking a running session, as the fleet's ask_session and a handoff brief do, always uses that session's own agent, Claude Code or Codex, whatever this says. Reading a project (Describe, Propose, the sweep's checks) runs on this too; an API reads it through Episko's own read-only tools, confined to the project. Auto takes Claude Code when it is installed, then Codex, then the first API below. Each job asks for a quick model or a strong one; Codex and each API name their own model for each.",
         aliases: ["llm", "ai", "api", "provider", "summary", "summaries", "trail", "haiku", "sonnet", "openai", "anthropic", "ollama", "local model", "auto", "gpt"], since: "0.43.0",
         active: activeModel, isDefault: () => activeModel() === "auto", reset: () => host.setEpiskoModel("auto"),
-        segs: () => modelOptions(episkoApis, claudeFound, codexState()) },
+        segs: () => modelOptions(episkoApis, claudeFound, codexState(), signedOut()) },
+      { kind: "toggle", set: "daysums", key: "cc-dash-summaries", label: "Day summaries",
+        hint: "One generated sentence for each day on a project's page.",
+        more: "Written by the model above, once per day and only for a day that had work in it. Switched off, sentences already written stay hidden and nothing new is asked.",
+        aliases: ["summary", "summaries", "trail", "generated", "dashboard", "overview"], since: "0.44.0",
+        on: () => dashSummaries, isDefault: () => dashSummaries, reset: () => host.setDashSummaries(true) },
       // Only while Codex is installed: a field for an agent that is not there decides nothing.
       ...(codexState().found ? [{ kind: "eskCodex" as const, id: "eskcodex", key: "cc-episko-codex", label: "Codex models",
         hint: "The Codex models Episko's own jobs use when Episko's model is Codex. Blank uses Codex's own default.",
@@ -1104,9 +1112,9 @@ const SET_TABS: SetTab[] = [
   {
     id: "guide", label: "Guide", glyph: "ⓘ", group: "app", sub: "The tour, chapter by chapter",
     controls: () => [
-      { kind: "guide", id: "tour", key: "cc-tour", label: "Guided tour", hint: "Replay any chapter, any time.",
+      { kind: "guide", id: "tour", key: "cc-tour", label: "Setup and tour", hint: "Go through the first-run setup again, or replay any chapter.",
         more: "Nothing here opens by itself after the first run. When a release adds something worth showing, What's new offers the chapter and you can say no.",
-        aliases: ["onboarding", "help", "walkthrough", "tutorial", "what's new", "intro"],
+        aliases: ["onboarding", "first run", "wizard", "sign in", "help", "walkthrough", "tutorial", "what's new", "intro"],
         summary: () => { const st = parseTourState(localStorage.getItem(TOUR_KEY)); const ch = pickerChapters(); return `${ch.filter((c) => isDone(st, c)).length} of ${ch.length} walked`; },
         lines: () => { const st = parseTourState(localStorage.getItem(TOUR_KEY)); return pickerChapters().map((c) => ({ label: c.name, value: isDone(st, c) ? "walked" : "" })); } },
     ],
@@ -2451,6 +2459,7 @@ function applySetting(set: string, val: string) {
   else if (set === "driftauto") host.setDriftAuto(val === "1");
   else if (set === "prlinks") host.setPrLinks(val === "1");
   else if (set === "shelvedtree") host.setShelvedTree(val === "1");
+  else if (set === "daysums") host.setDashSummaries(val === "1");
   else if (set === "looseplace") host.setLoosePlace(val as LoosePlace);
   else if (set === "copychord") host.setCopyChord(val === "1");
   else if (set === "closeask") host.setCloseAskIdle(val === "1");
@@ -2692,7 +2701,10 @@ function peekDemoReset() { demoHover = null; demoAdvance(PEEK_IDLE); }
 // Read fresh each render: a chapter finished while this window is open must not still offer to start.
 function renderGuideControl(): string {
   const st = parseTourState(localStorage.getItem(TOUR_KEY));
-  return `<div class="set-stack">` + pickerChapters().map((c) => {
+  const setup = `<div class="gd-row"><span class="gd-main"><span class="gd-nm">Setup</span>
+      <span class="gd-sb">Agent, permissions, Maintenance and sorting, asked again. Nothing changes until its last page</span></span>
+    <button class="tact" data-setguide="setup">Open</button></div>`;
+  return `<div class="set-stack">${setup}` + pickerChapters().map((c) => {
     const done = isDone(st, c);
     // Walked out of halfway is neither done nor untouched; ./tourui resumes it, so the button says so.
     const held = st.at?.ch === c.id && !done;
@@ -2752,7 +2764,7 @@ $("setBody").addEventListener("click", (e) => {
   if (at) { applyAttnSetting(at.dataset.setattn!); return; }
   // Starting a chapter closes this window: every anchor the tour lights is behind it.
   const gd = (e.target as HTMLElement).closest<HTMLElement>("[data-setguide]");
-  if (gd) { closeSettings(); host.startTour(gd.dataset.setguide!); return; }
+  if (gd) { closeSettings(); if (gd.dataset.setguide === "setup") host.openSetup(); else host.startTour(gd.dataset.setguide!); return; }
   // Clicking a preview row is the third way to replay it; it changes no setting.
   const ad = (e.target as HTMLElement).closest<HTMLElement>("#attnDemo .srow");
   if (ad) { attnDemoReplay(ad); return; }

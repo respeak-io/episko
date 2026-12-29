@@ -1,6 +1,6 @@
 # The guided tour
 
-`src/tour.ts` (rules + manifest, tested) · `src/tourui.ts` (veil, card, picker) ·
+`src/tour.ts` (rules + manifest, tested) · `src/tourui.ts` (veil, card) · picked in the setup (docs/setup.md) ·
 `test/tour.test.ts` (the contract) · Settings › Guide · a `Show me →` on *What's new*.
 
 Episko's most meaningful surfaces are the ones you cannot infer by looking: the rail's
@@ -10,9 +10,9 @@ waiting on you. A first run landed on an empty rail and explained none of it.
 ## A chapter is the unit
 
 The first design was one linear tour, and a linear tour has to answer "how long is too
-long" once, for everybody. It cannot. So the welcome card leads into a **picker**:
+long" once, for everybody. It cannot. So the setup's last page is a **picker**:
 
-- `quickstart` is `required` and cannot be unchecked.
+- `quickstart` is `required`: any other chapter brings it along, and without it there is no tour.
 - Five more are opt-in, each recorded in `cc-tour` **on its own**.
 - Everything stays replayable from **Settings › Guide**, forever.
 
@@ -69,16 +69,17 @@ Exactly once, and only ever on the **absence of `cc-tour`**.
 
 Not "is this version new" — a new build alone must never open anything. Not "does
 localStorage look used", which is how the fresh-install guard in `docs/releases.md`
-shipped 0.13.0 silent. `shouldOfferPicker(raw)` is `raw === null` and nothing else; the
-first thing the tour writes ends the first run for good.
+shipped 0.13.0 silent. `firstRun(raw)` is `raw === null` and nothing else; the
+first thing written there ends the first run for good. What opens is the setup, and `startPlan` then
+begins in the first chapter, past the steps the setup already did (`firstOpen`).
 
-**The hand-off in `main.ts` is one line and load-bearing**: `initChangelog(initTour())`.
-The tour goes first because on a genuine first run it takes the screen, and *What's new*
-must then stay quiet rather than opening on top of it — so `initTour` returns whether it
+**The hand-off in `main.ts` is load-bearing**: `initChangelog(initSetup(…, initTour()))`.
+The setup goes first because on a genuine first run it takes the screen, and *What's new*
+must then stay quiet rather than opening on top of it — so `initSetup` returns whether it
 did, and a quiet `initChangelog` marks the running version read instead of announcing it.
 That finally retires the compromise `docs/releases.md` records ("a first-time user sees
 their installed version's notes once", over an app they have not looked at yet) **without
-reintroducing the guard**: it keys on the tour having actually opened, not on a record
+reintroducing the guard**: it keys on the setup having actually opened, not on a record
 being absent, so it cannot misfire on the release that introduces a key.
 
 ## How a step advances

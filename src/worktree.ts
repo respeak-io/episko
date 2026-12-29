@@ -21,6 +21,7 @@ import {
 import {
   agentDef, allAgents, cmpBase, effectiveAgent, engineDef, externals, permissionModeFor, removingWt, sessions,
   looseDir, termEngine, worktreesByRepo,
+  signedOut,
 } from "./state";
 import { inLoose } from "./loose";
 import { openMenu } from "./menu";
@@ -210,7 +211,7 @@ function openWtAgentPicker() {
     groups: [{ items: allAgents().map((a) => ({
       id: a.id, logo: agentLogo(a.id), label: a.label,
       sub: [a.id === cur.id ? "starts this session" : "", a.id === own.id ? "the project's agent" : "",
-        a.id !== cur.id && a.id !== own.id ? agentCapabilitySummary(a) : ""].filter(Boolean).join(" · "),
+        signedOut().includes(a.id) ? "not signed in" : a.id !== cur.id && a.id !== own.id ? agentCapabilitySummary(a) : ""].filter(Boolean).join(" · "),
     })) }],
     onPick: (id) => {
       wtAgentPick = id === own.id ? null : id;

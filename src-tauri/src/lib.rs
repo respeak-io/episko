@@ -28,6 +28,7 @@ mod icons;
 mod land;
 mod imaging;
 mod lockfile;
+mod logins;
 mod maint;
 mod maint_ci;
 mod maint_eol;
@@ -641,6 +642,7 @@ pub fn run() {
             headless::episko_ask,
             headless::stop_ask,
             headless::claude_found,
+            logins::login_state,
             headless_window::api_window,
             api_keys::api_keys,
             api_keys::api_key_save,

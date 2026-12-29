@@ -31,7 +31,7 @@ import { paneKillMode, type PaneKill } from "./closeplan";
 import { procWatchMode, type ProcWatch } from "./servers";
 import { clampSpawnPrefs, type SpawnPrefs } from "./spawn";
 import { clampFleetAuto, type FleetAuto, type FleetFlag } from "./fleetauto";
-import { clampApis, clampChoice, clampCodex, resolveBackend, type ApiEntry, type ApiWindow, type BackendSpec, type CodexModels, type CodexState, type ModelChoice } from "./eskmodel";
+import { clampApis, clampChoice, clampCodex, noModelText, resolveBackend, type ApiEntry, type ApiWindow, type BackendSpec, type CodexModels, type CodexState, type ModelChoice } from "./eskmodel";
 import { CODEX_ID } from "./providers/ids";
 import type { Proposing } from "./proposing";
 
@@ -136,6 +136,8 @@ export function setFleetDir(d: string) {
 // The home folder (loose_dir), where sessions without a project run (./loose); launches wait for it like fleetDir.
 export let looseDir = "";
 let finishLooseDir: (() => void) | null = null;
+/** Panes closed this run: an event still on its way from one is late, not lost. */
+export const closedPanes = new Set<string>();
 export const looseDirReady = new Promise<void>((resolve) => { finishLooseDir = resolve; });
 export function setLooseDir(d: string) {
   looseDir = d;
@@ -179,7 +181,15 @@ export let claudeFound: boolean | null = null;
 export function setClaudeFound(f: boolean | null) { claudeFound = f; }
 export let episkoCodex: CodexModels = clampCodex(safeParse(localStorage.getItem("cc-episko-codex")));
 export function setEpiskoCodex(m: CodexModels) { episkoCodex = clampCodex(m); }
-export const episkoBackend = (): BackendSpec | null => resolveBackend(episkoModel, episkoApis, claudeFound, codexState());
+// The dashboard's one sentence per day; ./dashboard writes them.
+export let dashSummaries = (localStorage.getItem("cc-dash-summaries") ?? "1") === "1";
+export function setDashSummariesState(on: boolean) { dashSummaries = on; }
+// Runtime only: what each CLI last said about its login (logins.rs, docs/setup.md); absent until asked.
+export interface Login { state: "missing" | "in" | "out" | "unknown"; how: string }
+export const logins: Record<string, Login> = {};
+export const signedOut = (): string[] => Object.keys(logins).filter((id) => logins[id].state === "out");
+export const episkoBackend = (): BackendSpec | null => resolveBackend(episkoModel, episkoApis, claudeFound, codexState(), signedOut());
+export const noModelNow = (): string => noModelText(claudeFound, signedOut());
 // Keyed by repo, not by checkout: one fetch moves every worktree's behind count at once.
 export const fetchedByRepo = new Map<string, FetchState>();
 

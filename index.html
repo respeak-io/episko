@@ -642,5 +642,19 @@
        pointer-events:none, so the lit control is the live one (docs/tour.md). -->
   <div class="tour-veil" id="tourVeil"><div class="tour-hole" id="tourHole"></div></div>
   <div class="tour-card" id="tourCard" role="dialog" aria-label="Guided tour"></div>
+
+  <!-- The first-run setup (src/setupui.ts): over the whole window, the app below it inert (docs/setup.md). -->
+  <div class="setup" id="setup" role="dialog" aria-modal="true" aria-label="Set up Episko" hidden>
+    <header class="su-top" id="suTop" data-tauri-drag-region="deep"><span class="su-brand"><span class="logo"></span>Episko</span><button class="su-quiet" id="suSkip" data-su="skip"></button></header>
+    <main class="su-main">
+      <div class="su-draw" id="suDraw" aria-hidden="true"></div>
+      <section class="su-say" id="suSay"></section>
+      <div class="su-term" id="suTerm" hidden>
+        <div class="su-tt"><b id="suTermT"></b><span>The command is typed. Pressing Enter is yours.</span><button id="suTermX" data-su="termclose" title="Close the terminal" aria-label="Close the terminal"></button></div>
+        <div class="su-tb" id="suTermB"></div>
+      </div>
+    </main>
+    <footer class="su-foot-bar"><nav class="su-way" id="suWay" aria-label="Setup steps"></nav></footer>
+  </div>
   </body>
 </html>

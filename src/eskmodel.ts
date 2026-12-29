@@ -40,6 +40,12 @@ export const CONTEXT_MIN = 1_024, CONTEXT_MAX = 10_000_000;
 export const READ_WINDOW = 8_192;
 export const TEST_PROMPT = "Reply with the one word: ready";
 export const NO_MODEL = "No model for Episko: install Claude Code or Codex, or add an API under Settings › Model.";
+/** The agents `login_state` called signed out; one it could not tell about is not in here. */
+export type SignedOut = readonly string[];
+/** Why nothing answers: a signed-out agent is one command away, a missing one is an install. */
+export const noModelText = (claudeFound: boolean | null, out: SignedOut): string =>
+  claudeFound !== false && out.includes("claude") ? "Claude Code is not signed in, so nothing can answer for Episko."
+    : out.includes(CODEX_ID) ? "Codex is not signed in, so nothing can answer for Episko." : NO_MODEL;
 
 // api_keys.rs's `valid_id`: the id is a keychain account and a file name.
 export const validEntryId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id);
@@ -150,16 +156,16 @@ const codexSpec = (c: CodexModels): BackendSpec => ({ kind: CODEX_ID, quick: c.q
 /**
  * The backend a job runs on, or null (the caller says so). Auto: Claude, then Codex, then the
  * first API; a removed API reads as Auto. A null `found` (not probed yet) counts as found for an
- * explicit choice, so nothing changes at boot; Auto takes Codex only once it is known to be there.
+ * explicit choice; Auto takes Codex only once it is known to be there. A signed-out CLI is missing.
  */
-export function resolveBackend(choice: ModelChoice, apis: ApiEntry[], claudeFound: boolean | null, codex: CodexState = NO_CODEX): BackendSpec | null {
-  const hasClaude = claudeFound !== false;
+export function resolveBackend(choice: ModelChoice, apis: ApiEntry[], claudeFound: boolean | null, codex: CodexState = NO_CODEX, out: SignedOut = []): BackendSpec | null {
+  const hasClaude = claudeFound !== false && !out.includes("claude"), codexOut = out.includes(CODEX_ID);
   if (choice === "claude") return hasClaude ? { kind: "claude" } : null;
-  if (choice === CODEX_ID) return codex.found !== false ? codexSpec(codex) : null;
+  if (choice === CODEX_ID) return codex.found !== false && !codexOut ? codexSpec(codex) : null;
   const picked = choice.startsWith(API_PREFIX) ? apis.find((a) => a.id === choice.slice(API_PREFIX.length)) : undefined;
   if (picked) return specOf(picked);
   if (hasClaude) return { kind: "claude" };
-  if (codex.found) return codexSpec(codex);
+  if (codex.found && !codexOut) return codexSpec(codex);
   return apis[0] ? specOf(apis[0]) : null;
 }
 
@@ -172,15 +178,16 @@ export function backendLabel(b: BackendSpec | null, apis: ApiEntry[]): string {
 }
 
 /** The picker's options, each saying what it runs on now; Codex is one while it is installed. */
-export function modelOptions(apis: ApiEntry[], claudeFound: boolean | null, codex: CodexState = NO_CODEX): { value: string; label: string; sub: string }[] {
-  const auto = resolveBackend("auto", apis, claudeFound, codex);
-  const autoSub = !auto ? "Nothing to use yet: Claude Code and Codex are not installed and no API is added"
+export function modelOptions(apis: ApiEntry[], claudeFound: boolean | null, codex: CodexState = NO_CODEX, out: SignedOut = []): { value: string; label: string; sub: string }[] {
+  const auto = resolveBackend("auto", apis, claudeFound, codex, out);
+  const claudeOut = claudeFound !== false && out.includes("claude");
+  const autoSub = !auto ? (out.length ? "Nothing to use yet: nobody is signed in and no API is added" : "Nothing to use yet: Claude Code and Codex are not installed and no API is added")
     : auto.kind === "claude" ? "Claude Code, since it is installed"
-    : `${backendLabel(auto, apis)}, since Claude Code is not installed`;
+    : `${backendLabel(auto, apis)}, since Claude Code is not ${claudeOut ? "signed in" : "installed"}`;
   return [
     { value: "auto", label: "Auto", sub: autoSub },
-    { value: "claude", label: "Claude Code", sub: claudeFound === false ? "Not installed on this machine" : "Haiku for quick jobs, Sonnet for the rest" },
-    ...(codex.found !== false ? [{ value: CODEX_ID, label: "Codex", sub: codexModelsText(codex) }] : []),
+    { value: "claude", label: "Claude Code", sub: claudeFound === false ? "Not installed on this machine" : claudeOut ? "Not signed in: claude auth login" : "Haiku for quick jobs, Sonnet for the rest" },
+    ...(codex.found !== false ? [{ value: CODEX_ID, label: "Codex", sub: out.includes(CODEX_ID) ? "Not signed in: codex login" : codexModelsText(codex) }] : []),
     ...apis.map((a) => ({ value: API_PREFIX + a.id, label: a.name, sub: `${formatOf(a.format).label} · ${modelsOf(a)}` })),
   ];
 }

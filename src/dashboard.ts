@@ -86,11 +86,12 @@ import {
 import {
   accentFor, cmpBase, dashMirror, dirtyByFolder, effectiveAgent, episkoBackend, externals, ghAccountFor, ghLogins, ghOutdated,
   looseDir, permissionModeFor, proposals, removingWt, sessions, setActiveId, setMirror, shareModeOf, whereAnswering, whereQueued,
+  claudeFound, dashSummaries, noModelNow, setDashSummariesState, signedOut,
 } from "./state";
 import { providerPermissionMode } from "./providers";
 import { inLoose } from "./loose";
-import { NO_MODEL } from "./eskmodel";
-import { copyText, refreshGhAccounts } from "./actions";
+import { SIGN_IN } from "./providers/signin";
+import { checkLogin, copyText, refreshGhAccounts } from "./actions";
 import { prefillFresh } from "./panes";
 
 // What this pane does but does not own; one host object rather than a dozen setters.
@@ -163,9 +164,8 @@ const SUBMIT_MS = 250;
 // month behind it, so a picker only ever changed how much history was read for the same answer.
 export const dashRange = DASH_RANGE_DEFAULT;
 // Generated day summaries cost money, hence the switch.
-export let dashSummaries = (localStorage.getItem("cc-dash-summaries") ?? "1") === "1";
 export function setDashSummaries(on: boolean) {
-  dashSummaries = on;
+  setDashSummariesState(on);
   localStorage.setItem("cc-dash-summaries", on ? "1" : "0");
   if (dashMirror()) { if (on) void runSummaryQueue(); else renderDash(); }
 }
@@ -708,6 +708,13 @@ async function runSummaryQueue(): Promise<void> {
   }
 }
 
+/** An agent signed in while a dashboard was open: write what its pass had to leave. */
+export function resumeSummaries(): void {
+  if (!noModel || !episkoBackend()) return;
+  noModel = false;
+  if (dashMirror() && dashSummaries) void runSummaryQueue();
+}
+
 // Which days a pass may buy a sentence for. Your line has exactly one consumer — the band,
 // which prints SINCE_LINES of `bandFacts`' keys — so a day past that is a `claude -p` nothing
 // can ever show. The project's line has a second one, the committed digest, and that wants the
@@ -786,7 +793,9 @@ async function summariseDay(d: TrailDay, r: string, now: number, scope: "me" | "
   } catch (e) {
     // No summary is a fine state: the band prints one line fewer and nothing else reads it.
     noModel = !backend;
-    dlog("warn", `dash: ${scope} summary for ${d.key} failed: ${e}`);
+    dlog(backend ? "warn" : "info", `dash: ${scope} summary for ${d.key} failed: ${e}`);
+    // Signed out, every day after this one fails the same way; `resumeSummaries` picks the pass up again.
+    if (backend && backend.kind !== "api" && (await checkLogin(backend.kind))?.state === "out") { noModel = !episkoBackend(); return false; }
   } finally {
     writing = null;   // safe unconditionally: the queue is sequential
     if (root() === r) renderDash();
@@ -1050,7 +1059,7 @@ export function renderDash(): void {
   landedDrawn = rows.length;
   const movedChanged = paint("dashMoved", (loading
       ? bandSkeleton(tier)
-      : sinceBand(f, lines, densePerDay(days, dashRange, now), dashRange, tier, factsKnown, unshared, bandTeamSpend(f.since), noModel && dashSummaries ? NO_MODEL : ""))
+      : sinceBand(f, lines, densePerDay(days, dashRange, now), dashRange, tier, factsKnown, unshared, bandTeamSpend(f.since), noModel && dashSummaries ? { text: noModelNow(), signIn: claudeFound !== false && signedOut().includes("claude") } : null))
     + worksetCard(worksetDir(), worksetTitle(), mainWork, factsKnown && tier !== "none")
     + landedCard({
       rows, span, head, hidden, on: botFold,
@@ -1820,6 +1829,7 @@ function dashAction(act: string): void {
   else if (act === "pull") void syncMain("pull");
   else if (act === "push") void syncMain("push");
   else if (act === "graph") host.openGraph(r);
+  else if (act === "signin") host.handToTerminal(n, r, SIGN_IN.claude);
   else if (act === "cleanup") openBranchesView(n, r);
   else if (act === "history") host.openHistory(r);
   else if (act === "folder") host.openFolder(r);

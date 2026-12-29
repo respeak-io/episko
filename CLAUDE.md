@@ -92,6 +92,7 @@ On every launch `write_instrument_settings` writes a throwaway `--settings` file
 - `headless.md`: Episko's own LLM jobs (ask, fork-ask, read agent), their backends and invariants.
 - `ask.md`: Ask Episko in the palette: the bundled docs index, the answer, the offers and their allowlists.
 - `handoff.md`, `sync.md`, `accounts.md`: moving sessions between machines, the sync server, setup-token accounts.
+- `setup.md`: the first-run setup and the login checks.
 - `native-ui.md`, `tour.md`, `settings.md`, `markdown.md`, `sounds.md`, `macos-access.md`: UI chrome and smaller features.
 - `releases.md`: CHANGELOG's three consumers, preview builds.
 - `userdocs/` is user documentation in Recap's format: images as `media/<file>` only; `test/userdocs.test.ts` holds it to the app.

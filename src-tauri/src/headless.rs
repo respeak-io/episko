@@ -111,10 +111,16 @@ pub(crate) fn run_bounded(cwd: &Path, args: &[String], timeout: Duration, token:
     bounded(claude_cmd(cwd, args, token), None, timeout, None, None)
 }
 
+/// A failed run's exit with claude's own words for it ("Not logged in"), which are on stdout.
+fn exit_error(status: impl std::fmt::Display, out: &str) -> String {
+    let why: String = out.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect();
+    if why.is_empty() { format!("claude exited {status}") } else { format!("claude exited {status}: {why}") }
+}
+
 /// Trimmed stdout of a clean exit.
 pub(crate) fn run_headless(cwd: &Path, args: &[String], timeout: Duration) -> Result<String, String> {
     match run_bounded(cwd, args, timeout, None)? {
-        (status, _) if !status.success() => Err(format!("claude exited {status}")),
+        (status, out) if !status.success() => Err(exit_error(status, &out)),
         (_, text) => Ok(text.trim().to_string()),
     }
 }
@@ -596,6 +602,13 @@ mod tests {
         assert!(spec(r#"{"kind":"gemini"}"#).is_err(), "an unknown backend is refused, not defaulted");
         assert!(spec(r#"{"kind":"api","format":"grpc"}"#).is_err());
         assert_eq!(serde_json::from_str::<Tier>(r#""strong""#).unwrap(), Tier::Strong);
+    }
+
+    #[test]
+    fn a_failed_run_says_why_in_claudes_words() {
+        assert_eq!(exit_error("exit status: 1", "Not logged in · Please run /login\n"), "claude exited exit status: 1: Not logged in · Please run /login");
+        assert_eq!(exit_error("exit status: 1", " \n"), "claude exited exit status: 1");
+        assert_eq!(exit_error(1, &"ü".repeat(500)).chars().count(), "claude exited 1: ".len() + 200);
     }
 
     #[test]

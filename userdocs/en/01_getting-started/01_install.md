@@ -2,7 +2,7 @@
 
 Episko runs on macOS with Apple silicon and on Windows 10 and 11. Intel Macs and Linux have no release build.
 
-You also need at least one coding agent on your `PATH`, such as [Claude Code](https://claude.com/claude-code) or Codex. Episko starts the agent for you; it does not include one.
+You also need at least one coding agent on your `PATH`, such as [Claude Code](https://claude.com/claude-code) or Codex. Episko starts the agent for you; it does not include one. If there is none yet, the setup on the first start offers to install one.
 
 :::steps
 ### Download

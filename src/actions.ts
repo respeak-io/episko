@@ -69,10 +69,11 @@ import {
   proposals, whereAnswering, whereQueued, looseDir,
   setForgeHosts, forgeHostsErr, setForgeHostsErr, proxyStatus, setProxyStatus,
   type SortMode, type WtGroup,
+  type Login, logins, noModelNow, signedOut,
 } from "./state";
 import { inLoose } from "./loose";
 import { addStep, startProposing, stepOf, type ProposeKind } from "./proposing";
-import { API_PREFIX, backendLabel, entryProblem, MAX_APIS, NO_MODEL, sameServer, specOf, TEST_PROMPT, type ApiEntry, type ApiWindow, type CodexModels, type ModelChoice } from "./eskmodel";
+import { API_PREFIX, backendLabel, entryProblem, MAX_APIS, sameServer, specOf, TEST_PROMPT, type ApiEntry, type ApiWindow, type CodexModels, type ModelChoice } from "./eskmodel";
 import { addAcct, hitUntil, quotaHit, tokenFromLines, validLabel, type ClaudeAcct } from "./accounts";
 import { acctReading, applyAccountReadings, limitHits, loginAcct, rlAccts, saveAccts, showAccount, TOKEN_ID, tokenAccount } from "./rl";
 import { footPrefsJson, toggleFootSeg, type FootSeg } from "./footprefs";
@@ -658,11 +659,12 @@ export function toggleProjGroup(gid: string) {
 export function collapseAllProjGroups(collapsed: boolean) { commitProjGroups(collapseAll(projGroups, collapsed)); }
 
 // The toast does real work: this is the one preference that can turn the cockpit off.
-export function setDefaultAgent(id: string) {
+/** `quiet`: the setup stores several at once and says so itself. */
+export function setDefaultAgent(id: string, quiet = false) {
   setDefaultAgentState(id);
   localStorage.setItem("cc-agent", defaultAgent);
   const a = agentDef(defaultAgent);
-  toast(a
+  if (!quiet) toast(a
     ? `New sessions run ${a.label}${a.capabilities.includes("session-state") ? " — inspector connected" : " — terminal only"}`
     : "New sessions use the available default agent");
   renderSettings();
@@ -742,7 +744,7 @@ export async function refreshGhAccounts(): Promise<GhAccount[]> {
 
 // Announced because a pane started in Bypass never raises a permission card, so there is
 // no later moment the choice becomes visible. Only new launches move.
-export function setPermMode(provider: string, requested: string) {
+export function setPermMode(provider: string, requested: string, quiet = false) {
   const mode = providerPermissionMode(provider, requested);
   if (!mode) return;
   setPermissionModeState(provider, mode.id);
@@ -750,7 +752,7 @@ export function setPermMode(provider: string, requested: string) {
   // The old Claude key stays for a downgrade and local tooling; nothing new reads it for another provider.
   if (provider === CLAUDE_CLI.id) localStorage.setItem("cc-perm-mode", mode.id);
   const label = providerAdapter(provider)?.label || provider;
-  toast(mode.id === "default"
+  if (!quiet) toast(mode.id === "default"
     ? `New ${label} sessions follow ${mode.label}`
     : `New ${label} sessions start in ${mode.label} mode`);
   renderSettings(); // keep the settings picker in sync if it's open
@@ -809,14 +811,14 @@ function saveMaint(r: { prefs: typeof maintPrefs; proj: typeof projPrefs }) {
   renderSettings();
   renderAll();
 }
-export function saveMaintSetup(c: SetupChoice) {
+export function saveMaintSetup(c: SetupChoice, quiet = false) {
   saveMaint(applySetup(maintPrefs, projPrefs, maintProjectList(), c));
   const n = maintProjectList().filter((p) => c.scope === "all" || c.projects.includes(p.root)).length;
-  toast(c.scope === "all" ? "Maintenance reads every project" : `Maintenance reads ${n} project${n === 1 ? "" : "s"}`);
+  if (!quiet) toast(c.scope === "all" ? "Maintenance reads every project" : `Maintenance reads ${n} project${n === 1 ? "" : "s"}`);
 }
-export function maintSwitchOff() {
+export function maintSwitchOff(quiet = false) {
   saveMaint(switchOff(maintPrefs, projPrefs));
-  toast("Maintenance is off. Nothing is read; Settings › Maintenance switches it back on");
+  if (!quiet) toast("Maintenance is off. Nothing is read; Settings › Maintenance switches it back on");
 }
 /** Settings' switch: the global half only, so a project's own answer outlives it (as it does for tools). */
 export function setMaintGlobal(on: boolean) {
@@ -1032,7 +1034,7 @@ export function applyHandoffCaps() {
 async function watchProposal<T>(root: string, kind: ProposeKind, said: string, read: () => Promise<T>): Promise<T | null> {
   // Every door to a headless read and an `.episko` write: home holds no project to describe.
   if (inLoose(root, looseDir)) { toast("Your home folder is no project, so there is nothing to describe"); return null; }
-  if (!episkoBackend()) { toast(NO_MODEL); return null; }
+  if (!episkoBackend()) { toast(noModelNow()); return null; }
   if (proposals.has(root)) { toast("Already reading this project"); return null; }
   proposals.set(root, startProposing(kind, Date.now()));
   renderAll();
@@ -1318,6 +1320,26 @@ export async function probeClaude(): Promise<void> {
   renderSettings();
 }
 
+let onSignedIn: (id: string) => void = () => {};
+/** Told when an agent that was signed out no longer is: what waited for a model can go on. */
+export function setOnSignedIn(fn: (id: string) => void) { onSignedIn = fn; }
+
+/** Asks one CLI whether it is signed in. A failed question keeps the last answer. */
+export async function checkLogin(id: string): Promise<Login | null> {
+  const was = logins[id]?.state;
+  const l = await invoke<Login>("login_state", { id }).catch(() => null);
+  if (!l) return logins[id] ?? null;
+  logins[id] = l;
+  if (was === l.state) return l;
+  dlog(l.state === "out" ? "warn" : "info", `${id}: ${l.state === "out" ? "not signed in" : `login ${l.state}`}`);
+  renderSettings();
+  renderAll();
+  if (was === "out") onSignedIn(id);
+  return l;
+}
+/** Asked again when the window comes back, and only of whoever was signed out. */
+export function recheckLogins() { for (const id of signedOut()) void checkLogin(id); }
+
 /** The entry ids with a key saved. A failed listing keeps the last one. */
 export async function listApiKeys(): Promise<string[]> {
   const found = await invoke<string[]>("api_keys").catch(() => null);
@@ -1526,7 +1548,7 @@ async function applyDeploy(root: string, { current, p }: DeployRead): Promise<vo
 const WHERE_AT_ONCE = 2;
 let whereLive = 0;
 export function proposeDeploys(roots: readonly string[]): void {
-  if (!episkoBackend()) { toast(NO_MODEL); return; }
+  if (!episkoBackend()) { toast(noModelNow()); return; }
   const fresh = roots.filter((r) => !inLoose(r, looseDir) && !whereQueued.includes(r) && !proposals.has(r) && !whereAnswering.has(r));
   if (!fresh.length) return;
   whereQueued.push(...fresh);

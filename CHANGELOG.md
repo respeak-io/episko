@@ -37,6 +37,13 @@ Markers: `+` new · `~` changed · `!` fixed
   through one proxy. *Test* tries GitHub and your code hosts through it. The page lists what it
   cannot reach, such as an agent's own ssh. The address takes no login, since every pane could read
   it; a proxy that needs one works through a local relay such as cntlm or px.
++ A first start opens a setup instead of a welcome card: which agent does the work, how far it may
+  go alone, whether you want Maintenance and what it may ask, how sessions are sorted and heard, a
+  first project and its code host, and which parts of the tour you want. Nothing is stored before
+  its last page. *Settings › Guide* opens it again whenever you like.
++ Episko knows whether Claude Code, Codex and `gh` are signed in. The setup and a project's page
+  offer *Sign in*, which types the command into a terminal and leaves the Enter to you.
++ *Settings › Model › Day summaries* switches the generated sentence per day off.
 ~ A session an agent started still knows who started it after a restart.
 ~ On Windows, tools that read a window's address, such as Claude's dictation, now show
   `http://episko.localhost` for Episko instead of `http://tauri.localhost`, which every app built
@@ -47,11 +54,18 @@ Markers: `+` new · `~` changed · `!` fixed
   pull request read was not mentioned at all.
 ~ Claiming or releasing an issue uses the GitHub account the project is set to. It used to go out as
   whichever account `gh` had active.
+~ The tour starts in its first chapter, past the steps the setup already did, and its chapters come
+  in a new order: worktrees, the project page and costs first.
 ! A brief from Maintenance that starts an agent in its own checkout no longer tells it both to
   commit nothing and to commit its work there. It commits on its branch, and pushing stays with you.
 ! An agent whose task could not start is told so at once, rather than that it is still running.
 ! Behind a proxy set by `http_proxy` or in `~/.curlrc`, a session no longer sends its status, its
   prompts and its tool calls to the proxy on their way to Episko on the same machine.
+! With Claude Code signed out, day summaries stop and the project's page says why. They used to fail
+  once per day in the debug console. With Codex signed in, Codex writes them.
+! When a project's day summary fails, the debug console now says why, in Claude's own words (*Not
+  logged in*, for one), instead of only *claude exited exit status: 1*.
+! Closing a session no longer logs a warning about its last status message.
 
 ## 0.43.0 — 2026-12-21
 Ask Episko a question about the app in ⌘K and it answers from its own guide, with the setting or
