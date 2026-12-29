@@ -10,7 +10,7 @@ export type Carry = "own" | "shared";
 const OWN = [
   "cc-keys", "cc-sound", "cc-motion", "cc-foot", "cc-row-tags", "cc-title", "cc-term-engine", "cc-term-font", "cc-term-split",
   "cc-drift-auto", "cc-copy-chord", "cc-close-ask", "cc-agent", "cc-diff-mode", "cc-diff-tree", "cc-scrollback",
-  "cc-sort", "cc-fleet-sort", "cc-fleet-layout", "cc-fleet-group", "cc-fleet-range", "cc-peek", "cc-outline",
+  "cc-sort", "cc-fleet-sort", "cc-fleet-layout", "cc-fleet-group", "cc-fleet-range", "cc-peek", "cc-outline", "cc-insp-cards",
   "cc-markdown", "cc-pr-links", "cc-shelved-tree", "cc-loose-place", "cc-worktree-group", "cc-dash-summaries", "cc-fleet-view",
   "cc-maint-chip", "cc-maint-prefs",
   "cc-perm-modes", "cc-perm-mode", "cc-trusted", "cc-autofetch", "cc-proj-prefs", "cc-agent-tools",

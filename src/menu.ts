@@ -23,18 +23,23 @@ export interface MenuItem {
   /** Shown, never picked — the reason a row is here is usually the point (`not on PATH`). */
   disabled?: boolean;
   danger?: boolean;
+  /** A view toggle: role=menuitemcheckbox, its tick drawn in the leading slot. */
+  checked?: boolean;
 }
 
 /** A group with no items is dropped, so a caller may build one unconditionally. */
 export interface MenuGroup { label?: string; items: MenuItem[] }
 
 export interface MenuSpec {
-  title: string;
+  /** Empty draws no head: a surface's "shows" menu leads with its group heading instead. */
+  title?: string;
   sub?: string;
   /** The swatch beside the title; omit for a menu that is not about one project. */
   accent?: string;
   groups: MenuGroup[];
   onPick: (id: string) => void;
+  /** The item the arrow keys start from, e.g. the card a right-click landed on. */
+  initial?: string;
 }
 
 let spec: MenuSpec | null = null;
@@ -62,14 +67,16 @@ function markHtml(m: string): string {
 }
 
 function itemHtml(i: MenuItem, idx: number): string {
+  const mk = i.mark ?? (i.checked ? "✓" : "");
   const mark = i.logo
     ? `<span class="mn-mk agent-logo" aria-hidden="true">${i.logo}</span>`
-    : `<span class="mn-mk">${i.mark ? markHtml(i.mark) : ""}</span>`;
+    : `<span class="mn-mk" aria-hidden="true">${mk ? markHtml(mk) : ""}</span>`;
   const av = !i.avatar ? "" : i.avatar.icon
     ? `<span class="mn-av"><img src="${escAttr(i.avatar.icon)}" alt="" /></span>`
     : `<span class="mn-av" style="background:${escAttr(i.avatar.accent)}">${esc(i.avatar.name.slice(0, 1))}</span>`;
   const cls = `mn-i${i.disabled ? " dis" : ""}${i.danger ? " danger" : ""}`;
-  return `<button class="${cls}" role="menuitem"${i.disabled ? " disabled" : ""}`
+  const role = i.checked === undefined ? `role="menuitem"` : `role="menuitemcheckbox" aria-checked="${i.checked}"`;
+  return `<button class="${cls}" ${role}${i.disabled ? " disabled" : ""}`
     + `${i.disabled ? "" : ` data-mi="${escAttr(i.id)}" data-idx="${idx}"`}>${mark}${av}`
     + `<span class="mn-b"><span class="mn-l">${esc(i.label)}</span>`
     + (i.sub ? `<span class="mn-s2${i.tone ? ` t-${i.tone}` : ""}">${esc(i.sub)}</span>` : "") + `</span></button>`;
@@ -91,11 +98,15 @@ export function openMenu(at: HTMLElement | DOMRect, s: MenuSpec): void {
       live.push(i);
       return itemHtml(i, idx++);
     }).join("") + `</div>`).join("");
-  m.innerHTML = `<div class="mn-head">`
+  const head = !s.title ? "" : `<div class="mn-head">`
     + (s.accent ? `<span class="mn-sw" style="background:${escAttr(s.accent)}"></span>` : "")
     + `<span class="mn-hb"><span class="mn-t">${esc(s.title)}</span>`
-    + (s.sub ? `<span class="mn-s">${esc(s.sub)}</span>` : "") + `</span></div>${body}`;
+    + (s.sub ? `<span class="mn-s">${esc(s.sub)}</span>` : "") + `</span></div>`;
+  m.innerHTML = head + body;
+  m.setAttribute("aria-label", s.title || groups.find((g) => g.label)?.label || "Menu");
   m.hidden = false;
+  const first = s.initial ? live.findIndex((i) => i.id === s.initial) : -1;
+  if (first >= 0) move(first + 1);
 
   // Measured after it is visible, or every box is 0. Below the control by default; above when
   // that would run off the bottom; clamped so it can never leave the window on either side.

@@ -87,7 +87,8 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `claim.ts` | what a dispatch at shared work writes, and where the agent runs |
 | `sound.ts` | which moments are heard, tones, and the burst gate (docs/sounds.md) |
 | `keys.ts` | bindable actions, chord parse/format/match, `shippedCombo`, rebind conflicts, the master switch |
-| `footprefs.ts` | which status-bar segments show |
+| `footprefs.ts` | which status-bar segments show, a fresh install's seed, the "Status bar shows" menu |
+| `inspcards.ts` | which inspector cards show and fold (`cc-insp-cards`), the "Inspector shows" menu, the plan's window (docs/native-ui.md § Inspector cards) |
 | `rowprefs.ts` | which tags a sidebar session row draws beside its name |
 | `sesstip.ts` | what a session row's hover card says, built at hover |
 | `motion.ts` | which effects may cost a GPU frame; the `fx-*` classes |
