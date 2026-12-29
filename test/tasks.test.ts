@@ -584,6 +584,19 @@ describe("launchWithDeps — what a dependency inherits", () => {
       expect(launched[0].opts.discoveredIn).toBe("/w/wt-feat");
     });
   });
+  it("keeps the root's own arguments on every step, and gives them to the root alone", async () => {
+    // The group's ⟳ reads them, also from a chain whose root never started.
+    seed(run({ id: "npm:build", label: "build" }));
+    const asked = { args: ["--since", "abcd"], shows: ".out-abcd" };
+    const p = launchWithDeps(run({ dependsOn: ["build"] }), "epi", { ...AT, ...asked });
+    await settle();
+    expect(launched[0].opts.args).toBeUndefined();
+    expect(launched[0].opts.groupRun).toEqual(asked);
+    finish("run1", 0);
+    await settle();
+    expect(launched[1].opts).toMatchObject({ ...asked, groupRun: asked });
+    await p;
+  });
   it("still withholds forSession — a dep is not the run being verified", async () => {
     seed(run({ id: "npm:build", label: "build" }));
     const p = launchWithDeps(run({ dependsOn: ["build"] }), "epi", { ...AT, forSession: "sess-1" });

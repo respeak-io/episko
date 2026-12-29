@@ -22,6 +22,7 @@ export interface TaskLaunchOpts {
   groupId?: string;    // one dependsOn chain's sidebar group; set only by launchWithDeps
   groupLabel?: string;
   groupRoot?: string;
+  groupRun?: Pick<TaskLaunchOpts, "args" | "shows">; // the root's own, kept by every member
 }
 
 // Pane, log, toast and repaint belong to main.ts and arrive as settable hooks.
@@ -246,11 +247,12 @@ async function chain(
   const groupId = opts.groupId ?? crypto.randomUUID();
   const groupLabel = opts.groupLabel ?? r.label;
   const groupRoot = opts.groupRoot ?? r.id;
+  const groupRun = opts.groupRun ?? { args: opts.args, shows: opts.shows };
 
   // A dependency keeps `focus`, the group and `discoveredIn` (it came out of that same
   // discovery, and `declaredOwnCwd` compares against it), not the rule pane's `forSession`.
-  const depOpts: TaskLaunchOpts = { ...opts, forSession: undefined, tag: undefined, args: undefined, shows: undefined, groupId, groupLabel, groupRoot };
-  opts = { ...opts, groupId, groupLabel, groupRoot }; // the chain's own pane joins the group too
+  const depOpts: TaskLaunchOpts = { ...opts, forSession: undefined, tag: undefined, args: undefined, shows: undefined, groupId, groupLabel, groupRoot, groupRun };
+  opts = { ...opts, groupId, groupLabel, groupRoot, groupRun }; // the chain's own pane joins the group too
   // The memo is claimed synchronously, before the first await, so racing branches can't both start it.
   const runDep = (d: Runnable): Promise<boolean> => {
     const already = started.get(d.id);

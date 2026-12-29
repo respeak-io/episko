@@ -484,6 +484,7 @@ export interface Sess {
     groupId?: string; // one dependsOn chain, minted per launch so two runs compare; absent on a lone task
     groupLabel?: string; // the root task's label; not derivable once all are panes
     groupRoot?: string; // the root task's id, so the group's ⟳ can launch the chain again
+    groupRun?: { args?: string[]; shows?: string }; // and what it was asked for, also when it never started
   };
 }
 

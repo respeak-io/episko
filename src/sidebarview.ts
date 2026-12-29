@@ -212,7 +212,7 @@ export function groupBody(p: ProjGroup, revs: OpenReview[] = []): string {
       const going = removingWt.has(c.key);
       // `data-root` is the repo root, the colorKey every session in the project groups by.
       const add = `<span class="wtadd" data-wtadd="${escAttr(c.key)}" data-proj="${escAttr(p.name)}" data-root="${escAttr(p.path)}"`
-        + ` data-branch="${escAttr(c.branch)}" title="New session in ${esc(clusterName(c))}">${icon("plus", "solo")}</span>`;
+        + ` data-branch="${escAttr(c.branch)}" title="New session in ${escAttr(clusterName(c))}">${icon("plus", "solo")}</span>`;
       return `<div class="wthead${going ? " going" : ""}"${going ? ` aria-busy="true"` : ` ${wtMenuAttrs(p, c)}`}>`
         + (going ? `<span class="u-spin"></span>` : `<span class="wtglyph" style="color:${col}">${glyphIcon(clusterGlyph(c))}</span>`)
         + `<span class="wtname" style="color:${col}" title="${escAttr(going ? "removing this checkout…" : clusterTip(c))}">${esc(clusterName(c))}</span>`
@@ -328,7 +328,7 @@ function extRow(e: ExtSession, chip?: WtCluster): string {
   return `<div class="srow extrow${chip ? " o3e" : ""} ${e.session_id === extMirrorId() ? "active" : ""}" data-ext="${e.session_id}" data-key="${escAttr(e.cwd)}">
     <span class="sglyph ${working ? "g-work" : "g-idle"}">${glyphIcon(working ? GLYPH.working : GLYPH.idle)}</span>
     <span class="sbranch">${esc(e.name || basename(e.cwd))}</span>${chipHtml}
-    <span class="ext-tag" title="Running outside Episko · Claude v${esc(e.version)} · pid ${e.pid}">ext</span>
+    <span class="ext-tag" title="Running outside Episko · Claude v${escAttr(e.version)} · pid ${e.pid}">ext</span>
     <span class="sjump" data-jump="${e.pid}" title="Jump to its terminal">${icon("externalLink", "solo")}</span></div>`;
 }
 

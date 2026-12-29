@@ -328,7 +328,7 @@ async function start(project: string, workdir: string, opts: LaunchOpts): Promis
       // No tools without a project: start_session would cut a worktree of the home folder.
       const tools = fleet || (!loose && agentToolsFor(colorKey));
       const spawn = tools && mayStart(spawnPrefs, s.spawnDepth ?? 0);
-      await invoke("spawn_claude", { sessionId: id, workdir, rows: term!.rows || 24, cols: term!.cols || 80, resume: opts.resume ?? null, mode, tools, spawn, fleet, prompt: opts.prompt ?? null, account });
+      await invoke("spawn_claude", { sessionId: id, workdir, project: colorKey, rows: term!.rows || 24, cols: term!.cols || 80, resume: opts.resume ?? null, mode, tools, spawn, fleet, prompt: opts.prompt ?? null, account });
     }
   } catch (e) {
     spawned = false;
@@ -606,7 +606,7 @@ export async function launchAgent(agent: AgentCli, project: string, workdir: str
   let spawned = true;
   try {
     await invoke("spawn_agent", {
-      sessionId: id, workdir, agent: agent.id, rows: term.rows || 24, cols: term.cols || 80, resume: opts.resume ?? null, mode: permission.mode,
+      sessionId: id, workdir, project: colorKey, agent: agent.id, rows: term.rows || 24, cols: term.cols || 80, resume: opts.resume ?? null, mode: permission.mode,
       tools, spawn, fleet, prompt: opts.prompt ?? null,
     });
     if (opts.resume) {
@@ -659,7 +659,7 @@ export async function launchTask(r: Runnable, project: string, opts: TaskLaunchO
     lastEvent: "", activity: [], prompts: [],
     files: [], tally: {}, servers: [],
     resumeId: id, kind: "task", provider: null, capabilities: [], external: false, term, fit, pane,
-    run: { id: r.id, label: r.label, source: r.source, sourceFile: r.sourceFile, cmd, background: r.background, startedAt: Date.now(), exitCode: null, tail: [], root, forSession: opts.forSession, tag: opts.tag, kind: r.kind, ready: r.ready, describedPages: r.describedPages, stops: r.stops, groupId: opts.groupId, groupLabel: opts.groupLabel, groupRoot: opts.groupRoot, ownCwd: opts.ownCwd, args: opts.args, shows: opts.shows },
+    run: { id: r.id, label: r.label, source: r.source, sourceFile: r.sourceFile, cmd, background: r.background, startedAt: Date.now(), exitCode: null, tail: [], root, forSession: opts.forSession, tag: opts.tag, kind: r.kind, ready: r.ready, describedPages: r.describedPages, stops: r.stops, groupId: opts.groupId, groupLabel: opts.groupLabel, groupRoot: opts.groupRoot, groupRun: opts.groupRun, ownCwd: opts.ownCwd, args: opts.args, shows: opts.shows },
   };
   sessions.set(id, s);
   if (opts.focus !== false) stageNew(s);
@@ -797,7 +797,7 @@ export async function rerunRunGroup(gid: string) {
   const { project, colorKey, worktree, branch } = members[0];
   for (const id of members.map((x) => x.id)) closeSession(id);
   // The attended door, so an ${input:…} still asks and a dependency cycle still refuses.
-  runRunnable(root, project, { colorKey, worktree, branch, discoveredIn: head.root, ownCwd: head.ownCwd });
+  runRunnable(root, project, { colorKey, worktree, branch, discoveredIn: head.root, ownCwd: head.ownCwd, ...head.groupRun });
 }
 
 // Presentational only, so it repaints the sidebar and nothing else.
