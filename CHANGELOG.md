@@ -47,6 +47,10 @@ Markers: `+` new · `~` changed · `!` fixed
 + Right-click the inspector to choose which cards it shows: the branch and working set, processes,
   your questions, the plan and context. Hiding one offers Undo, and *Settings › Inspector › Cards
   the inspector shows* and ⌘K bring it back. It replaces the *List your questions* switch.
++ Right-click the top bar, a session's header or *Projects* in the sidebar to choose which buttons
+  stand there. After an update they all do, as before; a new install starts with the everyday ones.
+  Whatever you hide stays in the bar's ⋯ menu and its shortcut keeps working. The same switches are
+  in *Settings › Header buttons*.
 + Right-click the status bar to choose which segments it shows. A new install starts with only
   usage limits and today's spend.
 + A project's dashboard has an *Atlas* tab: every screen of its app as a map, the user stories step by
@@ -91,18 +95,18 @@ Markers: `+` new · `~` changed · `!` fixed
 ~ A card in the inspector folds when you click its title, and keeps its summary while folded: the
   processes' total, the plan's progress, the number of questions, files and calls. Alt-click folds
   every card.
-~ The top bar has one ⋯ beside Settings for *History, all projects*, *Shelve all sessions…* (what
-  Sign off was), Maintenance and the keyboard shortcuts. Its own History and Sign off buttons are gone.
-~ The Maintenance chip in the top bar shows only while a project needs something or a check is
-  running. The top bar's ⋯, ⌘K and the all-projects screen still open Maintenance.
-~ The session header's History, Terminal and Shelve buttons moved into one ⋯ beside *＋ Session*,
-  which can also copy or reveal the folder. ⌘T and ⌘⇧H work as before, and ▶ Run is now an icon.
-~ The folder path is no longer a line in the session header: hover the project name to see it.
-~ The sidebar's sort, new group and add a folder buttons moved into one ⋯ beside *Projects*, which can
-  also collapse or expand every group. Collapse sidebar stays, and an empty sidebar still offers
-  *Add a project folder…* on its own.
-~ A session row shows its context % only while it is open or under the pointer; the inspector has
-  the figure. *Settings › Sidebar* still switches it off.
+~ The top bar has a ⋯ beside Settings with *History, all projects*, *Shelve all sessions…* (what
+  Sign off was), Maintenance and the keyboard shortcuts.
+~ The Maintenance chip in the top bar can keep quiet until a project needs something or a check is
+  running: switch *Maintenance while all is quiet* off. The ⋯, ⌘K and the all-projects screen still
+  open Maintenance.
+~ The session header has a ⋯ beside *＋ Session* with the terminal, the project's history, shelving,
+  and copying or revealing the folder. History, Terminal and Run can stand there with their names or
+  as icons.
+~ A ⋯ beside *Projects* holds the sort order, *New group…* and *Add a project folder…*, and can
+  collapse or expand every group.
+~ *Settings › Sidebar › Context used on a session row* can show the figure on every row, only on the
+  open one and the one under the pointer, or not at all.
 ~ A project keeps its newest shelved session in view and folds older ones into *N earlier sessions*,
   which opens in place and stays open across restarts.
 ~ The link to Episko's GitHub repository moved from the status bar to *Settings › Updates › Source

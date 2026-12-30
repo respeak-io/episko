@@ -12,7 +12,7 @@ import {
   accentFor, activeId, collapsedRuns, extMirrorId, folderDirty, handoffs, pastMirrorId, removingWt,
   pastOpen, peekPrefs, reviewMirror, rowPrefs, sessions, shelvedInTree, stageGroup, wtGroup,
 } from "./state";
-import { loadShown, rowShown, type RowTag } from "./rowprefs";
+import { ctxShow, loadShown, rowShown, type RowTag } from "./rowprefs";
 import type { TipFacts } from "./sesstip";
 import {
   checkoutOf, clusterByWorktree, clusterIsLive, dormantBusy, foldPast, foldRunGroups, placeDormants, placeReviews, reviewCheckout,
@@ -149,7 +149,7 @@ function sessionRow(s: Sess, chip?: WtCluster, nested = false): string {
   return `<div class="srow${tags ? " o3" : ""}${s.drift ? " drifted" : ""} ${s.id === activeId ? "active" : ""}" data-sel="${s.id}" data-tipcard="s:${s.id}">
     <span class="sglyph ${gcls}">${glyphIcon(glyph)}</span>
     <span class="sbranch">${labelHtml(rowParts(s, nested))}</span>${tags ? `<span class="stags">${tags}</span>` : ""}
-    <span class="sctx${s.kind === "task" ? "" : " pct"}">${ctx}</span>
+    <span class="sctx${s.kind === "task" ? "" : ctxShow(rowPrefs) === "hover" ? " pct hov" : " pct"}">${ctx}</span>
     <span class="sclose" data-close="${s.id}" title="Close session">${icon("x", "solo")}</span></div>`;
 }
 /** What a pane runs beyond itself, as of the last servers poll; null while nothing works. */

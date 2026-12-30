@@ -114,7 +114,7 @@ function fillSoPop() {
     : `<button class="so-go" disabled>Nothing selected</button>`;
   $("soPop").innerHTML = head + idle + working + rest + go;
 }
-/** `at`: the top bar's ⋯, whose "Shelve all sessions…" opens this. */
+/** `at`: the top bar's ⋯ or its own button there. */
 export function openSignoffPop(at: HTMLElement) {
   keepWorking = true;
   closeRest = true;
@@ -127,6 +127,7 @@ export function openSignoffPop(at: HTMLElement) {
   pop.style.top = (r.bottom + 6) + "px";
   pop.classList.add("show");
 }
+export const signoffPopOpen = (): boolean => $("soPop").classList.contains("show");
 export function closeSignoffPop() { $("soPop").classList.remove("show"); }
 
 // Shelve first, then close: closing re-enters `setActive`, and an interleaved pass would

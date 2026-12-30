@@ -127,9 +127,26 @@ working set* are what you choose: `cc-insp-cards` = `{ hidden, folded }`, parsed
 
 ## The ⋯ menus
 
-The top bar and the stage header each keep their everyday controls standing and fold the rest into
-one ⋯ (`./moremenus`, pure; wired in main.ts through ./menu). Every item there is also reachable
-another way, so a menu row is never the only door.
+The top bar, the stage header and the rail's heading each have one ⋯ (`./moremenus`, pure; wired in
+main.ts through ./menu). Every item there is also reachable another way, so a menu row is never the
+only door.
+
+**Which verbs also stand as buttons is the user's choice** (`cc-bars` = `{ hidden }`, ./barprefs pure,
+./barsui draws and wires): right-click the bar, or Settings › Header buttons.
+
+- **An update takes no button away.** Nothing stored means everything shows, since that install had
+  them all. Only a first run seeds `FRESH_BARS`, with the quieter status bar and `ctx: "hover"`
+  (`seedFreshLook`).
+- **The ⋯ always holds every verb**, shown as a button or not, so its rows never move and hiding
+  loses nothing (`test/barprefs.test.ts`). A button and its row call the same function in main.ts.
+- **On or off, in a fixed order; no dragging.** The tour, the docs and Ask Episko point at places, and
+  a header that wraps differently on every machine cannot be tested at narrow widths.
+- The buttons sit `hidden` in index.html and `syncBars` shows them after the header is painted: what
+  the stage can offer (`stageMoreIn`) decides beside the switch. A dashboard's header has its own
+  controls, so the right-click menu stays native there.
+- *Names on the buttons* gives way below 1081px of window: the icons stay.
+- **The context figure on a row** is always, on hover or off (`ctxShow` in ./rowprefs), beside the
+  other row tags but a setting of its own.
 
 - **Top bar, `#moreBtn` "More"**, beside Settings: *History, all projects*, *Shelve all sessions…*
   (the old Sign off sheet, ./signoff, now hung from the ⋯), *Maintenance* (the chip's popover hung
@@ -138,8 +155,8 @@ another way, so a menu row is never the only door.
 - **Stage header, `#btnMore` "More for this session"**, right of ＋ Session: *Open a terminal here*,
   *History of this project*, *Shelve this session* (only where `canShelve`), then *Copy the folder
   path* and *Reveal the folder*. On the project pane and a review the first two are left out, as
-  that pane has its own tiles; the ⋯ is hidden when it would open on nothing (the fleet). ▶ Run stays
-  standing, as an icon.
+  that pane has its own tiles; the ⋯ is hidden when it would open on nothing (the fleet). ▶ Run always
+  stands.
 - **Rail, `#railMore` "Projects"**, beside the PROJECTS heading: *Sort order* as a ticked group
   (./menu has no submenus; Settings › Sidebar and ⌘K change it too), *New group…*, *Add a project
   folder…*, and *Collapse all groups* / *Expand all groups*, each only while it would change one.
@@ -148,13 +165,13 @@ another way, so a menu row is never the only door.
 - **A shortcut is drawn at the row's right** (`MenuItem.kbd`), read from its binding through
   `comboText(activeBind(…))`, so a cleared chord shows none. ⌘⇧H opens History scoped to the
   project on stage, so the top bar's *all projects* row shows it only when nothing is on stage.
-- **The folder path is the project name's tip** (`setHeadPath` writes `#hProj`'s `title`, and
-  `stageHeadPath()` is what *Copy* hands over), not a standing line.
+- **The folder path is the project name's tip** and, when switched on, a line beside the title
+  (`setHeadPath` writes both; `stageHeadPath()` is what *Copy* hands over).
 - **A pick that opens a popover waits a tick**: the menu's click is still bubbling to the
   document's outside-click closers, which would shut the popover on the same click. A second press
   on an open ⋯ only closes it (`menuOpenFrom`).
-- **The Maintenance chip shows only while it has news**: red or amber, or a scan of its scope out.
-  A quiet chip is not drawn; ⋯, ⌘K and the fleet still reach Maintenance.
+- **With *Maintenance while all is quiet* off, the chip shows only while it has news**: red or amber,
+  or a scan of its scope out. ⋯, ⌘K and the fleet still reach Maintenance.
 - **The status bar says only what changes**: the repo link is *Settings › Updates › Source code*,
   and Sync's segment is drawn only while this machine is out of step (./syncui).
 

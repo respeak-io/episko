@@ -15,7 +15,7 @@ import {
 } from "./setsearch";
 import { agentLogo } from "./providers/logos";
 import {
-  allAgents, attnPrefs, autoFetchPrefs, availEngines, briefClis, defaultAgentDef, engineDef, footPrefs,
+  allAgents, attnPrefs, autoFetchPrefs, availEngines, briefClis, defaultAgentDef, engineDef, barPrefs, footPrefs,
   installedAgents, motionPrefs,
   keyPrefs, missingAgents,
   mdPrefs, outlinePrefs, inspCards, activeId, peekPrefs, permissionModeFor, revivePrefs, rowPrefs, sessions, termScrollback, titlePrefs, vitalsPrefs,
@@ -51,9 +51,12 @@ import {
   reviveWindowMs, type ReviveKind, type RevivePrefs,
 } from "./revive";
 import { LIT_COLOR } from "./sidebarview";
+import { BARS, barHidden, barShown, isBarItem, type BarId, type BarItem } from "./barprefs";
 import { DEFAULT_FOOT, FOOT_SEGS, footShown, type FootSeg } from "./footprefs";
 import { CARDS, cardShown, isCardId, type CardId } from "./inspcards";
-import { DEFAULT_ROWS, ROW_CELLS, ROW_KINDS, ROW_TAGS, isDefaultRows, isRowCell, rowShown, toggleRowCell, type RowPrefs } from "./rowprefs";
+import {
+  CTX_SHOWS, ctxShow, DEFAULT_ROWS, isDefaultRows, isRowCell, ROW_KINDS, rowShown, SWITCH_TAGS, tagsHidden, toggleRowCell, withCtx, type CtxShow, type RowPrefs,
+} from "./rowprefs";
 import { DEFAULT_MOTION, fxOn, VISUAL_FX, type VisualFx } from "./motion";
 import {
   driftVerdict, fmtPerHour, fmtSpanShort, leakSuspects, SCROLLBACK_DEFAULT, SCROLLBACK_OPTS, VITALS,
@@ -152,6 +155,8 @@ export interface SettingsHost {
   setMaintOn: (on: boolean) => void;
   openMaintSetup: () => void;
   setFootSeg: (id: FootSeg) => void;
+  setBarButton: (id: BarItem) => void; // toggles; ./actions raises the Undo
+  resetBar: (bar: BarId) => void;
   setRowPrefs: (p: RowPrefs) => void;
   setFx: (id: VisualFx) => void;
   setRevivePrefs: (p: RevivePrefs) => void;
@@ -263,7 +268,7 @@ let host: SettingsHost = {
   bumpFont: () => {}, applyFontSize: () => {},
   setWtGroup: () => {}, setPermMode: () => {}, setDefaultAgent: () => {}, setPeekPrefs: () => {}, setSoundPrefs: () => {},
   setTitlePrefs: () => {},
-  setKeyPrefs: () => {}, setAttnPrefs: () => {}, setAutoFetchPrefs: () => {}, setAgentTools: () => {}, setSpawnPrefs: () => {}, setFleetAuto: () => {}, setMaintOn: () => {}, openMaintSetup: () => {}, setFootSeg: () => {}, setRowPrefs: () => {}, setFx: () => {}, setRevivePrefs: () => {},
+  setKeyPrefs: () => {}, setAttnPrefs: () => {}, setAutoFetchPrefs: () => {}, setAgentTools: () => {}, setSpawnPrefs: () => {}, setFleetAuto: () => {}, setMaintOn: () => {}, openMaintSetup: () => {}, setFootSeg: () => {}, setBarButton: () => {}, resetBar: () => {}, setRowPrefs: () => {}, setFx: () => {}, setRevivePrefs: () => {},
   setVitalsPrefs: () => {}, setOutlinePrefs: () => {}, setInspCard: () => {}, setMdPrefs: () => {}, setScrollback: () => {}, openDevtools: () => {}, reloadUi: () => {}, resetCompositor: () => {},
   fullDiskAccess: () => Promise.resolve(false), openPrivacyPane: () => Promise.resolve(),
   resetAppDataPrompts: () => Promise.resolve(), privacyAsks: () => Promise.resolve([]),
@@ -515,12 +520,16 @@ const SET_TABS: SetTab[] = [
       { kind: "switches", set: "rowtag", key: "cc-row-tags", label: "What a session row shows beside its name",
         hint: "Every tag shown takes room from the name. Each chip is a kind of row the tag shows on; a hidden one is still in the row's hover card.",
         more: "Processes and CPU appear only while a pane runs something beyond itself, and need Watch what sessions run, in Launching, set to Everything.",
-        aliases: ["tags", "chips", "row", "name", "cpu", "load", "busy", "usage", "processes", "context", "branch", "checkout", "truncated", "narrow", "agent", "task", "shell"], since: "0.43.0",
-        summary: () => { const n = rowPrefs.hidden.length; return !n ? "everything" : n === ROW_CELLS.length ? "only the name" : `${n} hidden`; },
-        lines: () => ROW_TAGS.map((t) => ({ label: t.label, value: t.kinds.filter((k) => rowShown(rowPrefs, t.id, k)).map(kindLabel).join(", ") || "hidden" })),
-        items: () => ROW_TAGS.map((t) => ({ value: t.id, label: t.label, sub: t.sub, on: t.kinds.some((k) => rowShown(rowPrefs, t.id, k)),
+        aliases: ["tags", "chips", "row", "name", "cpu", "load", "busy", "usage", "processes", "branch", "checkout", "truncated", "narrow", "agent", "task", "shell"], since: "0.43.0",
+        summary: () => { const n = tagsHidden(rowPrefs).length; return !n ? "everything" : n === SWITCH_TAGS.flatMap((t) => t.kinds).length ? "only the name" : `${n} hidden`; },
+        lines: () => SWITCH_TAGS.map((t) => ({ label: t.label, value: t.kinds.filter((k) => rowShown(rowPrefs, t.id, k)).map(kindLabel).join(", ") || "hidden" })),
+        items: () => SWITCH_TAGS.map((t) => ({ value: t.id, label: t.label, sub: t.sub, on: t.kinds.some((k) => rowShown(rowPrefs, t.id, k)),
           chips: t.kinds.map((k) => ({ value: `${t.id}:${k}`, label: kindLabel(k), on: rowShown(rowPrefs, t.id, k), ic: KIND_IC[k] })) })),
-        isDefault: () => isDefaultRows(rowPrefs), reset: () => host.setRowPrefs({ hidden: [...DEFAULT_ROWS.hidden] }) },
+        isDefault: () => isDefaultRows(rowPrefs), reset: () => host.setRowPrefs(withCtx({ hidden: [...DEFAULT_ROWS.hidden] }, ctxShow(rowPrefs))) },
+      { kind: "seg", set: "rowctx", key: "cc-row-tags", label: "Context used on a session row", hint: "How full a session's context window is, in percent.",
+        more: "The inspector always has the figure.", aliases: ["context", "percent", "%", "tokens", "hover", "full"], since: "0.44.0",
+        active: () => ctxShow(rowPrefs), isDefault: () => ctxShow(rowPrefs) === "always", reset: () => host.setRowPrefs(withCtx(rowPrefs, "always")),
+        segs: () => CTX_SHOWS.map((c) => ({ value: c.id, label: c.label, sub: c.sub })) },
       { kind: "seg", set: "looseplace", key: "cc-loose-place", label: "Sessions without a project",
         hint: "Where the sidebar lists sessions that run in your home folder, under No project.",
         more: "Hidden leaves the group out until one of its sessions asks you something. ⌘K, Needs you and the tray still list them.",
@@ -621,6 +630,17 @@ const SET_TABS: SetTab[] = [
           on: () => prLinksInApp, isDefault: () => prLinksInApp, reset: () => host.setPrLinks(true) },
       ];
     },
+  },
+  {
+    id: "bars", label: "Header buttons", glyph: "⋯", group: "look", sub: "What stands in the top bar, the session header and beside Projects",
+    controls: () => BARS.map((bar): SetControl => ({
+      kind: "switches", set: `bars:${bar.id}`, key: "cc-bars", label: bar.label, hint: bar.hint, aliases: [...bar.aliases, "button", "toolbar", "hide", "show", "⋯"], since: "0.44.0",
+      more: `Right-click ${bar.where} for the same switches. Whatever is off stays in the ⋯ menu there, and its shortcut works either way.`,
+      summary: () => { const n = barHidden(barPrefs, bar.id).length; return !n ? "all of them" : n === bar.items.length ? "only the ⋯" : `${bar.items.length - n} of ${bar.items.length}`; },
+      lines: () => bar.items.map((i) => ({ label: i.label, value: barShown(barPrefs, i.id) ? "shown" : "hidden" })),
+      items: () => bar.items.map((i) => ({ value: i.id, label: i.label, sub: i.hint, on: barShown(barPrefs, i.id) })),
+      isDefault: () => !barHidden(barPrefs, bar.id).length, reset: () => host.resetBar(bar.id),
+    })),
   },
   {
     id: "statusbar", label: "Status bar", glyph: "≡", group: "look", sub: "Which segments show",
@@ -2508,6 +2528,8 @@ function applySetting(set: string, val: string) {
   // `foot:`, `fx:` and `perf:` prefixes: the ids belong to ./footprefs, ./motion and ./perf,
   // so adding one there means no edit here.
   else if (set.startsWith("foot:")) host.setFootSeg(set.slice(5) as FootSeg);
+  else if (set.startsWith("bars:")) { if (isBarItem(val)) host.setBarButton(val); }
+  else if (set === "rowctx") host.setRowPrefs(withCtx(rowPrefs, val as CtxShow));
   else if (set === "rowtag") { if (isRowCell(val)) host.setRowPrefs(toggleRowCell(rowPrefs, val)); }
   else if (set.startsWith("fx:")) host.setFx(set.slice(3) as VisualFx);
   else if (set === "cards") { if (isCardId(val)) host.setInspCard(val); }

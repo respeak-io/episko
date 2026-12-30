@@ -44,12 +44,13 @@ describe("the stage header's ⋯", () => {
   });
 });
 
-// The moved buttons must not come back beside their ⋯.
 describe("the header markup", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  it("has the two ⋯ and none of the buttons they absorbed", () => {
-    for (const id of ["moreBtn", "btnMore", "btnRun"]) expect(html).toContain(`id="${id}"`);
-    for (const id of ["signoffBtn", "histBtn", "btnHist", "btnTerm", "btnShelve", "hPath"]) expect(html).not.toContain(`id="${id}"`);
+  it("has the ⋯ standing, and every optional button hidden until ./barsui asks for it", () => {
+    for (const id of ["moreBtn", "btnRun", "railMore"]) expect(html).toContain(`id="${id}"`);
+    for (const id of ["signoffBtn", "histBtn", "btnHist", "btnTerm", "btnShelve", "hPath", "railSort", "railNewGroup", "railAdd"]) {
+      expect(html.match(new RegExp(`<[^>]*id="${id}"[^>]*>`))?.[0], id).toMatch(/ hidden[ >]/);
+    }
   });
 });
 

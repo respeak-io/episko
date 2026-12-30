@@ -11,7 +11,7 @@ import { apiErrText, hasSessionState, isAgent, phaseText, runElapsed, statusKey,
 import { runnableIn, pinnedIds, togglePin } from "./tasks";
 import { activeId, dirtyByFolder, inspCards, outlinePrefs, revivePrefs, sessions } from "./state";
 import { cardFolded, cardShown, inspMenuSpec, isCardId, type CardId, type InspCards } from "./inspcards";
-import { openMenu } from "./menu";
+import { onViewMenu, openMenu } from "./menu";
 import { reviveStatus } from "./revive";
 import { quotaText } from "./accounts";
 import { rerunTask, revealSource, sendOutputToSession } from "./taskrun";
@@ -352,25 +352,11 @@ export function clickCardFold(id: string, alt: boolean) {
   if (alt) menuHost.foldAll(!shownFolded);
   else menuHost.fold(id);
 }
-// Wired from main.ts. Shift+F10 and the Menu key raise no contextmenu in WKWebView, hence keydown.
+// Wired from main.ts.
 export function wireInspMenu() {
-  const panel = $("inspector").closest<HTMLElement>(".insp") ?? $("inspector");
-  let keyedAt = 0;
-  panel.addEventListener("contextmenu", (e) => {
-    const t = e.target as HTMLElement;
-    if (!agentInspOnScreen() || t.closest(ACT_CARDS)) return;
-    e.preventDefault();
-    if (performance.now() - keyedAt < 400) return; // the key's own contextmenu, already answered
-    openInspMenu(new DOMRect(e.clientX, e.clientY, 0, 0), cardUnder(t));
-  });
-  panel.addEventListener("keydown", (e) => {
-    if (!(e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) || !agentInspOnScreen()) return;
-    const t = e.target as HTMLElement;
-    if (t.closest(ACT_CARDS)) return;
-    e.preventDefault();
-    keyedAt = performance.now();
-    const head = t.closest(".ch") ?? t.closest(".icard, .wset, .vital") ?? $("inspector");
-    const r = head.getBoundingClientRect();
-    openInspMenu(new DOMRect(r.left, r.top, r.width, r.height), cardUnder(t));
+  onViewMenu($("inspector").closest<HTMLElement>(".insp") ?? $("inspector"), {
+    skip: (t) => !agentInspOnScreen() || !!t.closest(ACT_CARDS),
+    from: (t) => t.closest(".ch") ?? t.closest(".icard, .wset, .vital") ?? $("inspector"),
+    open: (at, t) => openInspMenu(at, cardUnder(t)),
   });
 }

@@ -1,3 +1,4 @@
+import { tilde } from "./format";
 import { icon } from "./svgicons";
 
 // Static ids from index.html only: a miss is a typo and should throw here.
@@ -113,13 +114,15 @@ export function tabRowKeys(box: HTMLElement): void {
   });
 }
 
-// The stage header's folder: the project name's tip, and what ⋯ copies. Every stage taker hands
+// The stage header's folder: the project name's tip, the optional path line, and what ⋯ copies. Every stage taker hands
 // over the absolute path, so nothing re-derives it from a label.
 let headPath = "";
 export const stageHeadPath = (): string => headPath;
 export function setHeadPath(abs: string) {
   headPath = abs;
   $("hProj").title = abs;
+  $("hPath").textContent = tilde(abs);
+  $("hPath").title = `${abs}\nClick to copy`;
 }
 
 // One tooltip for the whole app, anchored to the control rather than the cursor: a button's

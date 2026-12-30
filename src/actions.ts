@@ -15,7 +15,7 @@ import { basename, nfcPath } from "./format";
 import { probeIcon } from "./icons";
 import { applyScrollback, refit } from "./terminal";
 import { activeCwd, closeSession, launch, launchAccount, launchShell, prefillFresh, prefillShell, refreshGitViews, shelveSession, tickAutoFetch } from "./panes";
-import { closePeek, rearmRailHold, releaseRailHold, renderMini, renderSidebar } from "./sidebar";
+import { closePeek, rearmRailHold, releaseRailHold, renderSidebar } from "./sidebar";
 import { refreshAccess, renderSettings, settingsOpen } from "./settings";
 import { discoverTasks, waitForExit } from "./tasks";
 import { checkProposal, proposalText, stackSummary, type StackCfg, type StackProposal } from "./stack";
@@ -28,7 +28,7 @@ import { coverRows, SESSION_EXTERNAL, sessionDone, type SessionLaunch, type Sess
 import { queueRosterSave } from "./mirror";
 import { filedAfterFollow, sameCheckout } from "./gitwatch";
 import {
-  activeId, attnPrefs, autoFetchPrefs, dashMirror, FAVORITES, fleetMirror, reviewMirror, footPrefs, keyPrefs,
+  activeId, attnPrefs, autoFetchPrefs, barPrefs, rowPrefs, setBarPrefs as setBarPrefsState, dashMirror, FAVORITES, fleetMirror, reviewMirror, footPrefs, keyPrefs,
   markWorkdirStale, worktreesByRepo,
   setAutoFetchPrefs as setAutoFetchPrefsState,
   peekPrefs, permissionModes, spawnPrefs, fleetAuto, briefClis, shipRuleFor,
@@ -75,11 +75,14 @@ import { addStep, startProposing, stepOf, type ProposeKind } from "./proposing";
 import { API_PREFIX, backendLabel, entryProblem, MAX_APIS, sameServer, specOf, TEST_PROMPT, type ApiEntry, type ApiWindow, type CodexModels, type ModelChoice } from "./eskmodel";
 import { addAcct, hitUntil, quotaHit, tokenFromLines, validLabel, type ClaudeAcct } from "./accounts";
 import { acctReading, applyAccountReadings, limitHits, loginAcct, rlAccts, saveAccts, showAccount, TOKEN_ID, tokenAccount } from "./rl";
+import {
+  barHidden, barHiddenToast, barPrefsJson, barShown, FRESH_BARS, toggleBarItem, type BarId, type BarItem, type BarPrefs,
+} from "./barprefs";
 import { FOOT_SEGS, footPrefsJson, footShown, FRESH_FOOT, toggleFootSeg, type FootSeg } from "./footprefs";
 import {
   cardLabel, cardShown, foldEvery, hiddenToast, inspCardsJson, toggleCardFold, toggleCardShown, type CardId, type InspCards,
 } from "./inspcards";
-import { rowPrefsJson, type RowPrefs } from "./rowprefs";
+import { withCtx, rowPrefsJson, type RowPrefs } from "./rowprefs";
 import type { GhAccount, GhAccounts } from "./ghwork";
 import type { HostInfo, ProxyProbe, ProxyStatus } from "./forge";
 import { ALL_FX_CLASSES, motionPrefsJson, rootFxClasses, toggleFx, type VisualFx } from "./motion";
@@ -860,8 +863,8 @@ export function setSort(m: SortMode, announce = true) {
   setSortMode(m);
   localStorage.setItem("cc-sort", m);
   if (announce) toast(SORT_META[m].label);
-  rearmRailHold(); // the Projects ⋯ sits on the rail, so a held order would swallow the pick
-  renderSidebar(); renderMini();
+  rearmRailHold(); // the sort button and ⋯ sit on the rail, so a held order would swallow the pick
+  renderAll();
 }
 export function cycleSort() { setSort(SORT_MODES[(SORT_MODES.indexOf(sortMode) + 1) % SORT_MODES.length]); }
 export function setFootSeg(id: FootSeg) {
@@ -878,11 +881,35 @@ export function toggleFootSegUndoable(id: FootSeg) {
   actToast(`${label} hidden. Right-click the status bar or Settings › Status bar brings it back.`,
     [{ label: "Undo", run: () => { if (!footShown(footPrefs, id)) setFootSeg(id); } }]);
 }
-/** A fresh install's quieter bar; a stored cc-foot is a choice already made. */
-export function seedFreshFoot() {
-  if (localStorage.getItem("cc-foot") !== null) return;
-  setFootPrefs({ hidden: [...FRESH_FOOT.hidden] });
-  localStorage.setItem("cc-foot", footPrefsJson(footPrefs));
+function saveBarPrefs(p: BarPrefs) {
+  setBarPrefsState(p);
+  localStorage.setItem("cc-bars", barPrefsJson(p));
+  renderAll();
+  renderSettings();
+}
+/** Every route that hides a header button (its bar's menu, Settings) comes here: no question, an Undo. */
+export function toggleBarButton(id: BarItem) {
+  saveBarPrefs(toggleBarItem(barPrefs, id));
+  if (barShown(barPrefs, id)) return;
+  actToast(barHiddenToast(id), [{ label: "Undo", run: () => { if (!barShown(barPrefs, id)) saveBarPrefs(toggleBarItem(barPrefs, id)); } }]);
+}
+/** One bar back to everything shown, in one write and without a toast per button. */
+export function resetBar(bar: BarId) { saveBarPrefs({ hidden: barPrefs.hidden.filter((x) => !barHidden(barPrefs, bar).includes(x)) }); }
+/** A fresh install starts tidy; a stored key is a choice already made, and an update never comes here. */
+export function seedFreshLook() {
+  const fresh = (key: string) => localStorage.getItem(key) === null;
+  if (fresh("cc-foot")) {
+    setFootPrefs({ hidden: [...FRESH_FOOT.hidden] });
+    localStorage.setItem("cc-foot", footPrefsJson(footPrefs));
+  }
+  if (fresh("cc-bars")) {
+    setBarPrefsState({ hidden: [...FRESH_BARS.hidden] });
+    localStorage.setItem("cc-bars", barPrefsJson(barPrefs));
+  }
+  if (fresh("cc-row-tags")) {
+    setRowPrefsState(withCtx(rowPrefs, "hover"));
+    localStorage.setItem("cc-row-tags", rowPrefsJson(rowPrefs));
+  }
 }
 
 // ---- inspector cards (./inspcards) ----
