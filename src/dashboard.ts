@@ -5,6 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { $, holdMaintPlace, setHeadPath, tabRowKeys, takeStage, toast } from "./dom";
+import { fitHeadTabs } from "./headtabs";
 import { readList } from "./store";
 import { basename, esc, escAttr, fmtDayLong } from "./format";
 import { iconFor } from "./icons";
@@ -1377,6 +1378,7 @@ function showTab(): void {
     b.setAttribute("aria-selected", String(on));
     b.tabIndex = on ? 0 : -1;
   }
+  fitHeadTabs();
 }
 
 /** A tab somebody asked for: what lay over the pane does not cover the header, so it has to go. */
@@ -1505,6 +1507,7 @@ function paintMaint(now: number): void {
   const badge = $("dashMaintN");
   badge.textContent = n ? String(n) : "";
   badge.className = `n${bad ? " l-bad" : n ? " l-warn" : ""}`;
+  fitHeadTabs();
   if (dashTab === "maint") {
     const box = $("dashMaint"), html = maintHere() ? maintDashHtml(maintNow(now)) : maintOfferHtml(name(), maintAny());
     if (wouldPaint("dashMaint", html)) { painted.set("dashMaint", html); holdMaintPlace(box, html); }

@@ -105,26 +105,33 @@
               <span class="stitle" id="hTitle"></span>
               <span class="path" id="hPath" hidden></span>
             </div>
-            <div class="st-l2" id="hChips"></div>
           </div>
         </div>
         <!-- The project dashboard's: its tabs, and the Atlas tab's own two controls. CSS shows them on that
              stage and tab alone; the mark slides under the view in front (./dom slideMark). -->
-        <div class="hd-tabs" id="dashTabs" role="tablist" aria-label="Project dashboard">
-          <button class="hd-tab on" type="button" role="tab" aria-selected="true" data-dashtab="today"
-            data-tip="What is running, what moved and what is next"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>Overview</button>
-          <button class="hd-tab" type="button" role="tab" aria-selected="false" tabindex="-1" id="dashTabMaint" data-dashtab="maint"
-            data-tip="What is rotting while nobody looks: CI, security, dependencies, releases, git"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>Maintenance<span class="n" id="dashMaintN"></span></button>
-          <button class="hd-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-dashtab="atlas"
-            data-tip="Every screen of this project's app as a map, as user stories, and what changed between two captures"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg>Atlas</button>
+        <div class="hd-nav" id="dashNav">
+          <div class="hd-tabs" id="dashTabs" role="tablist" aria-label="Project dashboard">
+            <button class="hd-tab on" type="button" role="tab" aria-selected="true" data-dashtab="today" data-ic="layoutDashboard"
+              data-tip="What is running, what moved and what is next"><span class="t" data-t="Overview">Overview</span></button>
+            <button class="hd-tab" type="button" role="tab" aria-selected="false" tabindex="-1" id="dashTabMaint" data-dashtab="maint" data-ic="wrench"
+              data-tip="What is rotting while nobody looks: CI, security, dependencies, releases, git"><span class="t" data-t="Maintenance">Maintenance</span><span class="n" id="dashMaintN"></span></button>
+            <button class="hd-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-dashtab="atlas" data-ic="map"
+              data-tip="Every screen of this project's app as a map, as user stories, and what changed between two captures"><span class="t" data-t="Atlas">Atlas</span></button>
+          </div>
+          <button class="hd-more" type="button" id="dashMore" aria-label="All tabs" aria-haspopup="menu" hidden><span class="t"></span><i class="dot"></i><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
         </div>
         <!-- The main dashboard's, in the same place and look. -->
-        <div class="hd-tabs" id="fleetTabs" role="tablist" aria-label="All projects">
-          <button class="hd-tab on" type="button" role="tab" aria-selected="true" data-flview="activity"
-            data-tip="Sessions, spend and what moved, in every project"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>Overview</button>
-          <button class="hd-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-flview="maint"
-            data-tip="What is rotting while nobody looks, in every project"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>Maintenance</button>
+        <div class="hd-nav" id="fleetNav">
+          <div class="hd-tabs" id="fleetTabs" role="tablist" aria-label="All projects">
+            <button class="hd-tab on" type="button" role="tab" aria-selected="true" data-flview="activity" data-ic="layoutDashboard"
+              data-tip="Sessions, spend and what moved, in every project"><span class="t" data-t="Overview">Overview</span></button>
+            <button class="hd-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-flview="maint" data-ic="wrench"
+              data-tip="What is rotting while nobody looks, in every project"><span class="t" data-t="Maintenance">Maintenance</span></button>
+          </div>
+          <button class="hd-more" type="button" id="fleetMore" aria-label="All tabs" aria-haspopup="menu" hidden><span class="t"></span><i class="dot"></i><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
         </div>
+        <!-- What a project's folder is (./dashboard); a session leaves it empty. -->
+        <div class="st-l2" id="hChips"></div>
         <div class="atl-views" id="atlasViews" hidden>
           <i class="atl-thumb" id="atlasViewMark"></i>
           <div class="atl-vlist" id="atlasViewList" role="tablist" aria-label="Atlas"></div>

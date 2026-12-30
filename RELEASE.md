@@ -1158,6 +1158,9 @@ Needs a project with a project-atlas capture (`atlas/.out`), at best one in a wo
 - [ ] **The place stays.** Open a story, switch to *Overview* and back, visit a session and come back:
       the same story, and the frame does not flash. The tabs do not move when you click through them. Back and forward walk through the views, also with
       the mouse's side buttons and Alt+←/→ (not macOS) pressed inside the frame.
+- [ ] **The tabs in a narrow window.** On *Atlas*, narrow the window: first the switch and the capture button fold,
+      then tabs go into *1 more* and at last *Atlas* and an arrow stay. The menu lists every tab with the open one
+      ticked, a second press closes it, and a red Maintenance count inside it shows as a dot.
 - [ ] **Shortcuts work from inside.** Click into the map, then ⌘K, then Esc: the palette opens, takes
       the typing, and closes. Ctrl+Alt+← (⌘[ on macOS) goes back. Esc in the map closes what is open
       in the viewer first and leaves the dashboard after that.

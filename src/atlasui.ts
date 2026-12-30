@@ -270,10 +270,10 @@ const FOLDS = ["session", "names", "age", "short", "branch"], GAP = 10;   // sho
 let fitted = "";
 function fitHead(): void {
   const head = $("stageHead"), cap = $("atlasCap"), sw = $("atlasViews");
-  const now = [head.clientWidth, $("dashTabs").offsetWidth, sw.hidden, painted.get("atlasViewList"), cap.hidden, painted.get("atlasCap")].join("|");
+  const now = [head.clientWidth, $("dashNav").offsetWidth, $("dashNav").offsetLeft, sw.hidden, painted.get("atlasViewList"), cap.hidden, painted.get("atlasCap")].join("|");
   if (now === fitted || !tabUp()) return;
   fitted = now;
-  const tabs = $("dashTabs"), from = tabs.offsetLeft + tabs.offsetWidth + GAP;
+  const tabs = $("dashNav"), from = tabs.offsetLeft + tabs.offsetWidth + GAP;
   const names = [...sw.querySelectorAll<HTMLElement>(".t")], wide = (e: Element) => (e as HTMLElement).offsetWidth;
   const right = parseFloat(getComputedStyle(head).paddingRight);
   let longest = 0, need = 0, room = 0;
@@ -680,5 +680,5 @@ export function wireAtlas(): void {
   // Neither is changed by what folds, so this cannot chase itself.
   const room = new ResizeObserver(fitHead);
   room.observe($("stageHead"));
-  room.observe($("dashTabs"));
+  room.observe($("dashNav"));
 }

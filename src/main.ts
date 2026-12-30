@@ -112,6 +112,7 @@ import { account, rl, setRlLogger } from "./rl";
 import { closeCafPop, initCaf, reconcileCaf, setCafHost } from "./caffeinate";
 import { closeSignoffPop, openSignoffPop, setSignoffHost, signoffPopOpen } from "./signoff";
 import { syncBars, wireBars } from "./barsui";
+import { headTabs, pickHeadTab, tabMenuSpec, wireHeadTabs } from "./headtabs";
 import { confirmEnds, setClosePreviewOff } from "./closepreview";
 import { closeDiff, diffOpen, openDiff, setDiffCloseFootMenus, setDiffHost } from "./diffview";
 import { closeExplorer, explorerOpen, openExplorer, setExplorerCloseFootMenus } from "./explorer";
@@ -1088,6 +1089,10 @@ menuButton("moreBtn", (at) => ({
     else if (id === "keys") openSettingsOn("keys");
   },
 }));
+for (const [id, nav] of [["dashMore", "dashNav"], ["fleetMore", "fleetNav"]] as const) {
+  menuButton(id, () => ({ label: "All tabs", groups: tabMenuSpec(headTabs(nav)), onPick: (tab) => pickHeadTab(nav, tab) }));
+}
+wireHeadTabs();
 menuButton("btnMore", () => ({
   label: "More for this session",
   groups: stageMoreSpec(stageMoreIn()),

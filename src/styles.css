@@ -537,22 +537,37 @@ html.win .wctl { display: flex; }
 
 /* ---- the project's header: its tabs, and on Atlas the view switch and the capture button. One row of 55px,
    whatever the tab; the name's width follows the header's and never the tab, so the tabs stand still. ---- */
-.app:not(.stage-dash) #dashTabs, .app:not(.stage-fleet) #fleetTabs, .app:not(.stage-dash) .atl-views, .app:not(.stage-dash) .atl-cap,
+.app:not(.stage-dash) #dashNav, .app:not(.stage-fleet) #fleetNav, .app:not(.stage-dash) .atl-views, .app:not(.stage-dash) .atl-cap,
 .stage-head:not([data-tab="atlas"]) .atl-views, .stage-head:not([data-tab="atlas"]) .atl-cap { display: none; }
 :is(.stage-dash, .stage-fleet) .stage-head { position: relative; container: head / inline-size; height: 55px; padding-block: 0; gap: 0; }
-:is(.stage-dash, .stage-fleet) .st-title { flex: none; width: 336px; }
-.stage-dash .st-l2 .chip { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.stage-dash .st-l2 .chip.acc { flex-shrink: 0; }
+:is(.stage-dash, .stage-fleet) .st-title { flex: none; max-width: 336px; }
+:is(.stage-dash, .stage-fleet) .st-title .proj { max-width: none; }
+.stage-dash .st-l2 { flex: none; margin-left: auto; }
+@container head (min-width: 1491px) { .stage-dash .stage-head:not([data-tab="atlas"]) .st-l2:not(:empty) ~ .st-actions { margin-left: 0; } }
+.stage-dash .st-l2 .chip { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.stage-head[data-tab="atlas"] .st-l2 { display: none; } /* its switch and capture button stand there */
 :is(.stage-dash, .stage-fleet) .st-actions { padding-left: 8px; }
 .stage-dash .st-actions .lab { display: contents; }
-/* The open tab is joined to the page below it, so it reads as the level above the atlas's boxed switch. */
-.hd-tabs { align-self: stretch; flex: none; display: flex; align-items: flex-end; gap: 2px; margin-left: 12px; }
-.hd-tab { display: inline-flex; align-items: center; gap: 7px; height: 38px; margin-bottom: -1px; padding: 0 14px; border: 1px solid transparent; border-bottom: 0; border-radius: 9px 9px 0 0; background: none; color: var(--muted); font: 600 12.5px var(--font-ui); cursor: pointer; transition: color .12s, background .12s; --ic: 14px; }
-.hd-tab:hover { color: var(--text); background: var(--lift); }
-.hd-tab.on { color: var(--text); background: var(--bg); border-color: var(--hair-strong); box-shadow: inset 0 2px 0 var(--accent); }
-.stage-head[data-tab="atlas"] .hd-tab.on { background: var(--bg-2); }
-.hd-tab.on .ic { color: var(--accent-ink); }
-.hd-tab:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -4px; }
+/* The tabs read on from the title. What does not fit is in .hd-more (./headtabs); a bold ghost of each name
+   holds its width, so opening a tab moves none of them. */
+.hd-nav { position: relative; align-self: stretch; flex: none; display: flex; align-items: center; }
+.hd-nav::before { content: ""; flex: none; width: 1px; height: 18px; margin: 0 5px 0 14px; background: var(--hair-strong); transform: rotate(16deg); }
+.hd-tabs { align-self: stretch; display: flex; align-items: center; }
+.hd-tab, .hd-more { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; border: 0; border-radius: 8px; background: none; color: var(--faint); font: 600 13.5px var(--font-ui); letter-spacing: -.01em; white-space: nowrap; cursor: pointer; transition: color .12s; }
+.hd-tab .t { display: inline-grid; }
+.hd-tab .t::after { content: attr(data-t); height: 0; overflow: hidden; visibility: hidden; font-weight: 700; }
+.hd-tab:hover, .hd-more:hover, .hd-more[aria-expanded="true"] { color: var(--text); }
+.hd-tab.on { color: var(--text); font-weight: 700; }
+.hd-tab.over, .hd-tab[hidden], .hd-more[hidden] { display: none; }
+.hd-tab:focus-visible, .hd-more:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
+.hd-more { gap: 5px; --ic: 12px; }
+.hd-more .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--st-error); }
+.hd-more[data-tone="warn"] .dot { background: var(--st-working); }
+.hd-more:not([data-tone="bad"], [data-tone="warn"]) .dot { display: none; }
+/* Only the open tab is left: it and the arrow are one button. */
+.hd-nav.solo .hd-more { padding-left: 0; }
+.hd-nav.solo .hd-more .t { display: none; }
+.hd-nav.solo .hd-more::before { content: ""; position: absolute; inset: 0; }
 .hd-tab .n { font: 600 10px var(--font-mono); color: var(--muted); }
 .hd-tab .n:empty { display: none; }
 .hd-tab .n.l-bad { color: var(--st-error); }
@@ -594,31 +609,26 @@ html.win .wctl { display: flex; }
 .stage-head[data-fold~="short"] .atl-main .atl-br { max-width: 60px; }
 /* The rest goes by the header's width alone, so that no tab moves when another one is opened. */
 @container head (max-width: 1490px) {
-  :is(.stage-dash, .stage-fleet) .st-title { width: 210px; }
-  :is(.stage-dash, .stage-fleet) .st-title :is(.path, .st-l2) { display: none; }
-  :is(.stage-dash, .stage-fleet) .st-title .proj { max-width: none; }
+  :is(.stage-dash, .stage-fleet) .st-title { max-width: 210px; }
+  .stage-dash .st-l2 { display: none; }
 }
 @container head (max-width: 1200px) {
-  :is(.stage-dash, .stage-fleet) .st-title { width: 164px; }
+  :is(.stage-dash, .stage-fleet) .st-title { max-width: 164px; }
   .atl-main .atl-br { max-width: 140px; }
 }
 @container head (max-width: 970px) {
-  :is(.stage-dash, .stage-fleet) .st-title { width: 148px; }
+  :is(.stage-dash, .stage-fleet) .st-title { max-width: 148px; }
   .atl-main .atl-br { max-width: 90px; }
-  .hd-tabs { margin-left: 8px; }
-  .hd-tab { padding: 0 10px; }
-  .hd-tab .ic { display: none; }
+  .hd-tab, .hd-more { padding: 0 7px; }
 }
 @container head (max-width: 850px) {
-  :is(.stage-dash, .stage-fleet) .st-title { width: 118px; }
+  :is(.stage-dash, .stage-fleet) .st-title { max-width: 118px; }
   .stage-dash #inspBtn { display: none; }
 }
 @container head (max-width: 690px) {
-  :is(.stage-dash, .stage-fleet) .st-title { width: 26px; }
-  :is(.stage-dash, .stage-fleet) .st-lines { display: none; }
+  .stage-dash .st-lines { display: none; }
 }
 @container head (max-width: 600px) {
-  .hd-tab { padding: 0 6px; }
   .atl-view:not(.on) .n, .stage-dash .stage-head[data-tab="atlas"] #btnNew { display: none; }
 }
 
