@@ -3,6 +3,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { $, clearStageBadges, holdMaintPlace, setHeadPath, tabRowKeys, takeStage } from "./dom";
+import { fitHeadTabs } from "./headtabs";
 import { dlog } from "./debug";
 import { openExternal, refreshDirtyStates, rosterReady } from "./mirror";
 import { basename, fmtDay, fmtDayLong, fmtMb, relTime } from "./format";
@@ -655,6 +656,7 @@ function paintTabs(): void {
     b.setAttribute("aria-selected", String(on));
     b.tabIndex = on ? 0 : -1;
   }
+  fitHeadTabs();
 }
 
 export function renderFleet(): void {

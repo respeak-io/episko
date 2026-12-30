@@ -113,6 +113,7 @@ Markers: `+` new · `~` changed · `!` fixed
   code*, and the status bar's sync segment shows only while this machine is not in step.
 ~ The project's tabs moved into its header, which gives the dashboard a row back. *Today* is called
   *Overview* now: it always showed more than today. The main dashboard has the same tabs in the same place.
+  They read on from the project's name, and in a narrow window the ones that do not fit are in a menu.
 ! A brief from Maintenance that starts an agent in its own checkout no longer tells it both to
   commit nothing and to commit its work there. It commits on its branch, and pushing stays with you.
 ! An agent whose task could not start is told so at once, rather than that it is still running.
