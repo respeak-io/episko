@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  ctxShow, SWITCH_TAGS, withCtx,
   DEFAULT_ROWS, ROW_CELLS, ROW_KINDS, ROW_TAGS, isDefaultRows, isRowCell, loadShown, parseRowPrefs, rowPrefsJson, rowShown,
   toggleRowCell, type RowPrefs,
 } from "../src/rowprefs";
@@ -54,6 +55,7 @@ describe("toggleRowCell and isDefaultRows", () => {
   it("is default in any order, and not once a default-hidden cell is shown", () => {
     expect(isDefaultRows({ hidden: ["cpu:shell", "cpu:agent", "cpu:task", "procs:agent"] })).toBe(true);
     expect(isDefaultRows(toggleRowCell(DEFAULT_ROWS, "cpu:agent"))).toBe(false);
+    expect(isDefaultRows(withCtx(DEFAULT_ROWS, "off"))).toBe(true); // the context figure is its own row
   });
 });
 
@@ -64,5 +66,24 @@ describe("loadShown", () => {
     expect(loadShown(p, "shell")).toEqual({ procs: false, cpu: true });
     expect(loadShown(DEFAULT_ROWS, "agent")).toEqual({ procs: false, cpu: false });
     expect(loadShown(DEFAULT_ROWS, "task")).toEqual({ procs: true, cpu: false });
+  });
+});
+
+describe("the context figure: always, on hover or off", () => {
+  it("shows always for anyone who never chose, and keeps a figure switched off before", () => {
+    expect(ctxShow(parseRowPrefs(null))).toBe("always");
+    expect(ctxShow(parseRowPrefs('{"hidden":["cpu:task"]}'))).toBe("always");
+    expect(ctxShow(parseRowPrefs('{"hidden":["ctx:agent"]}'))).toBe("off");
+  });
+  it("round-trips each choice and leaves the other tags alone", () => {
+    for (const v of ["always", "hover", "off"] as const) {
+      const p = parseRowPrefs(rowPrefsJson(withCtx(DEFAULT_ROWS, v)));
+      expect(ctxShow(p)).toBe(v);
+      expect(DEFAULT_ROWS.hidden.every((c) => p.hidden.includes(c))).toBe(true);
+      expect(ctxShow(toggleRowCell(p, "cpu:task"))).toBe(v);
+    }
+  });
+  it("is not also a switch among the tags", () => {
+    expect(SWITCH_TAGS.map((t) => t.id)).not.toContain("ctx");
   });
 });

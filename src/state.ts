@@ -21,6 +21,7 @@ import { clampMdPrefs, type MdPrefs } from "./markdown";
 import { clampScrollback, clampVitalsPrefs, type VitalsPrefs } from "./perf";
 import { agentInstalled, CLAUDE_CLI, pickAgent } from "./types";
 import type { AgentCli, DiffStat, Engine, ExtSession, Res, Restorable, Sess, WtHead } from "./types";
+import { parseBarPrefs, type BarPrefs } from "./barprefs";
 import { parseFootPrefs, type FootPrefs } from "./footprefs";
 import { parseInspCards, type InspCards } from "./inspcards";
 import { parseRowPrefs, type RowPrefs } from "./rowprefs";
@@ -466,6 +467,9 @@ export const ioAll: Res = { readBps: 0, writeBps: 0, readMb: 0, writtenMb: 0, pr
 
 export let footPrefs: FootPrefs = parseFootPrefs(localStorage.getItem("cc-foot"));
 export function setFootPrefs(p: FootPrefs) { footPrefs = p; }
+
+export let barPrefs: BarPrefs = parseBarPrefs(localStorage.getItem("cc-bars"));
+export function setBarPrefs(p: BarPrefs) { barPrefs = p; }
 
 export let rowPrefs: RowPrefs = parseRowPrefs(localStorage.getItem("cc-row-tags"));
 export function setRowPrefs(p: RowPrefs) { rowPrefs = p; }

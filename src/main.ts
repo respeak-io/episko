@@ -45,7 +45,7 @@ import {
   addProject, addProjectPath, collapseAllProjGroups, cycleSort, openProjectFolder,
   followSessionDrift, openTouchedFile, removeFavorite, resolvePermission, revealActiveFolder,
   revealTouchedFile,
-  copyPath, copyText, foldEveryCard, foldInspCard, seedFreshFoot, toggleFootSegUndoable, toggleInspCard, openTerminalIn, setActionsRenderAll, setAttnPrefs, setAutoFetchPrefs, setDefaultAgent, setKeyPrefs,
+  copyPath, copyText, foldEveryCard, foldInspCard, seedFreshLook, toggleFootSegUndoable, toggleInspCard, openTerminalIn, setActionsRenderAll, resetBar, toggleBarButton, setAttnPrefs, setAutoFetchPrefs, setDefaultAgent, setKeyPrefs,
   setPeekPrefs, setPermMode, setProjectAgent, setProjectGhAccount, setProjectShareMode, moveWorkLogToServer, setGhReload, refreshGhAccounts,
   setProjectPerm, setProjectFetch, setProjectTools, setAgentTools, setSpawnPrefs, setFleetAuto, setProjectFleet, setProjectShip,
   setRevivePrefs, setTitlePrefs,
@@ -110,7 +110,8 @@ import { basename, nfcPath, setHome } from "./format";
 import { keyCap } from "./svgicons";
 import { account, rl, setRlLogger } from "./rl";
 import { closeCafPop, initCaf, reconcileCaf, setCafHost } from "./caffeinate";
-import { closeSignoffPop, openSignoffPop, setSignoffHost } from "./signoff";
+import { closeSignoffPop, openSignoffPop, setSignoffHost, signoffPopOpen } from "./signoff";
+import { syncBars, wireBars } from "./barsui";
 import { confirmEnds, setClosePreviewOff } from "./closepreview";
 import { closeDiff, diffOpen, openDiff, setDiffCloseFootMenus, setDiffHost } from "./diffview";
 import { closeExplorer, explorerOpen, openExplorer, setExplorerCloseFootMenus } from "./explorer";
@@ -328,7 +329,7 @@ setSettingsHost({
   setMaintOn: setMaintGlobal, openMaintSetup,
   setRevivePrefs,
   startTour: startChapter, openSetup, setDashSummaries,
-  setFootSeg, setRowPrefs, setFx, setInspCard: toggleInspCard,
+  setFootSeg, setBarButton: toggleBarButton, resetBar, setRowPrefs, setFx, setInspCard: toggleInspCard,
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setLoosePlace, setCopyChord, setCloseAskIdle,
   setPaneLow,
   setQuitKills, setPaneKill, setClosePreview,
@@ -577,7 +578,7 @@ function renderAllNow() {
     const s = activeId ? sessions.get(activeId) ?? null : null;
     renderInspector(s); renderHeader(s);
   }
-  syncStageButtons(); // after the header: ⋯ reads the folder the header just set (setHeadPath)
+  syncStageButtons(); syncBars(); // after the header: ⋯ and the path line read the folder it just set (setHeadPath)
   renderCallSheet(); // no-op when closed; guarded inside against reassigning a selection
   renderQuestions(); // likewise
   renderProjSettings(); // likewise: its rows carry a proposal while one is out
@@ -1062,6 +1063,21 @@ function menuButton(id: string, spec: (at: HTMLElement) => MenuSpec) {
     openMenu(b, spec(b));
   });
 }
+const newGroupAt = (at: HTMLElement) => { const r = at.getBoundingClientRect(); openNewGroup(r.left, r.bottom + 6); };
+const shelveActive = () => { if (activeId) void shelveSessionAsked(activeId); };
+const copyStagePath = () => { const abs = stageHeadPath(); if (abs) void copyPath(abs); };
+// A press while its popover is up only closes it: the document's outside-click closer does that part.
+wireBars({
+  run: {
+    "top:history": () => { void openHistory(false); },
+    "top:shelveAll": (at) => { if (!signoffPopOpen()) later(() => openSignoffPop(at)); },
+    "stage:path": copyStagePath, "stage:history": () => { void openHistory(true); },
+    "stage:terminal": () => openPlainTerminal(), "stage:shelve": shelveActive,
+    "rail:sort": cycleSort, "rail:addFolder": () => { void addProject(); },
+    "rail:newGroup": (at) => { if (!ctxMenuOpen()) later(() => newGroupAt(at)); },
+  },
+  toggle: toggleBarButton, settings: (bar) => openSettingsOn("bars", `bars:${bar}`),
+});
 menuButton("moreBtn", (at) => ({
   label: "More",
   groups: topMoreSpec({ scoped: !!activeProjectCtx(), historyKey: comboText(activeBind(keyPrefs, "history"), IS_MAC) }),
@@ -1078,8 +1094,8 @@ menuButton("btnMore", () => ({
   onPick: (id) => {
     if (id === "terminal") openPlainTerminal();
     else if (id === "history") void openHistory(true);
-    else if (id === "shelve") { if (activeId) void shelveSessionAsked(activeId); }
-    else if (id === "copyPath") { const abs = stageHeadPath(); if (abs) void copyPath(abs); }
+    else if (id === "shelve") shelveActive();
+    else if (id === "copyPath") copyStagePath();
     else if (id === "reveal") revealActiveFolder();
   },
 }));
@@ -1092,7 +1108,7 @@ menuButton("railMore", (at) => ({
   onPick: (id) => {
     const m = SORT_MODES.find((x) => id === `sort:${x}`);
     if (m) setSort(m);
-    else if (id === "newGroup") later(() => { const r = at.getBoundingClientRect(); openNewGroup(r.left, r.bottom + 6); });
+    else if (id === "newGroup") later(() => newGroupAt(at));
     else if (id === "addFolder") void addProject();
     else if (id === "collapseAll") collapseAllProjGroups(true);
     else if (id === "expandAll") collapseAllProjGroups(false);
@@ -1392,7 +1408,7 @@ const firstRun = initSetup({
   openProject: (name, path) => openDashboard(name, path),
   tour: startPlan, seen: seed,
 }, initTour());
-if (firstRun) seedFreshFoot(); // a fresh install's quieter bar; renderAll below paints it
+if (firstRun) seedFreshLook(); // a fresh install's tidy bars; renderAll below paints them
 initChangelog(firstRun);
 initCompositorReset();
 initFileDrop();

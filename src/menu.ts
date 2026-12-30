@@ -154,6 +154,28 @@ function move(d: number): void {
   rows[cursor]?.scrollIntoView({ block: "nearest" });
 }
 
+/** A surface's right-click menu, by pointer or by Shift+F10 / the Menu key (WKWebView raises no contextmenu
+ *  for those). `skip` leaves the native menu; `from` is what a key press hangs it on, the focused control by default. */
+export function onViewMenu(el: HTMLElement, o: {
+  open: (at: DOMRect, t: HTMLElement) => void; skip?: (t: HTMLElement) => boolean; from?: (t: HTMLElement) => Element;
+}): void {
+  let keyedAt = 0;
+  el.addEventListener("contextmenu", (e) => {
+    const t = e.target as HTMLElement;
+    if (o.skip?.(t)) return;
+    e.preventDefault();
+    if (performance.now() - keyedAt < 400) return; // the key's own contextmenu, already answered
+    o.open(new DOMRect(e.clientX, e.clientY, 0, 0), t);
+  });
+  el.addEventListener("keydown", (e) => {
+    const t = e.target as HTMLElement;
+    if (!(e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) || o.skip?.(t)) return;
+    e.preventDefault();
+    keyedAt = performance.now();
+    o.open((o.from?.(t) ?? t).getBoundingClientRect(), t);
+  });
+}
+
 // Wired from main.ts, never at module scope: vitest's node environment has no `document`.
 export function wireMenu(): void {
   el().addEventListener("click", (e) => {

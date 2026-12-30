@@ -122,6 +122,9 @@ body { overflow: hidden; font-family: var(--font-ui); color: var(--text); backgr
 .ibtn.on { color: var(--accent-ink); border-color: var(--accent-line); background: var(--accent-wash); }
 .ibtn > .ic { --ic: calc(var(--ib) - 10px); margin: 0; }
 .act > .ic, .caf-caret > .ic { margin: 0; }
+.ibtn.signoff .so-ic { width: 16px; height: 16px; }
+.ibtn.signoff:hover .so-ic .so-arrow { transform: translateY(1px); }
+@media (prefers-reduced-motion: no-preference) { .ibtn.signoff .so-ic .so-arrow { transition: transform .15s; } }
 .caf-caret > .ic { --ic: 10px; }
 
 /* The title bar is this header; there is no native one (lib.rs). macOS floats its traffic lights
@@ -222,7 +225,7 @@ html.win .wctl { display: flex; }
 .rail-scroll { overflow-y: auto; padding: 11px 9px 12px; display: flex; flex-direction: column; min-height: 0; }
 .rail-top { display: flex; align-items: center; justify-content: space-between; padding: 2px 6px 10px; }
 .rail-top .count { flex: none; white-space: nowrap; font-size: 9.5px; color: var(--muted-2); font-family: var(--font-mono); }
-.rt-right { display: flex; align-items: center; gap: 6px; }
+.rt-right { display: flex; align-items: center; gap: 4px; }
 .rt-right .ibtn { --ib: 24px; border-radius: var(--radius-sm); }
 
 /* ---------- project folds: the user's named groups of projects -------------------
@@ -358,8 +361,8 @@ html.win .wctl { display: flex; }
 .sbranch { min-width: 0; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .srow.active .sbranch { color: var(--accent-ink); font-weight: 600; }
 .sctx { font: 10px var(--font-mono); color: var(--muted-2); }
-/* An agent's context % only on the open row and under the pointer, clear of the ✕ (pure CSS: hover is no render input). */
-.srow:not(.active):not(:hover) .sctx.pct { display: none; }
+/* `.hov`: an agent's context % only on the open row and under the pointer (pure CSS: hover is no render input). Always clear of the ✕. */
+.srow:not(.active):not(:hover) .sctx.hov { display: none; }
 .srow:hover .sctx.pct { margin-right: 18px; }
 .g-work{color:var(--st-working);} .g-attn{color:var(--st-attention);} .g-done{color:var(--st-done);} .g-idle{color:var(--st-idle);} .g-error{color:var(--st-error);} .g-ended{color:var(--muted-2);} .g-bg{color:var(--st-bg);}
 /* .g-bg pulses at half speed: work is happening, but not in this conversation */
@@ -511,6 +514,8 @@ html.win .wctl { display: flex; }
 .st-l2 .chip.warn { color: var(--st-working); border-color: color-mix(in srgb, var(--st-working) 34%, transparent); }
 .st-title .proj { flex: 0 1 auto; min-width: 0; max-width: 46%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; font-weight: 800; color: var(--accent-ink); letter-spacing: -.02em; }
 .chip { flex: none; white-space: nowrap; font-size: 9.5px; color: var(--muted); padding: 2px 7px; border-radius: 6px; background: var(--surface); border: 1px solid var(--hair); font-family: var(--font-mono); }
+.st-title .path { flex: 0 1 auto; min-width: 0; font-size: 10px; color: var(--muted-2); font-family: var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 2px 5px; margin: 0 -5px; border-radius: 5px; cursor: pointer; }
+.st-title .path:hover { color: var(--muted); background: var(--lift); }
 .st-title .stitle { flex: 0 1 auto; min-width: 0; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42%; }
 .st-title .stitle:not(:empty)::before { content: "·"; color: var(--muted-2); margin-right: 7px; }
 .st-actions { flex: none; margin-left: auto; display: flex; gap: 6px; }
@@ -522,6 +527,12 @@ html.win .wctl { display: flex; }
 .act.shown .n { font: 600 10px var(--font-mono); color: var(--faint); }
 .act.shown.new { color: var(--accent-ink); border-color: var(--accent-line); background: var(--accent-wash); }
 .act.icon { width: 27px; padding: 0; justify-content: center; }
+/* Settings › Header buttons › Names on the buttons; a window too narrow for them keeps the icons. */
+.act .nm { display: none; }
+@media (min-width: 1081px) {
+  .stage-head.named .act.nmd { width: auto; padding: 0 10px; }
+  .stage-head.named .act .nm { display: contents; }
+}
 .act.icon.on { color: var(--accent-ink); border-color: var(--accent-line); background: var(--accent-wash); }
 
 /* ---- the project's header: its tabs, and on Atlas the view switch and the capture button. One row of 55px,

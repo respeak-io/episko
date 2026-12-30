@@ -445,34 +445,42 @@ macOS and Linux halves are three separate implementations of the same question.
 
 ### The ⋯ menus
 
+- [ ] **An update keeps every button.** Install over 0.43.0: Sign off's tray and History in the top bar,
+      the path, History, Terminal, Run (with names) and Shelve in an agent's header, sort, new group and
+      ＋ beside Projects, and the context % on every row are all still there.
+- [ ] **A fresh profile is tidy.** None of those stand, ▶ is an icon, and each verb is in its bar's ⋯.
+- [ ] **Choosing.** Right-click the top bar, a session's header and *Projects*, and Shift+F10 with a
+      button there focused: a ticked list. Untick one: it goes, the toast offers Undo and it is still in
+      ⋯. *Settings › Header buttons* shows the same. A dashboard's header keeps the native menu.
+- [ ] **The buttons work.** Each does what its ⋯ row does. A second press on the tray or on *New group*
+      closes its popover. Sort takes the next order and its icon follows. Clicking the path copies it.
 - [ ] **Top bar.** Beside Settings, ⋯ opens *History, all projects*, *Shelve all sessions…*,
-      *Maintenance* and *Keyboard shortcuts*; no History or Sign off button is left. With the fleet
+      *Maintenance* and *Keyboard shortcuts*. With the fleet
       on stage the History row shows ⌘⇧H; with a session on stage it shows none (the chord opens
       that project's history). A second click on ⋯ closes the menu.
 - [ ] **Shelve all sessions.** The sheet opens under ⋯ and stays open; its headline, button,
       question and toast say *shelve*, never *sign off*. The switches work as before.
-- [ ] **Maintenance.** Quiet projects: no chip in the top bar; ⋯ › *Maintenance* opens the popover
+- [ ] **Maintenance.** With *Maintenance while all is quiet* off and quiet projects: no chip in the top bar; ⋯ › *Maintenance* opens the popover
       under ⋯. A red or amber project, or *Check*, brings the chip back. With Maintenance off the row
       opens Settings › Maintenance. The *Set up Maintenance* offer is unchanged.
-- [ ] **Stage header.** On an agent pane: ▶ (icon), ＋ Session, ⋯, ✕, ◨. ⋯ lists *Open a terminal
+- [ ] **Stage header.** On an agent pane ⋯ lists *Open a terminal
       here* ⌘T, *History of this project* ⌘⇧H, *Shelve this session*, *Copy the folder path* and
       *Reveal the folder* ⌘⇧⏎, each doing what it says; ⌘T and ⌘⇧H work with the menu shut. A shell
       or task pane has no Shelve row; the project pane keeps only Copy and Reveal; the fleet has no ⋯.
-- [ ] **Projects ⋯.** The rail's heading has ⋯ and Collapse, nothing else. ⋯ ticks the sort in use;
+- [ ] **Projects ⋯.** ⋯ ticks the sort in use;
       picking another re-sorts at once with the pointer still on the rail. *New group…* opens the
       name field under ⋯, *Add a project folder…* the folder picker. With groups, *Collapse all* /
       *Expand all* show only when they would change one. ⌘B still collapses the rail.
 - [ ] **First run.** A profile with no pinned project draws *Add a project folder…* at the top of
       the rail; the Quick start's first step lights it, and it goes once a folder is added.
-- [ ] **Context %.** Only the open session's row and the row under the pointer show it, to the left
-      of the ✕; other rows give the name the room. Settings › Sidebar › *Context used* off hides it
-      everywhere. A task row keeps its state text on every row.
+- [ ] **Context %.** Settings › Sidebar › *Context used on a session row*: Always, On hover (only the
+      open row and the one under the pointer) and Off each do that. Under the pointer it sits left of the ✕. A task row keeps its state text on every row.
 - [ ] **Earlier sessions.** A project with three or more shelved rows shows the newest and *2
       earlier sessions*; a click unfolds them in place (*Fold 2 earlier sessions* folds back), and a
       reload keeps the choice. Open an older one from ⌘K or History: it stays visible while on stage.
 - [ ] **Repo link.** The status bar starts at the version; Settings › Updates › *Source code*
       opens respeak-io/episko in the browser, and searching Settings for *github* finds it.
-- [ ] **Path on hover.** No path line beside the title; hovering the project name shows the full
+- [ ] **Path on hover.** Hovering the project name shows the full
       folder, a drifted session's new one included. Clear a chord in Settings › Keys: its menu row
       shows no shortcut.
 
