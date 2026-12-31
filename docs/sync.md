@@ -108,7 +108,8 @@ sync crates in their own step. Converting to a workspace later is one small PR.
   the token never reaches the webview and the socket survives a reload. It decides nothing
   about what syncs, and emits each server message as `sync-event`.
 - `src/sync.ts` holds the rules (tested). `src/synclink.ts` is the driver. `src/syncui.ts`
-  draws the badge and the status-bar segment, and `src/syncview.ts` draws the Settings › Sync
+  draws the badge and the status-bar segment (drawn only while this machine is out of step:
+  reconnecting, unreachable, unpaired, or holding settings to review or reload), and `src/syncview.ts` draws the Settings › Sync
   panel.
 
 ## How a write travels

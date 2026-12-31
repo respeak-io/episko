@@ -4,12 +4,13 @@
 //! logged, echoed or sent over plain http off the machine.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 use crate::headless::{Answer, ApiFormat, BackendSpec, Tier, STOPPED};
+use crate::proxy::{api_route, ApiRoute};
 
 const CONNECT: Duration = Duration::from_secs(10);
 const TOTAL: Duration = Duration::from_secs(120);
@@ -225,18 +226,28 @@ fn retry<T>(out: &Result<T, Sent>, how: How, schema: bool) -> Option<How> {
     }
 }
 
-/// One client per kind of host: a proxy is for leaving the machine, never for a local server.
-fn client(local: bool) -> Result<reqwest::Client, String> {
-    static REMOTE: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
-    static LOCAL: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+/// One client per way out (docs/network.md): a proxy is for leaving the machine, never for a local server.
+fn client(host: &str, local: bool) -> Result<reqwest::Client, String> {
+    static CLIENTS: Mutex<Vec<(ApiRoute, reqwest::Client)>> = Mutex::new(vec![]);
+    let route = if local { ApiRoute::Direct } else { api_route(host)? };
+    let mut made = CLIENTS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, c)) = made.iter().find(|(r, _)| *r == route) {
+        return Ok(c.clone());
+    }
     let make = || {
-        // `rustls-no-provider`: a client cannot be built before one is installed. Err = already is.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        crate::proxy::ensure_crypto();
         let b = reqwest::Client::builder().connect_timeout(CONNECT).timeout(TOTAL)
             .redirect(reqwest::redirect::Policy::none()).user_agent("Episko");
-        (if local { b.no_proxy() } else { b }).build().map_err(|e| format!("could not set up the HTTP client: {e}"))
+        let b = match &route {
+            ApiRoute::System => Ok(b),
+            ApiRoute::Direct => Ok(b.no_proxy()),
+            ApiRoute::Proxy(p) => reqwest::Proxy::all(p).map(|p| b.no_proxy().proxy(p)),
+        };
+        b.and_then(|b| b.build()).map_err(|e| format!("could not set up the HTTP client: {e}"))
     };
-    (if local { &LOCAL } else { &REMOTE }).get_or_init(make).clone()
+    let c = make()?;
+    made.push((route, c.clone()));
+    Ok(c)
 }
 
 pub(crate) enum Sent {
@@ -248,7 +259,7 @@ pub(crate) enum Sent {
 
 /// The response of a 2xx, its body still to read.
 async fn reach(call: &Call, host: &str, local: bool) -> Result<reqwest::Response, Sent> {
-    let mut req = client(local).map_err(Sent::Failed)?.post(&call.url).json(&call.body);
+    let mut req = client(host, local).map_err(Sent::Failed)?.post(&call.url).json(&call.body);
     for (h, v) in &call.headers {
         req = req.header(*h, v);
     }
@@ -442,7 +453,7 @@ impl Conn {
     pub(crate) async fn probe(&self, path: &str, body: Option<Value>) -> Option<Value> {
         let mut u = self.url.clone();
         u.set_path(path);
-        let c = client(self.local).ok()?;
+        let c = client(&self.host, self.local).ok()?;
         let mut req = match body { Some(b) => c.post(u.as_str()).json(&b), None => c.get(u.as_str()) }.timeout(PROBE);
         for (h, v) in headers(self.format, self.key.as_deref()) {
             req = req.header(h, v);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  clampApis, clampChoice, clampCodex, codexModelsText, codexProblem, contextOf, entryProblem, modelOptions, modelsOf, newEntryId, resolveBackend,
+  clampApis, clampChoice, clampCodex, codexModelsText, codexProblem, contextOf, entryProblem, modelOptions, modelsOf, newEntryId, NO_MODEL, noModelText, resolveBackend,
   sameServer, specOf, urlProblem, validEntryId, windowText, windowWarning, type ApiEntry, type ApiWindow, type CodexState,
 } from "../src/eskmodel";
 
@@ -13,6 +13,19 @@ describe("Episko's model", () => {
     expect(clampChoice("codex")).toBe("codex");
     expect(clampChoice("api:api-1x2y3z")).toBe("api:api-1x2y3z");
     for (const bad of [null, "", "Codex", "gemini", "api:", "api:../x", 3, { kind: "claude" }]) expect(clampChoice(bad)).toBe("auto");
+  });
+
+  it("passes over a CLI that is signed out, and says which one", () => {
+    const cx: CodexState = { found: true, quick: "", strong: "" };
+    expect(resolveBackend("auto", [], true, cx, ["claude"])?.kind).toBe("codex");
+    expect(resolveBackend("auto", [api("a")], true, cx, ["claude", "codex"])?.kind).toBe("api");
+    expect(resolveBackend("claude", [api("a")], true, cx, ["claude"])).toBeNull();
+    expect(resolveBackend("codex", [], true, cx, ["codex"])).toBeNull();
+    expect(resolveBackend("auto", [], true, cx, [])?.kind).toBe("claude");
+    expect(noModelText(true, ["claude"])).toContain("Claude Code is not signed in");
+    expect(noModelText(false, ["codex"])).toContain("Codex is not signed in");
+    expect(noModelText(false, [])).toBe(NO_MODEL);
+    expect(modelOptions([], true, cx, ["claude"]).find((o) => o.value === "claude")?.sub).toContain("claude auth login");
   });
 
   it("keeps only API entries it can send", () => {

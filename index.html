@@ -28,7 +28,7 @@
                sit left of the reactor ("wants you now"). -->
           <button class="tel-badge" id="telBadge" aria-label="Telemetry server down"><span class="tel-ic"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span><span id="telBadgeTxt">telemetry</span></button>
           <button class="tel-badge" id="syncBadge" aria-label="Sync server unreachable"><span class="tel-ic"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span><span>sync</span></button>
-          <!-- Always there, muted when nothing needs you: Maintenance is otherwise two clicks deep. It
+          <!-- Only while something needs you (or a scan is out); ⋯ › Maintenance reaches it otherwise. It
                speaks for the project on the stage, or for every project on the fleet (maintpop.ts). -->
           <button class="mt-badge" id="mtBadge" aria-label="Maintenance" aria-haspopup="dialog"></button>
           <!-- Until Maintenance is set up: an offer to, which × hides for good (maintpop.ts, docs/maintenance.md). -->
@@ -55,15 +55,16 @@
             </button>
             <button class="caf-caret" id="cafCaret" aria-label="Choose caffeinate mode"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
           </div>
-          <!-- Sign off, beside caffeinate as the other machine-level control. Drawn as an SVG
-               tray like the cup: the moon and power glyphs arrive as colour emoji on some fonts. -->
-          <button class="ibtn signoff" id="signoffBtn" title="Sign off · shelve your sessions" aria-label="Sign off">
+          <!-- History, Shelve all sessions, Maintenance and the keys: ./moremenus, opened in main.ts. -->
+          <!-- The optional two (./barprefs); syncBars unhides what is on. -->
+          <button class="ibtn signoff" id="signoffBtn" title="Shelve all sessions…" aria-label="Shelve all sessions" hidden>
             <svg class="so-ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
               <path class="so-arrow" d="M12 3.5v7.5m0 0 3-3m-3 3-3-3" />
               <path d="M3.75 13.25h4l1.25 2.5h6l1.25-2.5h4v4.5a2.5 2.5 0 0 1-2.5 2.5h-11.5a2.5 2.5 0 0 1-2.5-2.5Z" />
             </svg>
           </button>
-          <button class="ibtn" id="histBtn" title="Session history · every past conversation, all projects" aria-label="Session history"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg></button>
+          <button class="ibtn" id="histBtn" title="Session history · every past conversation, all projects" hidden aria-label="Session history"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg></button>
+          <button class="ibtn" id="moreBtn" title="More" aria-label="More" aria-haspopup="menu"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button>
           <button class="ibtn" id="setBtn" title="Settings (⌘,)" aria-label="Settings"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg></button>
           <!-- Window controls, Windows only (html.win); macOS floats its traffic lights over
                this header. Stretched to the full 40px and pulled over the header's padding, so it
@@ -85,7 +86,7 @@
 
       <aside class="rail">
         <div class="rail-scroll">
-          <div class="rail-top"><span class="label">Projects</span><div class="rt-right"><button class="ibtn rail-sort" id="railSort" title="Sort order"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h.01"/><path d="M3 12h.01"/><path d="M3 19h.01"/><path d="M8 5h13"/><path d="M8 12h13"/><path d="M8 19h13"/></svg></button><button class="ibtn rail-newgroup" id="railNewGroup" title="New group"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></button><button class="ibtn rail-add" data-add="1" title="Add a project folder"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button><button class="ibtn rail-collapse" id="railCollapse" title="Collapse sidebar (⌘B)"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg></button></div></div>
+          <div class="rail-top"><span class="label">Projects</span><div class="rt-right"><button class="ibtn rail-sort" id="railSort" title="Sort order" hidden><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h.01"/><path d="M3 12h.01"/><path d="M3 19h.01"/><path d="M8 5h13"/><path d="M8 12h13"/><path d="M8 19h13"/></svg></button><button class="ibtn rail-newgroup" id="railNewGroup" title="New group" hidden><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></button><button class="ibtn rail-add" id="railAdd" hidden title="Add a project folder"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button><button class="ibtn rail-more" id="railMore" title="Sort, new group, add a folder" aria-label="Projects" aria-haspopup="menu"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button><button class="ibtn rail-collapse" id="railCollapse" title="Collapse sidebar (⌘B)"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg></button></div></div>
           <div id="projects"></div>
         </div>
         <div class="railmini" id="railmini"></div>
@@ -93,7 +94,7 @@
 
       <!-- A sibling of .stage, not a child, so it owns a grid row spanning the stage and the inspector
            (the `head` area in styles.css): its verbs act on the stage, the inspector starts underneath. -->
-      <div class="stage-head">
+      <div class="stage-head" id="stageHead" data-tab="today">
         <div class="st-title">
           <!-- The avatar and the chip line are the dashboard's; a session leaves both empty and
                the header collapses back to its one line. -->
@@ -102,16 +103,47 @@
             <div class="st-l1">
               <span class="proj" id="hProj">no session</span><span class="chip" id="hBranch" hidden></span>
               <span class="stitle" id="hTitle"></span>
-              <span class="path" id="hPath"></span>
+              <span class="path" id="hPath" hidden></span>
             </div>
-            <div class="st-l2" id="hChips"></div>
           </div>
         </div>
+        <!-- The project dashboard's: its tabs, and the Atlas tab's own two controls. CSS shows them on that
+             stage and tab alone; the mark slides under the view in front (./dom slideMark). -->
+        <div class="hd-nav" id="dashNav">
+          <div class="hd-tabs" id="dashTabs" role="tablist" aria-label="Project dashboard">
+            <button class="hd-tab on" type="button" role="tab" aria-selected="true" data-dashtab="today" data-ic="layoutDashboard"
+              data-tip="What is running, what moved and what is next"><span class="t" data-t="Overview">Overview</span></button>
+            <button class="hd-tab" type="button" role="tab" aria-selected="false" tabindex="-1" id="dashTabMaint" data-dashtab="maint" data-ic="wrench"
+              data-tip="What is rotting while nobody looks: CI, security, dependencies, releases, git"><span class="t" data-t="Maintenance">Maintenance</span><span class="n" id="dashMaintN"></span></button>
+            <button class="hd-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-dashtab="atlas" data-ic="map"
+              data-tip="Every screen of this project's app as a map, as user stories, and what changed between two captures"><span class="t" data-t="Atlas">Atlas</span></button>
+          </div>
+          <button class="hd-more" type="button" id="dashMore" aria-label="All tabs" aria-haspopup="menu" hidden><span class="t"></span><i class="dot"></i><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        </div>
+        <!-- The main dashboard's, in the same place and look. -->
+        <div class="hd-nav" id="fleetNav">
+          <div class="hd-tabs" id="fleetTabs" role="tablist" aria-label="All projects">
+            <button class="hd-tab on" type="button" role="tab" aria-selected="true" data-flview="activity" data-ic="layoutDashboard"
+              data-tip="Sessions, spend and what moved, in every project"><span class="t" data-t="Overview">Overview</span></button>
+            <button class="hd-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-flview="maint" data-ic="wrench"
+              data-tip="What is rotting while nobody looks, in every project"><span class="t" data-t="Maintenance">Maintenance</span></button>
+          </div>
+          <button class="hd-more" type="button" id="fleetMore" aria-label="All tabs" aria-haspopup="menu" hidden><span class="t"></span><i class="dot"></i><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        </div>
+        <!-- What a project's folder is (./dashboard); a session leaves it empty. -->
+        <div class="st-l2" id="hChips"></div>
+        <div class="atl-views" id="atlasViews" hidden>
+          <i class="atl-thumb" id="atlasViewMark"></i>
+          <div class="atl-vlist" id="atlasViewList" role="tablist" aria-label="Atlas"></div>
+        </div>
+        <div class="atl-cap" id="atlasCap" hidden></div>
         <div class="st-actions">
-          <button class="act" id="btnHist" title="Reopen a past session in this project, including ones you closed (⌘⇧H)"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>History</button>
-          <button class="act" id="btnTerm" title="Open a plain (non-Claude) terminal at the project root"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></svg>Terminal</button>
-          <button class="act" id="btnRun" title="Run a task or script from this project"><svg class="ic solid solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg>Run</button>
-          <button class="act primary" id="btnNew" title="Start a session · pick the repo, a worktree, or a branch"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>Session</button>
+          <button class="act shown" id="btnShown" hidden></button>
+          <button class="act icon nmd" id="btnHist" title="Reopen a past session in this project, including ones you closed (⌘⇧H)" aria-label="History" hidden><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg><span class="nm">History</span></button>
+          <button class="act icon nmd" id="btnTerm" title="Open a plain terminal in this folder (⌘T)" aria-label="Terminal" hidden><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></svg><span class="nm">Terminal</span></button>
+          <button class="act icon nmd" id="btnRun" title="Run a task or script from this project" aria-label="Run a task"><svg class="ic solid solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg><span class="nm">Run</span></button>
+          <button class="act primary" id="btnNew" aria-label="New session" title="Start a session · pick the repo, a worktree, or a branch"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span class="lab">Session</span></button>
+          <button class="act icon" id="btnMore" title="More for this session" aria-label="More for this session" aria-haspopup="menu" hidden><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button>
           <button class="act icon" id="btnShelve" title="Shelve this session · stop it, keep it in the sidebar" hidden><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg></button>
           <button class="act icon" id="btnClose" title="Close session" hidden><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
           <button class="act icon" id="inspBtn" title="Toggle inspector (⌘I)"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg></button>
@@ -126,15 +158,9 @@
             <div class="ext-body" id="extBody"></div>
           </div>
           <!-- The project dashboard: three columns, empty and hidden until ./dashboard fills them. -->
-          <div class="dash-view" id="dashPane" hidden>
-            <!-- Static, like the composer: switching tabs hides the columns rather than rebuilding
-                 them, so a draft note and Landed's fit both survive a look at Maintenance. -->
-            <div class="bvtabs db-tabs" id="dashTabs" role="tablist" aria-label="Project dashboard">
-              <button class="bvtab on" type="button" role="tab" aria-selected="true" data-dashtab="today"
-                data-tip="What is running, what moved and what is next">Today</button>
-              <button class="bvtab" type="button" role="tab" aria-selected="false" data-dashtab="maint"
-                data-tip="What is rotting while nobody looks: CI, security, dependencies, releases, git">Maintenance<span class="n" id="dashMaintN"></span></button>
-            </div>
+          <div class="dash-view" id="dashPane" data-tab="today" hidden>
+            <!-- Static, like the composer: switching tabs (in the stage header) hides the columns rather than
+                 rebuilding them, so a draft note and Landed's fit both survive a look at Maintenance. -->
             <div class="dash db-cols">
               <div class="db-col db-col-a" id="dashHere"></div>
               <div class="db-col db-col-b" id="dashMoved"></div>
@@ -155,6 +181,17 @@
               </div>
             </div>
             <div class="db-maint" id="dashMaint"></div>
+            <!-- The atlas viewer comes from the localhost server of atlas.rs. The frame is static: a frame
+                 that is written again loads again and forgets where one stood (docs/atlas.md). -->
+            <div class="db-atlas" id="dashAtlas">
+              <span class="atl-probe" id="atlasProbe" hidden></span>
+              <div class="atl-note" id="atlasNote" hidden>
+                <div class="atl-draw" id="atlasDraw"></div>
+                <div class="atl-say" id="atlasSay"></div>
+              </div>
+              <iframe class="atl-frame" id="atlasFrame" aria-label="Atlas viewer" hidden
+                sandbox="allow-scripts allow-same-origin" allow="clipboard-write"></iframe>
+            </div>
             <div class="ovl" id="dashOverlay"></div>
             <!-- Both writes this pane can make to GitHub are public, so neither
                  happens without a sheet showing exactly what will be written. -->
@@ -195,7 +232,6 @@
       </aside>
 
       <footer class="foot">
-        <a class="frepo" id="fRepo" href="https://github.com/respeak-io/episko" title="respeak-io/episko · open on GitHub">respeak-io/episko<span class="fcaret"><svg class="ic solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></span></a>
         <!-- The release-notes glyph hugs the version number it explains. Inline SVG: no document glyph
              renders on both macOS and Windows, and ▤ already means "embedded pane". -->
         <span class="fvern">
@@ -642,5 +678,19 @@
        pointer-events:none, so the lit control is the live one (docs/tour.md). -->
   <div class="tour-veil" id="tourVeil"><div class="tour-hole" id="tourHole"></div></div>
   <div class="tour-card" id="tourCard" role="dialog" aria-label="Guided tour"></div>
+
+  <!-- The first-run setup (src/setupui.ts): over the whole window, the app below it inert (docs/setup.md). -->
+  <div class="setup" id="setup" role="dialog" aria-modal="true" aria-label="Set up Episko" hidden>
+    <header class="su-top" id="suTop" data-tauri-drag-region="deep"><span class="su-brand"><span class="logo"></span>Episko</span><button class="su-quiet" id="suSkip" data-su="skip"></button></header>
+    <main class="su-main">
+      <div class="su-draw" id="suDraw" aria-hidden="true"></div>
+      <section class="su-say" id="suSay"></section>
+      <div class="su-term" id="suTerm" hidden>
+        <div class="su-tt"><b id="suTermT"></b><span>The command is typed. Pressing Enter is yours.</span><button id="suTermX" data-su="termclose" title="Close the terminal" aria-label="Close the terminal"></button></div>
+        <div class="su-tb" id="suTermB"></div>
+      </div>
+    </main>
+    <footer class="su-foot-bar"><nav class="su-way" id="suWay" aria-label="Setup steps"></nav></footer>
+  </div>
   </body>
 </html>

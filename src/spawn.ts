@@ -18,9 +18,6 @@ export function clampSpawnPrefs(v: unknown): SpawnPrefs {
   return { on: flag("on"), ask: flag("ask"), depth };
 }
 
-/** A child's depth, from its parent's: stored at launch, so a closed ancestor cannot shorten it. */
-export const childDepth = (parentDepth: number | undefined): number => (parentDepth ?? 0) + 1;
-
 /** Whether a session at `depth` is launched with `start_session` among its tools. */
 export const mayStart = (p: SpawnPrefs, depth: number): boolean =>
   p.on && (p.depth === 0 || depth < p.depth);
@@ -104,11 +101,12 @@ function changedText(c: SessFacts["changed"], k: SessFacts["commits"]): string {
   return k ? `${k.n} commit${k.n === 1 ? "" : "s"} on top of ${k.base}; ${work}` : work;
 }
 
-export function startedText(id: string, title: string, folder: string, branch: string, made: boolean): string {
+export function startedText(id: string, title: string, folder: string, branch: string, made: boolean, reports = false): string {
   return [
     `Started session "${title}" (id ${id}).`,
     made ? `It works in a new worktree on branch ${branch}: ${folder}` : `It works in ${folder}${branch ? ` (branch ${branch})` : ""}.`,
-    "It runs on its own; the user can watch it and talk to it in Episko. Call session_status with this id to wait for its answer.",
+    "It runs on its own; the user can watch it and talk to it in Episko. " + (reports ? "Episko tells you by itself when it is done or needs its user, so end your turn if there is nothing else to do; session_status with this id waits instead."
+      : "Call session_status with this id to wait for its answer."),
   ].join("\n");
 }
 

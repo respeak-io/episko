@@ -6,7 +6,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { $, clearStageBadges, dashOnMaint, setHeadPath, takeStage, toast } from "./dom";
+import { $, clearStageBadges, dashFolds, IS_MAC, setHeadPath, stageHeadPath, takeStage, toast } from "./dom";
+import { activeBind, comboText, type KeyAction } from "./keys";
+import { stageMoreShown, type StageMoreIn } from "./moremenus";
 import { ask } from "./confirm";
 import { playSound } from "./chime";
 import { dlog } from "./debug";
@@ -16,7 +18,7 @@ import {
   canShelve, CLAUDE_CLI, filedAt, hasAgentCapability, hasConversation, hasSessionState, isAgent, isExited,
   isClaude, liveFanout, midWork, phaseText, pickAgent, ptyGone, providerCapabilities, providerSessionKey, resumeAgent,
   statusKey, taskStateText, type AgentCli, type DiffStat, type GitActionResult,
-  type InstallFile, type LiveSess, type Restorable, type Runnable, type Sess,
+  type InstallFile, type Lineage, type LiveSess, type Restorable, type Runnable, type Sess,
   type WtHead,
 } from "./types";
 import { readList } from "./store";
@@ -41,9 +43,11 @@ import { openWt, refreshWtDialog } from "./worktree";
 import { adoptIdentity, fleetDormant, fleetSession, groupFocus, groupKey, inStageGroup, memberTakesStage, nextAfterClose, nextInGroup, orphanAdoptions, paneCapName, splitAnchorFor, splitShells, stageMembers } from "./grouping";
 import { probeIcon } from "./icons";
 import { addIo, ioCreditBps, ioExcludedMb } from "./usage";
-import { execCmd, exitWaiters, replacedRuns, runnableIn, taskPrefs, type TaskLaunchOpts } from "./tasks";
+import { execCmd, exitWaiters, replacedRuns, runnableIn, taskPrefs, withArgs, type TaskLaunchOpts } from "./tasks";
 import { runRunnable } from "./taskui";
-import { childDepth, mayStart, takesBrief } from "./spawn";
+import { mayStart, takesBrief } from "./spawn";
+import { lineageIn } from "./fleetauto";
+import { fleetRunsAuto } from "./projprefs";
 import { sheetOpen } from "./cleanupui";
 import { FLEET_NEEDS, fleetAsideText, fleetCli, inFleet } from "./fleetagent";
 import { inLoose, LOOSE_LABEL, looseAgent, startMode } from "./loose";
@@ -52,8 +56,9 @@ import {
   fetchedByRepo,
   defaultAgent, effectiveAgent, engineDef, episkoBackend, looseDir, looseDirReady,
   externals, extMirrorId, FAVORITES, ioAll, openReviews, pastMirrorId, permissionModeFor,
-  fleetDir, fleetDirReady, sessions, setActiveId, setBackendLive, setDormants, setStageGroup, spawnPrefs, stageGroup, termEngine,
-  termFontSize, termScrollback, termSplit, titlePrefs, worktreesByRepo, wtSig,
+  fleetAuto, fleetAutoFor, fleetFlagAnywhere, shipsAnywhere, fleetDir, fleetDirReady, projPrefs, sessions, setActiveId, setBackendLive, setDormants, setStageGroup, spawnPrefs, stageGroup, termEngine,
+  keyPrefs, termFontSize, termScrollback, termSplit, titlePrefs, worktreesByRepo, wtSig,
+  closedPanes,
 } from "./state";
 import { providerAskMode, providerPermissionMode } from "./providers";
 import { CODEX_ID } from "./providers/ids";
@@ -64,16 +69,22 @@ import { acctReading, TOKEN_ID } from "./rl";
 let renderAll: () => void = () => {};
 export function setPanesRenderAll(fn: typeof renderAll) { renderAll = fn; }
 // Told before a pane is killed, while the last poll still knows what ran under it (./serversui).
-let onPaneClose: (id: string) => void = () => {};
-export function setPanesOnClose(fn: (id: string) => void) { onPaneClose = fn; }
+let onPaneClose: (id: string, s: Sess) => void = () => {};
+export function setPanesOnClose(fn: typeof onPaneClose) { onPaneClose = fn; }
 
 // Without a project it always asks, past the global and any project setting (./loose).
-export function launchPermission(agent: AgentCli, colorKey: string, loose: boolean) {
+// `auto`: the Fleet agent or something it started, under Settings › Fleet agent.
+export function launchPermission(agent: AgentCli, colorKey: string, loose: boolean, auto = false) {
   if (!agent.capabilities.includes("launch-permissions")) return { mode: null, label: "" };
-  const def = providerPermissionMode(agent.id, permissionModeFor(agent.id, colorKey));
+  const def = providerPermissionMode(agent.id, auto && providerAdapter(agent.id)?.permissionModes?.some((m) => m.id === "auto") ? "auto" : permissionModeFor(agent.id, colorKey));
   const mode = startMode(def?.id ?? null, loose, providerAskMode(agent.id));
   return { mode, label: loose ? "asks (no project)" : def?.label ?? "" };
 }
+
+/** Whether this launch runs in auto mode because of the Fleet agent's settings. */
+export const fleetModeFor = (agent: string, colorKey: string, underFleet: boolean): boolean => underFleet && fleetRunsAuto(fleetAuto.autoMode, projPrefs, colorKey, agent);
+// The roster row a resume picks up still knows who started it; read before the launch drops the row.
+const lineageFor = (o: LaunchOpts): Partial<Lineage> => o.lineage ?? lineageIn(dormants.find((d) => o.resume && d.resumeId === o.resume) ?? {});
 
 // One pane per session, with the caption the tiled stage shows (CSS-hidden otherwise) above the
 // terminal's own host; data-close → closeSession. Open the terminal in `termHost`, never the pane.
@@ -200,7 +211,7 @@ export function launchAccount(skip?: string): string | null {
 // `embedded`: whatever the engine, for text typed in after the spawn (an external pane has no PTY to write to).
 export interface LaunchOpts {
   colorKey?: string; worktree?: string | null; branch?: string; resume?: string; resumeProvider?: string; agent?: string; account?: string | null;
-  prompt?: string; embedded?: boolean; focus?: boolean; spawnedBy?: string; title?: string; group?: Sess["group"];
+  prompt?: string; embedded?: boolean; focus?: boolean; lineage?: Partial<Lineage>; title?: string; group?: Sess["group"];
 }
 /** Every session starts here. In the fleet folder it takes the running Fleet agent's place, whichever
  *  door it came through: the old one goes once the new one is up, so a failed start costs nothing. */
@@ -278,7 +289,7 @@ async function start(project: string, workdir: string, opts: LaunchOpts): Promis
   if (agent.id !== CLAUDE_CLI.id) {
     return launchAgent(agent, project, workdir, {
       colorKey, worktree: opts.worktree, branch: opts.branch, resume: opts.resume, group: opts.group,
-      prompt: opts.prompt, focus: opts.focus, spawnedBy: opts.spawnedBy, title: opts.title,
+      prompt: opts.prompt, focus: opts.focus, lineage: opts.lineage, title: opts.title,
     });
   }
   const accent = accentFor(colorKey);
@@ -308,7 +319,7 @@ async function start(project: string, workdir: string, opts: LaunchOpts): Promis
     lastEvent: "", activity: [], prompts: [],
     files: [], tally: {}, servers: [], kind: "agent", provider: "claude",
     capabilities: [...CLAUDE_CLI.capabilities], external, term, fit, pane, blank: !opts.resume && !opts.prompt, ...(account ? { account } : {}), ...(opts.group ? { group: opts.group } : {}),
-    ...(opts.spawnedBy ? { spawnedBy: opts.spawnedBy, spawnDepth: childDepth(sessions.get(opts.spawnedBy)?.spawnDepth) } : {}),
+    ...lineageFor(opts),
   };
   sessions.set(id, s);
   term?.onTitleChange((t) => applyOscTitle(s, t));
@@ -316,9 +327,9 @@ async function start(project: string, workdir: string, opts: LaunchOpts): Promis
   queueRosterSave();
   // "default" is Claude's own ask-me mode, i.e. no flag, so it goes over the wire as null.
   // Read here rather than passed as an opt: it is a preference, like termEngine.
-  const permission = launchPermission(agent, colorKey, loose);
+  const permission = launchPermission(agent, colorKey, loose, fleet ? fleetAuto.unasked : fleetModeFor(agent.id, colorKey, !!s.underFleet));
   const mode = permission.mode;
-  dlog("info", `${opts.resume ? "resume" : "launch"} ${project} · ${id.slice(0, 8)} · ${engine}${opts.spawnedBy ? ` · started by ${opts.spawnedBy.slice(0, 8)}` : ""}${mode ? ` · ${permission.label}` : ""}${opts.worktree ? " · worktree" : ""}${opts.resume ? ` · from ${opts.resume.slice(0, 8)}` : ""}${account ? ` · on ${account}` : ""}`);
+  dlog("info", `${opts.resume ? "resume" : "launch"} ${project} · ${id.slice(0, 8)} · ${engine}${s.spawnedBy ? ` · started by ${s.spawnedBy.slice(0, 8)}` : ""}${mode ? ` · ${permission.label}` : ""}${opts.worktree ? " · worktree" : ""}${opts.resume ? ` · from ${opts.resume.slice(0, 8)}` : ""}${account ? ` · on ${account}` : ""}`);
 
   let spawned = true;
   try {
@@ -328,7 +339,9 @@ async function start(project: string, workdir: string, opts: LaunchOpts): Promis
       // No tools without a project: start_session would cut a worktree of the home folder.
       const tools = fleet || (!loose && agentToolsFor(colorKey));
       const spawn = tools && mayStart(spawnPrefs, s.spawnDepth ?? 0);
-      await invoke("spawn_claude", { sessionId: id, workdir, rows: term!.rows || 24, cols: term!.cols || 80, resume: opts.resume ?? null, mode, tools, spawn, fleet, prompt: opts.prompt ?? null, account });
+      await invoke("spawn_claude", { sessionId: id, workdir, project: colorKey, rows: term!.rows || 24, cols: term!.cols || 80, resume: opts.resume ?? null, mode, tools, spawn, fleet,
+        wake: fleet ? fleetFlagAnywhere("notify") : !!s.underFleet && fleetAutoFor("notify", colorKey), allowTools: fleet && fleetFlagAnywhere("unasked"), land: fleet && shipsAnywhere(),
+        prompt: opts.prompt ?? null, account });
     }
   } catch (e) {
     spawned = false;
@@ -495,7 +508,7 @@ async function adoptSession(o: { id: string; workdir: string; provider: string; 
     lastEvent: "", activity: [], prompts: [],
     files: [], tally: {}, servers: [], kind: "agent", provider,
     capabilities: [...capabilities], external: false, term, fit, pane,
-    adopt: { pending: [] },
+    adopt: { pending: [] }, ...lineageIn(m ?? {}),
   };
   // From here the pty-output listener queues chunks into s.adopt until the snapshot lands.
   sessions.set(o.id, s);
@@ -577,7 +590,7 @@ export async function launchShell(project: string, workdir: string, opts: { colo
 }
 
 // Any non-Claude agent; the AgentCli capability set serves integrated and terminal-only providers alike.
-export async function launchAgent(agent: AgentCli, project: string, workdir: string, opts: Pick<LaunchOpts, "colorKey" | "worktree" | "branch" | "resume" | "group" | "prompt" | "focus" | "spawnedBy" | "title"> = {}): Promise<string | null> {
+export async function launchAgent(agent: AgentCli, project: string, workdir: string, opts: Pick<LaunchOpts, "colorKey" | "worktree" | "branch" | "resume" | "group" | "prompt" | "focus" | "lineage" | "title"> = {}): Promise<string | null> {
   await fleetDirReady;
   const id = crypto.randomUUID();
   const colorKey = opts.colorKey ?? workdir;
@@ -592,12 +605,12 @@ export async function launchAgent(agent: AgentCli, project: string, workdir: str
     lastEvent: "", activity: [], prompts: [],
     files: [], tally: {}, servers: [],
     kind: "agent", provider: agent.id, capabilities: [...agent.capabilities], external: false, term, fit, pane, blank: !opts.resume && !opts.prompt, ...(opts.group ? { group: opts.group } : {}),
-    ...(opts.spawnedBy ? { spawnedBy: opts.spawnedBy, spawnDepth: childDepth(sessions.get(opts.spawnedBy)?.spawnDepth) } : {}),
+    ...lineageFor(opts),
   };
   sessions.set(id, s);
   if (opts.focus !== false) stageNew(s);
   const loose = inLoose(workdir, looseDir);
-  const permission = launchPermission(agent, colorKey, loose);
+  const permission = launchPermission(agent, colorKey, loose, inFleet(workdir, fleetDir) ? fleetAuto.unasked : fleetModeFor(agent.id, colorKey, !!s.underFleet));
   // As for Claude: the fleet folder decides the fleet's tools, so a resumed fleet row gets them back.
   const fleet = inFleet(workdir, fleetDir);
   const tools = takesBrief(agent) && (fleet || (!loose && agentToolsFor(colorKey)));
@@ -606,7 +619,7 @@ export async function launchAgent(agent: AgentCli, project: string, workdir: str
   let spawned = true;
   try {
     await invoke("spawn_agent", {
-      sessionId: id, workdir, agent: agent.id, rows: term.rows || 24, cols: term.cols || 80, resume: opts.resume ?? null, mode: permission.mode,
+      sessionId: id, workdir, project: colorKey, agent: agent.id, rows: term.rows || 24, cols: term.cols || 80, resume: opts.resume ?? null, mode: permission.mode,
       tools, spawn, fleet, prompt: opts.prompt ?? null,
     });
     if (opts.resume) {
@@ -627,11 +640,12 @@ export async function launchAgent(agent: AgentCli, project: string, workdir: str
 // One run of a Runnable in its own pane; same PTY and xterm setup as launchShell.
 export async function launchTask(r: Runnable, project: string, opts: TaskLaunchOpts = {}): Promise<string | null> {
   if (r.blocked) { toast(`${r.label}: ${r.blocked}`); return null; }
+  r = withArgs(r, opts.args);
   const id = crypto.randomUUID();
   const colorKey = opts.colorKey ?? r.cwd;
   // Settings › Tasks: "root" redirects to the repo root, "session" keeps the discovering
   // folder. A task that declared its own cwd (tasks.toml, VS Code options.cwd) keeps it.
-  const declaredOwnCwd = !!opts.discoveredIn && r.cwd !== opts.discoveredIn;
+  const declaredOwnCwd = opts.ownCwd || (!!opts.discoveredIn && r.cwd !== opts.discoveredIn);
   const cwd = taskPrefs.cwd === "root" && !declaredOwnCwd ? colorKey : r.cwd;
   const pane = newPane(id);
   const term = new Terminal({
@@ -658,7 +672,7 @@ export async function launchTask(r: Runnable, project: string, opts: TaskLaunchO
     lastEvent: "", activity: [], prompts: [],
     files: [], tally: {}, servers: [],
     resumeId: id, kind: "task", provider: null, capabilities: [], external: false, term, fit, pane,
-    run: { id: r.id, label: r.label, source: r.source, sourceFile: r.sourceFile, cmd, background: r.background, startedAt: Date.now(), exitCode: null, tail: [], root, forSession: opts.forSession, tag: opts.tag, kind: r.kind, ready: r.ready, describedPages: r.describedPages, stops: r.stops, groupId: opts.groupId, groupLabel: opts.groupLabel, groupRoot: opts.groupRoot },
+    run: { id: r.id, label: r.label, source: r.source, sourceFile: r.sourceFile, cmd, background: r.background, startedAt: Date.now(), exitCode: null, tail: [], root, forSession: opts.forSession, tag: opts.tag, kind: r.kind, ready: r.ready, describedPages: r.describedPages, stops: r.stops, groupId: opts.groupId, groupLabel: opts.groupLabel, groupRoot: opts.groupRoot, groupRun: opts.groupRun, ownCwd: opts.ownCwd, args: opts.args, shows: opts.shows },
   };
   sessions.set(id, s);
   if (opts.focus !== false) stageNew(s);
@@ -697,7 +711,7 @@ export function closeSession(id: string) {
   const groupNext = wasActive && gid && stageGroup === gid
     ? nextInGroup(stageMembers(gid), id)
     : null;
-  onPaneClose(id);
+  onPaneClose(id, s);
   if (s.provider) providerAdapter(s.provider)?.forget?.(id);
   invoke("kill_session", { sessionId: id }).catch(() => {});
   // term.dispose() alone does not return the pooled GL slot (terminal.ts).
@@ -705,6 +719,7 @@ export function closeSession(id: string) {
   try { s.term?.dispose(); } catch { /* */ }
   s.pane.remove();
   sessions.delete(id);
+  closedPanes.add(id);
   // Its shells outlive it as plain rows: a command running in one is not this close's to kill.
   for (const x of splitShells(id)) x.splitOf = undefined;
   flushRoster(); // an explicit close means done — it should not come back on restart
@@ -796,7 +811,7 @@ export async function rerunRunGroup(gid: string) {
   const { project, colorKey, worktree, branch } = members[0];
   for (const id of members.map((x) => x.id)) closeSession(id);
   // The attended door, so an ${input:…} still asks and a dependency cycle still refuses.
-  runRunnable(root, project, { colorKey, worktree, branch, discoveredIn: head.root });
+  runRunnable(root, project, { colorKey, worktree, branch, discoveredIn: head.root, ownCwd: head.ownCwd, ...head.groupRun });
 }
 
 // Presentational only, so it repaints the sidebar and nothing else.
@@ -1082,8 +1097,6 @@ export function renderHeader(s: Sess | null) {
   const xb = $("btnClose") as HTMLButtonElement;
   xb.hidden = !s;
   xb.title = "Close session";
-  // canShelve is the one place that decides, so the header, palette and sign-off sheet agree.
-  ($("btnShelve") as HTMLButtonElement).hidden = !s || !canShelve(s);
   // Reset the shared chip: the drift arm sets `title` and the other arms would not clear it.
   const hb = $("hBranch"); hb.classList.remove("ext-chip", "drifted", "tracked"); hb.title = "";
   if (!s) { $("hProj").textContent = "no session"; hb.hidden = true; $("hTitle").textContent = ""; setHeadPath(""); return; }
@@ -1197,20 +1210,15 @@ export function syncStageButtons() {
     b.title = wd ? enabled : disabled;
   };
   set("btnRun", "Run a task or script from this project");
-  set("btnTerm", "Open a plain (non-Claude) terminal at the project root");
-  // ◷ History's disabled reason differs: the whole-machine view is one click away up top.
-  set("btnHist", "Reopen a past session in this project, including ones you closed (⌘⇧H)",
-      "No project selected. The History button up top opens history for every project");
-  // The project pane offers Terminal / Run / History as tiles in its own first column, so the
-  // header's copies are hidden there rather than sitting a hand's width from the originals.
-  // The fleet has no one project for them to act on at all.
-  const bare = !!dashMirror() || !!fleetMirror() || !!reviewMirror();
-  for (const id of ["btnRun", "btnTerm", "btnHist"]) ($(id) as HTMLButtonElement).hidden = bare;
+  // The project pane offers Terminal / Run / History as tiles in its own first column, and the
+  // fleet has no one project, so ▶ is hidden there and ⋯ keeps only what still applies.
+  ($("btnRun") as HTMLButtonElement).hidden = stageBare();
+  ($("btnMore") as HTMLButtonElement).hidden = !stageMoreShown(stageMoreIn());
   // ◨ stays on every stage: on the dashboard it folds the Next column, a verb this pane has
-  // and no other surface offers. The fleet, the review and the dashboard's Maintenance tab
+  // and no other surface offers. The fleet, the review and the dashboard's other tabs
   // disable it, and a disabled button stays VISIBLE or its reason is a tooltip nobody reaches.
   const ib = $("inspBtn") as HTMLButtonElement;
-  ib.disabled = !!fleetMirror() || !!reviewMirror() || (!!dashMirror() && dashOnMaint());
+  ib.disabled = !!fleetMirror() || !!reviewMirror() || (!!dashMirror() && !dashFolds());
   ib.title = ib.disabled ? "Nothing to fold on this screen" : "Toggle inspector (⌘I)";
   // Lit from the truth for whichever stage is up, never left over from the last one: the
   // dashboard's fold and the inspector's own switch are different classes on different
@@ -1218,6 +1226,17 @@ export function syncStageButtons() {
   ib.classList.toggle("on", !ib.disabled && (dashMirror()
     ? !$("dashPane").classList.contains("fold-next")
     : !$("app").classList.contains("insp-off")));
+}
+
+const stageBare = () => !!dashMirror() || !!fleetMirror() || !!reviewMirror();
+/** What the stage header's ⋯ can offer now; canShelve decides, so it, the palette and the shelve-all sheet agree. */
+export function stageMoreIn(): StageMoreIn {
+  const s = activeId ? sessions.get(activeId) : null;
+  const key = (id: KeyAction) => comboText(activeBind(keyPrefs, id), IS_MAC);
+  return {
+    bare: stageBare(), cwd: !!activeCwd(), path: !!stageHeadPath(), shelve: !!s && canShelve(s),
+    keys: { terminal: key("terminal"), history: key("history"), reveal: key("reveal") },
+  };
 }
 
 // Auto-fetch (./autofetch owns the rule, Settings > Git the switch): only the checkout on

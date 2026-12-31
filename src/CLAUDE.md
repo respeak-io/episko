@@ -30,6 +30,7 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `providers/antigravity.ts` | Antigravity statusLine + hooks → normalized events; launch permission modes |
 | `providers/protocol.ts` | the agent protocol → normalized events: schema-checked, a malformed event dropped whole (docs/agent-protocol.md) |
 | `providers/logos.ts` | provider marks for the agent selectors; vendor ids stop here |
+| `providers/signin.ts` | each agent's install and login command, its name in the setup, what its modes mean on the road (docs/setup.md) |
 | `providers/ids.ts` | the vendor ids shared code must name (`CODEX_ID` for Episko's model) |
 | `emoji.ts` | the emoji picker's matching, order and virtualised rows; data in generated `emojidata.ts` (`scripts/gen-emoji.mjs`) |
 | `format.ts` | durations, paths, escaping, money, tokens; `dialogBody`, `cleanTitle` + `TitlePrefs`, `nfcPath`, emoji icons as data URIs |
@@ -52,7 +53,8 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `setreg.ts` | what an agent may propose to change: `registryOf` over Settings' table, the denylist, `checkSet`, `allowedText` (docs/settings.md § Agents) |
 | `setsearch.ts` | Settings search: matching, order, the `@` words, highlights |
 | `grouping.ts` | sidebar contents and order (+ the hover hold), `urgencyRank`, `needsYou`/`attnPending`/`syncAttn`, the fleet's `fleetDot` (no sidebar row), run groups, stage groups, split shells, review rows |
-| `tasks.ts` | Runnables' frontend half: stop rules, `launchWithDeps` (memoised), cycles, runners, inputs, `replacedRuns` |
+| `tasks.ts` | Runnables' frontend half: stop rules, `launchWithDeps` (memoised; `isUnderway` until its own pane starts), cycles, runners, inputs, `replacedRuns` |
+| `runline.ts` | *Runs at once*: the line agents' and after-turn runs wait in (`RunLine`, `takesPlace`; docs/tasks.md) |
 | `spawn.ts` | sessions an agent starts (`start_session`): settings, depth, args, the child's agent (`childAgent`, `takesBrief`), branch, `settled` (docs/mcp.md § Sessions) |
 | `fleetagent.ts` | the fleet session: the CLI it starts on (`fleetCli`), `fleet_status`, `ask_session` args, cleanup proposals, the opening page's Fleet lines (docs/mcp.md § Fleet) |
 | `loose.ts` | sessions without a project: `inLoose` (home, exact), `looseAgent`, `startMode` (always asks) (docs/sessions.md) |
@@ -67,36 +69,49 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `peek.ts` | the sidebar's hover-to-reveal timing |
 | `attn.ts` | when a session starts wanting you: fade, badge order, what opening does |
 | `projgroups.ts` | named project groups: store, repair, mutations |
+| `fleetauto.ts` | how far the Fleet agent goes on its own (`cc-fleet-auto`): the switches, `Lineage`, what is worth a notice and its words (docs/mcp.md § On its own) |
+| `shiplevel.ts`, `ship.ts` | how far green work may go per project, and each decision on the way: the checks that count, what the CI says (docs/mcp.md § When everything is green) |
+| `shiprun.ts` | `finish_session`: checks, push, pull request, CI, merge, deploy, shelf |
+| `notices.ts` | drives those notices: who owes whom an answer, the tick, the round limit, `sendTo` |
 | `projprefs.ts` | per-project answers to global settings (`cc-proj-prefs`), `overriders` |
 | `trail.ts` | a day of work from transcripts, git and usage; `dayFacts`, `projectDayFacts` |
 | `notes.ts` | the dashboard's note: capture, filing, removal |
 | `branches.ts` | one row per branch: what may be deleted where, blockers, filter chips, switch targets, `cc-branch-lists` |
 | `pick.ts` | the ONE selection rule for every tick-box table |
 | `dash.ts` | project dashboard rules: tiers, days, pulse, cost, *Since you were last here* |
+| `atlas.ts` | the Atlas tab: which capture and compared with which, how old it is, its popover, the viewer's messages narrowed, the two briefs (docs/atlas.md) |
+| `atlasshow.ts` | `show_in_atlas`: what an agent offers to show, where that is in the viewer, and the answer it gets (docs/mcp.md) |
+| `atlasdraw.ts` | the drawing in the Atlas tab's empty pane, as a string of SVG |
 | `queue.ts` | the project pane's ranked queue: sources, facets, folds, red CI leads |
 | `fleet.ts` | the all-projects dashboard: cards, sorts, sweep states |
 | `fleetload.ts` | the home stage's Processes: the servers poll by project, figure slots, heat (docs/stack.md) |
 | `explore.ts` | the explorer: browse vs find over one index, scope filters, ↵ (docs/explorer.md) |
+| `forge.ts` | the code host a project is on: wire shapes (held against Rust), `can` (ask a capability, never which host), the token page, the check glyphs and a rollup's word (docs/forges.md) |
 | `ghwork.ts` | issues and PRs: recency, triage hints, who has one |
 | `issue.ts` | one thread in full; `mdHtml` (shared with review) |
 | `deps.ts` | dependency work: narrow semver (`null` over a guess), fix verdicts, one row per advisory, briefs (docs/dependencies.md) |
 | `markdown.ts` | the markdown reader: `marked` with author markup overridden, link resolution, slugs, `htmlOut` (docs/markdown.md) |
 | `imgview.ts` | the image viewer's rules: fit, zoom at a point, pan limits, turn and mirror, the pixel under the pointer, folder order, which files are pictures (`IMG_EXTS`), where a thumbnail comes from, animation timing |
-| `changelog.ts` | CHANGELOG.md → releases, `inlineMd`, when *What's new* opens |
+| `changelog.ts` | CHANGELOG.md → releases, `inlineMd`, when *What's new* opens, a release's settings (`settingsFor`) |
 | `compositorreset.ts` | when to hide the webview so Chromium resets frame bookkeeping (Windows) |
 | `claim.ts` | what a dispatch at shared work writes, and where the agent runs |
 | `sound.ts` | which moments are heard, tones, and the burst gate (docs/sounds.md) |
 | `keys.ts` | bindable actions, chord parse/format/match, `shippedCombo`, rebind conflicts, the master switch |
-| `footprefs.ts` | which status-bar segments show |
+| `footprefs.ts` | which status-bar segments show, a fresh install's seed, the "Status bar shows" menu |
+| `inspcards.ts` | which inspector cards show and fold (`cc-insp-cards`), the "Inspector shows" menu, the plan's window (docs/native-ui.md § Inspector cards) |
+| `moremenus.ts`, `barprefs.ts` | the three ⋯ menus, and which of their verbs also stand as buttons (docs/native-ui.md § The ⋯ menus) |
 | `rowprefs.ts` | which tags a sidebar session row draws beside its name |
 | `sesstip.ts` | what a session row's hover card says, built at hover |
 | `motion.ts` | which effects may cost a GPU frame; the `fx-*` classes |
 | `tour.ts` | tour chapters and rules (docs/tour.md) |
+| `setup.ts` | the first-run setup: its draft, `changes` (what the end stores), `placeOf` (a remote's code host), `writerOf` (docs/setup.md) |
+| `setupview.ts`, `setupscenes.ts` | the setup's words and its six drawings: data in, string out; a scene's `tell` moves what it drew |
 | `revive.ts` | carrying on after the API kills a turn: retryable failures, backoff, never type into an ask |
 | `carryover.ts` | what an update's restart brings back (`cc-update-resume`) |
 | `outline.ts` | the conversation outline: questions, normalisation, hunt direction, transcript seed, envelopes, search |
 | `perf.ts` | Diagnostics: counter kinds, drift, the log line |
 | `store.ts` | reading a `cc-` key without trusting it: `safeParse`, `readObj`, `readList` |
+| `origin.ts` | moving the store to Episko's own address: `packStore`/`unpackStore`, all or nothing (docs/architecture.md § The page's address) |
 | `channel.ts` | preview builds: every `cc-` key `own` or `shared`, `overlay`, first-run adopt/drop (docs/releases.md) |
 | `sync.ts` | what may leave the machine: `SYNC_KEYS` allowlist, last-writer-wins, per-device usage (docs/sync.md) |
 | `stack.ts` | a dev stack: panes + the repo's Compose containers, one summed state (docs/stack.md) |
@@ -114,10 +129,10 @@ Loaded once you touch a file under `src/`. Area rules live in `.claude/rules/` (
 | `maintlogos.ts` | Maintenance source icons, bundled, never fetched |
 | `maintsetup.ts` | switching Maintenance on: global + per-project opt-in, setup groups |
 
-**Shared**: `bpop.ts` (the branch chooser), `state.ts` (session map, stage pointer, persisted preferences), `store.ts` (see above; a leaf), `svgicons.ts` (every icon: Lucide paths as inline SVG in `currentColor`; data tables keep a glyph char and paint through `glyphIcon`; size with `--ic`; never a Unicode symbol as an icon), `dom.ts` (`$`, `toast`, the scrim, the tooltip, `IS_MAC`/`MOD`/`chord`, `takeStage`).
+**Shared**: `projfacts.ts` (`project_facts`, one answer per folder), `bpop.ts` (the branch chooser), `state.ts` (session map, stage pointer, persisted preferences), `store.ts` (see above; a leaf), `svgicons.ts` (every icon: Lucide paths as inline SVG in `currentColor`; data tables keep a glyph char and paint through `glyphIcon`; size with `--ic`; never a Unicode symbol as an icon), `dom.ts` (`$`, `toast`, the scrim, the tooltip, `IS_MAC`/`MOD`/`chord`, `takeStage`, `slideMark` and `tabRowKeys` for a row of tabs).
 
-**Markup-only views** (untested by design): `questionsview`, `stackview`, `usageview`, `inspectorview`, `sidebarview`, `issueview`, `dashview`, `depsview`, `patchview` (also the one status-letter table and dirty-file row), `landedview`, `reviewview` (`data-rv*` only), `fleetview` (`data-fl*` only), `maintsetupview`, `maintview` (`data-mt*` only), `maintguide`, `syncview`, `projsetview`, `handoffview` (the privacy warning, verbatim), `accountsview`, `footerview` (`popGoHtml`).
+**Markup-only views** (untested by design): `questionsview`, `stackview`, `usageview`, `inspectorview`, `sidebarview`, `issueview`, `dashview`, `atlasview` (`data-atl*` only), `depsview`, `patchview` (also the one status-letter table and dirty-file row), `landedview`, `reviewview` (`data-rv*` only), `fleetview` (`data-fl*` only), `maintsetupview`, `maintview` (`data-mt*` only), `maintguide`, `syncview`, `forgesview`, `proxyview`, `projsetview`, `handoffview` (the privacy warning, verbatim), `accountsview`, `footerview` (`popGoHtml`).
 
-**DOM-owning / render** (untested by design): `sidebar`, `footer`, `tray`, `inspector`, `compositorresetui`, `confirm` (every yes/no question), `menu` (popover menus; separators only between groups), `callsheet`, `questions`, `debug`, `worktree` (new-session dialog and worktree removal; the biggest module), `settings` (also `settingRegistry`, `applySettingChange`: a proposed change, with Undo), `usagedlg`, `projsettings`, `taskui`, `palui`, `projmenu`, `caffeinate`, `signoff`, `cleanupui` (the Fleet agent's proposal sheet, both kinds), `changelogui`, `dashboard`, `diffview`, `graphview`, `mirror`, `historyui`, `update`, `serversui`, `explorer`, `reviewui`, `fleetui`, `tourui` (also `spotlight`, a chapterless veil for Ask Episko), `syncui`, `syncreview`, `mdreader` (`openFileOrRead`; bundled docs by `/episko/` path), `imgviewer` (`openImage`), `handoffui`, `chime` (the only Web Audio).
+**DOM-owning / render** (untested by design): `sidebar`, `footer`, `tray`, `inspector`, `compositorresetui`, `confirm` (every yes/no question), `menu` (popover menus; separators only between groups), `callsheet`, `questions`, `debug`, `worktree` (new-session dialog and worktree removal; the biggest module), `settings` (also `settingRegistry`, `applySettingChange`: a proposed change, with Undo), `usagedlg`, `projsettings`, `taskui`, `palui`, `projmenu`, `caffeinate`, `signoff` (the shelve-all sheet), `cleanupui` (the Fleet agent's proposal sheet, both kinds), `changelogui`, `dashboard`, `diffview`, `graphview`, `mirror`, `historyui`, `update`, `serversui`, `explorer`, `reviewui`, `fleetui`, `setupui` (the first-run setup), `tourui` (also `spotlight`, a chapterless veil for Ask Episko), `syncui`, `syncreview`, `mdreader` (`openFileOrRead`; bundled docs by `/episko/` path), `imgviewer` (`openImage`), `handoffui`, `chime` (the only Web Audio).
 
-**Behaviour** (IPC and DOM, untested, the thinnest ice): `panes` (the spawners, a pane's lifecycle, `splitBeside`), `terminal` (xterm plumbing), `weblink` (every clicked web link: a known repo's PR to the review stage, the rest to the browser), `taskrun`, `actions` (app-level verbs, persistence), `icons`, `rlprobe`, `mcp` (answers `mcp-call` through the ▶ Run path; `set_setting` asks first), `maintmcp` (the three Maintenance tools: reads the cache, runs only behind the sheet or `ask`), `channelhook` (main.ts's first import), `closepreview`, `synclink` (the one `setItem` hook, outbox, memory stream), `maintscan` (Maintenance's one cache and only caller of `maint_detect`/`maint_read`; a scan starts only on a person's ask, held by `test/maint.test.ts`), `maintsetupui`, `maintpop`, `maintui` (`maintClick`, the one prober of `data-mt*`).
+**Behaviour** (IPC and DOM, untested, the thinnest ice): `atlasui` (the Atlas tab's state, frame and messages), `barsui` (header buttons), `headtabs` (the dashboards' tabs), `panes` (the spawners, a pane's lifecycle, `splitBeside`), `terminal` (xterm plumbing), `weblink` (every clicked web link: a known repo's PR to the review stage, the rest to the browser), `taskrun`, `actions` (app-level verbs, persistence), `icons`, `rlprobe`, `mcp` (answers `mcp-call` through the ▶ Run path; `set_setting` asks first), `maintmcp` (the three Maintenance tools: reads the cache, runs only behind the sheet or `ask`), `channelhook` (main.ts's first import), `closepreview`, `synclink` (the one `setItem` hook, outbox, memory stream), `maintscan` (Maintenance's one cache and only caller of `maint_detect`/`maint_read`; a scan starts only on a person's ask, held by `test/maint.test.ts`), `maintsetupui`, `maintpop`, `maintui` (`maintClick`, the one prober of `data-mt*`).

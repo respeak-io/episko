@@ -8,7 +8,7 @@ import { ask } from "./confirm";
 import { dlog } from "./debug";
 import { clampMaint, SESSION_EXTERNAL, weekDigest, type WeekPairIn } from "./maint";
 import {
-  checkArgs, checkPlan, checkQuestion, launchedText, maintGoText, maintLines, nothingText, plannedRows, refusedText, scopeTo, sourceSaid, statusArgs, statusText, sweepText,
+  checkArgs, checkPlan, checkQuestion, launchedText, type Launched, maintGoText, maintLines, nothingText, plannedRows, refusedText, scopeTo, sourceSaid, statusArgs, statusText, sweepText,
   type AgentProject, type CheckArgs, type CheckCtx, type MaintItem, type MaintRow, type Seen, type StatusArgs,
 } from "./maintagent";
 import {
@@ -17,6 +17,7 @@ import {
 import { findSource } from "./maintsources";
 import { briefLines, lineOf, planLines } from "./maintui";
 import { termEngine } from "./state";
+import type { Sess } from "./types";
 
 export interface Said { text: string; isError?: boolean }
 
@@ -81,25 +82,33 @@ export async function openMaintSheet(by: string, owner: string, items: readonly 
       title: `${by} proposes agents for what Maintenance found`, hint: "Each brief is typed in, never sent", keep: "Start none", busy: "Starting…", danger: false, go: maintGoText,
       wait: { label: "Agents for Maintenance are waiting for you", sub: (n) => `${n} finding${n === 1 ? "" : "s"} the Fleet agent wants agents for`, glyph: "🔧" },
     },
-    apply: async (go) => {
-      went = go;
-      // Found again by key: the facts may have moved while the sheet stood there.
-      const lines = go.flatMap((x) => {
-        const inp = x.line && maintOn(x.line.f.root) ? maintInput(x.line.f.root) : null, f = inp && lineOf(x.line!.f.root, x.line!.f.key, inp);
-        return f && inp ? [{ f, inp }] : [];
-      });
-      const gone = go.filter((x) => !lines.some((l) => l.f.root === x.line?.f.root && l.f.key === x.line.f.key))
-        .map((x) => ({ root: x.line!.f.root, key: x.line!.f.key, why: "it changed since it was proposed; read maint_status again" }));
-      try {
-        const done = lines.length ? await briefLines(lines, { nameOf, session: launchTogether }) : { started: [], refused: [], why: "every finding changed since" };
-        return { ...done, refused: [...done.refused, ...gone] };
-      } catch (e) {
-        dlog("error", `maint proposal: ${e}`);
-        return { started: [], refused: gone, why: `Episko failed: ${e}` };
-      }
-    },
+    apply: (go) => { went = go; return startRows(go, launchTogether); },
   });
   return { text: launchedText(r.done, went, r.kept) };
+}
+
+async function startRows(go: readonly MaintRow[], session: typeof launchTogether): Promise<Launched> {
+  // Found again by key: the facts may have moved while the sheet stood there.
+  const lines = go.flatMap((x) => {
+    const inp = x.line && maintOn(x.line.f.root) ? maintInput(x.line.f.root) : null, f = inp && lineOf(x.line!.f.root, x.line!.f.key, inp);
+    return f && inp ? [{ f, inp }] : [];
+  });
+  const gone = go.filter((x) => !lines.some((l) => l.f.root === x.line?.f.root && l.f.key === x.line.f.key))
+    .map((x) => ({ root: x.line!.f.root, key: x.line!.f.key, why: "it changed since it was proposed; read maint_status again" }));
+  try {
+    const done = lines.length ? await briefLines(lines, { nameOf, session }) : { started: [], refused: [], why: "every finding changed since" };
+    return { ...done, refused: [...done.refused, ...gone] };
+  } catch (e) {
+    dlog("error", `maint proposal: ${e}`);
+    return { started: [], refused: gone, why: `Episko failed: ${e}` };
+  }
+}
+
+/** The same without the sheet, where every project named lets the Fleet agent start unasked. */
+export async function startMaintRows(by: Sess, rows: readonly MaintRow[]): Promise<Said> {
+  const go = rows.filter((x) => !x.refused);
+  const done = await startRows(go, (label, list, notes) => launchTogether(label, list, notes, by));
+  return { text: launchedText(done, go, rows.filter((x) => x.refused), true), isError: !done.started.length };
 }
 
 // ---------- propose_check: a person's click, asked for ----------

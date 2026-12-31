@@ -129,6 +129,11 @@ export function stacksText(stacks: readonly Stack[], here: string): string {
   }).join("\n\n");
 }
 
+/** A run waiting for its place (./runline): nothing has started, and asking again would only queue it twice. */
+export function queuedText(id: string, handle: string, ahead: number, running: readonly string[], limit: number): string {
+  return `${id} is waiting for its turn and has not started: Episko runs ${limit} at once here, and ${running.join(", ") || "another run"} ${running.length > 1 ? "are" : "is"} going${ahead ? `, with ${ahead} more waiting first` : ""}. It starts by itself. Call task_status with handle "${handle}" to wait for it; do not run it again, and do not run it through Bash instead.`;
+}
+
 export function reportText(r: RunReport): string {
   const secs = Math.round(r.elapsedMs / 1000);
   const head = r.exit == null

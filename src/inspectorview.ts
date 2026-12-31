@@ -20,6 +20,7 @@ import type { Box, Member, Stack } from "./stack";
 import { fetchedByRepo, sessions } from "./state";
 import { modelName } from "./usage";
 import { procLabel, procRows, splitLaunch } from "./servers";
+import { planWindow, type CardId } from "./inspcards";
 
 export let gitBusy: string | null = null; // session with a fetch/pull/push in flight; its buttons grey out
 export let gitOp = "";                    // …and which one, so the card says so rather than only dimming
@@ -77,6 +78,15 @@ function compactWarn(pct: number | null): { txt: string; cls: string } | null {
   return null;
 }
 
+// A reference card's header: the title is its one fold control, the chevron only says the state,
+// and `siblings` (↗, Files|Tools) sit beside the button, never in it (docs/native-ui.md § Inspector cards).
+export function cardHead(id: CardId, label: string, summary: string, folded: boolean, siblings = "", right = false): string {
+  return `<div class="ch"><button type="button" class="ch-t" data-cardfold="${id}" aria-expanded="${!folded}" aria-controls="cb-${id}"`
+    + ` title="${folded ? "Unfold" : "Fold"} ${escAttr(label)}"><span class="label">${esc(label)}</span>`
+    + `<span class="ch-chev" aria-hidden="true">${icon("chevronRight", "solo")}</span>`
+    + `<span class="ch-sum${right ? " r" : ""}">${summary}</span></button>${siblings}</div>`;
+}
+
 // ---- inspector: per-module HTML builders (act → track → reference) ----
 export function vitalHtml(s: Sess): string {
   const sk = statusKey(s);
@@ -131,7 +141,7 @@ export function fanoutHtml(s: Sess): string {
 /** What the pane runs: the session's own process, the work it started (wrappers hidden), and
  *  the MCP servers an agent launched with itself as one line. Names only: every figure is a
  *  `data-pstat`/`data-psum` slot ./inspector patches, or each poll would repaint the panel. */
-export function procsHtml(s: Sess): string {
+export function procsHtml(s: Sess, fold?: { folded: boolean }): string {
   if (!s.procs || ptyGone(s)) return "";
   const { pane } = s.procs;
   const { launch, later } = splitLaunch(pane, isAgent(s));
@@ -149,10 +159,16 @@ export function procsHtml(s: Sess): string {
   const mcp = launch.length
     ? `<div class="prow psub" title="${escAttr(launch.map((p) => procLabel(p, 80)).join("\n"))}"><div class="pn">${launch.length} started with the agent (MCP servers)</div><div class="pst"><span data-psum="launch"></span></div></div>`
     : "";
-  return `<div class="procs" id="iProcs">
-    <div class="pr-h"><span class="pr-g">${icon("cpu", "solo")}</span>Processes<span class="pr-tot" data-psum="all"></span></div>
-    ${self}${work.map(({ p, depth }) => row(p, depth, procLabel(p, 60), true)).join("")}${mcp}
-    ${work.length ? "" : `<div class="pr-none">Nothing started since the session opened.</div>`}</div>`;
+  const body = `${self}${work.map(({ p, depth }) => row(p, depth, procLabel(p, 60), true)).join("")}${mcp}
+    ${work.length ? "" : `<div class="pr-none">Nothing started since the session opened.</div>`}`;
+  // The total stays in the header either way, so ./inspector's tickProcs keeps patching a folded card.
+  const tot = `<span class="pr-tot" data-psum="all"></span>`;
+  if (!fold) {
+    return `<div class="procs" id="iProcs">
+    <div class="pr-h"><span class="pr-g">${icon("cpu", "solo")}</span>Processes${tot}</div>${body}</div>`;
+  }
+  return `<div class="procs icard${fold.folded ? " folded" : ""}" id="iProcs">${cardHead("procs", "Processes", tot, fold.folded, "", true)}`
+    + (fold.folded ? "" : `<div class="cb" id="cb-procs">${body}</div>`) + `</div>`;
 }
 
 // Context rides in the vital card rather than a card of its own: state, model and how full
@@ -173,15 +189,22 @@ function ctxFootHtml(s: Sess): string {
   const spark = sparkline(s.ctxHist, { lo: 0, hi: 100 });
   return spark ? `<div class="gspark">${spark}</div>` : "";
 }
-export function planHtml(s: Sess): string {
+// Rows windowed around the live step (./inspcards' planWindow); `all` is ./inspector's in-memory toggle.
+export function planHtml(s: Sess, all: boolean, folded: boolean): string {
   const done = s.todos.filter((t) => t.status === "completed").length, total = s.todos.length;
   const pct = total ? Math.round((done / total) * 100) : 0;
-  const rows = s.todos.slice(0, 5).map((t) => {
+  const head = cardHead("plan", "Plan", `<span class="frac">${done} / ${total}</span>`, folded, "", true);
+  const bar = `<div class="pbar"><i style="width:${pct}%"></i></div>`;
+  if (folded) return `<div class="plan icard folded">${head}${bar}</div>`;
+  const w = planWindow(s.todos, all);
+  const rows = w.rows.map((t) => {
     const cls = t.status === "completed" ? "done" : t.status === "in_progress" ? "now" : "";
     return `<div class="todo ${cls}"><span class="bx"></span><span class="tx">${esc(t.content)}</span></div>`;
   }).join("");
-  const more = total > 5 ? `<div class="todo-more">+${total - 5} more</div>` : "";
-  return `<div class="plan"><div class="ph"><span class="lab">Plan</span><span class="frac">${done} / ${total}</span></div><div class="pbar"><i style="width:${pct}%"></i></div>${rows}${more}</div>`;
+  const doneLine = w.done ? `<div class="todo-done">✓ ${w.done} done</div>` : "";
+  const label = all ? "Show fewer" : w.more ? `+${w.more} more` : `Show the ${w.done} done`;
+  const more = w.windowed ? `<button type="button" class="fx-more todo-more" data-planmore="1" aria-expanded="${all}">${label}</button>` : "";
+  return `<div class="plan icard">${head}${bar}<div class="cb" id="cb-plan">${doneLine}${rows}${more}</div></div>`;
 }
 // "This session is somewhere else": sits above every figure that reads the launch folder.
 // Copy and button differ by `via`: a cwd drift is Episko being behind (follow, free); a
@@ -366,13 +389,14 @@ function itemHtml(s: Sess, it: OutlineItem, anchored: ReadonlySet<string>, prefs
   return outlineRow(s, it.p, it.kind === "ask" ? it.n : 0, anchored.has(it.p.id), prefs);
 }
 
-export function outlineHtml(s: Sess, prefs: OutlinePrefs, anchored: ReadonlySet<string>, all: boolean, groups: ReadonlySet<string>): string {
+export function outlineHtml(s: Sess, prefs: OutlinePrefs, anchored: ReadonlySet<string>, all: boolean, groups: ReadonlySet<string>, folded = false): string {
   const items = outlineItems(s.prompts);
   const asks = items.reduce((n, it) => it.kind === "ask" ? it.n : n, 0);
-  const open = items.length ? `<button class="ol-open" type="button" data-olopen="${escAttr(s.id)}" title="Every question with its answer">${icon("arrowUpRight", "solo")}</button>` : "";
-  const head = `<div class="fx-head"><span class="label">Your questions</span><span class="fx-sub">${asks || ""}</span>${open}</div>`;
+  const open = items.length ? `<button class="ol-open" type="button" data-olopen="${escAttr(s.id)}" title="Every question with its answer" aria-label="Every question with its answer">${icon("arrowUpRight", "solo")}</button>` : "";
+  const head = cardHead("questions", "Your questions", `<span class="fx-sub">${asks || ""}</span>`, folded, open);
+  if (folded) return `<div class="outline icard folded">${head}</div>`;
   if (!items.length) {
-    return `<div class="outline">${head}<div class="insp-empty" style="padding:14px 0">Nothing asked yet.</div></div>`;
+    return `<div class="outline icard">${head}<div class="cb insp-empty" id="cb-questions" style="padding:14px 0">Nothing asked yet.</div></div>`;
   }
   const total = items.length;
   const shown = all ? total : Math.min(OUTLINE_SHOW, total);
@@ -381,7 +405,7 @@ export function outlineHtml(s: Sess, prefs: OutlinePrefs, anchored: ReadonlySet<
     : all && total > OUTLINE_SHOW ? `<button class="fx-more" data-olmore="1">Show fewer</button>` : "";
   // Newest first, but numbered from the start of the conversation, so #1 is the first thing asked.
   const rows = items.slice(total - shown).reverse().map((it) => itemHtml(s, it, anchored, prefs, groups)).join("");
-  return `<div class="outline">${head}<div class="ol">${rows}</div>${more}</div>`;
+  return `<div class="outline icard">${head}<div class="cb" id="cb-questions"><div class="ol">${rows}</div>${more}</div></div>`;
 }
 
 // The questions half of a transcript's tail, for History's detail pane. Same rows as the live
@@ -424,14 +448,14 @@ export function pastFactRows(f: ConversationFacts): string {
   return out.join("");
 }
 
-export interface PrState { state: string; title: string } // gh's answer for that very URL
+export interface PrState { state: string; title: string } // the host's answer for that very URL
 
 export function pastPrsHtml(prs: ConversationFacts["prs"], states: ReadonlyMap<string, PrState>): string {
   if (!prs.length) return "";
   const rows = prs.map((p) => {
     const st = states.get(p.url);
     const state = (st?.state ?? "").toLowerCase();
-    return `<div class="ext-pr" data-extlink="${escAttr(p.url)}" title="${escAttr(`${p.url}\nOpen it on GitHub`)}">`
+    return `<div class="ext-pr" data-extlink="${escAttr(p.url)}" title="${escAttr(`${p.url}\nOpen it ${/^https:\/\/github\.com\//i.test(p.url) ? "on GitHub" : "in your browser"}`)}">`
       + `<span class="ext-pr-n">#${p.number}</span><span class="ext-pr-t">${esc(st?.title || p.repo)}</span>`
       + (state ? `<span class="ext-pr-s ${escAttr(state)}">${esc(state)}</span>` : "") + `</div>`;
   }).join("");
@@ -566,27 +590,36 @@ function fileGroup(kind: TouchKind, files: FileTouch[], workdir: string, open: b
 
 // Both modes share one header so the toggle sits still. `hint` says what a row does (both
 // lists are click targets that don't look it); empty when there is nothing to click.
-function ctxHead(mode: CtxMode, sub: string, hint: string): string {
-  const tab = (m: CtxMode, t: string) => `<button class="${m === mode ? "on" : ""}" data-fmode="${m}">${t}</button>`;
-  return `<div class="fx-head"><span class="label">Context</span><span class="fx-sub">${esc(sub)}</span>`
-    + `<span class="fx-seg">${tab("files", "Files")}${tab("tools", "Tools")}</span></div>`
-    + (hint ? `<p class="fx-note">${esc(hint)}</p>` : "");
+function ctxCard(mode: CtxMode, sub: string, hint: string, body: string): string {
+  const tab = (m: CtxMode, t: string) => `<button type="button" class="${m === mode ? "on" : ""}" data-fmode="${m}" aria-pressed="${m === mode}">${t}</button>`;
+  const seg = `<span class="fx-seg" role="group" aria-label="Context shows">${tab("files", "Files")}${tab("tools", "Tools")}</span>`;
+  return `<div class="ctxc icard">${cardHead("context", "Context", `<span class="fx-sub">${esc(sub)}</span>`, false, seg)}`
+    + `<div class="cb" id="cb-context">${hint ? `<p class="fx-note">${esc(hint)}</p>` : ""}${body}</div></div>`;
 }
 
 export type CtxMode = "files" | "tools";
 
+// Folded, the pair goes: a switch for a closed body would open on nothing.
+function ctxFolded(s: Sess): string {
+  const calls = Object.values(s.tally).reduce((a, n) => a + n, 0);
+  const sum = hasAgentCapability(s, "activity")
+    ? `${s.files.length} file${s.files.length === 1 ? "" : "s"} · ${calls} call${calls === 1 ? "" : "s"}` : "";
+  return `<div class="ctxc icard folded">${cardHead("context", "Context", `<span class="fx-sub">${esc(sum)}</span>`, true)}</div>`;
+}
+
 // The Context card. `open` is the unfolded Files groups, view state owned by ./inspector
 // and passed in so this stays a pure function. A Tools row opens ./callsheet; no fold.
-export function contextHtml(s: Sess, open: ReadonlySet<string>, mode: CtxMode): string {
+export function contextHtml(s: Sess, open: ReadonlySet<string>, mode: CtxMode, folded = false): string {
+  if (folded) return ctxFolded(s);
   if (!hasAgentCapability(s, "activity")) {
     const msg = mode === "tools"
       ? "Tool calls are not reported for this session."
       : "Touched files are not reported for this session.";
-    return ctxHead(mode, "", "") + `<div class="insp-empty" style="padding:14px 0">${msg}</div>`;
+    return ctxCard(mode, "", "", `<div class="insp-empty" style="padding:14px 0">${msg}</div>`);
   }
   if (mode === "tools") {
     const hint = s.activity.length ? "Click a row to see what ran and what came back." : "";
-    return ctxHead(mode, "last 8 calls", hint) + timelineHtml(s);
+    return ctxCard(mode, "last 8 calls", hint, timelineHtml(s));
   }
 
   const g = groupTouches(s.files);
@@ -597,10 +630,10 @@ export function contextHtml(s: Sess, open: ReadonlySet<string>, mode: CtxMode): 
   if (!s.files.length) {
     // Tools but no files (a Bash sweep, a research turn) is a real state: say so, keep the tally.
     const note = others.length ? "No files opened yet." : "Nothing touched yet.";
-    return ctxHead(mode, "", "") + `<div class="insp-empty" style="padding:14px 0">${note}</div>` + foot;
+    return ctxCard(mode, "", "", `<div class="insp-empty" style="padding:14px 0">${note}</div>` + foot);
   }
   const body = GROUP_ORDER.map((k) => fileGroup(k, g[k], s.workdir, open.has(k))).join("");
-  return ctxHead(mode, "", "Click a file to open it.") + `<div class="fx">${body}</div>` + foot;
+  return ctxCard(mode, "", "Click a file to open it.", `<div class="fx">${body}</div>` + foot);
 }
 
 // The first line of a failure's reason: the one payload put on the row unasked, since it

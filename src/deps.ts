@@ -2,6 +2,7 @@
 // The rules only — no DOM, no Tauri. ./depsview draws them, ./dashboard fetches and
 // dispatches. See docs/dependencies.md.
 
+import { rollupState, type ChecksRollup } from "./forge";
 import type { GhThread } from "./ghwork";
 
 // ---------- what the backend answers ----------
@@ -44,7 +45,8 @@ export interface DepPr {
   updatedAt: string;
   mergeable: string; // MERGEABLE | CONFLICTING | UNKNOWN
   mergeState: string; // CLEAN | BLOCKED | DIRTY | BEHIND | UNSTABLE | HAS_HOOKS | UNKNOWN
-  checks: { total: number; passed: number; failed: number; pending: number; skipped: number };
+  checks: ChecksRollup;
+  checksRead?: boolean; // false: the host did not answer, so an empty rollup proves nothing
   bot: string; // a bots-table id from ./maintmanifest.json; a person's PR never reaches this list
 }
 
@@ -89,6 +91,13 @@ export interface DepReport {
   alerts: DepAlert[];
   prs: DepPr[];
   enabled: boolean; // whether Dependabot alerts are switched on for the repo at all
+}
+
+/** What is missing from the report, for the note above its lists. A host without an advisory feed
+ *  hides that tab, so the feed's absence itself is no news; what else went unread is. */
+export function depReason(r: DepReport | null, feed: boolean): string {
+  if (!r?.reason || (feed && r.enabled)) return "";
+  return feed ? r.reason : r.reason.split("; ").filter((p) => !p.endsWith(" has no advisory feed")).join("; ");
 }
 
 // ---------- versions ----------
@@ -372,19 +381,13 @@ export const cardAdvisories = (list: Advisory[]): Advisory[] => list.slice(0, CA
 
 // ---------- the bots' pull requests ----------
 
-export type CheckState = "passing" | "failing" | "pending" | "none";
-
-export function checkState(p: DepPr): CheckState {
-  if (p.checks.failed > 0) return "failing";
-  if (p.checks.pending > 0) return "pending";
-  return p.checks.passed > 0 ? "passing" : "none";
-}
-
 /** Why this PR is not simply mergeable, in the order a person would hit them. */
 export function prBlockers(p: DepPr): string[] {
   const out: string[] = [];
   if (p.draft) out.push("draft");
   if (p.mergeable === "CONFLICTING" || p.mergeState === "DIRTY") out.push("conflicts with the base branch");
+  // Forgejo's one word for "it conflicts" and "still checking", so it claims neither.
+  if (p.mergeState === "NOT_MERGEABLE") out.push("not mergeable yet");
   if (p.checks.failed > 0) out.push(`${p.checks.failed} check${p.checks.failed === 1 ? "" : "s"} failing`);
   if (p.checks.pending > 0) out.push("checks still running");
   if (p.mergeState === "BEHIND") out.push("behind the base branch");
@@ -393,7 +396,11 @@ export function prBlockers(p: DepPr): string[] {
 }
 
 /** Ready when nothing blocks it and something actually ran: a PR no CI touched is not evidence. */
-export const prReady = (p: DepPr): boolean => !prBlockers(p).length && checkState(p) === "passing";
+export const prReady = (p: DepPr): boolean => !prBlockers(p).length && rollupState(p.checks) === "pass";
+
+/** The one thing to know about it, in every place that lists it; "" when it is ready. */
+export const prHolds = (p: DepPr): string => prBlockers(p)[0]
+  ?? (prReady(p) ? "" : p.checksRead === false ? "checks could not be read" : "no check has run");
 
 // A bot names its branch after the package: `dependabot/npm_and_yarn/vitest-4.1.11`,
 // `renovate/vitest-4.x`. The title is the fallback, and both may legitimately answer "".
@@ -470,11 +477,6 @@ export interface DepTally {
   outdated: number;
 }
 
-/** Why the GitHub half is absent: no GitHub remote, or alerts switched off; "" when it is not. */
-export function depReason(github: boolean, rep: DepReport | null, offGithub: string): string {
-  return !github ? offGithub : rep && !rep.enabled ? rep.reason ?? "" : "";
-}
-
 export function depTally(adv: Advisory[], prs: DepPr[], out: OutRow[]): DepTally {
   return {
     critical: adv.filter((a) => a.severity === "critical").length,
@@ -547,8 +549,9 @@ export function prBrief(p: DepPr, ctx: BriefCtx): string {
     p.url,
     "",
     bullet(`branch ${p.branch}`),
-    bullet(`checks: ${p.checks.passed} passed, ${p.checks.failed} failed, ${p.checks.pending} running`),
-    bullet(blockers.length ? `blocked by: ${blockers.join("; ")}` : "nothing is blocking it"),
+    bullet(p.checksRead === false ? "checks: could not be read, so look at them before you land it"
+      : `checks: ${p.checks.passed} passed, ${p.checks.failed} failed, ${p.checks.pending} running`),
+    bullet(blockers.length ? `blocked by: ${blockers.join("; ")}` : prHolds(p) || "nothing is blocking it"),
     "",
     `Check the PR out locally, read the diff and the upstream release notes between the two`,
     `versions, and decide whether it is safe. If checks are failing, fix them on the branch.`,
@@ -572,6 +575,8 @@ export function compatBlock(): string[] {
   ];
 }
 
+/** The last line of a brief run in the user's own folder; ./maintbrief drops it for a checkout of its own. */
+export const NO_COMMIT = "Commit nothing and push nothing.";
 export function verifyBlock(verify: string[]): string[] {
   return [
     "## Verify",
@@ -580,7 +585,8 @@ export function verifyBlock(verify: string[]): string[] {
       : [`This project declares no test or check task, so say how you verified it instead.`]),
     "",
     "Report per item: what you changed, what you read, what you ran, and anything you could",
-    "not verify. Commit nothing and push nothing.",
+    "not verify.",
+    NO_COMMIT,
   ];
 }
 

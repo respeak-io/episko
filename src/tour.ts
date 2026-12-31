@@ -48,8 +48,9 @@ export interface TourAct { label: string; id: TourActId }
 // A collapsed panel the anchor lives in (⌘B minimises the rail; ⌘I hides the inspector on
 // a session and folds the dashboard's Next column away, which is "next"; the Maintenance tab
 // hides every Today column, which is "today", listed before "next" since ⌘I is off there);
-// ./tourui opens it before painting rather than stepping over the anchor.
-export type TourNeed = "rail" | "inspector" | "today" | "next";
+// ./tourui opens it before painting rather than stepping over the anchor. "cards" shows and
+// unfolds the inspector's Context and Branch for the chapter, writing no pref.
+export type TourNeed = "rail" | "inspector" | "today" | "next" | "cards";
 
 export interface TourStep {
   anchor?: string;  // CSS selector to light; omitted means a centred card over a plain dim
@@ -105,10 +106,11 @@ export const CHAPTERS: Chapter[] = [
     blurb: "Get an agent running, and learn to read the rail",
     steps: [
       {
-        anchor: "[data-add]", needs: ["rail"],
+        // Drawn only while no project is pinned; after that the Projects ⋯ holds it.
+        anchor: "[data-add]", dynamic: true, needs: ["rail"],
         title: "Add a project folder",
         body: "Point Episko at any folder with code in it — <b>a git repo shows the most</b>. Your system's folder "
-          + "picker opens in front of this card.",
+          + "picker opens in front of this card. Later ones come from the ⋯ beside <b>Projects</b>.",
         wait: "Pick a folder to continue",
         done: (w) => w.projects > 0,
       },
@@ -207,52 +209,6 @@ export const CHAPTERS: Chapter[] = [
   },
 
   {
-    id: "unattended", rev: 2,
-    name: "Leave it running", mins: "90s",
-    blurb: "Caffeinate, sounds, and the menu bar",
-    steps: [
-      {
-        anchor: "#caf",
-        title: "Keep the machine awake",
-        // The cup arms whatever preset is stored; the mode this step teaches is behind the caret.
-        body: "The cup arms it; the <b>▾</b> beside it picks from five modes. The one to know is <b>Until agents "
-          + "idle</b> — awake only while agents are working, then it lets go by itself. A machine that sleeps kills "
-          + "a twenty-minute run.",
-        wait: "Arm it to continue",
-        done: (w) => w.caffeinated,
-      },
-      {
-        // Two steps for two gestures: a step that opens a window hands over to one inside it.
-        anchor: "#setBtn",
-        title: "Everything else is in here",
-        body: "Sounds, permission modes, keys, worktrees: one page, searchable, and it is where the rest of this "
-          + "chapter lives.",
-        wait: "Open Settings",
-        done: (w) => isOpen(w, "settings"),
-      },
-      {
-        anchor: "[data-settab=\"attention\"]", dynamic: true,
-        title: "Tune what you hear",
-        body: "Every event has its own tone and its own switch, previewable in place. <b>Four ship switched off</b> — "
-          + "anything that fires on routine activity turns a fleet into a fruit machine.",
-        wait: "Open the Attention section",
-        done: (w) => w.settingsTab === "attention",
-      },
-      {
-        anchor: "#setBody",
-        title: "The rule that stops the noise",
-        body: "The same moment reaches Episko twice by design, so every play is gated. But a <b>more urgent</b> event "
-          + "still cuts through the gap, which is the point: a permission always gets heard.",
-      },
-      {
-        title: "It works with the window shut",
-        body: "<kbd>esc</kbd> closes Settings. The {tray} icon mirrors the rail — the same glyphs, grouped by project "
-          + "— so you can jump back into any session without the window at all.",
-      },
-    ],
-  },
-
-  {
     id: "worktrees", rev: 2,
     name: "Branches & worktrees", mins: "90s",
     blurb: "Right-click, peek, and a tree of its own",
@@ -302,40 +258,6 @@ export const CHAPTERS: Chapter[] = [
   },
 
   {
-    id: "inspector", rev: 2,
-    name: "Read what your agent did", mins: "60s",
-    blurb: "Files, tools, and the diff it left",
-    steps: [
-      {
-        // Every card here is built for an agent pane; a shell, task or dashboard on the
-        // stage leaves nothing to light.
-        anchor: "#inspector", needs: ["inspector"],
-        title: "Files, as a set",
-        body: "This panel is about whatever pane is on the stage. Its Context card lists every file the agent touched, "
-          + "once each — <b>read</b>, <b>edited</b>, <b>created</b>. Not a log of calls: an agent re-reads what it just "
-          + "wrote constantly, so a file only ever climbs.",
-        wait: "Put an agent on the stage",
-        done: (w) => w.agentOnStage,
-      },
-      {
-        anchor: "[data-fmode=\"tools\"]", dynamic: true, needs: ["inspector"],
-        title: "Tools, and what came back",
-        body: "The same card flips to the running order of every tool call — searches and commands included, not just "
-          + "the ones that moved a file.",
-        wait: "Switch to Tools",
-        done: (w) => w.toolsTab,
-      },
-      {
-        // `.wset` exists only in a git repo; a non-waiting step with no anchor is stepped over.
-        anchor: ".wset", dynamic: true, needs: ["inspector"],
-        title: "The working set",
-        body: "What git thinks changed, live, while the agent works — plus how the branch sits against its upstream. "
-          + "Click a file to read the diff without leaving the app.",
-      },
-    ],
-  },
-
-  {
     id: "project", rev: 3,
     name: "The project homepage", mins: "90s",
     blurb: "Issues, PRs, and your own scripts",
@@ -344,7 +266,7 @@ export const CHAPTERS: Chapter[] = [
         anchor: "#projects", needs: ["rail"],
         title: "A project is a page, not a terminal",
         body: "The <b>＋</b> starts a session; clicking the project <em>name</em> opens its homepage. Three tiers, "
-          + "depending on whether it has GitHub, git, or neither.",
+          + "depending on whether it has a code host, git, or neither.",
         wait: "Open a project",
         done: (w) => w.stage === "dash",
       },
@@ -399,6 +321,92 @@ export const CHAPTERS: Chapter[] = [
       },
     ],
   },
+
+  {
+    id: "inspector", rev: 3,
+    name: "Read what your agent did", mins: "60s",
+    blurb: "Files, tools, and the diff it left",
+    steps: [
+      {
+        // Every card here is built for an agent pane; a shell, task or dashboard on the
+        // stage leaves nothing to light.
+        anchor: "#inspector", needs: ["inspector", "cards"],
+        title: "Files, as a set",
+        body: "This panel is about whatever pane is on the stage. Its Context card lists every file the agent touched, "
+          + "once each — <b>read</b>, <b>edited</b>, <b>created</b>. Not a log of calls: an agent re-reads what it just "
+          + "wrote constantly, so a file only ever climbs.",
+        wait: "Put an agent on the stage",
+        done: (w) => w.agentOnStage,
+      },
+      {
+        anchor: "[data-fmode=\"tools\"]", dynamic: true, needs: ["inspector", "cards"],
+        title: "Tools, and what came back",
+        body: "The same card flips to the running order of every tool call — searches and commands included, not just "
+          + "the ones that moved a file.",
+        wait: "Switch to Tools",
+        done: (w) => w.toolsTab,
+      },
+      {
+        // `.wset` exists only in a git repo; a non-waiting step with no anchor is stepped over.
+        anchor: ".wset", dynamic: true, needs: ["inspector", "cards"],
+        title: "The working set",
+        body: "What git thinks changed, live, while the agent works — plus how the branch sits against its upstream. "
+          + "Click a file to read the diff without leaving the app.",
+      },
+      {
+        anchor: "[data-cardfold=\"context\"]", dynamic: true, needs: ["inspector", "cards"],
+        title: "Fold a card, or hide it",
+        body: "Click a card's title to fold it. <b>Right-click anywhere here</b> to choose which cards show.",
+      },
+    ],
+  },
+
+  {
+    id: "unattended", rev: 2,
+    name: "Leave it running", mins: "90s",
+    blurb: "Caffeinate, sounds, and the menu bar",
+    steps: [
+      {
+        anchor: "#caf",
+        title: "Keep the machine awake",
+        // The cup arms whatever preset is stored; the mode this step teaches is behind the caret.
+        body: "The cup arms it; the <b>▾</b> beside it picks from five modes. The one to know is <b>Until agents "
+          + "idle</b> — awake only while agents are working, then it lets go by itself. A machine that sleeps kills "
+          + "a twenty-minute run.",
+        wait: "Arm it to continue",
+        done: (w) => w.caffeinated,
+      },
+      {
+        // Two steps for two gestures: a step that opens a window hands over to one inside it.
+        anchor: "#setBtn",
+        title: "Everything else is in here",
+        body: "Sounds, permission modes, keys, worktrees: one page, searchable, and it is where the rest of this "
+          + "chapter lives.",
+        wait: "Open Settings",
+        done: (w) => isOpen(w, "settings"),
+      },
+      {
+        anchor: "[data-settab=\"attention\"]", dynamic: true,
+        title: "Tune what you hear",
+        body: "Every event has its own tone and its own switch, previewable in place. <b>Four ship switched off</b> — "
+          + "anything that fires on routine activity turns a fleet into a fruit machine.",
+        wait: "Open the Attention section",
+        done: (w) => w.settingsTab === "attention",
+      },
+      {
+        anchor: "#setBody",
+        title: "The rule that stops the noise",
+        body: "The same moment reaches Episko twice by design, so every play is gated. But a <b>more urgent</b> event "
+          + "still cuts through the gap, which is the point: a permission always gets heard.",
+      },
+      {
+        title: "It works with the window shut",
+        body: "<kbd>esc</kbd> closes Settings. The {tray} icon mirrors the rail — the same glyphs, grouped by project "
+          + "— so you can jump back into any session without the window at all.",
+      },
+    ],
+  },
+
   {
     // A release intro rather than a feature tour: what the dialog means matters more than
     // where the buttons are.
@@ -505,7 +513,7 @@ export function recordDone(st: TourState, c: Chapter): TourState {
 
 // The absence of the key and nothing else: a new build alone must never open anything,
 // and "does localStorage look used" is the fresh-install guard docs/releases.md warns of.
-export const shouldOfferPicker = (raw: string | null) => raw === null;
+export const firstRun = (raw: string | null) => raw === null;
 
 export function shouldOfferRelease(version: string, st: TourState): Chapter | null {
   const c = releaseChapter(version);
@@ -527,3 +535,9 @@ export const stepSatisfied = (s: TourStep, w: TourWorld) => !!s.wait && !!s.done
 /** The chosen chapters in manifest order, so the required one always comes first. */
 export const planFor = (ids: readonly string[]): Chapter[] =>
   CHAPTERS.filter((c) => !c.since && ids.includes(c.id));
+
+/** Where a tour begins: past the leading steps the setup already did for it ("Add a project folder"). */
+export function firstOpen(steps: readonly TourStep[], w: TourWorld): number {
+  const i = steps.findIndex((s) => stepApplies(s, w) && !stepSatisfied(s, w));
+  return Math.max(0, i);
+}

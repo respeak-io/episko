@@ -3,7 +3,8 @@
 
 use serde_json::Value;
 
-use crate::deps::{bot_prs_read, ChecksRollup, DepPr};
+use crate::codehost::ChecksRollup;
+use crate::deps::{bot_prs_read, DepPr};
 use crate::maint::{bots, found_any, gh_coverage, github_repo, gitlab_project, CiStatus, Coverage, Ctx, DeployAttempt, DeployState, Deployed, EnvTier, Exec, Facts, ForgeRelease, Read, UpdatePr};
 use crate::maint_git::{env_named, DEPLOY_CAP};
 use crate::usage::iso_epoch_secs;

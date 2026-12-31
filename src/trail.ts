@@ -107,8 +107,8 @@ export function trailDays(
   return out.sort((a, b) => b.when - a.when);
 }
 
-// A day split by project, busiest first. Events are keyed by the repo root
-// `gh_day_activity` was asked about, which is the same colorKey.
+// A day split by project, busiest first. Events are keyed by the repo root they were
+// asked for, which is the same colorKey.
 export function dayByProject(d: TrailDay, nameOf: (colorKey: string) => string): DayProject[] {
   const groups = new Map<string, DayProject>();
   const at = (colorKey: string): DayProject => {

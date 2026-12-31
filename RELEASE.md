@@ -391,7 +391,7 @@ The third source asks the kernel rather than reading anything, and it is the one
 needs checking on **both** OSes: `session_ports` leans on `listeners`, whose Windows,
 macOS and Linux halves are three separate implementations of the same question.
 
-- [ ] **A server nobody announced still shows.** Open a plain `❯ Terminal` pane and run
+- [ ] **A server nobody announced still shows.** Open a plain terminal pane (⌘T) and run
       a dev server in it by hand. Within ~4s a row appears marked `◎`, named after the
       process (`node`, `python`), with a `localhost:<port>` button that opens. This is
       the only way that server has ever been visible, and it is the check that proves
@@ -417,6 +417,73 @@ macOS and Linux halves are three separate implementations of the same question.
       (the roster is checked first). With panes open and no servers, the pill stays
       hidden and the paint counter stays flat.
 
+### Inspector cards and the shows menus
+
+- [ ] **The title folds.** On an agent pane, click each of Processes, Your questions, Plan and
+      Context: it shrinks to its header and ▸ stays. Processes' total keeps ticking while folded,
+      Plan keeps `2 / 5` and its bar, Context reads `N files · M calls` with no Files|Tools pair.
+      At rest an open card looks as before: no chevron until you hover or ⇥ to the title.
+- [ ] **Keyboard.** ⇥ to a title, Space folds, Enter unfolds, and focus stays on the title across
+      the repaint. Alt/⌥-click one title folds every card; again unfolds them.
+- [ ] **One menu.** Right-click a card, the panel's empty space and the *Session* label: the same
+      *Inspector shows* menu, at the pointer. On Allow/Deny or the Drift card you get the native
+      menu instead. Select text in a card first and Copy leads. Shift+F10 (and the Menu key on
+      Windows) opens it under the focused title, with that card's row highlighted.
+- [ ] **Hiding never asks.** Untick Processes: it goes, a toast offers Undo and names the way
+      back; Undo brings it. Hide it again, then bring it back from Settings › Inspector and from
+      ⌘K *Inspector: show Processes*. Hide every card: Status stays, and right-click still opens the menu.
+- [ ] **Old switch carried over.** On a profile with *List your questions* off and no
+      `cc-insp-cards`, Your questions starts hidden and its Settings rows are dimmed.
+- [ ] **Plan window.** A plan of 8 with the third in progress shows `✓ 2 done`, the live step and
+      three more, then `+2 more`; that button shows all, then *Show fewer*.
+- [ ] **Status bar menu.** Right-click the status bar: one checkbox per segment and *Status bar
+      settings…*. Untick one: toast with Undo. A fresh profile (no `cc-tour`, no `cc-foot`) starts
+      with only usage limits and today's spend; an existing profile's bar is unchanged.
+- [ ] **Tour.** With Context folded and Branch hidden, replay *Read what your agent did*: both
+      show for the chapter and are folded/hidden again after it.
+- [ ] **Shell, task and terminal-only panes** look as before: no fold, no shows menu.
+
+### The ⋯ menus
+
+- [ ] **An update keeps every button.** Install over 0.43.0: Sign off's tray and History in the top bar,
+      the path, History, Terminal, Run (with names) and Shelve in an agent's header, sort, new group and
+      ＋ beside Projects, and the context % on every row are all still there.
+- [ ] **A fresh profile is tidy.** None of those stand, ▶ is an icon, and each verb is in its bar's ⋯.
+- [ ] **Choosing.** Right-click the top bar, a session's header and *Projects*, and Shift+F10 with a
+      button there focused: a ticked list. Untick one: it goes, the toast offers Undo and it is still in
+      ⋯. *Settings › Header buttons* shows the same. A dashboard's header keeps the native menu.
+- [ ] **The buttons work.** Each does what its ⋯ row does. A second press on the tray or on *New group*
+      closes its popover. Sort takes the next order and its icon follows. Clicking the path copies it.
+- [ ] **Top bar.** Beside Settings, ⋯ opens *History, all projects*, *Shelve all sessions…*,
+      *Maintenance* and *Keyboard shortcuts*. With the fleet
+      on stage the History row shows ⌘⇧H; with a session on stage it shows none (the chord opens
+      that project's history). A second click on ⋯ closes the menu.
+- [ ] **Shelve all sessions.** The sheet opens under ⋯ and stays open; its headline, button,
+      question and toast say *shelve*, never *sign off*. The switches work as before.
+- [ ] **Maintenance.** With *Maintenance while all is quiet* off and quiet projects: no chip in the top bar; ⋯ › *Maintenance* opens the popover
+      under ⋯. A red or amber project, or *Check*, brings the chip back. With Maintenance off the row
+      opens Settings › Maintenance. The *Set up Maintenance* offer is unchanged.
+- [ ] **Stage header.** On an agent pane ⋯ lists *Open a terminal
+      here* ⌘T, *History of this project* ⌘⇧H, *Shelve this session*, *Copy the folder path* and
+      *Reveal the folder* ⌘⇧⏎, each doing what it says; ⌘T and ⌘⇧H work with the menu shut. A shell
+      or task pane has no Shelve row; the project pane keeps only Copy and Reveal; the fleet has no ⋯.
+- [ ] **Projects ⋯.** ⋯ ticks the sort in use;
+      picking another re-sorts at once with the pointer still on the rail. *New group…* opens the
+      name field under ⋯, *Add a project folder…* the folder picker. With groups, *Collapse all* /
+      *Expand all* show only when they would change one. ⌘B still collapses the rail.
+- [ ] **First run.** A profile with no pinned project draws *Add a project folder…* at the top of
+      the rail; the Quick start's first step lights it, and it goes once a folder is added.
+- [ ] **Context %.** Settings › Sidebar › *Context used on a session row*: Always, On hover (only the
+      open row and the one under the pointer) and Off each do that. Under the pointer it sits left of the ✕. A task row keeps its state text on every row.
+- [ ] **Earlier sessions.** A project with three or more shelved rows shows the newest and *2
+      earlier sessions*; a click unfolds them in place (*Fold 2 earlier sessions* folds back), and a
+      reload keeps the choice. Open an older one from ⌘K or History: it stays visible while on stage.
+- [ ] **Repo link.** The status bar starts at the version; Settings › Updates › *Source code*
+      opens respeak-io/episko in the browser, and searching Settings for *github* finds it.
+- [ ] **Path on hover.** Hovering the project name shows the full
+      folder, a drifted session's new one included. Clear a chord in Settings › Keys: its menu row
+      shows no shortcut.
+
 ### Processes and CPU
 
 The CPU figure is CPU time over wall time from `sysinfo` (`cpu_mark`), and the tree under each
@@ -425,7 +492,7 @@ not that the right process lands under the right pane. Run this on **both** OSes
 with the OS's own tool: Activity Monitor and `top` count percent of one core, as Episko does by
 default; Task Manager counts percent of the machine, as *Count CPU per core* off does.
 
-- [ ] **A spinning process shows, under its project.** In a `❯ Terminal` pane run `yes > /dev/null`
+- [ ] **A spinning process shows, under its project.** In a plain terminal pane (⌘T) run `yes > /dev/null`
       (macOS) or `node -e "for(;;){}"` (Windows). Within ~8s the home screen's *Processes* lists it
       under that project, red; the inspector's *Processes* card shows it too, and the sidebar
       chip shows CPU only once the CPU tag is on for shells (Settings › Sidebar › *What a session
@@ -479,7 +546,7 @@ Needs Docker and a project whose dev task brings up Compose containers (docs/sta
 - [ ] **Everything ends it all.** Settings › Launching › *When a session closes* ›
       *Everything*, repeat: VS Code closes with the pane.
 - [ ] **One question, never two.** ✕ a mid-turn agent that started a server: one dialog
-      carries both the mid-turn warning and the list. Sign off with several such panes:
+      carries both the mid-turn warning and the list. ⋯ › *Shelve all sessions…* with several such panes:
       one dialog for all of them. *Don't show this again* closes silently next time, and
       Settings › Launching › *List what a close will end* brings it back.
 - [ ] **Quit follows the mode.** With a server and an editor started from panes, quit:
@@ -543,8 +610,8 @@ pinned by the `--ignored` test above, but every surface below is DOM.
       tool into `<repo>/.claude/worktrees/<name>`. **No file need be written.** The same
       marker and card appear, but the button reads **Follow it here**.
 - [ ] **Follow it here is instant and lossless** — no confirm, no restart, the pane does
-      not blink and the terminal keeps its scrollback. Afterwards the header path, the
-      branch, ▶ Run and ❯ Terminal all point at the new checkout.
+      not blink and the terminal keeps its scrollback. Afterwards the project name's path
+      tip, the branch, ▶ Run and ⋯ › *Open a terminal here* all point at the new checkout.
 - [ ] **The conversation is still resumable afterwards** (Claude had already re-homed the
       transcript; Episko must not have moved it a second time).
 
@@ -557,7 +624,7 @@ pinned by the `--ignored` test above, but every surface below is DOM.
 
 ### Panes that aren't agents
 
-- [ ] **`❯ Terminal`** opens a working shell pane.
+- [ ] **⋯ › *Open a terminal here*** opens a working shell pane.
 - [ ] **Panes run below the desktop.** In that shell, start a child (`ping -n 60 127.0.0.1`
       / `sleep 60`). Task Manager › Details › Base priority (`ps -o ni`) reads *Below
       normal* (10) for the shell and the child. Switch *Settings › Launching › Run sessions
@@ -689,6 +756,15 @@ in CI runs a real Codex. These need Codex installed and signed in.
 - [ ] **Stop ends it.** Ask a long question on Codex and press Esc while it is still asking: the
       row says it stopped, and Task Manager / `ps` shows no `codex` process left from it.
 
+### Runs at once
+
+The line itself is unit-tested (`runline.test.ts`). With *Settings › Tasks › Runs at once* on 1:
+
+- [ ] Ask two sessions to run a test of a minute or so through Episko: one pane opens, the second agent
+      says it waits, and its pane opens by itself when the first is done. ▶ Run by hand starts at once.
+- [ ] Close the first pane mid-run: the waiting one starts. Close a session that waits: nothing of it starts.
+- [ ] A dev server an agent started does not hold up a test after it.
+
 ### Codex panes with Episko's tools
 
 The overrides, the token in env, the brief as the first `turn/start` and the too-old messages are
@@ -707,6 +783,29 @@ Codex recent enough for `app-server --listen` and `--remote` (0.92 is not), sign
       model it starts on Claude Code, or Codex when Claude is missing.
 - [ ] **Neither CLI.** With Claude Code and Codex both missing (rename them off PATH), the empty
       ⌘K shows *The Fleet agent needs Claude Code or Codex*; its row opens Settings › Model.
+- [ ] **The Fleet agent on its own.** Switch on all three rows in Settings › Fleet agent and start a
+      new Fleet conversation: its footer says auto mode. Ask it to start a session in some project
+      that writes a haiku into a file: no question from Claude or Episko, the child is in auto mode.
+      Leave the Fleet agent idle: within seconds of the child finishing it starts a turn by itself
+      and quotes the answer. Ask it to have the child change a word: the child gets a turn, nothing
+      is typed in its prompt, and the Fleet agent hears back again. Its Questions list shows only
+      what you typed.
+- [ ] **Its limits.** With *Rounds without you* at 5, let two sessions keep reporting: at the fifth it
+      asks for you, once, and any prompt lets it go on. In a project's settings switch *starts work
+      here unasked* off: the next start there asks. Close and reopen Episko with a child still
+      shelved and resume both: the child still names the Fleet agent under *Started by*. Close every
+      session: no `episko --wake` process is left (Task Manager, `ps`).
+- [ ] **Green work goes as far as allowed.** In a throwaway GitHub repository with a test task and a CI,
+      set *When work here is green* to *Merge* and *Put its finished sessions here away* to *After the
+      merge*, write a line under *What a release means here*, and start a new Fleet conversation. Ask
+      for a small change there: the session commits it, the tests run in their own panes, a pull
+      request appears, it merges only once the CI is green, the row moves to the shelf and the Fleet
+      agent reports it by itself. Repeat with a failing test: it runs twice and nothing is pushed.
+      With *Pull request*, nothing is merged.
+- [ ] **The deploy task.** Set *Deploy* and pick a harmless task: it runs once in the main checkout
+      after the merge. With the main checkout on another branch it does not, and the answer says so.
+- [ ] **Its fields.** Type into *What a release means here* and press another row's button straight
+      away: the text is kept and the button works. Narrow the window: no row overflows.
 - [ ] **start_session on Codex.** From a Claude or Codex session with the session tools, ask for
       `start_session` with `agent: "codex"` and a short brief: a Codex pane opens unfocused in a
       new worktree, its first turn is the brief (nothing typed into the TUI, no Enter), and
@@ -755,10 +854,21 @@ real answers and the spotlight are not.
       an answer page goes back to the search. Tab from an answer reaches the follow-up field;
       Enter there asks with the earlier answer in mind. ⌘2 runs the second offer, and on an
       answer with fewer offers ⌘3 does nothing (no session switch).
+- [ ] **First-run setup.** On a fresh profile it opens by itself, over the whole window, with the
+      window's own buttons working. The agents show their real logins. *Sign in* on one that is
+      signed out types the command and presses nothing; after your Enter and the browser, the
+      terminal closes and the cable plugs in. Pick a mode, Maintenance with one question off,
+      *With a label*, a folder, two chapters: the tour starts in the first one without a dialog in
+      between, and Settings shows every answer.
+- [ ] **Setup again.** Settings › Guide › *Setup* opens on what is set now. *Close* halfway changes
+      nothing. *Skip, use defaults* on a fresh profile lands on the folder, and nothing opens later.
+- [ ] **Signed out.** After `claude auth logout`, a project's band says Claude Code is not signed in
+      and *Sign in* types the command; once back in, the day summaries go on by themselves. With
+      Codex installed they run on Codex instead and the band says nothing.
 - [ ] **Spotlight.** Ask *where is the fleet agent* and take a *show me* offer: the palette closes
       and the search field is lit with Episko's card. *Back to the answer* reopens the same answer
-      without asking again; *Got it*, ✕ or a click anywhere else ends it, and Settings › Guide's
-      first-run picker is still offered on a fresh profile afterwards (nothing written to
+      without asking again; *Got it*, ✕ or a click anywhere else ends it, and the
+      first-run setup still opens on a fresh profile afterwards (nothing written to
       `cc-tour`). A *Projects* spotlight with the sidebar collapsed opens it first. A Settings or
       History spotlight has *Open*, which opens it; a *Run* or *New session* spotlight has none.
       Start a tour chapter, then take a *show me* offer from ⌘K: the answer page comes back with a
@@ -876,10 +986,15 @@ unit-tested; the launch, the prefill, the trust dialog and the sidebar are not.
 
 ### Maintenance
 
+- [ ] **Before it is set up** the *Maintenance* tab is on the main dashboard and on a project's, in the same place:
+      words, *Set up Maintenance* and an example that fills in once. The debug console shows no `maint_*` call.
+      Switch it on for other projects only: this project's tab says so, and *Switch on for this project* starts
+      its first check there. With reduced motion the example stands still.
+
 - [ ] **Booting onto Maintenance scans nothing; switching to it does.** On the fleet, pick
       *Maintenance* in the head, wait for the cards, then quit and relaunch. The app must open on
       Maintenance with the head saying *Not checked this session · Check* and no cards under it,
-      and stay that way: a card appearing on its own means a boot started a sweep. Switch to *Activity* and back:
+      and stay that way: a card appearing on its own means a boot started a sweep. Switch to *Overview* and back:
       that one scans (every card shimmers, then fills), and a second switch within ten minutes
       does not. ⟳ always does.
 - [ ] **Unknown is never green.** A folder that is not a repo says *not a git repository*, a repo
@@ -893,13 +1008,13 @@ unit-tested; the launch, the prefill, the trust dialog and the sidebar are not.
       project's rows come back and the fleet stays. Press it again: the fleet closes (when a session
       is open). On any tab, a row's *Fix ↗* / *Patch ↗* / *Set up ↗* starts an agent with the brief
       typed and **not sent**, and *Review* on a Work row opens that project's dashboard.
-- [ ] **The project tab hides Today, never rebuilds it.** On a project dashboard, type a note in
+- [ ] **The project tab hides Overview, never rebuilds it.** On a project dashboard, type a note in
       *What's next here?* without sending it, open *Maintenance*, wait for its cards, go back to
-      *Today*: the draft is still there, and *Landed* draws as many rows as before (not three).
-      On Maintenance, ◨ is greyed and ⌘I does nothing; on Today it folds the queue again.
+      *Overview*: the draft is still there, and *Landed* draws as many rows as before (not three).
+      On Maintenance, ◨ is greyed and ⌘I does nothing; on Overview it folds the queue again.
 - [ ] **Switching project mid-scan shows no foreign findings.** Open Maintenance on a GitHub
       project and, while its cells still shimmer, open another project from the sidebar: it lands on
-      *Today*. Switch it to Maintenance: every line and card names that project only, and a cell
+      *Overview*. Switch it to Maintenance: every line and card names that project only, and a cell
       click scrolls to its card. A Dependencies ⤢ opens the overlay; Git hygiene's ⤢ opens Branches;
       *all projects* opens the fleet's Maintenance on that tab.
 - [ ] **A maintenance session tiles.** On the fleet's Maintenance Overview, tick 3 lines across 2
@@ -935,7 +1050,7 @@ unit-tested; the launch, the prefill, the trust dialog and the sidebar are not.
       log and *Fix* prefills an agent and does not send. Refuse the token the re-run read needs
       (or point at a repo it cannot see): the board goes and Coverage has a row saying why.
 - [ ] **Deployments.** On *Delivery* the *Behind* column names the project's trunk (on a repo
-      whose trunk is `dev`, not *main*). A number opens Today's Landed, a failed attempt's link
+      whose trunk is `dev`, not *main*). A number opens Overview's Landed, a failed attempt's link
       opens its log, and an environment idle past 180 days is listed but colours nothing.
 - [ ] **Since last week.** The band appears only once a project has two marks a week apart, a
       line opens its board, and opening the view triggers no scan of its own. A project with a
@@ -1032,6 +1147,59 @@ unit-tested; the launch, the prefill, the trust dialog and the sidebar are not.
       there rather than on nothing, and Tab carries on from there. Scroll a wide board sideways and
       let an answer land: it stays where you left it.
 
+### The Atlas tab
+
+Needs a project with a project-atlas capture (`atlas/.out`), at best one in a worktree as well.
+
+- [ ] **The viewer comes up, on both platforms.** Open the project, then *Atlas*: the map with its
+      pictures. On macOS this is the first thing to check: an empty frame means WKWebView refused
+      `http://127.0.0.1` inside the app's page (docs/atlas.md, *Platforms*). Do it in the **bundled**
+      app, not only in `tauri dev`, whose own page is http already.
+- [ ] **The place stays.** Open a story, switch to *Overview* and back, visit a session and come back:
+      the same story, and the frame does not flash. The tabs do not move when you click through them. Back and forward walk through the views, also with
+      the mouse's side buttons and Alt+←/→ (not macOS) pressed inside the frame.
+- [ ] **The tabs in a narrow window.** On *Atlas*, narrow the window: first the switch and the capture button fold,
+      then tabs go into *1 more* and at last *Atlas* and an arrow stay. The menu lists every tab with the open one
+      ticked, a second press closes it, and a red Maintenance count inside it shows as a dot.
+- [ ] **Shortcuts work from inside.** Click into the map, then ⌘K, then Esc: the palette opens, takes
+      the typing, and closes. Ctrl+Alt+← (⌘[ on macOS) goes back. Esc in the map closes what is open
+      in the viewer first and leaves the dashboard after that.
+- [ ] **The switch in the header.** Map, Screens, Stories, Changes: the mark slides, and the arrow keys
+      work in the viewer right after the click. `/` finds a screen without clicking into it first.
+- [ ] **Pages without a picture.** Open a screen large whose links lead to pages nobody captured, unfold
+      *not captured* and press *Add … to the atlas*: a question names the pages, and only then an agent
+      opens with a brief typed and not sent. Cancel starts nothing.
+- [ ] **An agent shows something.** With Episko's tools on, ask a new session in a project with an atlas to
+      show you a screen: a button with its note in the header, a mark on its row, a toast, and nothing
+      opens. Press it: the atlas stands there, and *Back to the session* leads back.
+- [ ] **A menu over the frame closes** when you click into the frame, also onto a *Live page*.
+- [ ] **Colours.** The atlas wears the project's accent and follows when you change it in the project's
+      menu. Press *Capture*, wait on *Overview* until it ends, go back: still Episko's colours.
+      Narrow the window to 900 px and collapse the sidebar: nothing in the header wraps or is cut.
+- [ ] **A project without an atlas** shows the offer beside the drawing, whose journey draws itself once.
+      *Not for this project*: the tab goes, *Undo* brings it back, and so does *Project settings*.
+- [ ] **Capture.** The camera starts the project's `atlas` task in a pane without leaving the tab,
+      says *capturing* with the time (*starting* while the task's dependencies run), a double-click starts one run,
+      and the new capture is on screen when it ends. On Windows, also while the
+      viewer is open: the capture must not fail on a file in use.
+- [ ] **Compared with** the suggested capture, from the button's popover: *Changes* fills up and gets its number.
+- [ ] **An earlier commit.** In the commit graph pick a branch's newest commit, *Atlas*, *What … changed*: a
+      pane captures, `git status` and `git worktree list` stay as they were, and at the end the atlas shows
+      *Changes*, or a toast offers it from another tab. Run the pane again: the same comparison. Commit
+      to the branch and run it once more: the comparison with the new commit, and no *ended without a comparison*.
+      The capture button never says *capture failed* over it, also when a journey broke off.
+- [ ] **Two commits.** Capture, commit a change to a screen, capture again. In the graph both commits have a
+      camera. Click one, Shift+click the other: the rows between are lit and *Atlas* offers *What changed from …
+      to …* under *From the captures so far*. The atlas shows it within seconds, with both short shas above the
+      list. Shift+↓ moves the end, a plain click ends it, and no text gets marked.
+- [ ] **The Atlas menu in the graph.** A branch that is merged has no *What … changed* of its own. Press *Atlas*
+      and at once Esc: the graph closes and no menu opens. Press it while more commits load: the menu opens.
+- [ ] **The commits arrive.** Open the comparison of a branch while its pane still looks for the commits. When the
+      pane is done, *Changes* names them without *Read the captures again*. A screen that several commits
+      changed has a picture before and after each; N and P go through them.
+- [ ] **Update with an agent**, *Set up with an agent* and ⌘K *Set up an atlas* on a project without one: the brief is typed
+      and **not sent**.
+
 ### Sessions Episko doesn't own
 
 - [ ] **An external session appears.** Start `claude` in a plain terminal; it shows in
@@ -1072,13 +1240,14 @@ and `EPISKO_BIND` on a spare port, `episko-server invite` for a code).
       "0s ago". A wrong code says so in red under the form and leaves it standing.
 - [ ] **A change travels.** Flip any preference (the sort order is the cheapest). Open
       *What this machine sent* — a row with the stream and the key lands within a second,
-      and the count in the summary moves. The status bar's sync segment says *In step*.
+      and the count in the summary moves. In step, the status bar shows no sync segment.
 - [ ] **The server going away is said out loud.** Stop the server. The state box turns to
       *Reconnecting…* and, after two minutes without it, to *Unreachable* with a red
       **sync** badge in the top bar beside where the telemetry one appears. Start it
-      again: the badge clears and *Last exchange* restarts, with no reload.
+      again: the badge clears and *Last exchange* restarts, with no reload. While it is away the
+      status bar's ⇅ segment reads *Reconnecting…* / *Unreachable*; once back in step it goes.
 - [ ] **Forgetting.** *Forget this machine* asks first (red button), then the pairing form
-      is back and the status bar's ⇅ segment reads *Off*. Every setting stays as it was.
+      is back and the status bar shows no ⇅ segment. Every setting stays as it was.
 
 ### Updates and the preview channel
 
@@ -1095,6 +1264,46 @@ needs a preview on `preview-build` newer than this build (push `preview` if ther
       installs the latest release, whose first run asks *Settings from the preview* about
       exactly that one setting (a release before 0.40 cannot: install this build over it,
       and its first run asks instead). Either answer reloads with every session running.
+
+### The page's address (Windows, the first release that has it)
+
+- [ ] **Updating keeps everything.** Install the previous release, add a project and a note, then
+      install this build over it. Both are still there, and `episko.log` says `store moved to
+      http://episko.localhost`. A second start does not say it again.
+- [ ] **Dictation names Episko.** Claude's dictation over a pane asks about
+      `http://episko.localhost`.
+
+### Code hosts (Forgejo, Gitea)
+
+Needs a Forgejo you may write to; a throwaway container will do. Never a repository people use.
+
+- [ ] A project whose `origin` is on a host Episko does not know says so on its dashboard. *Set it
+      up* opens Settings › Code hosts with the address filled in; the token field is empty.
+- [ ] *Save and check* with a token names the login, and the open dashboard turns into the full
+      board **without a restart**. A wrong token shows its reason in red and keeps what you typed.
+- [ ] An `http://` address asks first. *Cancel* saves nothing.
+- [ ] A pull request with a failing status shows ✕ on its row, and the tooltip names the check. One
+      where nothing ran shows no chip.
+- [ ] On the review stage: the diff, the commits oldest first, a line comment, a submitted verdict
+      and a merge all arrive on the host. No reply, resolve or draft button is drawn.
+- [ ] *Forget* takes the board away again, and a GitHub project looks as it did all along.
+
+### The proxy
+
+Needs a local HTTP proxy that logs its requests (`tinyproxy`, `mitmdump`).
+
+- [ ] Settings › Network: save its address, then *Test*. github.com answers *through the proxy*, and
+      the log shows it.
+- [ ] With it on, a **new** Claude session, a fetch over https, a fetch over ssh, the dashboard and
+      the update check all show up in the log. Nothing for 127.0.0.1 does, and the session still has
+      its phase, model and context.
+- [ ] Sync reconnects on Save and stays in step.
+- [ ] Stop the proxy: *Test*, fetch and the dashboard fail with a reason. Nothing gets through.
+- [ ] Quit, break `proxy.json` in the app's config folder by hand, start again. A toast says nothing
+      connects, and Settings › Network reads *Blocked* in red.
+- [ ] A markdown file with a web image shows a link and the reason, with *Load images from the web* on.
+- [ ] Back to *From the environment* and Save: everything connects as before.
+- [ ] **Windows:** the same with Git Bash's curl on PATH, and a session in Windows Terminal.
 
 ### Handoff
 
@@ -1152,6 +1361,9 @@ second half. Watch the server's `handoffs` table with `sqlite3` beside it.
       and scrolls to it, and Esc clears the box before it closes the window. The shortcut
       sheet's quick open lands lit on *Keyboard shortcuts*; *Usage & spend* in the rail opens
       its own window; ⌘K with a setting's name offers *Setting · …* and lands on the row.
+- [ ] **What's new shows the release's settings.** Its entry lists *New settings*; a name
+      lands lit on that row, and *All … in Settings* opens Settings searched on
+      `@since:<version>` with just those rows. A release with no new setting shows no block.
 - [ ] **Project settings.** On a project's dashboard, the ⚙ chip at the end of *Set up for*
       opens its panel, and so does *Project settings…* in the project menu. Set the permission
       mode to Plan: the row gets the accent bar and reads *Plan here; Settings says …*. ⌘N on

@@ -10,7 +10,7 @@
 
 ## Project groups: the user's headings over the rail
 
-Named collapsible folds over projects and over each other (`projgroups.ts`, pure and tested, owns the store; `grouping.ts`'s `groupedProjects` derives the tree the rail draws; `sidebarview.foldHead` is the markup; `sidebar.ts` owns the element and the drag). Made from right-click → *Add to group…*, the rail header's folder button (an empty one), a group's *New group inside…*, or by dragging a project onto one.
+Named collapsible folds over projects and over each other (`projgroups.ts`, pure and tested, owns the store; `grouping.ts`'s `groupedProjects` derives the tree the rail draws; `sidebarview.foldHead` is the markup; `sidebar.ts` owns the element and the drag). Made from right-click → *Add to group…*, the rail's Projects ⋯ › *New group…* (an empty one), a group's *New group inside…*, or by dragging a project onto one.
 
 - **Nesting is a `parent` on the group, never a second tree.** `clampGroups` cuts a parent that is gone, a cycle and a chain past `MAX_DEPTH` (4: each level indents a 220px rail), so the render walk can trust it. `canMoveGroup` is the one rule a move obeys — never into its own subtree, never past the limit — and the drag asks the same question of the DOM (`fits`) before it shows a drop line. Deleting a group lifts what it held **one level**, not to the top. A nested group is named by its trail (`groupLabel`, "Work › Client") anywhere it is not drawn inside its parent: the pickers' subs, toasts, the fleet's sections.
 
@@ -125,7 +125,7 @@ The working-set overlay (`diffview.ts`) is where you read what an agent did, so 
   by a click: dropping `release/*` because one branch under it was unprotected would quietly
   unprotect its siblings, so `Lock.exact` is false there and the menu row says what to edit
   instead. A re-protect that is already true writes nothing, because this file lands in a diff.
-- **GitHub's own protection is read beside the merged PRs and is a second source, never the
+- **The code host's own protection (GitHub's here; Forgejo's is read the same way) is read beside the merged PRs and is a second source, never the
   same one.** `gh_protected_branches` reads the `protected` flag off the repo's branch listing
   (one paginated call, read access is enough). Whether that flag covers a **ruleset** as well
   as a classic protection rule is GitHub's answer rather than ours; if a ruleset-only repo ever

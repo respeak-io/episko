@@ -97,6 +97,8 @@ The same poll lists what every live pane is running now, as a table per pane wit
 The poll also puts each pane's tree on its session (`Sess.procs`, with the machine's core count),
 so the session's own row and inspector say what it runs without opening the popover.
 
+- **Context %** (the `ctx` tag) is drawn into every agent row but shown, by CSS alone, only on the
+  open row and under the pointer, so hover stays out of the render; the inspector has the figure.
 - **The sidebar chip** (`sload`) has two halves, processes and CPU, each shown per kind of row
   (Settings › Sidebar › *What a session row shows beside its name*, ./rowprefs). CPU is hidden on
   every row by default, since a figure moving on each is noise to most. The chip appears only while

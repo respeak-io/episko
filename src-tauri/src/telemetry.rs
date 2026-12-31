@@ -99,6 +99,10 @@ pub(crate) fn run_telemetry_server<R: Runtime>(server: tiny_http::Server, app: A
             crate::agent::handle_antigravity(request, &url, &app);
             continue;
         }
+        if url.starts_with("/wake") {
+            crate::wake::handle(request, &url, &app);
+            continue;
+        }
         let stable_sid = header_value(&request, "X-CC-Session").or_else(|| query_param(&url, "sid"));
         let mut body = String::new();
         let _ = request.as_reader().read_to_string(&mut body);
@@ -165,23 +169,31 @@ pub(crate) fn run_telemetry_server<R: Runtime>(server: tiny_http::Server, app: A
 /// via a PowerShell string (it prepends a BOM serde_json rejects). Hooks use the exec form
 /// (no shell); the statusLine must parse in Git Bash AND PowerShell. Details: .claude/rules/telemetry.md.
 pub(crate) fn write_instrument_settings(port: u16, session_id: &str) -> std::io::Result<String> {
+    write_instrument_with(port, session_id, None, false)
+}
+
+/// The same with the hook that lets Episko wake the pane (`wake`, its file), and with Episko's own
+/// tools allowed up front (`allow_tools`, Settings › Fleet agent), so none of them stops to ask.
+pub(crate) fn write_instrument_with(port: u16, session_id: &str, wake: Option<&str>, allow_tools: bool) -> std::io::Result<String> {
     let mut dir = std::env::temp_dir();
     dir.push("cc-launcher");
     std::fs::create_dir_all(&dir)?;
 
     // The stable id is baked into each command as the X-CC-Session header, never read from env.
+    // `--noproxy` beats a proxy from the environment and from ~/.curlrc, either of which would
+    // otherwise be handed every payload (docs/network.md).
     #[cfg(windows)]
     let (statusline_cmd, curl, null_dev): (String, &str, &str) = {
         // Must parse in Git Bash and PowerShell alike: -o NUL, not 1>$null; echo, not Write-Output.
         let statusline = format!(
-            "C:/Windows/System32/curl.exe -s -o NUL --max-time 1 -X POST 'http://127.0.0.1:{port}/statusline' -H 'X-CC-Session: {session_id}' --data-binary '@-'; echo cc-launcher"
+            "C:/Windows/System32/curl.exe -s -o NUL --noproxy '127.0.0.1' --max-time 1 -X POST 'http://127.0.0.1:{port}/statusline' -H 'X-CC-Session: {session_id}' --data-binary '@-'; echo cc-launcher"
         );
         (statusline, r"C:\Windows\System32\curl.exe", "NUL")
     };
     #[cfg(not(windows))]
     let (statusline_cmd, curl, null_dev): (String, &str, &str) = {
         let statusline = format!(
-            "i=$(/bin/cat); printf '%s' \"$i\" | /usr/bin/curl -s --max-time 1 -X POST 'http://127.0.0.1:{port}/statusline' -H 'X-CC-Session: {session_id}' --data-binary @- >/dev/null 2>&1; printf 'cc-launcher'"
+            "i=$(/bin/cat); printf '%s' \"$i\" | /usr/bin/curl -s --noproxy '127.0.0.1' --max-time 1 -X POST 'http://127.0.0.1:{port}/statusline' -H 'X-CC-Session: {session_id}' --data-binary @- >/dev/null 2>&1; printf 'cc-launcher'"
         );
         (statusline, "/usr/bin/curl", "/dev/null")
     };
@@ -193,7 +205,7 @@ pub(crate) fn write_instrument_settings(port: u16, session_id: &str) -> std::io:
         "type": "command",
         "command": curl,
         "args": [
-            "-s", "-o", null_dev, "--max-time", "2",
+            "-s", "-o", null_dev, "--noproxy", "127.0.0.1", "--max-time", "2",
             "-X", "POST", format!("http://127.0.0.1:{port}/hook"),
             "-H", format!("X-CC-Session: {session_id}"),
             "--data-binary", "@-",
@@ -214,6 +226,12 @@ pub(crate) fn write_instrument_settings(port: u16, session_id: &str) -> std::io:
             serde_json::json!([ { "matcher": "", "hooks": [ hook_leaf.clone() ] } ]),
         );
     }
+    // SessionStart too, or a resumed pane could not be told anything before its next turn.
+    if let Some(file) = wake {
+        for ev in ["SessionStart", "Stop"] {
+            hooks[ev][0]["hooks"].as_array_mut().unwrap().push(crate::wake::hook(file)?);
+        }
+    }
     // The one BLOCKING hook; `type:"http"`, so shell-independent and identical on every platform.
     hooks.insert(
         "PermissionRequest".to_string(),
@@ -228,10 +246,16 @@ pub(crate) fn write_instrument_settings(port: u16, session_id: &str) -> std::io:
     // it: idle sessions have no events to ride, and the frontend's un-end backstop needs it.
     let statusline = serde_json::json!({ "type": "command", "command": statusline_cmd, "refreshInterval": 10, "padding": 0 });
 
-    let settings = serde_json::json!({
+    let mut settings = serde_json::json!({
         "statusLine": statusline,
         "hooks": hooks
     });
+    if allow_tools {
+        settings["permissions"] = serde_json::json!({ "allow": ["mcp__episko"] });
+    }
+    if let Some(env) = crate::proxy::claude_env() {
+        settings["env"] = env;
+    }
 
     let path = dir.join(format!("instrument-{session_id}.json"));
     std::fs::write(&path, serde_json::to_string_pretty(&settings)?)?;
@@ -290,6 +314,7 @@ mod tests {
         assert!(sl.contains(sl_curl), "statusLine must call curl by absolute path: {sl}");
         assert!(sl.contains(&format!("X-CC-Session: {sid}")), "statusLine must tag our stable id");
         assert!(sl.contains("http://127.0.0.1:45678/statusline"), "statusLine must POST to our port");
+        assert!(v.get("env").is_none(), "without a manual proxy it would hide the user's own values");
 
         let hooks = v["hooks"].as_object().expect("hooks object");
         for ev in ["SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Notification", "Stop", "SubagentStop"] {
@@ -308,6 +333,7 @@ mod tests {
             assert!(args.contains(&format!("X-CC-Session: {sid}").as_str()),
                 "{ev} must tag the POST with our stable id: {args:?}");
             assert!(args.contains(&"http://127.0.0.1:45678/hook"), "{ev} must POST to our port: {args:?}");
+            assert!(args.windows(2).any(|w| w == ["--noproxy", "127.0.0.1"]), "{ev} must stay off a proxy: {args:?}");
             assert!(args.contains(&"@-"), "{ev} must forward Claude's stdin payload: {args:?}");
             // Nothing re-parses these, so a quote would reach curl as part of the value.
             for a in &args {
@@ -372,13 +398,68 @@ mod tests {
             mcp_tokens: Mutex::new(HashMap::new()),
             agent_tokens: Mutex::new(HashMap::new()),
             mcp_pending: Mutex::new(HashMap::new()),
+            wakes: Mutex::new(HashMap::new()),
             caffeinate: Mutex::new(None),
             pane_priority: crate::priority::PanePriority::new(false),
             sync: Default::default(),
+            atlas: Default::default(),
         });
         let handle = app.handle().clone();
         std::thread::spawn(move || run_telemetry_server(server, handle));
         (app, port)
+    }
+
+    /// The real waiter against the real server: held while there is nothing, told once, and let go.
+    #[test]
+    fn a_waiting_hook_is_held_told_once_and_let_go_with_its_pane() {
+        let (app, port) = mock_telemetry_app();
+        let sid = format!("wake-{}", COUNTER.fetch_add(1, Ordering::SeqCst));
+        let file = crate::wake::write_wake_file(&app.state::<AppState>(), port, &sid).unwrap();
+        let wait = || { let f = file.clone(); std::thread::spawn(move || crate::wake::wait(std::path::Path::new(&f))) };
+        let settle = || std::thread::sleep(std::time::Duration::from_millis(150));
+        let tell = |t: &str| crate::wake::wake_session(app.state::<AppState>(), sid.clone(), t.into());
+
+        let first = wait();
+        settle();
+        assert!(!first.is_finished(), "held while there is nothing to say");
+        let second = wait();
+        assert_eq!(first.join().unwrap(), None, "a newer turn's hook replaces it");
+        settle();
+        assert!(tell("done: ÄÖ"));
+        assert_eq!(second.join().unwrap().as_deref(), Some("done: ÄÖ"));
+
+        // Nobody waits during a turn: both are kept, and handed over together.
+        assert!(tell("a") && tell(&"b".repeat(40_000)));
+        assert_eq!(wait().join().unwrap(), Some(format!("a\n\n{}", "b".repeat(40_000))), "whole, never chunked");
+
+        let last = wait();
+        settle();
+        crate::mcp::forget_session(&app.state::<AppState>(), &sid);
+        assert_eq!(last.join().unwrap(), None, "a closed pane leaves no process waiting");
+        assert!(!tell("late"));
+    }
+
+    #[test]
+    fn a_wake_needs_the_panes_own_token() {
+        let (app, port) = mock_telemetry_app();
+        crate::wake::write_wake_file(&app.state::<AppState>(), port, "wake-locked").unwrap();
+        crate::wake::wake_session(app.state::<AppState>(), "wake-locked".into(), "secret".into());
+        let r = read_response(open_post(port, "/wake?sid=wake-locked&pid=1", &[("Authorization", "Bearer nope")], ""), std::time::Duration::from_secs(5));
+        assert!(r.contains(" 401 ") && !r.contains("secret"), "{r}");
+    }
+
+    #[test]
+    fn a_pane_gets_the_wake_hook_and_the_tools_only_when_asked_for() {
+        let sid = format!("wk-{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::SeqCst));
+        let read = |p: String| serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(p).unwrap()).unwrap();
+        let plain = read(write_instrument_settings(1, &sid).unwrap());
+        assert_eq!(plain["hooks"]["Stop"][0]["hooks"].as_array().unwrap().len(), 1);
+        assert!(plain.get("permissions").is_none());
+        let full = read(write_instrument_with(1, &sid, Some("/w.json"), true).unwrap());
+        for ev in ["SessionStart", "Stop"] {
+            assert_eq!(full["hooks"][ev][0]["hooks"][1]["asyncRewake"], true, "{ev}");
+        }
+        assert_eq!(full["permissions"]["allow"], serde_json::json!(["mcp__episko"]));
     }
 
     /// Send one POST and leave the connection open, the way a hook's curl does.
@@ -488,6 +569,13 @@ mod tests {
         roots.into_iter().map(|r| r.join("bin").join("bash.exe")).find(|p| p.is_file())
     }
 
+    /// The two variables curl reads for an http URL, aimed at a port nobody answers: a command
+    /// that honours them reaches nothing, as it did for everyone behind a proxy.
+    fn dead_proxy(cmd: &mut std::process::Command) {
+        cmd.env("http_proxy", "http://127.0.0.1:9").env("ALL_PROXY", "http://127.0.0.1:9");
+        cmd.env_remove("NO_PROXY").env_remove("no_proxy");
+    }
+
     /// The statusLine string, executed by every shell Claude might pick: only a shell's own
     /// parser can say it parses, and one that rejects it silently drops every figure the
     /// statusLine carries while the hooks keep the pane looking healthy. No Claude, no tokens.
@@ -530,7 +618,9 @@ mod tests {
         let mut ran = Vec::new();
         for (prog, args) in shells {
             let bin = prog.display().to_string();
-            let spawned = std::process::Command::new(&prog)
+            let mut shell = std::process::Command::new(&prog);
+            dead_proxy(&mut shell);
+            let spawned = shell
                 .args(args)
                 .arg(&cmd)
                 .stdin(std::process::Stdio::piped())
@@ -610,7 +700,9 @@ mod tests {
             r#""cwd":"/tmp/x","tool_name":"Bash","tool_input":{"command":"git checkout -b feat"}}"#
         );
 
-        let mut child = std::process::Command::new(&prog)
+        let mut hook = std::process::Command::new(&prog);
+        dead_proxy(&mut hook);
+        let mut child = hook
             .args(&args)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
@@ -721,7 +813,7 @@ mod tests {
         assert!(resp.contains(r#""isError":true"#) && resp.contains("not one of this session's tools"), "{resp}");
 
         // A pane granted sessions lists the session tools and is told about them; its token is its own.
-        let path2 = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, "pane-2", crate::mcp::Grant { spawn: true, fleet: false }).expect("write mcp config");
+        let path2 = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, "pane-2", crate::mcp::Grant { spawn: true, ..Default::default() }).expect("write mcp config");
         let cfg2: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path2).unwrap()).unwrap();
         let _ = std::fs::remove_file(&path2);
         let auth2 = cfg2["mcpServers"]["episko"]["headers"]["Authorization"].as_str().unwrap().to_string();
@@ -732,7 +824,7 @@ mod tests {
         crate::mcp::forget_session(&app.state::<AppState>(), "pane-2");
 
         // The fleet session gets its own tools and prompt, and no task tool to call.
-        let path3 = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, "pane-3", crate::mcp::Grant { spawn: false, fleet: true }).expect("write mcp config");
+        let path3 = crate::mcp::write_mcp_config(&app.state::<AppState>(), port, "pane-3", crate::mcp::Grant { fleet: true, ..Default::default() }).expect("write mcp config");
         let cfg3: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path3).unwrap()).unwrap();
         let _ = std::fs::remove_file(&path3);
         let auth3 = cfg3["mcpServers"]["episko"]["headers"]["Authorization"].as_str().unwrap().to_string();

@@ -1,7 +1,7 @@
 // One brief per finding, written from the facts alone so an agent gets the evidence rather than a
 // vendor's name for it. Each is prefilled and never sent: Episko presses Enter in two places only.
 
-import { compatBlock, verifyBlock } from "./deps";
+import { compatBlock, NO_COMMIT, verifyBlock } from "./deps";
 import {
   affectedText, ciFailures, clampMaint, deployStates, deploysCut, DOMAIN_GRACE, DOMAIN_HELD, DOMAIN_LAPSED, envsFailed, envsToShip, errorStates, fixBranch, flakyJobs, HOST_KINDS, hostState, judgeDomains, majorsText, mergeAdvisories, okFacts, pkgStates, placeVersion, redFor, rtName, runtimeStates, span, sweepTitle, TRACE_PICKS, trunkOf, unplacedWhy,
   type Advisory, type AdvisoryKind, type CiFailure, type EnvState, type ErrException, type ErrFrame, type ErrNeedy, type ErrTrace, type Facts, type Finding, type FlakyJob, type MaintInput, type MergedAdvisory, type RuntimeState, type SessionWhere,
@@ -585,8 +585,11 @@ export function branchNote(where: SessionWhere, trunk: string | null, branch: st
     : `You are in ${where.kind === "wt" ? "an existing checkout on" : "a new checkout of the existing branch"} ${branch}, which may hold earlier work: ${read}`;
   return ["", first, ...CHECKOUT_RULES];
 }
-const noted = (brief: string | null, f: Finding, inp: MaintInput, where: SessionWhere) =>
-  brief && [brief, ...branchNote(where, trunkOf(inp), fixBranch(f))].join("\n");
+// The note says to commit there, so the folder's own rule against it goes: one brief never says both.
+function noted(brief: string | null, f: Finding, inp: MaintInput, where: SessionWhere): string | null {
+  if (!brief || where.kind === "here") return brief;
+  return [...brief.split("\n").filter((l) => l !== NO_COMMIT), ...branchNote(where, trunkOf(inp), fixBranch(f))].join("\n");
+}
 /** A ticked line's brief, plus where it runs. */
 export const sessionBrief = (f: Finding, inp: MaintInput, ctx: MaintBriefCtx, where: SessionWhere) => noted(briefFor(f, inp, ctx), f, inp, where);
 /** The same for a sweep's affected project, whose line (`sweepLine`) names the advisory. */

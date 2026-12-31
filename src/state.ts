@@ -2,7 +2,7 @@
 // Reads are the live ESM binding (`activeId`, never `state.activeId`); a `setX` assigns and
 // nothing else. Preferences are read at module scope, so a test imports ./localstorage first.
 import { basename, clampTitlePrefs, hslToHex, nfcKeys, nfcPath, type TitlePrefs } from "./format";
-import { readList, safeParse } from "./store";
+import { readList, readObj, safeParse } from "./store";
 import { readHandoffs, type HandoffRec } from "./handoff";
 import { clampAttnPrefs, type AttnPrefs } from "./attn";
 import { clampAutoFetchPrefs, type AutoFetchPrefs, type FetchState } from "./autofetch";
@@ -13,22 +13,27 @@ import { IS_MAC } from "./dom";
 import { clampPeekPrefs, type PeekPrefs } from "./peek";
 import { clampRevivePrefs, type RevivePrefs } from "./revive";
 import { clampGroups, type GroupStore } from "./projgroups";
-import { clampProjPrefs, fetchFor, permOverride, toolsFor, type ProjPrefStore } from "./projprefs";
+import { shipRule, clampProjPrefs, fetchFor, permOverride, toolsFor, type ProjPrefStore } from "./projprefs";
+import type { ShipRule } from "./shiplevel";
 import { clampSoundPrefs, type SoundPrefs } from "./sound";
 import { clampOutlinePrefs, type OutlinePrefs } from "./outline";
 import { clampMdPrefs, type MdPrefs } from "./markdown";
 import { clampScrollback, clampVitalsPrefs, type VitalsPrefs } from "./perf";
 import { agentInstalled, CLAUDE_CLI, pickAgent } from "./types";
 import type { AgentCli, DiffStat, Engine, ExtSession, Res, Restorable, Sess, WtHead } from "./types";
+import { parseBarPrefs, type BarPrefs } from "./barprefs";
 import { parseFootPrefs, type FootPrefs } from "./footprefs";
+import { parseInspCards, type InspCards } from "./inspcards";
 import { parseRowPrefs, type RowPrefs } from "./rowprefs";
 import type { GhAccount } from "./ghwork";
+import type { HostInfo, ProxyStatus } from "./forge";
 import { parseMotionPrefs, type MotionPrefs } from "./motion";
 import { clampAccts, type ClaudeAcct } from "./accounts";
 import { paneKillMode, type PaneKill } from "./closeplan";
 import { procWatchMode, type ProcWatch } from "./servers";
 import { clampSpawnPrefs, type SpawnPrefs } from "./spawn";
-import { clampApis, clampChoice, clampCodex, resolveBackend, type ApiEntry, type ApiWindow, type BackendSpec, type CodexModels, type CodexState, type ModelChoice } from "./eskmodel";
+import { clampFleetAuto, type FleetAuto, type FleetFlag } from "./fleetauto";
+import { clampApis, clampChoice, clampCodex, noModelText, resolveBackend, type ApiEntry, type ApiWindow, type BackendSpec, type CodexModels, type CodexState, type ModelChoice } from "./eskmodel";
 import { CODEX_ID } from "./providers/ids";
 import type { Proposing } from "./proposing";
 
@@ -133,12 +138,22 @@ export function setFleetDir(d: string) {
 // The home folder (loose_dir), where sessions without a project run (./loose); launches wait for it like fleetDir.
 export let looseDir = "";
 let finishLooseDir: (() => void) | null = null;
+/** Panes closed this run: an event still on its way from one is late, not lost. */
+export const closedPanes = new Set<string>();
 export const looseDirReady = new Promise<void>((resolve) => { finishLooseDir = resolve; });
 export function setLooseDir(d: string) {
   looseDir = d;
   finishLooseDir?.();
   finishLooseDir = null;
 }
+// How far the Fleet agent goes on its own; a project may answer the three switches itself (./fleetauto).
+export let fleetAuto: FleetAuto = clampFleetAuto(safeParse(localStorage.getItem("cc-fleet-auto")));
+export function setFleetAuto(p: FleetAuto) { fleetAuto = clampFleetAuto(p); }
+export const fleetAutoFor = (f: FleetFlag, colorKey: string): boolean => projPrefs[colorKey]?.[f] ?? fleetAuto[f];
+export const shipRuleFor = (colorKey: string): ShipRule => shipRule({ level: fleetAuto.ship, tidy: fleetAuto.tidy }, projPrefs, colorKey);
+export const shipsAnywhere = (): boolean => fleetAuto.ship !== "none" || Object.values(projPrefs).some((p) => p.ship && p.ship !== "none");
+/** On somewhere: the Fleet agent itself is in no project, so one that says yes decides what it is launched with. */
+export const fleetFlagAnywhere = (f: FleetFlag): boolean => fleetAuto[f] || Object.values(projPrefs).some((p) => p[f] === true);
 export function setSpawnPrefs(p: SpawnPrefs) { spawnPrefs = clampSpawnPrefs(p); }
 // Settings › Accounts: setup-token accounts in priority order; empty launches on the login (./accounts).
 export let claudeAccts: ClaudeAcct[] = clampAccts(safeParse(localStorage.getItem("cc-claude-accounts")));
@@ -168,7 +183,15 @@ export let claudeFound: boolean | null = null;
 export function setClaudeFound(f: boolean | null) { claudeFound = f; }
 export let episkoCodex: CodexModels = clampCodex(safeParse(localStorage.getItem("cc-episko-codex")));
 export function setEpiskoCodex(m: CodexModels) { episkoCodex = clampCodex(m); }
-export const episkoBackend = (): BackendSpec | null => resolveBackend(episkoModel, episkoApis, claudeFound, codexState());
+// The dashboard's one sentence per day; ./dashboard writes them.
+export let dashSummaries = (localStorage.getItem("cc-dash-summaries") ?? "1") === "1";
+export function setDashSummariesState(on: boolean) { dashSummaries = on; }
+// Runtime only: what each CLI last said about its login (logins.rs, docs/setup.md); absent until asked.
+export interface Login { state: "missing" | "in" | "out" | "unknown"; how: string }
+export const logins: Record<string, Login> = {};
+export const signedOut = (): string[] => Object.keys(logins).filter((id) => logins[id].state === "out");
+export const episkoBackend = (): BackendSpec | null => resolveBackend(episkoModel, episkoApis, claudeFound, codexState(), signedOut());
+export const noModelNow = (): string => noModelText(claudeFound, signedOut());
 // Keyed by repo, not by checkout: one fetch moves every worktree's behind count at once.
 export const fetchedByRepo = new Map<string, FetchState>();
 
@@ -348,6 +371,13 @@ export function setGhLogins(a: GhAccount[]) { ghLogins = a; }
 // The installed gh's version when it is too old to list accounts, else null.
 export let ghOutdated: string | null = null;
 export function setGhOutdated(v: string | null) { ghOutdated = v; }
+// Runtime only as well: Rust owns the configured code hosts and the proxy setting.
+export let forgeHosts: HostInfo[] = [];
+export function setForgeHosts(h: HostInfo[]) { forgeHosts = h; }
+export let forgeHostsErr: string | null = null; // the stored list could not be read
+export function setForgeHostsErr(e: string | null) { forgeHostsErr = e; }
+export let proxyStatus: ProxyStatus | null = null; // null until it was asked
+export function setProxyStatus(s: ProxyStatus | null) { proxyStatus = s; }
 // Ignores project overrides but keeps a launch's fallback, so the row names what would run.
 export function defaultAgentDef(): AgentCli { return pickAgent("", defaultAgent, {}, availAgents); }
 export let termEngine: Engine = (localStorage.getItem("cc-term-engine") as Engine) || "embedded";
@@ -361,6 +391,9 @@ export function setPrLinksInApp(on: boolean) { prLinksInApp = on; }
 // Settings › Sidebar: shelved rows under their checkout's ⑃ header rather than below the project.
 export let shelvedInTree: boolean = localStorage.getItem("cc-shelved-tree") === "1";
 export function setShelvedInTree(on: boolean) { shelvedInTree = on; }
+// Projects whose earlier shelved rows are unfolded (./grouping `foldPast`); folded is the default.
+export let pastOpen: ReadonlySet<string> = new Set(strList(localStorage.getItem("cc-past-open")).map(nfcPath));
+export function setPastOpen(s: ReadonlySet<string>) { pastOpen = s; }
 // Settings › Sidebar: where the "No project" group (./loose) sits, or that it is left out.
 export type LoosePlace = "bottom" | "top" | "hidden";
 const LOOSE_PLACES: LoosePlace[] = ["bottom", "top", "hidden"];
@@ -435,6 +468,9 @@ export const ioAll: Res = { readBps: 0, writeBps: 0, readMb: 0, writtenMb: 0, pr
 export let footPrefs: FootPrefs = parseFootPrefs(localStorage.getItem("cc-foot"));
 export function setFootPrefs(p: FootPrefs) { footPrefs = p; }
 
+export let barPrefs: BarPrefs = parseBarPrefs(localStorage.getItem("cc-bars"));
+export function setBarPrefs(p: BarPrefs) { barPrefs = p; }
+
 export let rowPrefs: RowPrefs = parseRowPrefs(localStorage.getItem("cc-row-tags"));
 export function setRowPrefs(p: RowPrefs) { rowPrefs = p; }
 
@@ -451,6 +487,10 @@ export function setVitalsPrefs(p: VitalsPrefs) { vitalsPrefs = clampVitalsPrefs(
 // The inspector's conversation outline (./outline); one blob, like cc-peek.
 export let outlinePrefs: OutlinePrefs = clampOutlinePrefs(safeParse(localStorage.getItem("cc-outline")));
 export function setOutlinePrefs(p: OutlinePrefs) { outlinePrefs = clampOutlinePrefs(p); }
+// Which inspector cards show and fold (./inspcards). Before the key exists, cc-outline's switch decides Your questions.
+export let inspCards: InspCards = parseInspCards(
+  localStorage.getItem("cc-insp-cards") === null ? null : readObj<unknown>("cc-insp-cards"), outlinePrefs.enabled);
+export function setInspCards(p: InspCards) { inspCards = p; }
 // The markdown reader (./markdown); one blob, like cc-outline.
 export let mdPrefs: MdPrefs = clampMdPrefs(safeParse(localStorage.getItem("cc-markdown")));
 export function setMdPrefs(p: MdPrefs) { mdPrefs = clampMdPrefs(p); }

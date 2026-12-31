@@ -1,4 +1,4 @@
-// The guided tour's driver: the veil, the card, the picker and the tick that advances a
+// The guided tour's driver: the veil, the card and the tick that advances a
 // step. ./tour owns the rules (tested); this owns the pixels. It sits above every dialog
 // on its own z-index tier, never joins SCRIM_DLGS, and never takes Escape (docs/tour.md).
 
@@ -12,8 +12,8 @@ import { activeId, FAVORITES, permissionModeFor, sessions } from "./state";
 import { hasSessionState } from "./types";
 import { providerPermissionMode } from "./providers";
 import {
-  type Chapter, CHAPTERS, chapterKey, isDone, parseTourState, pickerChapters, planFor,
-  recordDone, setTourPlatform, shouldOfferPicker, shouldOfferRelease, stepApplies, stepBlocked,
+  type Chapter, CHAPTERS, chapterKey, firstOpen, firstRun, isDone, parseTourState, pickerChapters, planFor,
+  recordDone, setTourPlatform, shouldOfferRelease, stepApplies, stepBlocked,
   stepSatisfied, TOUR_KEY, type TourActId, type TourNeed, type TourState, type TourStep,
   type TourWorld,
 } from "./tour";
@@ -26,10 +26,11 @@ export interface TourHost {
   pasteToActive: (text: string) => void;  // type a prompt into the active pane
   openSettingsAt: (tab: string) => void;
   ensure: (need: TourNeed) => void;       // open a collapsed panel before a step lights something in it
+  release: () => void;                    // drop what `ensure` holds without writing a pref ("cards")
   renderAll: () => void;
 }
 let host: TourHost = {
-  pasteToActive: () => {}, openSettingsAt: () => {}, ensure: () => {}, renderAll: () => {},
+  pasteToActive: () => {}, openSettingsAt: () => {}, ensure: () => {}, release: () => {}, renderAll: () => {},
 };
 export function setTourHost(h: TourHost) { host = h; }
 
@@ -49,7 +50,6 @@ let waitingSince = 0;          // when the current step started waiting; 0 = not
 // Has this step been blocked since we arrived? A waiting step advances only on the falling
 // edge, so a step already satisfied on arrival shows with Next enabled instead of flashing past.
 let armed = false;
-let picked = new Set<string>();
 let sawPermAnswered = false;   // latched by tourTick; see TourWorld
 let hadPerm = false;
 
@@ -58,8 +58,8 @@ const read = (): TourState => parseTourState(localStorage.getItem(TOUR_KEY));
 function write(st: TourState) {
   try { localStorage.setItem(TOUR_KEY, JSON.stringify(st)); } catch { /* quota; the tour is not worth a toast */ }
 }
-// Writing anything at all ends the first run; see shouldOfferPicker.
-const seed = () => { if (localStorage.getItem(TOUR_KEY) === null) write(read()); };
+// Writing anything at all ends the first run (`firstRun`).
+export const seed = () => { if (localStorage.getItem(TOUR_KEY) === null) write(read()); };
 
 // ---------- the world a predicate sees ----------
 // Read from the DOM where it is the honest source: "is the launcher open" is a class on #wtDlg.
@@ -116,10 +116,7 @@ function world(): TourWorld {
 // touches no DOM (`$` throws on a missing element).
 export function initTour(): boolean {
   wire();
-  if (!shouldOfferPicker(localStorage.getItem(TOUR_KEY))) return false;
-  dlog("info", "tour: first run \u2014 offering the picker");
-  openWelcome();
-  return true;
+  return firstRun(localStorage.getItem(TOUR_KEY)); // the setup asks which chapters (./setupui)
 }
 
 /** The *What's new* hand-off: does this version ship a chapter worth offering? */
@@ -141,19 +138,12 @@ export function startChapter(id: string) {
   enter();
 }
 
-export function openWelcome() {
-  picked = new Set(pickerChapters().filter((c) => c.required).map((c) => c.id));
-  ci = -1;
-  show();
-  renderWelcome();
-}
-
-function beginPlan() {
-  plan = planFor([...picked]);
-  if (!plan.length) { endTour(); return; }
-  const st = read();
-  write({ ...st, queue: plan.map((c) => c.id) });
-  ci = 0; beginChapterState(); si = firstIndex();
+/** The chapters picked in the setup, one after the other. */
+export function startPlan(ids: readonly string[]) {
+  plan = planFor(ids);
+  if (!plan.length) { seed(); return; }
+  write({ ...read(), queue: plan.map((c) => c.id) });
+  ci = 0; beginChapterState(); si = firstOpen(plan[0].steps, world());
   enter();
 }
 
@@ -164,6 +154,7 @@ function chapter(): Chapter | null { return plan[ci] ?? null; }
 // Per-chapter state, cleared wherever a chapter begins. Both latches would otherwise carry
 // into the next chapter: a stale `sawPermAnswered` makes its permission step arrive satisfied.
 function beginChapterState() {
+  host.release();
   seenCh = chapter()?.id ?? "";
   seenIdx.clear();
   sawPermAnswered = false;
@@ -233,8 +224,7 @@ function advance() {
 function back() {
   const i = neighbour(si, -1);
   if (i >= 0) { si = i; enter(); return; }
-  if (ci > 0) { ci--; si = lastIndex(); enter(); return; }
-  openWelcome();
+  if (ci > 0) { ci--; si = lastIndex(); enter(); }
 }
 
 // The first / last step that applies: where entering a chapter lands.
@@ -258,6 +248,7 @@ function finishChapter() {
 function nextChapter() {
   if (ci + 1 < plan.length) { ci++; beginChapterState(); si = firstIndex(); enter(); return; }
   ci = -1;
+  host.release();
   renderDone();
 }
 
@@ -269,6 +260,7 @@ export function endTour() {
   if (c) write({ ...read(), at: { ch: c.id, step: si } });
   else seed();
   ci = -1;
+  host.release();
   hide();
 }
 
@@ -396,40 +388,6 @@ const shell = (cls: string, eyebrow: string, count: string, inner: string, close
   card.innerHTML = html;
 };
 
-function renderWelcome() {
-  shell("wide", "Episko", "", `
-    <div class="tc-t">Episko, in about three minutes</div>
-    <div class="tc-b">Episko launches Claude Code sessions — as many as you like — and watches every one of them for you.
-      <br>You will launch a real one. You need a folder with some code in it; <b>a git repo shows the most</b>.</div>
-    <div class="tc-foot"><span class="tc-sp"></span>
-      <button class="tour-btn" data-tour="end">Not now</button>
-      <button class="tour-btn go" data-tour="picker">Choose chapters</button></div>`);
-  centreCard($("tourCard"));
-  centreHole($("tourHole"));
-}
-
-function renderPicker() {
-  const st = read();
-  const rows = pickerChapters().map((c) => {
-    const on = picked.has(c.id);
-    const done = isDone(st, c);
-    return `<div class="tp-row${c.required ? " req" : on ? " on" : ""}" data-tourpick="${c.id}"
-        role="checkbox" tabindex="0" aria-checked="${on || !!c.required}">
-      <span class="tp-box">${on || c.required ? icon("check", "solo") : ""}</span>
-      <span class="tp-main"><span class="tp-nm">${c.name}${c.required ? `<span class="tp-req">always</span>` : ""}${done ? `<span class="tp-done">done</span>` : ""}</span>
-        <span class="tp-sb">${c.blurb}</span></span>
-      <span class="tp-mn">${c.mins}</span></div>`;
-  }).join("");
-  shell("wide", "Choose your chapters", "", `
-    <div class="tc-b">Take one now and the rest whenever. Everything here stays available in <b>Settings › Guide</b>.</div>
-    <div class="tp-list">${rows}</div>
-    <div class="tc-foot"><span class="tc-sp"></span>
-      <button class="tour-btn" data-tour="welcome">Back</button>
-      <button class="tour-btn go" data-tour="begin">Start ${NEXT}</button></div>`);
-  centreCard($("tourCard"));
-  centreHole($("tourHole"));
-}
-
 function renderDone() {
   const st = read();
   const left = pickerChapters().filter((c) => !isDone(st, c));
@@ -470,7 +428,7 @@ function renderStep(w: TourWorld = world()) {
     <div class="tc-foot"><span class="tc-dots">${dots}</span>
       ${stuck ? `<button class="tour-btn ghost" data-tour="next" title="This step is waiting on something that has not happened">Skip this step</button>` : ""}
       ${s.skip ? `<button class="tour-btn ghost" data-tour="skipch">${s.skip}</button>` : ""}
-      <button class="tour-btn" data-tour="back">Back</button>
+      ${ci > 0 || neighbour(si, -1, w) >= 0 ? `<button class="tour-btn" data-tour="back">Back</button>` : ""}
       <button class="tour-btn go" data-tour="next"${blocked ? " disabled" : ""}>${nextLabel}</button></div>`);
   paint();
 }
@@ -521,24 +479,14 @@ function runAct(id: TourActId) {
 // its `data-tour` value is written above.
 function wire() {
   $("tourCard").addEventListener("click", (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-tour], [data-tourpick]");
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-tour]");
     if (!b) return;
-    if (b.dataset.tourpick) {
-      const c = pickerChapters().find((x) => x.id === b.dataset.tourpick);
-      if (!c || c.required) return;                     // the required one is not a choice
-      if (picked.has(c.id)) picked.delete(c.id); else picked.add(c.id);
-      renderPicker();
-      return;
-    }
     switch (b.dataset.tour) {
       case "spotend": endSpot(); return;
       case "spotback": { const back = spot?.back; endSpot(); back?.(); return; }
       // The person's click, passed on: only a Spot marked `open` draws this button.
       case "spotopen": { const el = spot && resolve(spot.sel); endSpot(); el?.click(); return; }
       case "end":     endTour(); break;
-      case "welcome": openWelcome(); break;
-      case "picker":  renderPicker(); break;
-      case "begin":   beginPlan(); break;
       case "next":    advance(); break;
       case "back":    back(); break;
       case "skipch":  skipChapter(); break;
@@ -546,13 +494,6 @@ function wire() {
       case "guide":   endTour(); host.openSettingsAt("guide"); break;
     }
     host.renderAll();
-  });
-  // Space/Enter on a picker row, so the checkbox role is not a lie.
-  $("tourCard").addEventListener("keydown", (e) => {
-    const r = (e.target as HTMLElement).closest<HTMLElement>("[data-tourpick]");
-    if (!r || (e.key !== " " && e.key !== "Enter")) return;
-    e.preventDefault();
-    r.click();
   });
   // Capture phase on the document, so a gesture that opens something is seen however the
   // target handles it; `contextmenu` because the project menu opens on a right-click.

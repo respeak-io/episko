@@ -11,7 +11,8 @@ use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::git::repo_root_of;
-use crate::platform::{augmented_path, home_dir, nfc, norm_path, physical_cwd, resolve_claude, sys_command};
+use crate::platform::{augmented_path, home_dir, nfc, norm_path, physical_cwd, resolve_claude};
+use crate::proxy::{claude_args, net_command};
 
 /// None when there is no home directory; every caller reports that rather than hiding it.
 pub(crate) fn claude_dir() -> Option<PathBuf> {
@@ -1839,10 +1840,10 @@ pub(crate) fn current_account() -> Option<ClaudeAccount> {
 fn run_usage_probe() -> Result<String, String> {
     let cwd = crate::headless::scratch_cwd();
     let _ = std::fs::create_dir_all(&cwd); // `scratch_cwd` only names it
-    let mut child = sys_command(resolve_claude())
+    let mut child = net_command(resolve_claude())
         .env("PATH", augmented_path())
         .current_dir(cwd)
-        .args([
+        .args(claude_args(&[
             "-p",
             "--input-format",
             "stream-json",
@@ -1851,7 +1852,7 @@ fn run_usage_probe() -> Result<String, String> {
             "--verbose",
             "--settings",
             r#"{"disableAllHooks":true}"#,
-        ])
+        ]))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

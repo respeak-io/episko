@@ -5,13 +5,17 @@
 mod accounts;
 mod agent;
 mod api_keys;
+mod atlas;
+mod codehost;
 mod deploy;
 mod deps;
 mod external;
 mod files;
 mod forge;
+mod forgejo;
 mod git;
 mod github;
+mod github_pr;
 mod handoff;
 mod headless;
 mod headless_api;
@@ -20,9 +24,12 @@ mod headless_plan;
 mod headless_tools;
 mod headless_window;
 mod health;
+mod hosts;
 mod icons;
+mod land;
 mod imaging;
 mod lockfile;
+mod logins;
 mod maint;
 mod maint_ci;
 mod maint_eol;
@@ -37,9 +44,11 @@ mod maint_sweep;
 mod maint_tokens;
 mod mcp;
 mod notes;
+mod origin;
 mod platform;
 mod priority;
 mod protocol;
+mod proxy;
 mod pty;
 mod review;
 mod stack;
@@ -51,6 +60,10 @@ mod telemetry;
 mod testutil;
 mod updates;
 mod usage;
+mod wake;
+mod work;
+
+pub use wake::wait_if_asked;
 
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
@@ -123,6 +136,8 @@ pub(crate) struct AppState {
     agent_tokens: Mutex<HashMap<String, protocol::AgentToken>>,
     /// Held-open MCP `tools/call` requests and their JSON-RPC ids, answered by `resolve_mcp`.
     mcp_pending: Mutex<HashMap<String, (tiny_http::Request, serde_json::Value)>>,
+    /// Pane id → what an idle Claude pane is still to be told, and the hook that waits (wake.rs).
+    wakes: Mutex<HashMap<String, wake::Wake>>,
     /// The `caffeinate` child; started with `-w <our pid>` so it dies with Episko.
     #[cfg(not(windows))]
     caffeinate: Mutex<Option<std::process::Child>>,
@@ -133,6 +148,8 @@ pub(crate) struct AppState {
     pane_priority: priority::PanePriority,
     /// The sync connection's control and last status; idle unless sync is set up (sync.rs).
     sync: std::sync::Arc<sync::SyncCtl>,
+    /// The Atlas tab's file server and what it shows; nothing runs before the first open (atlas.rs).
+    atlas: std::sync::Arc<atlas::Shelf>,
 }
 
 /// Write the frontend's debug snapshot to a fixed path so external tools can read live state.
@@ -286,9 +303,20 @@ fn install_panic_hook(log_dir: std::path::PathBuf) {
     }));
 }
 
+/// Some(exit code) when this launch is ssh's ProxyCommand rather than the app (proxy.rs).
+pub fn proxy_connect() -> Option<i32> {
+    proxy::connect_cli(std::env::args().skip(1))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .register_asynchronous_uri_scheme_protocol(origin::SCHEME, |ctx, request, responder| {
+            let assets = ctx.app_handle().asset_resolver();
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(origin::serve(&assets, request.uri().path()));
+            });
+        })
         .plugin(
             tauri_plugin_log::Builder::new()
                 .targets([
@@ -325,6 +353,9 @@ pub fn run() {
             // Before anything that can panic: from here on, panics leave a trace.
             install_panic_hook(app.path().app_log_dir()?);
             log::info!("episko v{} starting", app.package_info().version);
+            // Before anything is spawned, the shell below included.
+            proxy::init(app.handle());
+            hosts::init(app.handle());
             // One interactive shell startup, off the main thread, before anyone needs PATH.
             platform::warm_shell_path();
             // Maintenance's sealed tokens: maint_read has no AppHandle, so the folder is named once.
@@ -357,10 +388,12 @@ pub fn run() {
                 mcp_tokens: Mutex::new(HashMap::new()),
                 agent_tokens: Mutex::new(HashMap::new()),
                 mcp_pending: Mutex::new(HashMap::new()),
+                wakes: Mutex::new(HashMap::new()),
                 caffeinate: Mutex::new(None),
                 // On until the webview says otherwise: its setting ships on.
                 pane_priority: priority::PanePriority::new(true),
                 sync: Default::default(),
+                atlas: Default::default(),
             });
             sync::init(app.handle());
             handoff::init(app.handle());
@@ -374,7 +407,6 @@ pub fn run() {
             // Built here rather than by config (docs/native-ui.md): `decorations` is not a
             // per-platform key, and flipping it after creation leaves edges that cannot be
             // dragged. Built after `app.manage`, so no invoke can run before its state exists.
-            #[allow(unused_mut)] // `mut` is only used by the windows arm below
             let mut win_cfg = app
                 .config()
                 .app
@@ -382,6 +414,7 @@ pub fn run() {
                 .first()
                 .cloned()
                 .expect("main window config in tauri.conf.json");
+            win_cfg.url = origin::first_page();
             #[cfg(windows)]
             {
                 win_cfg.decorations = false;
@@ -520,6 +553,12 @@ pub fn run() {
             external::kill_proc_tree,
             git::git_branch,
             git::git_head,
+            atlas::atlas_here,
+            atlas::atlas_list,
+            atlas::atlas_past,
+            atlas::atlas_index,
+            atlas::atlas_open,
+            atlas::atlas_close,
             git::git_diffstat,
             git::git_working_set,
             git::git_changed,
@@ -528,6 +567,7 @@ pub fn run() {
             git::git_diff,
             git::git_graph,
             git::git_commit_message,
+            git::git_contains,
             git::git_action,
             git::git_discard,
             git::git_discard_hunk,
@@ -544,6 +584,7 @@ pub fn run() {
             platform::play_wav,
             telemetry::resolve_permission,
             mcp::resolve_mcp,
+            wake::wake_session,
             mcp::drop_mcp_calls,
             mcp::fleet_dir,
             platform::loose_dir,
@@ -568,7 +609,14 @@ pub fn run() {
             git::switch_branch,
             git::git_commit_info,
             git::git_log_days,
-            git::project_facts,
+            hosts::project_facts,
+            hosts::forge_hosts,
+            hosts::forge_host_save,
+            hosts::forge_host_check,
+            hosts::forge_host_forget,
+            proxy::proxy_status,
+            proxy::proxy_save,
+            proxy::proxy_check,
             git::project_id,
             git::handoff_git_state,
             git::handoff_git_cleanup,
@@ -605,24 +653,25 @@ pub fn run() {
             headless::episko_ask,
             headless::stop_ask,
             headless::claude_found,
+            logins::login_state,
             headless_window::api_window,
             api_keys::api_keys,
             api_keys::api_key_save,
             api_keys::api_key_forget,
             deploy::write_deploy,
-            github::gh_threads,
-            github::gh_issue,
+            work::gh_threads,
+            work::gh_issue,
             github::gh_accounts,
-            github::gh_invalidate,
-            github::gh_claim,
-            github::gh_release,
-            github::gh_close_issue,
-            github::gh_day_activity,
-            github::gh_merged_prs,
-            github::gh_protected_branches,
-            github::claim_policy,
-            github::list_kept,
-            github::set_kept,
+            work::gh_invalidate,
+            work::gh_claim,
+            work::gh_release,
+            work::gh_close_issue,
+            work::gh_merged_prs,
+            work::gh_protected_branches,
+            work::pr_checks,
+            work::claim_policy,
+            work::list_kept,
+            work::set_kept,
             review::pr_review,
             review::pr_diff,
             review::pr_blob,
@@ -631,6 +680,9 @@ pub fn run() {
             review::pr_resolve,
             review::pr_comment,
             review::pr_merge,
+            land::land_state,
+            land::land_push,
+            land::land_pr,
             review::pr_ready,
             notes::list_shared_notes,
             notes::set_shared_note,
@@ -713,6 +765,9 @@ pub fn run() {
             imaging::anim_close,
             pty::session_cwd,
             write_debug_file,
+            origin::origin_arrive,
+            origin::origin_leave,
+            origin::origin_stay,
             log_frontend,
             open_devtools,
             update_tray,

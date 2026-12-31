@@ -87,6 +87,94 @@ late, and sits wherever the cursor happened to be. Every tooltip is the app's `.
 - **It sits at z-index 90**, over every overlay but `confirm.ts`'s, which holds no tips and must
   stay on top (`test/confirm.test.ts`).
 
+## Inspector cards
+
+The agent inspector has three kinds of card. **Act cards** (Needs you, API error, Drift, Tracked,
+Background agents) speak when needed and never fold or hide. **Status** has no title and always
+shows. **Reference cards** (Processes, Your questions, Plan, Context) and the untitled *Branch and
+working set* are what you choose: `cc-insp-cards` = `{ hidden, folded }`, parsed by ./inspcards.
+
+- **A card's title is its one header control** (`cardHead`): a button with `aria-expanded`,
+  Enter/Space to fold, Alt/⌥-click to fold or unfold every card. The chevron slot is reserved and
+  empty on an open card until the header is hovered or focused, and stays as ▸ on a folded one.
+  The fade is CSS under `prefers-reduced-motion: no-preference`; `fx-still` kills it with the rest.
+- **Siblings sit beside the button, never inside it**: ↗ on Your questions, Files|Tools on Context
+  (drawn only while open: a switch for a closed body opens on nothing). The dispatcher tests them
+  before `data-cardfold`.
+- **A folded header keeps the body's job**: Processes keeps `data-psum="all"` so `tickProcs` patches
+  it with no repaint, Plan keeps `2 / 5` and its bar, Questions its count, Context
+  `N files · M calls`. Folding writes the key and repaints; focus is put back on the same
+  `data-*` control after `paintInspector`'s swap.
+- **One menu for the whole panel, "Inspector shows"**: right-click anywhere but an act card (those
+  keep the native menu so a command or path stays copyable), or Shift+F10 / the Menu key through
+  an explicit keydown, since WKWebView raises no `contextmenu` for them. Copy first when text is
+  selected; the cards as `menuitemcheckbox`; fold/unfold every card; *Inspector settings…*.
+  `inspMenuSpec` is pure and `test/inspcards.test.ts` fails if an item is a number, a choice or a
+  behaviour switch: those live in Settings only. The status bar has the same menu, built from
+  `FOOT_SEGS` by `footMenuSpec`.
+- **Hiding never asks**: an `actToast` with Undo says where the card comes back (the menu,
+  Settings › Inspector, ⌘K). No standing "show it again" line, as a hidden status-bar segment
+  leaves none. Every route lands in `toggleInspCard`.
+- **Hidden is stored, not shown**, so a card added later shows for everyone. On first read, a
+  `cc-outline.enabled` of false becomes `hidden: ["questions"]`; for one release the switch also
+  writes `cc-outline.enabled` in step, for older builds on the preview channel and synced machines.
+- **The plan is windowed around the live step** (`planWindow`): `✓ N done`, the step in progress,
+  up to three after it, then a real `+N more` / `Show fewer` button held in memory like the
+  outline's.
+- **A fresh install's status bar is quieter**: on the tour's first run (`initTour()` true) and with
+  no `cc-foot` stored, `FRESH_FOOT` hides Session count, Disk I/O, Where new sessions open,
+  Shortcuts and the debug button. An existing bar never changes.
+
+## The ⋯ menus
+
+The top bar, the stage header and the rail's heading each have one ⋯ (`./moremenus`, pure; wired in
+main.ts through ./menu). Every item there is also reachable another way, so a menu row is never the
+only door.
+
+**Which verbs also stand as buttons is the user's choice** (`cc-bars` = `{ hidden }`, ./barprefs pure,
+./barsui draws and wires): right-click the bar, or Settings › Header buttons.
+
+- **An update takes no button away.** Nothing stored means everything shows, since that install had
+  them all. Only a first run seeds `FRESH_BARS`, with the quieter status bar and `ctx: "hover"`
+  (`seedFreshLook`).
+- **The ⋯ always holds every verb**, shown as a button or not, so its rows never move and hiding
+  loses nothing (`test/barprefs.test.ts`). A button and its row call the same function in main.ts.
+- **On or off, in a fixed order; no dragging.** The tour, the docs and Ask Episko point at places, and
+  a header that wraps differently on every machine cannot be tested at narrow widths.
+- The buttons sit `hidden` in index.html and `syncBars` shows them after the header is painted: what
+  the stage can offer (`stageMoreIn`) decides beside the switch. A dashboard's header has its own
+  controls, so the right-click menu stays native there.
+- *Names on the buttons* gives way below 1081px of window: the icons stay.
+- **The context figure on a row** is always, on hover or off (`ctxShow` in ./rowprefs), beside the
+  other row tags but a setting of its own.
+
+- **Top bar, `#moreBtn` "More"**, beside Settings: *History, all projects*, *Shelve all sessions…*
+  (the old Sign off sheet, ./signoff, now hung from the ⋯), *Maintenance* (the chip's popover hung
+  from the ⋯; with Maintenance off, Settings › Maintenance; with nothing to show, the fleet's
+  board) and *Keyboard shortcuts* (Settings › Keys). Caffeinate's cup and ▾ stay standing.
+- **Stage header, `#btnMore` "More for this session"**, right of ＋ Session: *Open a terminal here*,
+  *History of this project*, *Shelve this session* (only where `canShelve`), then *Copy the folder
+  path* and *Reveal the folder*. On the project pane and a review the first two are left out, as
+  that pane has its own tiles; the ⋯ is hidden when it would open on nothing (the fleet). ▶ Run always
+  stands.
+- **Rail, `#railMore` "Projects"**, beside the PROJECTS heading: *Sort order* as a ticked group
+  (./menu has no submenus; Settings › Sidebar and ⌘K change it too), *New group…*, *Add a project
+  folder…*, and *Collapse all groups* / *Expand all groups*, each only while it would change one.
+  Collapse sidebar stays a button. Until a project is pinned, the rail also draws its own *Add a
+  project folder…* row (`firstAddRow`, `[data-add]`), which is what the tour's first step lights.
+- **A shortcut is drawn at the row's right** (`MenuItem.kbd`), read from its binding through
+  `comboText(activeBind(…))`, so a cleared chord shows none. ⌘⇧H opens History scoped to the
+  project on stage, so the top bar's *all projects* row shows it only when nothing is on stage.
+- **The folder path is the project name's tip** and, when switched on, a line beside the title
+  (`setHeadPath` writes both; `stageHeadPath()` is what *Copy* hands over).
+- **A pick that opens a popover waits a tick**: the menu's click is still bubbling to the
+  document's outside-click closers, which would shut the popover on the same click. A second press
+  on an open ⋯ only closes it (`menuOpenFrom`).
+- **With *Maintenance while all is quiet* off, the chip shows only while it has news**: red or amber,
+  or a scan of its scope out. ⋯, ⌘K and the fleet still reach Maintenance.
+- **The status bar says only what changes**: the repo link is *Settings › Updates › Source code*,
+  and Sync's segment is drawn only while this machine is out of step (./syncui).
+
 ## The tray menu
 
 The OS owns the font, row height, highlight and radius; Episko controls each row's string and its 16px image. Sessions group under their project and carry status as a coloured icon beside a `title · status` label, the title being Claude's own OSC summary of the conversation (clipped to one line; the branch fills in until a summary arrives); the header row says which repo. The menu is as wide as its widest row, so the clip length in `tray.ts` is the width policy.

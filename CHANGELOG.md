@@ -13,6 +13,120 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
++ *Settings › Tasks › Runs at once* limits how many tests, builds and checks agents run through
+  Episko at the same time, across every session and project. The rest wait and start by themselves,
+  and so does what runs after a turn. No limit until you pick one; a run you start never waits.
++ *Settings › Fleet agent* decides how far the Fleet agent goes on its own. It can start work without
+  asking, run its sessions in auto mode, and hear from them by itself when they finish, fail or wait
+  for you, read their answer and write back. A limit on rounds makes it wait for you again. All of it
+  is off until you switch it on, and each project can answer for itself.
++ Finished work can go further on its own: *When a session's work is green* lets the Fleet agent
+  commit it, open a pull request, merge it or deploy it. Episko runs the project's tests itself first,
+  gives a red one a second run on its own, and waits for the CI before a merge. The session can put
+  itself away afterwards. In a project's settings you write down what a release means there and pick
+  the branch and the deploy task. Off until you choose a level.
++ **What's new lists a release's new settings.** Each one opens its row in Settings, and a button opens them all at once with a search such as `@since:0.44.0`, which also works when typed into Settings.
++ Projects on Forgejo or Gitea, Codeberg included, get their issues, pull requests, claims and
+  review stage, as GitHub projects do. Add the host and a token under *Settings › Code hosts*, or
+  press *Set it up* on the project's dashboard. What a host does not offer, such as an advisory
+  feed or replying to a review thread, is hidden.
++ A pull request in the project's list shows how its checks stand, and its tooltip names what
+  failed. That is whatever your runners report to the host: GitHub Actions, Forgejo Actions,
+  Woodpecker, Drone, Jenkins.
++ *Settings › Network* sends Episko's connections, and the agents, shells and tasks it starts,
+  through one proxy. *Test* tries GitHub and your code hosts through it. The page lists what it
+  cannot reach, such as an agent's own ssh. The address takes no login, since every pane could read
+  it; a proxy that needs one works through a local relay such as cntlm or px.
++ A first start opens a setup instead of a welcome card: which agent does the work, how far it may
+  go alone, whether you want Maintenance and what it may ask, how sessions are sorted and heard, a
+  first project and its code host, and which parts of the tour you want. Nothing is stored before
+  its last page. *Settings › Guide* opens it again whenever you like.
++ Episko knows whether Claude Code, Codex and `gh` are signed in. The setup and a project's page
+  offer *Sign in*, which types the command into a terminal and leaves the Enter to you.
++ *Settings › Model › Day summaries* switches the generated sentence per day off.
++ Right-click the inspector to choose which cards it shows: the branch and working set, processes,
+  your questions, the plan and context. Hiding one offers Undo, and *Settings › Inspector › Cards
+  the inspector shows* and ⌘K bring it back. It replaces the *List your questions* switch.
++ Right-click the top bar, a session's header or *Projects* in the sidebar to choose which buttons
+  stand there. After an update they all do, as before; a new install starts with the everyday ones.
+  Whatever you hide stays in the bar's ⋯ menu and its shortcut keeps working. The same switches are
+  in *Settings › Header buttons*.
++ Right-click the status bar to choose which segments it shows. A new install starts with only
+  usage limits and today's spend.
++ A project's dashboard has an *Atlas* tab: every screen of its app as a map, the user stories step by
+  step, and what changed between two captures, made with project-atlas. A project that has none yet
+  gets an offer there: *Set up with an agent* starts a session with a brief typed and leaves sending
+  it to you, *Not for this project* takes the tab away, and ⌘K *Set up an atlas* brings it back.
++ The atlas's controls are in the project's header, so the map has the whole pane. One button names the
+  capture on screen and its age. It lists the captures of all worktrees with how many commits each is
+  behind and compares one with another, and its camera runs the project's own `atlas` task in a pane.
+  The place in the atlas survives switching tabs, and back and forward know it.
++ *Full pages* (F) on the atlas's map and sheet shows every screen in its whole height at once. Beside a
+  large screen the atlas names the pages its links lead to that were not captured, and hands one or all
+  of them to an agent with a brief that adds them to the config and captures again.
++ An agent can point at something in the atlas: a screen, a step of a user story, or what changed on a
+  screen. Its session gets a *Show in atlas* button with a note on it, and nothing opens until you press
+  it. New sessions in a project with an atlas have it when *Settings › Launching* gives agents Episko's
+  tools.
++ *Atlas* beside a commit in the commit graph shows what that commit or its whole branch changed on the
+  app's screens, or everything since. Episko captures both states in a pane, without touching your
+  checkout, and the atlas opens on the changes. For a branch it also finds the commits behind each one
+  and shows the screen before and after every one of them.
++ Pick two commits in the commit graph, the second with Shift+click, and *Atlas* shows what changed on the
+  screens between them. Every capture is kept from now on, in the repository's git folder and only on this
+  machine, so a comparison of commits that were captured takes seconds and starts nothing. A camera marks
+  those commits.
++ *Maintenance* has its tab on every dashboard before it is set up, with an example of what it shows. It
+  still reads nothing until you switch it on.
++ A header, footer or menu that changed on many screens is one entry in the atlas's changes. The screens
+  that only share it no longer count as changed.
+~ A session an agent started still knows who started it after a restart.
+~ On Windows, tools that read a window's address, such as Claude's dictation, now show
+  `http://episko.localhost` for Episko instead of `http://tauri.localhost`, which every app built
+  with Tauri shares. Projects, sessions, notes and settings move over on the first start. If you
+  chose *Always* for the old address, you will be asked once more.
+~ A project whose issues cannot be read still shows its pull requests, and the other way round, with
+  a line saying what is missing. A failed issue read used to empty the whole list, and a failed
+  pull request read was not mentioned at all.
+~ Claiming or releasing an issue uses the GitHub account the project is set to. It used to go out as
+  whichever account `gh` had active.
+~ The tour starts in its first chapter, past the steps the setup already did, and its chapters come
+  in a new order: worktrees, the project page and costs first.
+~ A card in the inspector folds when you click its title, and keeps its summary while folded: the
+  processes' total, the plan's progress, the number of questions, files and calls. Alt-click folds
+  every card.
+~ The top bar has a ⋯ beside Settings with *History, all projects*, *Shelve all sessions…* (what
+  Sign off was), Maintenance and the keyboard shortcuts.
+~ The Maintenance chip in the top bar can keep quiet until a project needs something or a check is
+  running: switch *Maintenance while all is quiet* off. The ⋯, ⌘K and the all-projects screen still
+  open Maintenance.
+~ The session header has a ⋯ beside *＋ Session* with the terminal, the project's history, shelving,
+  and copying or revealing the folder. History, Terminal and Run can stand there with their names or
+  as icons.
+~ A ⋯ beside *Projects* holds the sort order, *New group…* and *Add a project folder…*, and can
+  collapse or expand every group.
+~ *Settings › Sidebar › Context used on a session row* can show the figure on every row, only on the
+  open one and the one under the pointer, or not at all.
+~ A project keeps its newest shelved session in view and folds older ones into *N earlier sessions*,
+  which opens in place and stays open across restarts.
+~ The link to Episko's GitHub repository moved from the status bar to *Settings › Updates › Source
+  code*, and the status bar's sync segment shows only while this machine is not in step.
+~ The project's tabs moved into its header, which gives the dashboard a row back. *Today* is called
+  *Overview* now: it always showed more than today. The main dashboard has the same tabs in the same place.
+  They read on from the project's name, and in a narrow window the ones that do not fit are in a menu.
+! A brief from Maintenance that starts an agent in its own checkout no longer tells it both to
+  commit nothing and to commit its work there. It commits on its branch, and pushing stays with you.
+! An agent whose task could not start is told so at once, rather than that it is still running.
+! Behind a proxy set by `http_proxy` or in `~/.curlrc`, a session no longer sends its status, its
+  prompts and its tool calls to the proxy on their way to Episko on the same machine.
+! With Claude Code signed out, day summaries stop and the project's page says why. They used to fail
+  once per day in the debug console. With Codex signed in, Codex writes them.
+! When a project's day summary fails, the debug console now says why, in Claude's own words (*Not
+  logged in*, for one), instead of only *claude exited exit status: 1*.
+! Closing a session no longer logs a warning about its last status message.
+! The plan card showed only its first five steps, so a long plan hid the step in progress. It now
+  shows the done steps as one line, the live step and the three after it, and a button for the rest.
+
 ## 0.43.0 — 2026-12-21
 Ask Episko a question about the app in ⌘K and it answers from its own guide, with the setting or
 view one click away. Episko's agent features run on Claude Code, Codex or any API you add, a local

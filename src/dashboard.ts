@@ -4,7 +4,8 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { $, holdMaintPlace, setHeadPath, takeStage, toast } from "./dom";
+import { $, holdMaintPlace, setHeadPath, tabRowKeys, takeStage, toast } from "./dom";
+import { fitHeadTabs } from "./headtabs";
 import { readList } from "./store";
 import { basename, esc, escAttr, fmtDayLong } from "./format";
 import { iconFor } from "./icons";
@@ -18,10 +19,10 @@ import {
   type ProjectFacts, type ProjectTier, type SyncOp,
 } from "./dash";
 import {
-  bandSkeleton, branchesOverlay, cardSkeleton, checkoutCard, closeSheet, dispatchSheet,
+  bandSkeleton, boardNote, branchesOverlay, cardSkeleton, checkoutCard, closeSheet, dispatchSheet,
   ghUnavailable, liveHereCard, type LiveRow, missingCard, notesOverlay, projectFoot, queueCard, sinceBand,
   triageOverlay, verbTiles, worksetCard, workOverlay,
-  type BandLine, type CleanReport, type DashSync, type RowProg, type WhereView,
+  type BandLine, type CleanReport, type DashSync, type HostRead, type RowProg, type WhereView,
 } from "./dashview";
 import { landedCard } from "./landedview";
 import { issueOverlay, type RailFrom, type RailRow } from "./issueview";
@@ -38,13 +39,15 @@ import {
   ciRows, clampMaint, coverRows, coverSetups, domainStates, errorSummary, FACET_TAB, facetCells, findings, forgeText, hostSummary, offers, outdatedText, probeRows, prodChecks, projectBand,
   tabFindings, tabModel, type BoardId, type Door, type MaintInput,
 } from "./maint";
-import { askingFor, maintInput, maintOf, maintOn, maintSnap, maintStale, projectProgress, scanProject, thumbsFor } from "./maintscan";
+import { maintOfferHtml } from "./maintoffer";
+import { askingFor, maintAny, maintInput, maintOf, maintOn, maintSnap, maintStale, projectProgress, scanProject, thumbsFor } from "./maintscan";
 import { progressText, readingNow } from "./maintbadge";
 import { findSource, type Facet } from "./maintsources";
 import { maintAdv, maintClick, maintKey, type MaintHost } from "./maintui";
 import { MAINT_SUBS, maintDashHtml, type MaintDash, type MaintSub } from "./maintview";
 import type { Place } from "./nav";
 import { discoverTasks, execCmd } from "./tasks";
+import { atlasAt, atlasClick, atlasTab, enterAtlas, goAtlas, lookAtlas, paintAtlas } from "./atlasui";
 import {
   applyPick, emptyPick, pickNone, pickState, rangeOutcome, togglePickAll,
   type Pick, type PickCtx, type PickKind,
@@ -61,13 +64,15 @@ import { openMenu } from "./menu";
 import { openBranchMenu, openGhPicker } from "./projmenu";
 import {
   ALLOW_ALL, claims, claimForSession, DEFAULT_POLICY, defaultBase, defaultWhere, dispatchBases,
-  dispatchBranch, dropClaim, recordClaim, resolveClaim, whereProblem,
-  type ClaimAllow, type ClaimOutcome, type ClaimPolicy, type DispatchWhere,
+  dispatchBranch, dropClaim, headProblem, recordClaim, resolveClaim, whereProblem,
+  type ClaimAllow, type ClaimOutcome, type ClaimPolicy, type DispatchWhere, type HeadRead,
 } from "./claim";
 import {
   bucketed, claimComment, closeComment, filterWork, ghPickable, ghReadsAs, ghWho, holderOf, isoDay, quietFor,
   releaseComment, staleCandidates, workTally, type GhResult, type GhThread, type KeptIssue, type WorkKind,
 } from "./ghwork";
+import { can, checkoutHint, forgeLabel, hostSetup, type HostSetup, type PrChecks, type PrChecksRead } from "./forge";
+import { factsOf, forgetFacts } from "./projfacts";
 import type { HistEntry } from "./history";
 import { addNote, noteList, removeNote, type SharedNote } from "./notes";
 import { GLYPH, GCLASS } from "./sidebarview";
@@ -84,15 +89,18 @@ import {
 import {
   accentFor, cmpBase, dashMirror, dirtyByFolder, effectiveAgent, episkoBackend, externals, ghAccountFor, ghLogins, ghOutdated,
   looseDir, permissionModeFor, proposals, removingWt, sessions, setActiveId, setMirror, shareModeOf, whereAnswering, whereQueued,
+  claudeFound, dashSummaries, noModelNow, setDashSummariesState, signedOut,
 } from "./state";
 import { providerPermissionMode } from "./providers";
 import { inLoose } from "./loose";
-import { NO_MODEL } from "./eskmodel";
-import { copyText, refreshGhAccounts } from "./actions";
+import { SIGN_IN } from "./providers/signin";
+import { checkLogin, copyText, refreshGhAccounts } from "./actions";
 import { prefillFresh } from "./panes";
 
 // What this pane does but does not own; one host object rather than a dozen setters.
 export interface DashHost {
+  openMaintSetup: () => void;
+  setMaint: (root: string, on: boolean) => void;
   // `string | null`, never `unknown`: call sites guard on `typeof sid !== "string"`, and
   // a `void`-returning launch would make all of them take the failure branch silently.
   launch: (project: string, workdir: string, opts?: { colorKey?: string; agent?: string; worktree?: string | null; branch?: string }) => Promise<string | null>;
@@ -137,11 +145,13 @@ export interface DashHost {
   stopPropose: (root: string) => void; // either one's Stop while it reads
   openConfig: (root: string) => void;
   openSettings: (section: string, row?: string) => void; // Maintenance's doors to Settings › Maintenance
+  /** Settings › Code hosts with this host filled in, for a project whose remote names one Episko does not know. */
+  setupForge?: (h: HostSetup) => void;
 }
 let host: DashHost = {
   launch: async () => null, requestLaunch: () => {}, openTerminal: () => {},
   switchBranch: async () => false,
-  openRun: () => {}, openGraph: () => {}, openDiff: () => {}, openHistory: () => {}, openFolder: () => {},
+  openRun: () => {}, openMaintSetup: () => {}, setMaint: () => {}, openGraph: () => {}, openDiff: () => {}, openHistory: () => {}, openFolder: () => {},
   copyPath: () => {}, copyText: () => {},
   openAgentPicker: () => {}, openGhPicker: () => {}, openProjectSettings: () => {}, setActive: () => {}, renderAll: () => {},
   refreshGit: async () => {}, openReview: () => {}, handToTerminal: () => {}, saveTrunk: () => {},
@@ -159,9 +169,8 @@ const SUBMIT_MS = 250;
 // month behind it, so a picker only ever changed how much history was read for the same answer.
 export const dashRange = DASH_RANGE_DEFAULT;
 // Generated day summaries cost money, hence the switch.
-export let dashSummaries = (localStorage.getItem("cc-dash-summaries") ?? "1") === "1";
 export function setDashSummaries(on: boolean) {
-  dashSummaries = on;
+  setDashSummariesState(on);
   localStorage.setItem("cc-dash-summaries", on ? "1" : "0");
   if (dashMirror()) { if (on) void runSummaryQueue(); else renderDash(); }
 }
@@ -195,10 +204,14 @@ let loading = false;                 // the local reads: facts, history, git log
 // Whether `project_facts` has answered for the project on screen. Not `loading`: a range
 // change reloads the timeline without putting the tier back in doubt.
 let factsKnown = false;
-let ghLoading = false;               // the GitHub half, which lands after the local reads
-// A missing, logged-out or non-GitHub `gh` is `available: false` plus a reason, shown as
+let ghLoading = false;               // the code host's half, which lands after the local reads
+// A host that is missing, logged out or unreachable is `available: false` plus a reason, shown as
 // one quiet row rather than as breakage.
 let gh: GhResult = { available: false, reason: null, threads: [], viewer: null };
+// The board's checks, read once it has painted; only the newest board read may answer.
+let prChecks = new Map<number, PrChecks>();
+let checksNote = "";
+let ghGen = 0, depGen = 0;
 let kept: KeptIssue[] = [];
 let allow: ClaimAllow = ALLOW_ALL;
 let shared: SharedNote[] = [];       // the project's committed notes
@@ -233,6 +246,7 @@ let where: DispatchWhere = { kind: "here" };
 let whereLast: "here" | "new" = "here";
 let dispBranches: BranchInfo[] | null = null;   // the base list; `branchData`'s when that is loaded
 let baseTouched = false;
+let dispHead: HeadRead | null = null;   // a pull request the board named no branch for (`headProblem`)
 // Generated summaries, keyed by day and kept apart from `days` so a reload keeps what was
 // paid for. `summaries` is your day (your sessions and spend; never reaches a file);
 // `teamSummaries` is the project's (commits and PRs; the half `.episko/digest.md` holds).
@@ -283,7 +297,7 @@ let landed: GraphPage | null = null;
 let landedLoading = false;
 
 /// ---- the Dependencies view ----------------------------------------------------------
-// The GitHub half rides `loadGh`'s timing (fired early, awaited by nothing); the manifests
+// The host's half rides `loadGh`'s timing (fired early, awaited by nothing); the manifests
 // and the tool probe are local and cheap. `null` is "not read", which is not "none".
 let depReport: DepReport | null = null;
 let depLoading = false;
@@ -304,11 +318,12 @@ let depScanError = "";
 // Read when the view opens, not with the dashboard: three git calls and a network one
 // for a surface most visits never open. `null` means not read yet (the skeleton).
 let branchData: { branches: BranchInfo[]; worktrees: WtInfo[] } | null = null;
-// Both lists at once: the committed one refuses the delete (git.rs re-reads it), GitHub's is
+// Both lists at once: the committed one refuses the delete (git.rs re-reads it), the host's is
 // read-only evidence about the remote ref. `branchLock` decides which one a row is wearing.
 let branchProtect: ProtectCtx = NO_PROTECT;
 let branchPrs: MergedPrs | null = null;
 let branchPrsLoading = false;
+let branchPrsGen = 0;                // bumped to drop an answer in flight
 // Two sets, not one: the halves run different commands, so a tick on one side must not arm the other.
 // One selection for one table; the button pressed decides where a delete lands, never what
 // may be ticked. Each table's anchor rides inside its own `Pick` (./pick), so no two share one.
@@ -333,9 +348,9 @@ let noModel = false;
 // Gated on the stage, not the queue, since stage 1 can be a fortnight of calls.
 let stage: "me" | "project" | null = null;
 
-// Which half of the pane is up. Not persisted, and Today again on a project switch: the pane is
+// Which tab of the pane is up; "today" is labelled Overview. Not persisted, and Today again on a project switch: the pane is
 // opened for what moved, and Maintenance is the weekly question (docs/maintenance.md).
-type DashTab = "today" | "maint";
+type DashTab = "today" | "maint" | "atlas";
 let dashTab: DashTab = "today";
 let maintFor = "";            // the root this open has scanned; "" until the tab asks
 let maintLoading = false;     // its own flag in aria-busy, cleared inside the root() guard
@@ -344,9 +359,12 @@ let maintSeq = 0;             // a rescan over a running one: only the newest cl
 let dashSub: MaintSub = "overview";
 
 const root = () => dashMirror()?.root ?? "";
-// Maintenance switched off for this project (Settings › Maintenance, or its own settings): no tab, no CI rows.
+// Maintenance switched off for this project (Settings › Maintenance, or its own settings): its tab is the offer,
+// Today has no CI rows, and nothing is read.
 const maintHere = () => !!root() && maintOn(root());
 const name = () => dashMirror()?.name ?? "";
+const tabHere = (tab: DashTab): boolean => tab === "today" || (tab === "maint" ? !!root() : atlasTab(root()));
+const toTab = (v: string | undefined): DashTab => v === "maint" || v === "atlas" ? v : "today";
 
 // What ＋ Session needs when the dashboard holds the stage: `requestLaunch`'s zero-IPC
 // signals only cover folders something is running in, and this pane has already paid
@@ -355,6 +373,9 @@ export function dashLaunchHint(): { branch: string } | null {
   if (!dashMirror() || !facts?.is_repo) return null;
   return { branch: heads.find((h) => h.is_main)?.branch ?? "" };
 }
+
+// Off a code host the tab stays and says why it is empty; a host without a feed has no such tab.
+const hasFeed = () => can(facts?.forge, "advisories");
 
 // ---------- data ----------
 async function loadDash(): Promise<void> {
@@ -369,23 +390,14 @@ async function loadDash(): Promise<void> {
   renderDash();
   try {
     // `project_facts` first and alone: it decides which of the calls below are worth making.
-    const f = await invoke<ProjectFacts>("project_facts", { dir: r }).catch(() => null);
+    const f = await factsOf(r, true);
     if (root() !== r) return;   // another project's load owns the state now
     facts = f;
     tier = projectTier(facts);
     factsKnown = true;
-    // The GitHub half starts here, before the local reads: it is not awaited, and firing it
-    // later would only queue the network behind the transcript scan.
-    if (tier === "github") {
-      ghLoading = true;
-      depLoading = true;
-      void loadGh(r);
-      void loadDepsGh(r);
-    } else {
-      gh = { available: false, reason: null, threads: [], viewer: null };
-      kept = [];
-      depReport = null;
-    }
+    // The code host's half starts here, before the local reads: it is not awaited, and firing
+    // it later would only queue the network behind the transcript scan.
+    loadForge(r);
     void loadDepsLocal(r);   // manifests, tools and the project's own checks: no network, any tier
     host.renderAll();   // the tier is painted by renderAll; say so before the slow reads below
     const wantGit = tier !== "none";
@@ -423,17 +435,30 @@ async function loadDash(): Promise<void> {
   if (dashSummaries) void runSummaryQueue();
 }
 
-// Re-read the GitHub half after the account preference changes (./actions calls back
-// through here). Silent when the dashboard is closed or on another project.
+/** Everything the code host answers for, or the empty board where there is none. Not awaited. */
+function loadForge(r: string, force = false): void {
+  if (tier === "forge") {
+    ghLoading = true;
+    depLoading = true;
+    void loadGh(r, force);
+    void loadDepsGh(r, force);
+    return;
+  }
+  ghGen++; depGen++;   // whatever is still in flight was asked of a host this project no longer has
+  ghLoading = depLoading = false;
+  gh = { available: false, reason: null, threads: [], viewer: null };
+  kept = [];
+  prChecks = new Map(); checksNote = "";
+  depReport = null;
+}
+
+// Re-read that half after the account preference changes (./actions calls back through here).
+// Silent when the dashboard is closed or on another project. The advisories go with the board:
+// they were answered by the identity you have just stopped using.
 export function reloadDashGh(r: string): void {
-  if (!dashMirror() || r !== root()) return;
-  ghLoading = true;
-  depLoading = true;
+  if (!dashMirror() || r !== root() || tier !== "forge") return;
+  loadForge(r, true);
   renderDash();
-  void loadGh(r, true);
-  // The advisories and the bots' PRs were answered by the identity you have just stopped
-  // using, so they are re-read with the board rather than left beside it a version behind.
-  void loadDepsGh(r, true);
   // Maintenance's cache was forgotten with the account; the tab re-asks now, or on its next look.
   maintFor = "";
   if (dashTab === "maint") void loadMaint(true);
@@ -463,9 +488,28 @@ async function loadMaint(force = false): Promise<void> {
   renderDash();
 }
 
+/** The configured code hosts changed, so every folder's facts may have, this pane's included. */
+export async function reloadDashForge(): Promise<void> {
+  forgetFacts();
+  const r = root();
+  if (!r) return;
+  const f = await factsOf(r);
+  if (root() !== r || !f) return;
+  facts = f;
+  tier = projectTier(f);
+  factsKnown = true;
+  // Both were the old host's answers; an open Branches view asks again at once.
+  branchPrs = null; branchPrsLoading = false; branchPrsGen++;
+  branchProtect = { ...branchProtect, forge: [] };
+  loadForge(r, true);
+  host.renderAll();
+  if (openView === "branches") void loadBranchPrs(r);
+}
+
 // Issues, PRs, the keep list and the claim ceiling. Separate from `loadDash` so a slow
-// or absent `gh` never delays the timeline.
+// or absent host never delays the timeline.
 async function loadGh(r: string, force = false): Promise<void> {
+  const gen = ++ghGen;
   // The account list rides along: the picker is drawn in the same pass as the result.
   const [res, k, a] = await Promise.all([
     invoke<GhResult>("gh_threads", { root: r, force, account: ghAccountFor(r) }).catch((e) => ({
@@ -473,20 +517,39 @@ async function loadGh(r: string, force = false): Promise<void> {
     } as GhResult)),
     invoke<KeptIssue[]>("list_kept", { root: r }).catch(() => [] as KeptIssue[]),
     invoke<ClaimAllow>("claim_policy", { root: r }).catch(() => ALLOW_ALL),
-    refreshGhAccounts(),
+    can(facts?.forge, "accounts") ? refreshGhAccounts() : undefined,
   ]);
-  if (root() !== r) return;   // the user moved on while this was in flight
+  if (root() !== r || gen !== ghGen) return;   // the user moved on while this was in flight
   ghLoading = false;   // inside the guard: a stale call must not take another project's skeleton down
+  // A mark stands for one commit: a pull request that moved loses its own until it is read again.
+  const was = new Map(gh.threads.map((t) => [t.number, t.head_oid]));
+  prChecks = new Map([...prChecks].filter(([n]) => res.threads.some((t) => t.number === n && t.head_oid === was.get(n))));
+  checksNote = "";
   gh = res; kept = k; allow = a;
+  renderDash();
+  void loadChecks(r, gen, force);
+}
+
+// Up to a request per pull request on some hosts, so the board never waits for it.
+async function loadChecks(r: string, gen: number, force: boolean): Promise<void> {
+  const prHeads = gh.threads.flatMap((t) => (t.kind === "pr" && t.head_oid ? [{ number: t.number, oid: t.head_oid }] : []));
+  if (!prHeads.length) return;
+  const res = await invoke<PrChecksRead>("pr_checks", { root: r, heads: prHeads, force, account: ghAccountFor(r) })
+    .catch((e) => ({ available: false, reason: String(e), prs: [] } as PrChecksRead));
+  if (root() !== r || gen !== ghGen) return;
+  if (res.available) prChecks = new Map(res.prs.map((p) => [p.number, p]));
+  checksNote = res.reason ? `Checks: ${res.reason}` : "";
+  if (checksNote) dlog("warn", `dash: ${checksNote}`);
   renderDash();
 }
 
 // Advisories and the bots' pull requests. Fired beside `loadGh` and awaited by nothing,
 // for the same reason: it is the network, and the timeline must not wait on it.
 async function loadDepsGh(r: string, force = false): Promise<void> {
+  const gen = ++depGen;
   const res = await invoke<DepReport>("dep_report", { root: r, force, account: ghAccountFor(r) })
     .catch((e) => ({ available: false, reason: String(e), alerts: [], prs: [], enabled: false } as DepReport));
-  if (root() !== r) return;
+  if (root() !== r || gen !== depGen) return;
   depLoading = false;
   depReport = res;
   renderDash();
@@ -653,6 +716,13 @@ async function runSummaryQueue(): Promise<void> {
   }
 }
 
+/** An agent signed in while a dashboard was open: write what its pass had to leave. */
+export function resumeSummaries(): void {
+  if (!noModel || !episkoBackend()) return;
+  noModel = false;
+  if (dashMirror() && dashSummaries) void runSummaryQueue();
+}
+
 // Which days a pass may buy a sentence for. Your line has exactly one consumer — the band,
 // which prints SINCE_LINES of `bandFacts`' keys — so a day past that is a `claude -p` nothing
 // can ever show. The project's line has a second one, the committed digest, and that wants the
@@ -731,7 +801,9 @@ async function summariseDay(d: TrailDay, r: string, now: number, scope: "me" | "
   } catch (e) {
     // No summary is a fine state: the band prints one line fewer and nothing else reads it.
     noModel = !backend;
-    dlog("warn", `dash: ${scope} summary for ${d.key} failed: ${e}`);
+    dlog(backend ? "warn" : "info", `dash: ${scope} summary for ${d.key} failed: ${e}`);
+    // Signed out, every day after this one fails the same way; `resumeSummaries` picks the pass up again.
+    if (backend && backend.kind !== "api" && (await checkLogin(backend.kind))?.state === "out") { noModel = !episkoBackend(); return false; }
   } finally {
     writing = null;   // safe unconditionally: the queue is sequential
     if (root() === r) renderDash();
@@ -758,7 +830,7 @@ function invalidatePaintCache(): void { painted.clear(); }
 const wouldPaint = (id: string, html: string): boolean => painted.get(id) !== html;
 
 // A search box that lives inside painted markup is replaced by its own repaint — and by
-// every GitHub answer that lands while you are typing. The value is rendered from state, so
+// every answer that lands while you are typing. The value is rendered from state, so
 // only the focus and the caret have to come back. Both boxes on this pane go through here.
 function keepCaret(box: HTMLElement, sel: string, repaint: () => void): void {
   const cur = box.querySelector<HTMLInputElement>(sel);
@@ -769,8 +841,8 @@ function keepCaret(box: HTMLElement, sel: string, repaint: () => void): void {
   if (back) { back.focus(); back.setSelectionRange(caret, caret); }
 }
 
-// Column C: the queue, GitHub's excuse if it has one, and the missing-card notice. `#dashNext`
-// IS the scroller and the assignment rebuilding it resets scrollTop, so a GitHub answer landing
+// Column C: the queue, the host's excuse if it has one, and the missing-card notice. `#dashNext`
+// IS the scroller and the assignment rebuilding it resets scrollTop, so an answer landing
 // while you read throws you back to the top of a list that no longer has an 8-row cap. The guard
 // is asked first: `scrollTop` is a layout read, and on `renderAll`'s path a read on an unchanged
 // pass forces the reflow the cache exists to avoid.
@@ -915,6 +987,7 @@ export function renderDash(): void {
     loading || ghLoading || landedLoading || queueRunning || maintLoading ? "true" : "false");
   const now = Date.now();
   paintMaint(now);
+  if (dashTab === "atlas") paintAtlas();
 
   // ---- column A: what is running here, this project's verbs, the repo and its checkouts ----
   // Externals count as running here: they are somebody else's terminal in this project, they
@@ -939,6 +1012,9 @@ export function renderDash(): void {
       ext: true,
     })),
   ];
+  const forge = facts?.forge ?? null;
+  const on: HostRead = { label: forgeLabel(forge), checks: prChecks };
+  const accounts = tier === "forge" && can(forge, "accounts");
   // The main checkout is read by this pane and swept into `dirtyByFolder` for the dot, so
   // prefer the pane's own: two reads of one folder must not put two numbers on one screen.
   const statFor = (p: string) => (p === worksetDir() ? mainWork : dirtyByFolder.get(p));
@@ -948,8 +1024,8 @@ export function renderDash(): void {
     + verbTiles()
     + (loading ? cardSkeleton(2) : checkoutCard(syncNow(), factsKnown, heads, liveIn, statFor))
     + projectFoot(effectiveAgent(root()).label,
-      tier === "github" ? ghWho(ghAccountFor(root()), ghLogins).login ?? "" : "", claimsOn(),
-      ghPickable(ghLogins), tier === "github" ? ghOutdated : null, overrideCount(root())));
+      accounts ? ghWho(ghAccountFor(root()), ghLogins).login ?? "" : "", claimsOn(),
+      ghPickable(ghLogins), accounts ? ghOutdated : null, overrideCount(root()), on.label));
 
   // ---- column B: what moved since you were last here, the working set, what landed ----
   const f = bandFacts(days, sinceAt, now, isBotAuthor);
@@ -992,7 +1068,7 @@ export function renderDash(): void {
   landedDrawn = rows.length;
   const movedChanged = paint("dashMoved", (loading
       ? bandSkeleton(tier)
-      : sinceBand(f, lines, densePerDay(days, dashRange, now), dashRange, tier, factsKnown, unshared, bandTeamSpend(f.since), noModel && dashSummaries ? NO_MODEL : ""))
+      : sinceBand(f, lines, densePerDay(days, dashRange, now), dashRange, tier, factsKnown, unshared, bandTeamSpend(f.since), noModel && dashSummaries ? { text: noModelNow(), signIn: claudeFound !== false && signedOut().includes("claude") } : null))
     + worksetCard(worksetDir(), worksetTitle(), mainWork, factsKnown && tier !== "none")
     + landedCard({
       rows, span, head, hidden, on: botFold,
@@ -1022,9 +1098,10 @@ export function renderDash(): void {
   const beside = openView === "issue" && readFrom === "queue" && issueAt !== null;
   paintNext(queueCard(queueQuery.trim() ? plainRows(shown) : foldQueue(shown, queueOpen),
       queueTally(found), queueFilter, queueQuery, gh.available || !ghLoading, !depLoading,
-      beside ? issueAt!.number : null)
-    + (tier === "github" && !gh.available && gh.reason
-      ? ghUnavailable(gh.reason, ghLogins, ghWho(ghAccountFor(root()), ghLogins), ghOutdated) : "")
+      beside ? issueAt!.number : null, on)
+    + boardNote(on.label, [...(gh.available ? gh.problems ?? [] : []), ...(checksNote ? [checksNote] : [])])
+    + (tier === "forge" && !gh.available && gh.reason
+      ? ghUnavailable(gh.reason, facts, ghLogins, ghWho(ghAccountFor(root()), ghLogins), ghOutdated) : "")
     + missingCard(tier, facts));
 
   const ovl = $("dashOverlay");
@@ -1041,7 +1118,8 @@ export function renderDash(): void {
     const rows = filterWork(gh.threads, f, held);
     paintOverlay(openView, workOverlay({
       groups: bucketed(rows, now), slug: facts?.slug ?? name(), total: gh.threads.length,
-      shown: rows.length, filter: f, tally: workTally(gh.threads, f, held), holder,
+      shown: rows.length, filter: f, tally: workTally(gh.threads, f, held), holder, on,
+      loading: ghLoading || !factsKnown, missing: gh.available ? (gh.problems ?? []).join("; ") : gh.reason ?? "",
     }));
   }
   else if (openView === "triage") paintOverlay(openView, triageOverlay(stale, kept, canShare(tier)));
@@ -1057,7 +1135,7 @@ export function renderDash(): void {
     railNums = rows.map((r) => r.t.number);
     paintOverlay(openView, issueOverlay({
       rail: { from: readFrom, rows, open: railOpen },
-      number: issueAt.number, kind: issueAt.kind, slug: facts?.slug ?? name(),
+      number: issueAt.number, kind: issueAt.kind, slug: facts?.slug ?? name(), forge,
       data: issueData, loading: issueLoading, held: t ? holder(t) : null, now,
     }));
     if (revealRail) {
@@ -1078,11 +1156,13 @@ export function renderDash(): void {
       headState: pickState(pickCtx("advisories"), depSel.picked),
       outHeadState: pickState(pickCtx("stale"), depOutSel.picked),
       slug: facts?.slug ?? name(), loading: depLoading,
+      host: on.label, feed: hasFeed(),
       scanning: depScanning, scanned: depScanned, scanError: depScanError,
       // A reason only when it cost us something: an unavailable half with rows anyway
       // (the PR list answered, the alert scope did not) still says why the alerts are absent.
-      reason: depReason(tier === "github", depReport,
-        "Advisories and bot pull requests need a GitHub remote. The manifests and the scan below do not."),
+      reason: tier !== "forge"
+        ? "Advisories and bot pull requests need a code host. The manifests and the scan below do not."
+        : depReason(depReport, hasFeed()),
       dashboard: renovateDashboard(gh.threads),
     }));
   }
@@ -1104,7 +1184,7 @@ export function renderDash(): void {
 
   $("dashSheet").classList.toggle("show", sheet !== null);
   $("dashScrim").classList.toggle("show", sheet !== null);
-  if (sheet?.kind === "close") paint("dashSheet", closeSheet(sheet.t, closeComment(sheet.t, now), facts?.slug ?? name()));
+  if (sheet?.kind === "close") paint("dashSheet", closeSheet(sheet.t, closeComment(sheet.t, now), facts?.slug ?? name(), on.label));
   else if (sheet?.kind === "dispatch") {
     const agent = effectiveAgent(root());
     const mode = providerPermissionMode(agent.id, permissionModeFor(agent.id, root()));
@@ -1134,7 +1214,6 @@ export function renderDashHeader(): void {
   const xb = $("btnClose") as HTMLButtonElement;
   xb.hidden = false;
   xb.title = "Close this project view (Esc)";
-  ($("btnShelve") as HTMLButtonElement).hidden = true;   // ⇩ is a session verb; every stage taker sets both
   $("hProj").textContent = name();
   const hb = $("hBranch");
   hb.hidden = true;
@@ -1183,9 +1262,10 @@ export function openDashboard(project: string, path: string, tab?: DashTab, door
     issueAt = null; issueData = null; issueLoading = false; railNums = []; railOpen = false;
     tier = "none"; factsKnown = false; loading = true; ghLoading = false;
     gh = { available: false, reason: null, threads: [], viewer: null };
+    prChecks = new Map(); checksNote = "";
     kept = []; shared = []; hasDigest = false; sheet = null; writing = null;
     // Branch state never carries across projects: another repo's merges must not vouch for this one.
-    branchData = null; branchPrs = null; branchPrsLoading = false; branchProtect = NO_PROTECT;
+    branchData = null; branchPrs = null; branchPrsLoading = false; branchPrsGen++; branchProtect = NO_PROTECT;
     branchSel = emptyPick(); coSel = emptyPick(); branchResult = null; branchBusy = false;
     branchTab = "branches"; branchFilter = "all"; branchQuery = "";
     // Another project's advisories must never be read under this one's name; the scan is
@@ -1200,11 +1280,13 @@ export function openDashboard(project: string, path: string, tab?: DashTab, door
   }
   maintFor = "";   // the first look at Maintenance per open asks; a scan in flight keeps its own guard
   if (tab) dashTab = tab;
-  if (!maintHere()) dashTab = "today";
+  enterAtlas(project, path);
+  if (!tabHere(dashTab)) dashTab = "today";
   showTab();
   host.renderAll();
   void loadDash();
   if (dashTab === "maint") lookMaint();
+  if (dashTab === "atlas") lookAtlas();
   if (door) openDashDoor(door);
 }
 
@@ -1273,9 +1355,10 @@ function openDashView(v: string): void {
   const branchy = v === "branches" || v === "checkouts";
   if (branchy) branchTab = v === "checkouts" ? "checkouts" : "branches";
   openView = branchy ? "branches" : (v as typeof openView);
-  // Advisories is the wrong first tab where there can never be one; the scan is the
-  // only half of this view a non-GitHub project has.
-  if (openView === "deps" && tier !== "github") depTab = "stale";
+  // Advisories is the wrong first tab where there can never be one; without a code host
+  // the scan is the only half of this view there is.
+  if (openView === "deps" && tier !== "forge") depTab = "stale";
+  else if (openView === "deps" && !hasFeed() && depTab === "vulns") depTab = "prs";
   // Opened from a narrowed queue, the view starts on the same kind.
   if (openView === "work" && was === null) workKind = queueFilter === "iss" || queueFilter === "pr" ? queueFilter : "all";
   if (was === "issue" && openView === readFrom) restoreScroll = listScroll;
@@ -1284,21 +1367,31 @@ function openDashView(v: string): void {
 }
 
 // ---------- the Maintenance tab ----------
-// The columns are hidden, never rebuilt, so the draft in #dashJot and Landed's fit both survive.
+// The columns are hidden, never rebuilt, so the draft in #dashJot and Landed's fit both survive. The tabs
+// stand in the stage header, which carries the tab as well: its atlas controls belong to one of them.
 function showTab(): void {
-  $("dashTabs").hidden = !maintHere();   // Today alone is not a choice
-  $("dashPane").classList.toggle("tab-maint", dashTab === "maint");
+  $("dashPane").dataset.tab = $("stageHead").dataset.tab = dashTab;
   for (const b of $("dashTabs").querySelectorAll<HTMLElement>("[data-dashtab]")) {
     const on = b.dataset.dashtab === dashTab;
+    b.hidden = !tabHere(toTab(b.dataset.dashtab));
     b.classList.toggle("on", on);
     b.setAttribute("aria-selected", String(on));
+    b.tabIndex = on ? 0 : -1;
   }
+  fitHeadTabs();
+}
+
+/** A tab somebody asked for: what lay over the pane does not cover the header, so it has to go. */
+function toDashTab(tab: DashTab): void {
+  openView = null; branchResult = null; sheet = null;
+  setDashTab(tab);
 }
 
 function setDashTab(tab: DashTab): void {
-  dashTab = tab === "maint" && !maintHere() ? "today" : tab;
-  showTab();   // now, not on the coalesced pass: ⌘I and the tour read the class straight after
+  dashTab = tabHere(tab) ? tab : "today";
+  showTab();   // now, not on the coalesced pass: ⌘I and the tour read the pane's tab straight after
   if (tab === "maint" && maintFor !== root()) lookMaint();
+  if (dashTab === "atlas") lookAtlas();
   host.renderAll();   // ◨ is greyed or lit from the truth by the pass
 }
 
@@ -1306,14 +1399,41 @@ function setDashTab(tab: DashTab): void {
 export function dashToday(): void { if (dashMirror() && dashTab !== "today") setDashTab("today"); }
 
 /** Where on this pane the stage is: what main.ts's `here()` records for back/forward (./nav). */
-export const dashPlace = (): Place => dashTab === "maint" ? { tab: "maint", sub: dashSub } : { tab: "today" };
+export const dashPlace = (): Place => dashTab === "maint" ? { tab: "maint", sub: dashSub }
+  : dashTab === "atlas" ? atlasAt() : { tab: "today" };
+
+/** A place on a tab the project no longer has would lead to Today, and Back would never get past it. */
+export const dashPlaceLive = (r: string, at?: Place): boolean => at?.tab === "atlas" ? atlasTab(r) : true;
 
 /** Back/forward's way in. Same project: only the tab moves, since `openDashboard` re-reads it all. */
 export function openDashboardAt(project: string, path: string, at?: Place): void {
-  const tab: DashTab | undefined = at && (at.tab === "maint" ? "maint" : "today");
+  const tab = at && toTab(at.tab);
   if (at?.tab === "maint" && MAINT_SUBS.includes(at.sub as MaintSub)) dashSub = at.sub as MaintSub;
-  if (tab && root() === path) { setDashTab(tab); return; }
-  openDashboard(project, path, tab);
+  // A step within the atlas moves the viewer only: a look at the tab would read every capture again.
+  if (tab && root() === path) { if (tab !== "atlas" || dashTab !== "atlas") setDashTab(tab); }
+  else openDashboard(project, path, tab);
+  if (tab === "atlas") goAtlas(at?.hash ?? "");   // after the project is the atlas's too
+}
+
+/** ⌘K's way to the tab, and *Undo*'s after *Not for this project*. */
+export function openDashboardAtlas(project: string, path: string): void {
+  if (root() !== path) { openDashboard(project, path, "atlas"); return; }
+  enterAtlas(project, path);
+  toDashTab("atlas");
+}
+
+/** Whether this pane shows its project's Maintenance, so that a setup answered here stays here. */
+export const dashMaintUp = (): boolean => !!dashMirror() && dashTab === "maint" && maintHere();
+/** Switched on while the offer stood here: the tab is already up, and looking at it is the first ask. */
+export function dashMaintSwitched(on: string[]): void {
+  if (dashMaintUp() && on.includes(root())) lookMaint();
+}
+
+/** Whether this project has the tab may have changed; one that has gone falls back to Today. */
+export function atlasTabChanged(): void {
+  if (!dashMirror()) return;
+  if (tabHere(dashTab)) showTab();
+  else setDashTab("today");
 }
 
 /** The header's Maintenance popover: this project's tab, at a sub-tab and board when a line names one.
@@ -1381,19 +1501,15 @@ function maintNow(now: number): MaintDash {
 
 // The tab's count is the card's red and amber lines, from whatever the cache holds; it never asks.
 function paintMaint(now: number): void {
-  // Switched off while the pane is up: the tab goes, and the pane falls back to Today.
-  if ($("dashTabs").hidden === maintHere() || (dashTab === "maint" && !maintHere())) {
-    if (!maintHere()) dashTab = "today";
-    showTab();
-  }
   const r = root(), inp = maintHere() ? maintInput(r) : null;
   const fs = inp ? findings(r, inp, clampMaint(inp.det?.config.thresholds), now) : [];
   const bad = fs.filter((f) => f.level === "bad").length, n = bad + fs.filter((f) => f.level === "warn").length;
   const badge = $("dashMaintN");
   badge.textContent = n ? String(n) : "";
   badge.className = `n${bad ? " l-bad" : n ? " l-warn" : ""}`;
+  fitHeadTabs();
   if (dashTab === "maint") {
-    const box = $("dashMaint"), html = maintDashHtml(maintNow(now));
+    const box = $("dashMaint"), html = maintHere() ? maintDashHtml(maintNow(now)) : maintOfferHtml(name(), maintAny());
     if (wouldPaint("dashMaint", html)) { painted.set("dashMaint", html); holdMaintPlace(box, html); }
   }
 }
@@ -1440,12 +1556,24 @@ export function wireDashboard(): void {
   new ResizeObserver(() => { if (dashMirror() && dashTab === "today" && fitLanded()) renderDash(); }).observe($("dashMoved"));
   $("dashPane").addEventListener("keydown", (e) => { maintKey(e, maintHost); });
 
+  // The tabs and the atlas's controls are in the stage header, outside the pane.
+  tabRowKeys($("dashTabs"));
+  tabRowKeys($("atlasViewList"));
+  $("stageHead").addEventListener("click", (e) => {
+    const t = e.target as HTMLElement;
+    const tab = t.closest<HTMLElement>("[data-dashtab]");
+    if (tab) toDashTab(toTab(tab.dataset.dashtab)); else atlasClick(t, e.detail === 0);
+  });
+
   $("dashPane").addEventListener("click", (e) => {
     const t = e.target as HTMLElement;
     // Maintenance's cards are not this pane's rows: their one prober is asked before any data-dash*.
     if (maintClick(t, maintHost)) return;
+    const offer = t.closest<HTMLElement>("[data-mtoffer]");
+    if (offer) { if (offer.dataset.mtoffer === "on") host.setMaint(root(), true); else host.openMaintSetup(); return; }
+    if (atlasClick(t)) return;
     const tab = t.closest<HTMLElement>("[data-dashtab]");
-    if (tab) { setDashTab(tab.dataset.dashtab === "maint" ? "maint" : "today"); return; }
+    if (tab) { setDashTab(toTab(tab.dataset.dashtab)); return; }
 
     // Select-all, for every tick-box table on this pane: the header tick and the bar's
     // buttons write the same attribute, so one branch answers four tables.
@@ -1507,6 +1635,13 @@ export function wireDashboard(): void {
       return;
     }
 
+    if (t.closest("[data-dashsetup]")) {
+      // An unsettled match is mended on a host already there, so nothing new is filled in.
+      const h = facts?.problem ? { webUrl: "", sshHost: "" } : hostSetup(facts);
+      if (h) host.setupForge?.(h);
+      return;
+    }
+
     const view = t.closest<HTMLElement>("[data-dashopen-view]");
     if (view) { openDashView(view.dataset.dashopenView!); return; }
     if (t.closest("[data-dashclose-view]")) { openView = null; branchResult = null; renderDash(); return; }
@@ -1546,6 +1681,7 @@ export function wireDashboard(): void {
 
 
     if (t.closest("[data-dashbrask]")) { void askCleanup(); return; }
+    if (t.closest("[data-dashbrreadon]")) { void loadBranchPrs(root(), true); renderDash(); return; }
     const brsw = t.closest<HTMLElement>("[data-dashbrsw]");
     if (brsw) { void switchTo(brsw.dataset.dashbrsw!); return; }
 
@@ -1628,7 +1764,7 @@ export function wireDashboard(): void {
     const dep = t.closest<HTMLElement>("[data-dashdep]");
     if (dep) { pickRow("advisories", dep.dataset.dashdep!, e.shiftKey); return; }
 
-    // ---- the GitHub half ----
+    // ---- the code host's half ----
     const rev = t.closest<HTMLElement>("[data-dashreview]");
     if (rev) { host.openReview(name(), root(), +rev.dataset.dashreview!); return; }
     const prs = t.closest<HTMLElement>("[data-dashprsession]");
@@ -1748,6 +1884,7 @@ function dashAction(act: string): void {
   else if (act === "pull") void syncMain("pull");
   else if (act === "push") void syncMain("push");
   else if (act === "graph") host.openGraph(r);
+  else if (act === "signin") host.handToTerminal(n, r, SIGN_IN.claude);
   else if (act === "cleanup") openBranchesView(n, r);
   else if (act === "history") host.openHistory(r);
   else if (act === "folder") host.openFolder(r);
@@ -1762,7 +1899,7 @@ function dashAction(act: string): void {
 
 // ---------- Dependencies ----------
 // The rules are ./deps (pure, tested); this reads, runs the one command it is allowed to
-// run, and hands a brief to an agent. Nothing here writes to GitHub.
+// run, and hands a brief to an agent. Nothing here writes to the code host.
 
 const depCtx = () => ({
   project: name(), slug: facts?.slug ?? name(), manifests: depManifests, verify: depVerify,
@@ -1857,22 +1994,24 @@ async function loadBranches(force = false): Promise<void> {
   branchSel = emptyPick();
   coSel = emptyPick();
   renderDash();
-  void loadBranchPrs(r);   // never awaited: `gh` has no timeout, and no caller needs its answer
+  void loadBranchPrs(r);   // never awaited: it is the network, and no caller needs its answer
 }
 
-async function loadBranchPrs(r: string): Promise<void> {
-  if (branchPrs || branchPrsLoading) return;
+// `force` is the view's own button: a slow host answers in part, and each read goes further.
+async function loadBranchPrs(r: string, force = false): Promise<void> {
+  if ((branchPrs && !force) || branchPrsLoading) return;
+  const gen = ++branchPrsGen;
   branchPrsLoading = true;
   const [prs, ghLocks] = await Promise.all([
-    invoke<MergedPrs>("gh_merged_prs", { root: r, force: false, account: ghAccountFor(r) }).catch(() => null),
-    invoke<GhProtected>("gh_protected_branches", { root: r, force: false, account: ghAccountFor(r) }).catch(() => null),
+    invoke<MergedPrs>("gh_merged_prs", { root: r, force, account: ghAccountFor(r) }).catch(() => null),
+    invoke<GhProtected>("gh_protected_branches", { root: r, force, account: ghAccountFor(r) }).catch(() => null),
   ]);
+  if (gen !== branchPrsGen) return;   // another project's now, or asked of hosts that have changed since
   branchPrsLoading = false;
-  if (root() !== r) return;   // guarded on the project, not a load counter: this lands after the git reads
-  branchPrs = prs ?? { available: false, reason: "gh could not be reached", prs: [] };
-  // gh being unreachable is already said once, by the merged-PR note; an empty list here just
-  // means GitHub protects nothing we could see.
-  branchProtect = { ...branchProtect, github: ghLocks?.available ? ghLocks.names : [] };
+  branchPrs = prs ?? { available: false, reason: "the code host could not be reached", prs: [] };
+  // An unreachable host is already said once, by the merged-PR note; an empty list here just
+  // means it protects nothing we could see.
+  branchProtect = { ...branchProtect, forge: ghLocks?.available ? ghLocks.names : [], label: facts?.forge?.label };
   renderDash();   // the answer can only add rows, and they arrive unticked like the rest
 }
 
@@ -2018,7 +2157,7 @@ async function removeOne(repoDir: string, w: WtInfo, deleteBranch = true): Promi
 }
 
 /** The Repository card's branch chip. It reads for itself rather than through `loadBranches`,
- *  whose arrival unticks the Branches view and asks GitHub twice for a menu of names. */
+ *  whose arrival unticks the Branches view and asks the host twice for a menu of names. */
 function openSwitchPop(anchor: HTMLElement): void {
   const r = root();
   openCheckoutPop(anchor, r, cmpBase[r] ?? null, heads.find((h) => h.is_main)?.branch ?? "",
@@ -2101,8 +2240,8 @@ interface GhProtected { available: boolean; reason: string | null; names: string
 async function readProtect(r: string): Promise<ProtectCtx> {
   const list = await invoke<ProtectList>("list_protected_branches", { repoDir: r })
     .catch(() => ({ patterns: [], readable: true } as ProtectList));
-  // GitHub's half arrives later, with the merged PRs; the committed one is local and instant.
-  return { patterns: list.patterns, readable: list.readable, github: branchProtect.github };
+  // The host's half arrives later, with the merged PRs; the committed one is local and instant.
+  return { patterns: list.patterns, readable: list.readable, forge: branchProtect.forge, label: branchProtect.label };
 }
 
 /** The lock is committed, so the very first one asks (`withConsent`): a new file in someone's
@@ -2266,7 +2405,7 @@ function togglePolicy(k: string): void {
   renderDash();
 }
 
-// Comment, then close. The only destructive write Episko makes to GitHub, hence the
+// Comment, then close. The only destructive write Episko makes to a code host, hence the
 // permanent confirm sheet and the editable comment.
 async function doClose(): Promise<void> {
   if (sheet?.kind !== "close") return;
@@ -2332,7 +2471,7 @@ async function doDispatch(): Promise<void> {
   // Follows the project provider preference; claim release rides the provider-neutral `pty-exit`.
   const sid = await host.launch(n, dir.path, { colorKey: r, worktree: dir.branch, ...(dir.branch ? { branch: dir.branch } : {}) });
   if (typeof sid !== "string") return;   // launch already toasted the spawn error; no claim either
-  // The server's lease goes whatever the GitHub policy writes: it is the fast path, gh the floor.
+  // The server's lease goes whatever the claim policy writes: it is the fast path, the thread itself the floor.
   const p = pid();
   if (p && shareMode() !== "off") takeLease(p, t.kind === "pr" ? "pr" : "issue", t.number, gh.viewer || "someone", sid);
 
@@ -2341,14 +2480,15 @@ async function doDispatch(): Promise<void> {
   // invoke on one missing key (test/ipc.test.ts).
   if (eff.assign.value || eff.comment.value || eff.label.value) {
     const kind = t.kind === "pr" ? "pr" : "issue";
+    const account = ghAccountFor(r);
     void invoke<ClaimOutcome>("gh_claim", {
       root: r, number: t.number, kind,
       assign: eff.assign.value, comment: eff.comment.value,
-      label: eff.label.value, body: claimComment(gh.viewer || "", Date.now()),
+      label: eff.label.value, body: claimComment(gh.viewer || "", Date.now()), account,
     }).then((out) => {
       // Record what actually landed, not what was asked for — the release undoes this.
       recordClaim({ threadId: `${r}#${t.number}`, root: r, number: t.number,
-        kind, sessionId: sid, at: Date.now(), who: gh.viewer || "",
+        kind, sessionId: sid, at: Date.now(), who: gh.viewer || "", account,
         wrote: { assigned: out.assigned, label: out.labeled ? eff.label.value : "" } });
       if (out.problems.length) {
         dlog("warn", `claim #${t.number} partial: ${out.problems.join("; ")}`);
@@ -2372,8 +2512,10 @@ function openDispatch(t: GhThread): void {
   sheet = { kind: "dispatch", t };
   renderDash();
   const r = root();
+  dispHead = t.kind === "pr" && !t.branch ? "reading" : null;
+  if (dispHead) void readHead(t, r);
   if (branchData || tier === "none") return;
-  // The base list only: `loadBranches` would also ask GitHub twice for a menu of names.
+  // The base list only: `loadBranches` would also ask the host twice for a menu of names.
   void invoke<BranchInfo[]>("git_branch_list", { repoDir: r, base: cmpBase[r] ?? null }).catch(() => [] as BranchInfo[])
     .then((list) => {
       if (root() !== r) return;
@@ -2381,6 +2523,23 @@ function openDispatch(t: GhThread): void {
       if (sheet?.kind === "dispatch" && where.kind === "new" && !baseTouched) where = { ...where, base: defaultBase(sheet.t, dispatchBases(list)) };
       renderDash();
     });
+}
+
+// The board could not say which branch this pull request is on, so its own page is asked: a new
+// worktree starts there or not at all, never on the trunk under the pull request's number.
+async function readHead(t: GhThread, r: string): Promise<void> {
+  const i = await invoke<GhIssueRead>("gh_issue", { root: r, number: t.number, kind: "pr", force: false, account: ghAccountFor(r) })
+    .catch(() => null);
+  if (sheet?.kind !== "dispatch" || sheet.t !== t) return;
+  dispHead = !i?.available ? "failed" : i.head_ref && i.same_repo ? "known" : "away";
+  if (dispHead === "known") {
+    const named = { ...t, branch: i!.head_ref };
+    if (where.kind === "new" && where.branch === dispatchBranch(t)) {
+      where = defaultWhere(named, heads, "new", defaultBase(named, dispatchBases(branchData?.branches ?? dispBranches ?? [])));
+    }
+    sheet = { kind: "dispatch", t: named };
+  }
+  renderDash();
 }
 
 function pickWhere(t: GhThread, v: string): void {
@@ -2398,7 +2557,10 @@ function whereView(): WhereView | null {
   if (tier === "none") return null;
   const branches = branchData?.branches ?? dispBranches ?? [];
   const exists = where.kind === "new" && branches.some((b) => !b.remote && b.name === (where as { branch: string }).branch.trim());
-  return { where, heads, bases: dispatchBases(branches), exists, problem: whereProblem(where, heads) };
+  const n = sheet?.kind === "dispatch" ? sheet.t.number : 0;
+  // A branch that is already here is attached as it is, so nothing has to be known about the head.
+  const head = exists ? null : headProblem(n, dispHead, checkoutHint(facts?.forge, n));
+  return { where, heads, bases: dispatchBases(branches), exists, problem: whereProblem(where, heads, head) };
 }
 
 /** The folder a dispatch launches in, cutting its worktree first when it asked for one. */
@@ -2406,8 +2568,15 @@ async function dispatchDir(r: string, w: DispatchWhere): Promise<{ path: string;
   if (w.kind === "here") return { path: r, branch: null };
   if (w.kind === "wt") return { path: w.path, branch: heads.find((h) => h.path === w.path)?.branch || null };
   const branch = w.branch.trim();
+  const make = () => invoke<string>("create_worktree", { repoDir: r, branch, base: w.base || null });
   try {
-    const path = await invoke<string>("create_worktree", { repoDir: r, branch, base: w.base || null });
+    const path = await make().catch(async (e) => {
+      // A pull request's branch nobody has fetched here yet: fetch once, then its ref exists.
+      if (!w.base.startsWith("origin/") || !/no such commit/.test(String(e))) throw e;
+      toast(`Fetching ${w.base} first…`);
+      await invoke("git_action", { workdir: r, op: "fetch" });
+      return make();
+    });
     if (root() === r) heads = [...heads, { path, branch, is_main: false, exists: true }];
     void host.refreshGit();
     return { path, branch };
@@ -2430,14 +2599,15 @@ export function releaseClaimFor(sessionId: string): void {
     unassign: rec.wrote?.assigned ?? false,
     label: rec.wrote?.label ?? "",
     // The claim's own signature: this runs on `pty-exit`, when `gh.viewer` may belong to
-    // another project's GitHub half, or to none. An older ledger entry has no `who`.
+    // another project's board, or to none. An older ledger entry has no `who`.
     body: releaseComment(rec.who ?? (rec.root === root() ? gh.viewer || "" : ""), Date.now()),
+    account: rec.account ?? null,
   }).then((out) => {
     if (out.problems.length) dlog("warn", `release #${rec.number} partial: ${out.problems.join("; ")}`);
   }).catch((e) => { dlog("warn", `release #${rec.number} failed: ${e}`); });
 }
 
-// Promote a note into the project or take it back. Sharing needs git, not GitHub: it is a file.
+// Promote a note into the project or take it back. Sharing needs git, not a code host: it is a file.
 async function toggleShare(id: string): Promise<void> {
   const r = root();
   const n = noteList(r).find((x) => x.id === id);

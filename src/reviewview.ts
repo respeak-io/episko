@@ -9,6 +9,7 @@ import {
   checkTally, commitTotal, decisionWord, LARGE_ROWS, openThreads, sortChecks, timeline,
   type CheckTally, type DraftComment, type PrCheck, type PrReview, type PrThread, type SinceCount, type Side,
 } from "./review";
+import { can, CHECK_GLYPH, forgeLabel, type CheckWord } from "./forge";
 import type { DiffMode } from "./diff";
 import type { PickState } from "./pick";
 import { glyphIcon, icon } from "./svgicons";
@@ -23,7 +24,8 @@ function stateChip(pr: PrReview): string {
   return `<span class="rv-st ${k}">${k}</span>`;
 }
 
-export function checksChip(t: CheckTally): string {
+export function checksChip(t: CheckTally, error: string | null = null): string {
+  if (error) return `<button class="rv-chip wait" data-rvtab="checks" title="${escAttr(error)}">${icon("circleDashed")}checks not read</button>`;
   if (!t.total) return "";
   const tone = t.fail ? "bad" : t.pending ? "wait" : "ok";
   const word = t.fail ? `${t.fail} failing` : t.pending ? `${t.pending} running` : "checks pass";
@@ -36,24 +38,25 @@ export function reviewHeadHtml(pr: PrReview, now: number, busy: string | null): 
   const open = openThreads(pr);
   const conflict = pr.mergeable === "CONFLICTING" ? `<span class="rv-chip bad" title="Resolve the conflicts before it can merge">conflicts</span>` : "";
   const live = pr.state === "OPEN";
+  const host = forgeLabel(pr.forge);
   const btn = (act: string, label: string, tip: string, cls = "act") =>
     `<button class="${cls}" data-rvact="${act}" title="${escAttr(tip)}"${busy ? " disabled" : ""}>${label}</button>`;
   return `<div class="rv-h1">${stateChip(pr)}<h2>${esc(pr.title)} <span class="rv-num">#${pr.number}</span></h2>
       <div class="rv-verbs">
         ${busy ? `<span class="rv-busy"><span class="u-spin"></span>${esc(busy)}</span>` : ""}
-        ${btn("refresh", icon("refresh", "solo"), "Read it from GitHub again", "act icon")}
-        <button class="act" data-rvurl="${escAttr(pr.url)}" title="Open it on github.com">${icon("external")}GitHub</button>
+        ${btn("refresh", icon("refresh", "solo"), `Read it from ${host} again`, "act icon")}
+        <button class="act" data-rvurl="${escAttr(pr.url)}" title="Open it on ${escAttr(pr.forge?.host ?? "github.com")}">${icon("external")}${esc(pr.forge ? host : "GitHub")}</button>
         ${btn("session", `${icon("terminal")}Session`, `Start a session on ${pr.head_ref}, in its own worktree`)}
-        ${live ? btn(pr.draft ? "ready" : "draft", pr.draft ? `${icon("ready")}Ready for review` : `${icon("draft")}To draft`,
+        ${live && can(pr.forge, "review_extras") ? btn(pr.draft ? "ready" : "draft", pr.draft ? `${icon("ready")}Ready for review` : `${icon("draft")}To draft`,
           pr.draft ? "Mark it ready for review" : "Convert it back to a draft") : ""}
-        ${live ? btn("merge", `${icon("merge")}Merge${icon("chevronDown", "solo rv-dd")}`, "Merge it on GitHub", "act primary") : ""}
+        ${live ? btn("merge", `${icon("merge")}Merge${icon("chevronDown", "solo rv-dd")}`, `Merge it on ${host}`, "act primary") : ""}
       </div></div>
     <div class="rv-h2">
       <span class="rv-who">${esc(pr.author || "someone")}</span> wants to merge ${plural(commitTotal(pr), "commit")} into
       <span class="chip mono">${esc(pr.base_ref)}</span> from <span class="chip mono">${esc(pr.head_ref)}</span>
       ${pr.same_repo ? "" : `<span class="rv-chip" title="The branch lives in a fork">fork</span>`}
       <span class="dim">· opened ${esc(ago(pr.created_at, now))}</span>
-      ${checksChip(checkTally(pr.checks))}
+      ${checksChip(checkTally(pr.checks), pr.checks_error ?? null)}
       ${d.text ? `<span class="rv-chip ${d.tone}">${esc(d.text)}</span>` : ""}
       ${open ? `<span class="rv-chip wait" title="Review threads nobody has resolved">${plural(open, "open thread")}</span>` : ""}
       ${conflict}
@@ -86,7 +89,7 @@ export function reviewBarHtml(m: BarModel): string {
     ? `<span class="rv-chip" title="Over ${LARGE_ROWS.toLocaleString("en-US")} lines of diff, so each file is drawn when you open it and put away when you fold it">large</span>`
     : "";
   const cut = m.truncated
-    ? `<span class="rv-chip wait" title="This pull request's diff is too large to read at once, so some files show their counts but not their lines. GitHub has every file in full.">${m.notLoaded ? `${m.notLoaded} not loaded` : "not all loaded"}</span>`
+    ? `<span class="rv-chip wait" title="This pull request's diff is too large to read at once, so some files show their counts but not their lines. ${escAttr(forgeLabel(m.pr.forge))} has every file in full.">${m.notLoaded ? `${m.notLoaded} not loaded` : "not all loaded"}</span>`
     : "";
   // A large view only ever folds: expanding all would draw every file it holds back.
   const fold = !m.large ? `<button class="diff-fold" data-rvfold>${m.allOpen ? `${icon("fold")}collapse all` : `${icon("unfold")}expand all`}</button>`
@@ -102,9 +105,9 @@ export function reviewBarHtml(m: BarModel): string {
 }
 
 /** Above the first file, so a cut is known before the list is read rather than at its end. */
-export function truncNoteHtml(notLoaded: number): string {
+export function truncNoteHtml(notLoaded: number, host: string): string {
   const what = notLoaded ? `${plural(notLoaded, "file")} ${notLoaded === 1 ? "is" : "are"} not loaded here` : "some files are not loaded here";
-  return `<div class="diff-trunc">This pull request's diff is too large to read at once: ${what}. GitHub has every file in full.</div>`;
+  return `<div class="diff-trunc">This pull request's diff is too large to read at once: ${what}. ${esc(host)} has every file in full.</div>`;
 }
 
 // ---------- the line-level pieces ----------
@@ -116,13 +119,13 @@ export function rangePos(n: number, lo: number, hi: number): RangePos {
   return lo === hi ? "one" : n === lo ? "first" : n === hi ? "last" : "mid";
 }
 
-export const addBtn = (fi: number, side: Side, line: number, pos: RangePos) =>
-  `<button class="rv-add${pos ? ` on ${pos}` : ""}" data-rvadd="${fi}:${side}:${line}" title="Comment on this line · drag, or shift-click another, to take a range">+</button>`;
+export const addBtn = (fi: number, side: Side, line: number, pos: RangePos, ranges = true) =>
+  `<button class="rv-add${pos ? ` on ${pos}` : ""}" data-rvadd="${fi}:${side}:${line}" title="Comment on this line${ranges ? " · drag, or shift-click another, to take a range" : ""}">+</button>`;
 
-function commentHtml(who: string, at: string, body: string, now: number, url = ""): string {
+function commentHtml(who: string, at: string, body: string, now: number, url = "", host = "the code host"): string {
   const md = body.trim() ? mdHtml(body, "data-rvurl") : `<p class="iss-none">No text.</p>`;
   return `<div class="rv-c"><div class="rv-ch"><span class="who">${esc(who || "someone")}</span>
-    <span class="when">${esc(ago(at, now))}</span>${url ? `<button class="aslink sq" data-rvurl="${escAttr(url)}" title="Open this comment on github.com">${icon("externalLink", "solo")}</button>` : ""}</div>
+    <span class="when">${esc(ago(at, now))}</span>${url ? `<button class="aslink sq" data-rvurl="${escAttr(url)}" title="Open this comment on ${escAttr(host)}">${icon("externalLink", "solo")}</button>` : ""}</div>
     <div class="md">${md}</div></div>`;
 }
 
@@ -134,7 +137,10 @@ function where(t: PrThread): string {
   return `${lines}${t.side === "LEFT" ? " (removed)" : ""}`;
 }
 
-export interface ThreadOpts { now: number; loose: boolean; open: boolean; reply: string; busy: boolean; showPath: boolean }
+export interface ThreadOpts {
+  now: number; loose: boolean; open: boolean; reply: string; busy: boolean; showPath: boolean;
+  extras: boolean; label: string; // whether this host takes a reply and a resolve, and what it is called
+}
 
 /** A review thread: the conversation, a reply box, and resolve. A resolved one opens folded. */
 export function threadHtml(t: PrThread, o: ThreadOpts): string {
@@ -147,13 +153,13 @@ export function threadHtml(t: PrThread, o: ThreadOpts): string {
       ${o.open ? "" : `<span class="rv-gist">${esc(first?.author ?? "")}: ${esc((first?.body ?? "").split("\n")[0].slice(0, 120))}</span>`}
       <span class="rv-sp"></span>
       <button class="rv-mini" data-rvthagent="${id}" title="Hand this thread to an agent on the PR's branch">${icon("agent")}agent</button>
-      <button class="rv-mini" data-rvresolve="${id}" title="${t.resolved ? "Open it again" : "Mark the conversation resolved"}"${o.busy ? " disabled" : ""}>${t.resolved ? `${icon("reopen")}Unresolve` : `${icon("ready")}Resolve`}</button></div>`;
+      ${o.extras ? `<button class="rv-mini" data-rvresolve="${id}" title="${t.resolved ? "Open it again" : "Mark the conversation resolved"}"${o.busy ? " disabled" : ""}>${t.resolved ? `${icon("reopen")}Unresolve` : `${icon("ready")}Resolve`}</button>` : ""}</div>`;
   if (!o.open) return `<div class="rv-thread folded${t.resolved ? " resolved" : ""}" data-rvt="${id}">${head}</div>`;
   const last = t.comments[t.comments.length - 1];
   return `<div class="rv-thread${t.resolved ? " resolved" : ""}${t.outdated ? " outdated" : ""}" data-rvt="${id}">${head}
     ${o.loose && first?.diff_hunk ? `<pre class="rv-hunk">${esc(first.diff_hunk.split("\n").slice(-4).join("\n"))}</pre>` : ""}
-    ${t.comments.map((c) => commentHtml(c.author, c.at, c.body, o.now, c.url)).join("")}
-    ${last ? `<div class="rv-reply"><textarea data-rvreplytext="${id}" rows="1" placeholder="Reply…" spellcheck="true">${esc(o.reply)}</textarea>
+    ${t.comments.map((c) => commentHtml(c.author, c.at, c.body, o.now, c.url, o.label)).join("")}
+    ${last && o.extras ? `<div class="rv-reply"><textarea data-rvreplytext="${id}" rows="1" placeholder="Reply…" spellcheck="true">${esc(o.reply)}</textarea>
       <button class="diff-go" data-rvreply="${id}" title="Reply to this thread"${o.busy ? " disabled" : ""}>Reply</button></div>` : ""}
   </div>`;
 }
@@ -171,7 +177,7 @@ export function draftHtml(d: DraftComment, showWhere: boolean): string {
 
 export interface ComposeModel {
   side: Side | null; line: number | null; start: number | null;
-  text: string; preview: boolean; editing: boolean; canSuggest: boolean;
+  text: string; preview: boolean; editing: boolean; canSuggest: boolean; label: string;
 }
 
 /** The one comment being written. Its textarea is the only `#rvCompText`; ./reviewui keeps its text. */
@@ -185,7 +191,7 @@ export function composeHtml(c: ComposeModel): string {
       ? `<div class="md rv-prev">${c.text.trim() ? mdHtml(c.text, "data-rvurl") : `<p class="iss-none">Nothing to preview.</p>`}</div>`
       : `<textarea id="rvCompText" rows="3" placeholder="Leave a comment · markdown · ⌘↵ adds it to your review" spellcheck="true">${esc(c.text)}</textarea>`}
     <div class="rv-cb">
-      ${c.canSuggest ? `<button class="rv-mini" data-rvsuggest title="Propose the replacement text inline, as GitHub's suggestion block">${icon("suggest")}Suggest a change</button>` : ""}
+      ${c.canSuggest ? `<button class="rv-mini" data-rvsuggest title="Propose the replacement text inline, as ${escAttr(c.label)}'s suggestion block">${icon("suggest")}Suggest a change</button>` : ""}
       <span class="rv-sp"></span>
       <button class="diff-fold" data-rvcancel>Cancel</button>
       <button class="diff-go" data-rvsave>${icon("comment")}${c.editing ? "Update comment" : "Add to review"}</button></div></div>`;
@@ -244,16 +250,15 @@ export function conversationHtml(pr: PrReview, now: number, text: string, busy: 
       <button class="diff-go" data-rvconv${busy ? " disabled" : ""}>${icon("comment")}Comment</button></div></div>`;
 }
 
-const CHECK_GLYPH: Record<string, string> = { pass: "✓", fail: "✕", pending: "◌", skip: "–", neutral: "–" };
-
-export function checksHtml(checks: PrCheck[]): string {
+export function checksHtml(checks: PrCheck[], error: string | null): string {
+  if (error) return `<div class="diff-empty">The checks could not be read: ${esc(error)}</div>`;
   if (!checks.length) return `<div class="diff-empty">No checks ran on the head commit.</div>`;
   return `<div class="rv-checks">${sortChecks(checks).map((c) => `<div class="rv-ck ${esc(c.state)}">
-      <span class="g">${glyphIcon(CHECK_GLYPH[c.state] ?? "–")}</span><span class="nm">${esc(c.name)}</span>
+      <span class="g">${glyphIcon(CHECK_GLYPH[c.state as CheckWord] ?? CHECK_GLYPH.neutral)}</span><span class="nm">${esc(c.name)}</span>
       ${c.workflow ? `<span class="dim">${esc(c.workflow)}</span>` : ""}<span class="rv-sp"></span>
       ${c.url ? `<button class="aslink" data-rvurl="${escAttr(c.url)}" title="Open the run's log">details ${icon("externalLink", "solo")}</button>` : ""}</div>`).join("")}</div>`;
 }
 
-export function failHtml(reason: string, url: string): string {
-  return `<div class="diff-empty">${esc(reason)}${url ? `<br><button class="aslink" data-rvurl="${escAttr(url)}">Open it on GitHub ${icon("externalLink", "solo")}</button>` : ""}</div>`;
+export function failHtml(reason: string, url: string, host: string): string {
+  return `<div class="diff-empty">${esc(reason)}${url ? `<br><button class="aslink" data-rvurl="${escAttr(url)}">Open it on ${esc(host)} ${icon("externalLink", "solo")}</button>` : ""}</div>`;
 }

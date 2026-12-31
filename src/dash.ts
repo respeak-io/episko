@@ -1,5 +1,6 @@
 // The project dashboard's rules (docs/dashboard.md); ./dashview owns the markup, ./dashboard the pane.
 
+import type { Forge } from "./forge";
 import { nfcKeys, nfcPath, uUsd2 } from "./format";
 import type { HistEntry } from "./history";
 import { histProject } from "./history";
@@ -16,15 +17,17 @@ export interface ProjectFacts { // what `project_facts` answers; mirrors the Rus
   origin: string | null;
   host: string | null;
   slug: string | null;
+  forge?: Forge | null; // set exactly when `slug` is
+  problem?: string | null; // why no host was chosen, when it is not simply that none is set up
 }
 
-// Three tiers: `github` adds the gh cards; `git` the commit timeline, checkouts and everything
-// shared (`.episko/` needs git, not GitHub); `none` still has sessions, spend, tasks and notes.
-export type ProjectTier = "github" | "git" | "none";
+// Three tiers: `forge` adds issues, pull requests and checks; `git` the commit timeline, checkouts and
+// everything shared (`.episko/` needs git, not a code host); `none` still has sessions, spend, tasks and notes.
+export type ProjectTier = "forge" | "git" | "none";
 
 export function projectTier(f: ProjectFacts | null | undefined): ProjectTier {
   if (!f?.is_repo) return "none";
-  return f.slug ? "github" : "git"; // a slug is minted only for github.com (see `parse_remote`)
+  return f.forge ? "forge" : "git"; // GitHub, or a host the user configured
 }
 
 export const canShare = (t: ProjectTier): boolean => t !== "none";

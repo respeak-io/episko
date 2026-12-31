@@ -538,16 +538,17 @@ describe("a protected branch", () => {
     expect(lockText(row(rs, "release/1.2").lock)).toBe("protected by release/* in .episko/episko.toml");
   });
 
-  it("wears GitHub's protection too, and never claims that one is ours to edit", () => {
-    const r = locked({ github: ["keep"] });
-    expect(r.lock).toEqual({ by: "github", pattern: "keep", exact: false });
+  it("wears the code host's protection too, and never claims that one is ours to edit", () => {
+    const r = locked({ forge: ["keep"], label: "GitHub" });
+    expect(r.lock).toEqual({ by: "forge", pattern: "keep", exact: false, label: "GitHub" });
     expect(lockText(r.lock)).toBe("protected on GitHub");
+    expect(lockText(locked({ forge: ["keep"] }).lock)).toBe("protected on the code host");
     expect(r.local.ok).toBe(false);
   });
 
   // Our own list first: it is the one a click can change, and the one the backend re-reads.
   it("prefers the committed list when both say so", () => {
-    expect(locked({ patterns: ["keep"], github: ["keep"] }).lock?.by).toBe("episko");
+    expect(locked({ patterns: ["keep"], forge: ["keep"] }).lock?.by).toBe("episko");
   });
 
   it("protects nothing when the file could not be parsed", () => {

@@ -13,7 +13,7 @@ Three rules constrain `tasks.rs`:
 
 ## Run groups: one chain, one row
 
-A chain launches one pane per step (an exit code is a phase; one PTY cannot yield four). `launchWithDeps` mints `run.groupId` **per launch, never per task** (two runs of the same task are two rows to compare); every step inherits it, including the chain's own pane; nesting inherits via `opts.groupId ?? crypto.randomUUID()`, so outermost wins. `run.groupRoot` rides along the same way (`opts.groupRoot ?? r.id`): the chain root can be a compound task with no pane of its own, so once every step is a pane its **id** is only recoverable if it was stored — `groupLabel` names it but cannot launch it.
+A chain launches one pane per step (an exit code is a phase; one PTY cannot yield four). `launchWithDeps` mints `run.groupId` **per launch, never per task** (two runs of the same task are two rows to compare); every step inherits it, including the chain's own pane; nesting inherits via `opts.groupId ?? crypto.randomUUID()`, so outermost wins. `run.groupRoot` rides along the same way (`opts.groupRoot ?? r.id`): the chain root can be a compound task with no pane of its own, so once every step is a pane its **id** is only recoverable if it was stored — `groupLabel` names it but cannot launch it. `run.groupRun` keeps what the root was asked for (`args`, `shows`) on every member, so the header's ⟳ repeats an atlas comparison even when a failed step kept the root from starting.
 
 - **The fold is presentational**: `foldRunGroups`/`groupPhase` are pure in `grouping.ts`; a group takes its first member's sorted position (re-sorting would silently overrule `projectList`).
 - **Worktree clustering keys on the checkout via `checkoutOf`, never `workdir`**: a task's cwd is routinely a subfolder, which is not another worktree; `launchWithDeps` passes `discoveredIn` down to dependencies for exactly this. `run.root` only rescues panes that *have* a run, and a task's cwd outlives the task: the worktree roster is the backstop (docs/worktrees.md).
@@ -61,11 +61,21 @@ zsh sources `~/.zshrc` **only when interactive**, and that is where nvm, `PNPM_H
 - **Harvested PATH first, fallbacks after**, so nvm's node wins.
 - **The probe's output is fenced** (`PATH_MARK`) and refused if it doesn't parse as a PATH: rc files talk, and fish interpolates `$PATH` space-separated.
 - **Interactive is for the probe only, never for the task.**
-- **Anything that shells out needs it**: every introspector goes through `introspect_output` (`augmented_path` + `sys_command`); a provider without both is the justfile bug again.
+- **Anything that shells out needs it**: every introspector goes through `introspect_output` (`augmented_path` + `net_command`); a provider without both is the justfile bug again.
 
 ## Windows argv: `CreateProcessW` cannot run a script
 
 portable-pty hands the program to `CreateProcessW` as `lpApplicationName` (PE executables only), and its `search_path` prefers the *extensionless* bash script over the `.cmd` shim, so every npm-provider `Exec::Argv` failed on Windows. `argv_command` resolves via PATHEXT over the augmented PATH (ignoring extensionless matches) and routes anything not `.exe`/`.com` (and anything unresolved, on purpose) through `cmd.exe /C`, so "'foo' is not recognized" prints **in the pane** rather than as a context-free spawn error. The pure half, `win_runs_directly`, is compiled on every platform (`cfg_attr(not(windows), allow(dead_code))`) so it is testable from a Mac and reachable by the cfg flip.
+
+## Runs at once
+
+*Settings › Tasks › Runs at once* (`cc-task-prefs`' `atOnce`, 0 is no limit and the default) exists because a fleet that tests all at once fails tests on timeouts alone, and an agent then fixes code that was never broken. `runline.ts` decides, `runLine` and `takeTurn` in `taskrun.ts` drive.
+
+- **One line for what nobody clicked**: an agent's `run_task` and run on stop, across every project, first come first served. A run a person starts never waits and does not count.
+- **A chain is one place**, held from before its first dependency, so a dependency can never wait for the place its own chain holds.
+- **A server, app or compound takes no place** (`runsOn`), or the line would stand still behind it. A task that never said it was one stops counting once it has listened on a port for ten minutes (`takesPlace`).
+- **A place is judged from the pane, never from an exit event**, so a closed pane or a lost event frees it. The limit is read at each look too: raising it moves the line at once.
+- **A waiting run is dropped when its session closes.** It has no pane until it starts; the agent is told what runs, how many wait before it, and not to go round it through Bash.
 
 ## Run on stop
 

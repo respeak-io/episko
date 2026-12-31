@@ -8,6 +8,12 @@
     <string>Episko launches Claude Code sessions in project folders on your Desktop.</string>
     <key>NSDownloadsFolderUsageDescription</key>
     <string>Episko launches Claude Code sessions in project folders in your Downloads.</string>
+    <!-- The Atlas tab frames http://127.0.0.1 (docs/atlas.md). Local addresses only. -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
     <!-- Episko itself never records audio. This string exists because macOS
          attributes a child process's microphone request to the *responsible*
          process, which for a PTY child is this app — so Claude Code's voice

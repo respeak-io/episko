@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // Before the first paint: a frame that does not have its host's scheme is painted white.
+      document.documentElement.style.colorScheme = (/[?&]theme=(light|dark)\b/.exec(location.search) || [, 'light dark'])[1]
+    </script>
+    <title>Atlas</title>
+    <!-- Two screens and the way between them. -->
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3.5' fill='%23c8305f'/%3E%3Cpath d='M5 8v3.5h4' fill='none' stroke='%23fff' stroke-width='1.5'/%3E%3Cpath d='M2.5 3h5v5h-5zM8.5 8.5h5v5h-5z' fill='%23fff'/%3E%3C/svg%3E" />
+    <script type="module" crossorigin src="./viewer.js"></script>
+    <link rel="stylesheet" crossorigin href="./viewer.css">
+  </head>
+  <body>
+    <div id="app"></div>
+  </body>
+</html>

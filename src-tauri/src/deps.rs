@@ -8,10 +8,14 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use crate::codehost::*;
 use crate::github::{classify, who_for};
-use crate::maint::{gh_coverage, CiStatus, Cost, Coverage, Exec, SysExec};
-use crate::maint_ci::check_status;
-use crate::platform::{augmented_path, sys_command};
+use crate::github_pr;
+use crate::hosts::forge_for;
+use crate::maint::{gh_coverage, Cost, Coverage, Exec, SysExec};
+use crate::platform::{self, augmented_path, sys_command};
+use crate::proxy::net_command;
+use crate::work;
 
 const TTL: Duration = Duration::from_secs(120);
 /// A package manager resolving against a registry is a network call, not a disk read.
@@ -45,16 +49,6 @@ pub(crate) struct DepAlert {
     pub installed: Option<Vec<String>>,
 }
 
-#[derive(serde::Serialize, Clone, Debug, PartialEq, Default)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ChecksRollup {
-    pub total: u32,
-    pub passed: u32,
-    pub failed: u32,
-    pub pending: u32,
-    pub skipped: u32,
-}
-
 #[derive(serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DepPr {
@@ -69,6 +63,7 @@ pub(crate) struct DepPr {
     pub mergeable: String,
     pub merge_state: String,
     pub checks: ChecksRollup,
+    pub checks_read: bool, // false: nobody knows, and `checks` is empty for want of an answer
     pub bot: String,
 }
 
@@ -353,23 +348,8 @@ pub(crate) fn bot_of(login: &str, extra: &[String]) -> Option<&'static str> {
     extra.iter().any(|l| norm(l) == me).then_some(SELF_HOSTED)
 }
 
-/// A check run's `status` and `conclusion`, or a commit status's `state`: both shapes share one
-/// array and one vocabulary (`maint_ci::check_status`). Neutral passes, as GitHub's merge rule has it.
 fn roll_checks(v: Option<&serde_json::Value>) -> ChecksRollup {
-    let mut r = ChecksRollup::default();
-    let Some(arr) = v.and_then(|x| x.as_array()) else { return r };
-    for c in arr {
-        r.total += 1;
-        let s = |k: &str| c.get(k).and_then(|x| x.as_str()).unwrap_or("");
-        let verdict = Some(s("conclusion")).filter(|x| !x.is_empty()).unwrap_or(s("state"));
-        match check_status(s("status"), verdict) {
-            CiStatus::Pass | CiStatus::Neutral => r.passed += 1,
-            CiStatus::Fail | CiStatus::Cancelled => r.failed += 1,
-            CiStatus::Skip => r.skipped += 1,
-            CiStatus::Running | CiStatus::Unknown => r.pending += 1,
-        }
-    }
-    r
+    ChecksRollup::of(v.and_then(|x| x.as_array()).into_iter().flatten().map(|c| github_pr::check_of(c).state))
 }
 
 pub(crate) fn parse_bot_prs(json: &str, extra: &[String]) -> Result<Vec<DepPr>, String> {
@@ -401,6 +381,7 @@ pub(crate) fn parse_bot_prs(json: &str, extra: &[String]) -> Result<Vec<DepPr>, 
                 mergeable: s("mergeable"),
                 merge_state: s("mergeStateStatus"),
                 checks: roll_checks(o.get("statusCheckRollup")),
+                checks_read: true,
                 bot: bot.to_string(),
             })
         })
@@ -408,41 +389,119 @@ pub(crate) fn parse_bot_prs(json: &str, extra: &[String]) -> Result<Vec<DepPr>, 
 }
 
 /// Alerts and the bots' PRs, each through its shared cache. Degrades to `available: false` plus a
-/// reason, like every other gh read; `force` is an explicit refresh, never a repaint.
+/// reason, like every other forge read; `force` is an explicit refresh, never a repaint.
 #[tauri::command]
 pub(crate) async fn dep_report(root: String, force: bool, account: Option<String>) -> DepReport {
     tauri::async_runtime::spawn_blocking(move || {
         let acct = account.as_deref();
-        let ex = SysExec { cost: Cost::Forge };
         let extra = crate::maint::read_config(&root).bots().to_vec();
-        // Two processes and two round trips that need nothing from each other, as `gh_threads` does.
-        let (alerts, prs) = std::thread::scope(|s| {
-            let a = s.spawn(|| alerts_read(&ex, &root, None, acct, force));
-            let p = s.spawn(|| bot_prs_read(&ex, &root, None, acct, &extra, force));
-            (
-                a.join().unwrap_or_else(|_| Err("gh api panicked".into())),
-                p.join().unwrap_or_else(|_| Err("gh pr list panicked".into())),
-            )
-        });
-        let bot_prs = prs.map(|(p, _)| p).unwrap_or_default();
-        match alerts {
-            // A PR list that answered is still a board: the alert half is the one that
-            // needs a scope most people's gh has never been granted.
-            Err(e) => DepReport {
-                available: !bot_prs.is_empty(),
-                reason: Some(classify_deps(&e, who_for(acct).as_deref())),
-                alerts: vec![],
-                prs: bot_prs,
-                enabled: false,
-            },
-            Ok((mut alerts, _)) => {
-                stamp_installed(&root, &mut alerts);
-                DepReport { available: true, reason: None, alerts, prs: bot_prs, enabled: true }
-            }
+        match forge_for(&root, acct) {
+            Err(e) => DepReport::unavailable(e),
+            Ok(f) if f.caps.advisories => github_report(&root, acct, &extra, force),
+            Ok(f) => forge_report(&f.label, work::pulls(&root, acct, force, &f), &extra, |heads| f.ci.checks(heads, force)),
         }
     })
     .await
-    .unwrap_or_else(|e| DepReport::unavailable(format!("gh task failed: {e}")))
+    .unwrap_or_else(|e| DepReport::unavailable(format!("task failed: {e}")))
+}
+
+fn github_report(root: &str, acct: Option<&str>, extra: &[String], force: bool) -> DepReport {
+    let ex = SysExec { cost: Cost::Forge };
+    // Two processes and two round trips that need nothing from each other, as `gh_threads` does.
+    let (alerts, prs) = std::thread::scope(|s| {
+        let a = s.spawn(|| alerts_read(&ex, root, None, acct, force));
+        let p = s.spawn(|| bot_prs_read(&ex, root, None, acct, extra, force));
+        (
+            a.join().unwrap_or_else(|_| Err("gh api panicked".into())),
+            p.join().unwrap_or_else(|_| Err("gh pr list panicked".into())),
+        )
+    });
+    let bot_prs = prs.map(|(p, _)| p).unwrap_or_default();
+    match alerts {
+        // A PR list that answered is still a board: the alert half is the one that
+        // needs a scope most people's gh has never been granted.
+        Err(e) => DepReport {
+            available: !bot_prs.is_empty(),
+            reason: Some(classify_deps(&e, who_for(acct).as_deref())),
+            alerts: vec![],
+            prs: bot_prs,
+            enabled: false,
+        },
+        Ok((mut alerts, _)) => {
+            stamp_installed(root, &mut alerts);
+            DepReport { available: true, reason: None, alerts, prs: bot_prs, enabled: true }
+        }
+    }
+}
+
+/// A forge with no advisory feed: its bots' PRs, and in `reason` everything that is missing.
+fn forge_report(
+    label: &str,
+    pulls: Result<Listed<GhThread>, String>,
+    extra: &[String],
+    checks: impl FnOnce(&[PrHead]) -> Result<Vec<PrChecks>, String>,
+) -> DepReport {
+    let listed = match pulls {
+        Ok(l) => l,
+        Err(e) => return DepReport::unavailable(e),
+    };
+    let mut missing = vec![format!("{label} has no advisory feed")];
+    missing.extend(listed.problem);
+    let bots: Vec<(GhThread, &str)> = listed
+        .items
+        .into_iter()
+        .filter_map(|t| {
+            // Off GitHub a bot is an ordinary account of any name; its branches are not.
+            let renovate = || t.branch.as_deref().is_some_and(|b| b.starts_with("renovate/")).then_some(SELF_HOSTED);
+            let bot = bot_of(t.author.as_deref().unwrap_or(""), extra).or_else(renovate)?;
+            Some((t, bot))
+        })
+        .collect();
+    let heads: Vec<PrHead> =
+        bots.iter().filter_map(|(t, _)| Some(PrHead { number: t.number, oid: t.head_oid.clone()? })).collect();
+    let mut said = false;
+    let mut read: HashMap<i64, Vec<PrCheck>> = HashMap::new();
+    if !heads.is_empty() {
+        match checks(&heads) {
+            Ok(v) => read.extend(v.into_iter().map(|c| (c.number, c.checks))),
+            Err(e) => {
+                said = true;
+                missing.push(format!("the checks could not be read: {e}"));
+            }
+        }
+    }
+    let prs: Vec<DepPr> = bots
+        .into_iter()
+        .map(|(thread, bot)| {
+            let checks = read.remove(&thread.number);
+            // A no is also the answer while it is still being worked out, and for a draft.
+            let (mergeable, merge_state) = match thread.mergeable {
+                Some(true) => ("MERGEABLE", "UNKNOWN"),
+                Some(false) if !thread.draft => ("UNKNOWN", "NOT_MERGEABLE"),
+                _ => ("UNKNOWN", "UNKNOWN"),
+            };
+            DepPr {
+                number: thread.number,
+                title: thread.title,
+                url: thread.url,
+                author: thread.author.unwrap_or_default(),
+                branch: thread.branch.unwrap_or_default(),
+                labels: thread.labels,
+                draft: thread.draft,
+                updated_at: thread.updated_at,
+                mergeable: mergeable.into(),
+                merge_state: merge_state.into(),
+                checks: ChecksRollup::of(checks.iter().flatten().map(|c| c.state)),
+                checks_read: checks.is_some(),
+                bot: bot.into(),
+            }
+        })
+        .collect();
+    let unread = prs.iter().filter(|p| !p.checks_read).count();
+    if unread > 0 && !said {
+        missing.push(format!("the checks of {unread} of {} pull requests could not be read", prs.len()));
+    }
+    DepReport { available: true, reason: Some(missing.join("; ")), alerts: vec![], prs, enabled: false }
 }
 
 const SCOPE_FIX: &str = "gh auth refresh -h github.com -s security_events";
@@ -485,6 +544,7 @@ pub(crate) fn coverage_of(err: &str, account: Option<&str>) -> Coverage {
 pub(crate) fn dep_invalidate(root: String) {
     forget(&ALERTS, &root);
     forget(&BOT_PRS, &root);
+    github_pr::drop_root(&root);
 }
 
 // ---------- what the manifests declare ----------
@@ -825,40 +885,15 @@ fn cargo_outdated_present() -> bool {
 }
 
 fn cargo_cmd(args: &[&str], dir: &str) -> std::process::Command {
-    let mut c = sys_command("cargo");
+    let mut c = net_command("cargo");
     c.env("PATH", augmented_path()).current_dir(dir).args(args);
     c
 }
 
-/// Like `git_run`, with two differences that matter here: its own wording, and a non-zero
-/// exit that is DATA — `npm`/`pnpm outdated` exit 1 precisely when they found something.
-pub(crate) fn run_capped(mut cmd: std::process::Command, secs: u64) -> Result<std::process::Output, String> {
-    let child = cmd
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("{e}"))?;
-    let pid = child.id();
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(child.wait_with_output());
-    });
-    match rx.recv_timeout(Duration::from_secs(secs)) {
-        Ok(r) => r.map_err(|e| e.to_string()),
-        Err(_) => {
-            kill_hard(pid);
-            Err(format!("no answer after {secs}s — the registry may be unreachable"))
-        }
-    }
-}
-
-/// A child that overran its time or was stopped; Windows takes its tree with it.
-pub(crate) fn kill_hard(pid: u32) {
-    #[cfg(not(windows))]
-    let _ = sys_command("kill").arg("-9").arg(pid.to_string()).status();
-    #[cfg(windows)]
-    let _ = sys_command("taskkill").args(["/F", "/T", "/PID", &pid.to_string()]).status();
+/// [`platform::run_capped`] for what talks to a registry or a forge. A non-zero exit is DATA:
+/// `npm`/`pnpm outdated` exit 1 precisely when they found something.
+pub(crate) fn run_capped(cmd: std::process::Command, secs: u64) -> Result<std::process::Output, String> {
+    platform::run_capped(cmd, secs, "the registry may be unreachable")
 }
 
 /// Run one package manager and read its answer. Explicit only: this resolves against a
@@ -876,7 +911,7 @@ pub(crate) async fn dep_outdated(root: String, tool: String) -> OutdatedRun {
             _ => return OutdatedRun::failed(&tool, format!("{tool} is not a package manager Episko runs")),
         };
         let bin = if tool == "pip" { "pip" } else { tool.as_str() };
-        let mut cmd = sys_command(bin);
+        let mut cmd = net_command(bin);
         cmd.env("PATH", augmented_path())
             .current_dir(&root)
             .args(&args)
@@ -1116,6 +1151,32 @@ mod tests {
         assert_eq!(prs.len(), 1);
         assert_eq!(prs[0].bot, "dependabot");
         assert_eq!(prs[0].checks, ChecksRollup { total: 4, passed: 1, failed: 1, pending: 1, skipped: 1 });
+    }
+
+    #[test]
+    fn a_forge_without_advisories_still_shows_its_bots_and_says_what_is_missing() {
+        let mut open = crate::github::parse_prs(r#"[
+          {"number":1,"author":{"login":"ci-user"},"headRefName":"renovate/vitest-4.x","headRefOid":"a"},
+          {"number":2,"author":{"login":"renovate-bot"},"headRefName":"deps","headRefOid":"b"},
+          {"number":3,"author":{"login":"ana"},"headRefName":"feat/renovate/x","headRefOid":"c"}]"#);
+        (open[0].mergeable, open[1].mergeable) = (Some(false), Some(true));
+        let listed = || Ok(Listed { items: open.clone(), problem: Some("only the newest were read".into()) });
+        let pass = PrCheck { name: "ci".into(), state: CheckState::Pass, url: String::new(), workflow: String::new() };
+        let r = forge_report("Forgejo", listed(), &[], |heads| {
+            assert_eq!(heads.iter().map(|h| h.oid.as_str()).collect::<Vec<_>>(), ["a", "b"], "a person's PR is not asked about");
+            Ok(vec![PrChecks { number: 1, checks: vec![pass] }])
+        });
+        assert!(r.available && !r.enabled);
+        assert_eq!(r.prs.iter().map(|p| (p.number, p.bot.as_str(), p.checks.passed)).collect::<Vec<_>>(), [(1, "renovate", 1), (2, "renovate", 0)]);
+        assert_eq!(r.reason.as_deref(), Some("Forgejo has no advisory feed; only the newest were read; the checks of 1 of 2 pull requests could not be read"));
+        assert_eq!(r.prs.iter().map(|p| p.checks_read).collect::<Vec<_>>(), [true, false], "unread is not the same as nothing ran");
+        assert_eq!((r.prs[0].merge_state.as_str(), r.prs[1].mergeable.as_str(), r.prs[1].merge_state.as_str()), ("NOT_MERGEABLE", "MERGEABLE", "UNKNOWN"));
+
+        let r = forge_report("Forgejo", listed(), &[], |_| Err("timeout".into()));
+        let why = r.reason.unwrap();
+        assert!(r.available && why.contains("timeout") && !why.contains("of 2"), "the list outlives its checks: {why}");
+        assert!(r.prs.iter().all(|p| !p.checks_read));
+        assert!(!forge_report("Forgejo", Err("no token".into()), &[], |_| unreachable!()).available);
     }
 
     #[test]

@@ -4445,7 +4445,7 @@ describe("nothing scans until a person asks", () => {
     ["maintOf", "maintInput", "maintSnap", "maintWeek", "maintPrefs", "maintOn", "maintAny", "fleetCheckedAt", "fleetScanning", "fleetProgress", "projectProgress", "askingFor", "maintStale", "maintChip", "maintEarlier", "maintPicked", "maintAdv", "quietOpen",
       "MaintHost", "sweeps", "SWEEP_SOURCE", "shownSweep", "SweepRun", "thumbsFor"],
     ["maint_read", "maint_detect"]);
-  const dash = callGraph("dashboard.ts", ["maintOf", "maintInput", "maintSnap", "maintOn", "maintStale", "projectProgress", "askingFor", "maintAdv", "MaintHost", "thumbsFor"], ["loadMaint", "maint_read", "maint_detect"]);
+  const dash = callGraph("dashboard.ts", ["maintOf", "maintInput", "maintSnap", "maintOn", "maintAny", "maintStale", "projectProgress", "askingFor", "maintAdv", "MaintHost", "thumbsFor"], ["loadMaint", "maint_read", "maint_detect"]);
 
   it("finds the functions it is about, and a walk that can see a scan", () => {
     for (const f of ["openFleet", "loadFleet", "renderFleet", "buildView", "buildMaint"]) expect(fleet.bodies.has(f), f).toBe(true);
@@ -4507,7 +4507,13 @@ describe("nothing scans until a person asks", () => {
     expect(asked).toBeGreaterThan(0);
     for (const f of ["runSource(", "runSweep(", "scanFleet("]) expect(body.indexOf(f), f).toBeGreaterThan(asked);
     expect(agents.reaches("openMaintSheet")).toEqual(["briefLines"]);
-    expect(agents.bodies.get("openMaintSheet")).toMatch(/apply: async \(go\) => \{[\s\S]*briefLines\(/);
+    expect(agents.bodies.get("openMaintSheet")).toMatch(/apply: \(go\) => \{[^}]*startRows\(/);
+  });
+  it("starts an agent's proposal without the sheet only where every project named allows it", () => {
+    const mcp = readFileSync(new URL("../src/mcp.ts", import.meta.url), "utf8");
+    expect(mcp.split("startMaintRows(").length - 1).toBe(1);
+    const before = mcp.slice(0, mcp.indexOf("startMaintRows("));
+    expect(before.slice(before.lastIndexOf("if ("))).toMatch(/go\.every\(\(r\) => fleetAutoFor\("unasked", r\.line!\.f\.root\)\)/);
   });
   it("never reaches a scan from the palette", () => {
     const pal = callGraph("palui.ts", ["maintAny", "maintInput", "maintOn", "maintProjectList"], []);

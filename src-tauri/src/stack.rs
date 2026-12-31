@@ -2,7 +2,7 @@
 //! `[stack]` table of `.episko/episko.toml`. Facts only; which pane and container make one
 //! stack, and what state it is in, is `stack.ts`'s (docs/stack.md).
 
-use crate::platform::{augmented_path, sys_command};
+use crate::platform::{augmented_path, run_capped, sys_command};
 
 /// One container Compose made. Matched to a checkout by `working_dir`, the directory
 /// `docker compose` ran in, which is the one label that says whose a container is.
@@ -70,6 +70,8 @@ fn traefik_pages(labels: &str) -> Vec<String> {
     out
 }
 
+const DOCKER_HINT: &str = "Docker may not be running";
+
 fn docker(args: &[&str]) -> std::process::Command {
     let mut c = sys_command("docker");
     c.env("PATH", augmented_path()).args(args);
@@ -82,7 +84,7 @@ fn docker(args: &[&str]) -> std::process::Command {
 pub(crate) async fn compose_containers() -> Containers {
     tauri::async_runtime::spawn_blocking(|| {
         let cmd = docker(&["ps", "-a", "--filter", "label=com.docker.compose.project", "--format", PS_FORMAT]);
-        match crate::deps::run_capped(cmd, 8) {
+        match run_capped(cmd, 8, DOCKER_HINT) {
             Ok(o) if o.status.success() => Containers {
                 available: true, error: String::new(), list: parse_ps(&String::from_utf8_lossy(&o.stdout)),
             },
@@ -102,7 +104,7 @@ pub(crate) async fn compose_stop(project: String) -> Result<(), String> {
         return Err("no compose project named".into()); // never let a name become a flag
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let o = crate::deps::run_capped(docker(&["compose", "-p", &project, "stop"]), 120)?;
+        let o = run_capped(docker(&["compose", "-p", &project, "stop"]), 120, DOCKER_HINT)?;
         if o.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
     })
     .await

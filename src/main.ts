@@ -12,24 +12,26 @@ import { applyAgentEventToFleet, type ProviderEvent } from "./agents";
 import { providerAdapter } from "./providers";
 import { setProtocolLogger } from "./providers/protocol";
 import { queuePermission } from "./permissions";
-import { $, chord, IS_MAC, IS_TAURI, IS_WIN, navHeld, setStageHome, setStageMoved, setTipCard, takeStage, toast, wireTips } from "./dom";
-import { wireMenu } from "./menu";
+import { $, actToast, chord, IS_MAC, IS_TAURI, IS_WIN, navHeld, setStageHome, setStageMoved, setTipCard, stageHeadPath, takeStage, toast, wireTips } from "./dom";
+import { menuOpenFrom, openMenu, wireMenu, type MenuSpec } from "./menu";
+import { projMoreSpec, stageMoreSpec, topMoreSpec } from "./moremenus";
 import { ask } from "./confirm";
 import { updateTray } from "./tray";
 import {
   closeAttnPop, closeCostPop, closeEnginePop, closeFootMenus, closeIoPop, closeShortPop,
   closeUsagePop,
   renderAttn, renderFoot, renderTelemetry, setEngine, setFooterCloseColorPop,
-  setFooterSetActive,
+  setFooterMenuHost, setFooterSetActive,
 } from "./footer";
+import { atlasRunEnded, atlasTurnEnded, capturedCommits, hasAtlas, openHistory as openAtlasHistory, openShows, paintShown, setAtlasHost, setupAtlas, wireAtlas } from "./atlasui";
 import { closePalette, onAskText, openPalette, renderKbar, setPaletteHost } from "./palui";
 import { dropSheetOf, setSheetHook } from "./cleanupui";
 import {
   closeColorPop, closeCtxMenu, ctxMenuOpen, openAgentPicker, openColorPopover, openGhPicker, openNewGroup, setProjMenuHost,
 } from "./projmenu";
 import {
-  jumpToPrompt, renderInspector, setCtxMode, tickDwell, tickProcs, tickTask, toggleFileGroup, toggleOutlineAll,
-  toggleOutlineGroup, wireOutlineHover, wireTaskActs,
+  clickCardFold, holdCardsForTour, jumpToPrompt, renderInspector, setCtxMode, setInspMenuHost, tickDwell, tickProcs, tickTask,
+  toggleFileGroup, toggleOutlineAll, toggleOutlineGroup, togglePlanAll, wireInspMenu, wireOutlineHover, wireTaskActs,
 } from "./inspector";
 import {
   callSheetOpen, closeCallSheet, copySelectedCall, openCallSheet, renderCallSheet, selectCall,
@@ -40,28 +42,30 @@ import { closeImgViewer, imgViewerOpen, setImgPrefsSaver } from "./imgviewer";
 import { applyFontSize, bumpFont, isCopyChord, markPrompt, refit, trimScrollback } from "./terminal";
 import { setPrLinkOpener } from "./weblink";
 import {
-  addProject, addProjectPath, cycleSort, openProjectFolder,
+  addProject, addProjectPath, collapseAllProjGroups, cycleSort, openProjectFolder,
   followSessionDrift, openTouchedFile, removeFavorite, resolvePermission, revealActiveFolder,
   revealTouchedFile,
-  copyPath, copyText, openTerminalIn, setActionsRenderAll, setAttnPrefs, setAutoFetchPrefs, setDefaultAgent, setKeyPrefs,
+  copyPath, copyText, foldEveryCard, foldInspCard, seedFreshLook, toggleFootSegUndoable, toggleInspCard, openTerminalIn, setActionsRenderAll, resetBar, toggleBarButton, setAttnPrefs, setAutoFetchPrefs, setDefaultAgent, setKeyPrefs,
   setPeekPrefs, setPermMode, setProjectAgent, setProjectGhAccount, setProjectShareMode, moveWorkLogToServer, setGhReload, refreshGhAccounts,
-  setProjectPerm, setProjectFetch, setProjectTools, setAgentTools, setSpawnPrefs,
+  setProjectPerm, setProjectFetch, setProjectTools, setAgentTools, setSpawnPrefs, setFleetAuto, setProjectFleet, setProjectShip,
   setRevivePrefs, setTitlePrefs,
   setFootSeg, setRowPrefs, setFx, applyFx, setWindowFocused, setSort, setSoundPrefs, setWtGroup,
   setCmpBase, shelveSessionAsked, closeSessionAsked, tickRevive,
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setLoosePlace, setCopyChord, setCloseAskIdle,
   setPaneLow, syncPanePriority, setQuitKills, syncQuitKills, setPaneKill, syncPaneKill, setClosePreview, setProcWatch, setCpuPerCore,
-  openDevtools, onProposeStep, openTeamFile, proposeDeploy, proposeDeploys, stopDeploys, stopProposal, proposeMaint, proposeStack, saveMaintSetup, maintSwitchOff, hideMaintPromo, setProjectMaint, setMaintGlobal, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
-  toggleInsp, toggleProjGroup, toggleRail,
+  openDevtools, onProposeStep, openTeamFile, proposeDeploy, proposeDeploys, stopDeploys, stopProposal, proposeMaint, proposeStack, saveMaintSetup, maintSwitchOff, setMaintSwitched, hideMaintPromo, setProjectAtlas, setProjectMaint, setMaintGlobal, reloadUi, applyHandoffEv, applyHandoffCaps, saveHandoffs, stopForTranscript,
+  toggleInsp, togglePastOpen, toggleProjGroup, toggleRail,
   onLimitHit, syncShownAccount, launchTogether,
+  loadForgeHosts, saveForgeHost, checkForgeHost, forgetForgeHost, setForgeReload, loadProxy, saveProxy, testProxy,
   saveClaudeAccts, listClaudeTokens, checkClaudeAcct, addClaudeToken, setupClaudeToken, removeClaudeAcct,
   listMaintTokens, addMaintToken, checkMaintToken, removeMaintToken,
   setEpiskoModel, setEpiskoCodex, probeClaude, listApiKeys, saveEpiskoApi, testEpiskoApi, removeEpiskoApi,
+  checkLogin, recheckLogins, setOnSignedIn,
 } from "./actions";
 import { playSound, setSoundLogger } from "./chime";
 import { endBg, foldPages, joinWraps, liveServers, type ProcWatch } from "./servers";
 import {
-  closeServersPop, killProc, paneClosing, paneEnded, type PaneEndedEv, pollServers, renderServers, setServersCloseMenus,
+  closeServersPop, killProc, paneClosing, paneEnded, type PaneEndedEv, pollServers, portsOf, renderServers, setServersCloseMenus,
   setServersCloseSession, setServersConfirmEnds,
   setServersRepaint, setServersSetActive,
 } from "./serversui";
@@ -72,10 +76,10 @@ import {
   noteGitCommand, openPlainTerminal, openRunGroup, openShellFor, pollIo, refreshGitViews,
   refreshPaneCaps, refreshSessionStats, renderHeader, requestLaunch, rerunRunGroup, runGit, tickAutoFetch,
   scheduleDismiss, setActive, setPanesOnClose, setPanesRenderAll, shelveSession,
-  syncStageButtons, toggleRunGroup, prefillFresh,
+  stageMoreIn, syncStageButtons, toggleRunGroup, prefillFresh,
 } from "./panes";
 import {
-  maybeRunOnStop, setTaskRunCloseSession, setTaskRunLaunchTask, setTaskRunSetActive,
+  maybeRunOnStop, setTaskRunCloseSession, setTaskRunLaunchTask, setTaskRunListens, setTaskRunSetActive,
 } from "./taskrun";
 import {
   flushRoster, forgetDormant, jumpExternal, leaveMirror, loadDormants, openDormant, openExternal,
@@ -83,7 +87,9 @@ import {
   renderExtHeader, renderExtInspector, renderPastHeader, renderPastInspector,
   resumeDormant, setMirrorLaunch, setMirrorRenderAll, setMirrorSetActive,
 } from "./mirror";
-import { mcpExit, mcpOutput, onMcpCall } from "./mcp";
+import { askingOf, mcpExit, mcpOutput, noticeStatus, onMcpCall } from "./mcp";
+import { rowLabel } from "./sidebarview";
+import { sessionClosed, setNoticeHost, tickNotices, userSpoke } from "./notices";
 import { resumeAfterUpdate, switchChannel } from "./update"; // also owns its footer chip, listeners and launch check
 import { probeIcon, setIconRepaint } from "./icons";
 import {
@@ -104,26 +110,33 @@ import { basename, nfcPath, setHome } from "./format";
 import { keyCap } from "./svgicons";
 import { account, rl, setRlLogger } from "./rl";
 import { closeCafPop, initCaf, reconcileCaf, setCafHost } from "./caffeinate";
-import { closeSignoffPop, setSignoffHost } from "./signoff";
+import { closeSignoffPop, openSignoffPop, setSignoffHost, signoffPopOpen } from "./signoff";
+import { syncBars, wireBars } from "./barsui";
+import { headTabs, pickHeadTab, tabMenuSpec, wireHeadTabs } from "./headtabs";
 import { confirmEnds, setClosePreviewOff } from "./closepreview";
 import { closeDiff, diffOpen, openDiff, setDiffCloseFootMenus, setDiffHost } from "./diffview";
 import { closeExplorer, explorerOpen, openExplorer, setExplorerCloseFootMenus } from "./explorer";
-import { closeGraph, graphEscape, graphOpen, openGraph as openGraphFor } from "./graphview";
+import { closeGraph, graphEscape, graphOpen, openGraph as openGraphFor, setGraphHost } from "./graphview";
 import { changelogOpen, closeChangelog, initChangelog, openChangelog, versionUnread } from "./changelogui";
 import { initCompositorReset, resetCompositor } from "./compositorresetui";
-import { initTour, setTourHost, spotlight, startChapter, tourTick } from "./tourui";
+import { BACKEND_AGENTS } from "./providers/signin";
+import { initSetup, openSetup, setupExit, setupFocus, setupOutput } from "./setupui";
+import { initTour, seed, setTourHost, spotlight, startChapter, startPlan, tourTick } from "./tourui";
 import {
   closeDashboard, dashBranchSwitched, dashEscape, dashKey, dashLaunchHint, dashPlace, dashToday, openDashboard,
-  openDashboardAt, openDashboardMaint, refreshDashWorkset, releaseClaimFor, reloadDashGh, renderDash, renderDashHeader,
+  atlasTabChanged, openDashboardAt, openDashboardAtlas, openDashboardMaint, refreshDashWorkset, releaseClaimFor, resumeSummaries, setDashSummaries, reloadDashGh, renderDash, renderDashHeader,
+  reloadDashForge,
   setDashHost, wireDashboard,
+  dashPlaceLive,
+  dashMaintSwitched, dashMaintUp,
 } from "./dashboard";
 import {
-  closeFleet, fleetEscape, fleetPlace, fleetPlaceLive, maintOnBoot, openFleet, openFleetAt, renderFleet, renderFleetHeader, tickFleetLoad,
+  closeFleet, fleetEscape, fleetMaintSwitched, fleetPlace, fleetPlaceLive, maintOnBoot, openFleet, openFleetAt, renderFleet, renderFleetHeader, tickFleetLoad,
   setFleetHost, showFleetMaint, wireFleet,
 } from "./fleetui";
 import { MAINT_SUBS, tabName, type MaintSub } from "./maintview";
 import { maintAny, setMaintRender } from "./maintscan";
-import { closeMaintPop, maintPopOpen, renderMaintBadge, setMaintPopHost, wireMaintPop } from "./maintpop";
+import { closeMaintPop, maintPopOpen, openMaintPop, renderMaintBadge, setMaintPopHost, wireMaintPop } from "./maintpop";
 import { closeMaintGuide, maintGuideOpen } from "./maintui";
 import { closeMaintSetup, maintSetupOpen, openMaintSetup, setMaintSetupHost } from "./maintsetupui";
 import {
@@ -136,6 +149,7 @@ import {
 import {
   applySettingChange, closeSettings, keyRecording, openSettings, openSettingsOn, refreshProviderPlugins, setSettingsHost, settingRegistry,
   settingsIndex, settingsOpen,
+  openForgeSettings,
   type PrivacyAsk,
 } from "./settings";
 import { closeUsage, openUsage, refreshTokens, renderUsage, usageOpen } from "./usagedlg";
@@ -148,9 +162,13 @@ import {
 import {
   activeId, ALL_ENGINES, availEngines, dashMirror, dirtyStale, dormants, externals, extMirrorId,
   claudeAccts, copyChord, FAVORITES, fleetMirror, reviewMirror, keyPrefs, markWorkdirStale, mirror, pastMirrorId, sessions, setAvailAgents, setAvailEngines,
-  setBgLogHealth, setDormants, setFleetDir, setLooseDir, setTelemetryUp, setTermEngine, setTermFontSize, sortMode, stageGroup, TERM_FONT_DEFAULT, termEngine, driftAuto,
-  vitalsPrefs, removingWt, openReviews, type BgLogHealthEvent,
+  setBgLogHealth, setDormants, setFleetDir, setLooseDir, setTelemetryUp, setTermEngine, setTermFontSize, sortMode, SORT_META, SORT_MODES, projGroups, stageGroup, TERM_FONT_DEFAULT, termEngine, driftAuto,
+  vitalsPrefs, removingWt, openReviews, fleetDir, looseDir, type BgLogHealthEvent,
+  proxyStatus,
+  closedPanes, episkoBackend, installedAgents,
 } from "./state";
+import { inLoose } from "./loose";
+import { inFleet } from "./fleetagent";
 import { driftRepair } from "./gitwatch";
 import { activeBind, comboMatches, comboText, digitOf, matchAction, type KeyAction } from "./keys";
 import { emptyNav, navTip, peek, step, visit, type Loc, type NavDir, type Place } from "./nav";
@@ -218,10 +236,10 @@ homeDir().then((h) => { setHome(h.replace(/[/\\]+$/, "")); }).catch(() => {});
 // Seam wiring: leaf modules reach this layer through setters that default to a no-op,
 // so each stands alone in a test (the settable-hook rule in src/CLAUDE.md).
 setRlLogger(dlog);
-setOnTurnEnd((s) => { void maybeRunOnStop(s); });
+setOnTurnEnd((s) => { void maybeRunOnStop(s); atlasTurnEnded(s); });
 // The outline's anchor has to be taken now: the marker records where the pane's buffer was
 // when the question was asked, and a line number found later would have moved.
-setOnPrompt((s, p) => markPrompt(s, p.id));
+setOnPrompt((s, p) => { userSpoke(s, p); markPrompt(s, p.id); });
 // Nothing watches the filesystem: a settled tool call is the only sign that a session
 // changed its checkout, so it queues the working-set re-read and pokes the git views.
 setOnSessionTouched((s, tool, data) => {
@@ -254,11 +272,21 @@ function openProjectFiles() {
   if (!wd) { toast("No project on screen"); return; }
   void openExplorer(wd, basename(wd));
 }
+// Switched off, Settings › Maintenance; else the fleet's board (⌘K and the top bar's ⋯).
+function openMaintView(sub: "overview" | "security") {
+  if (!maintAny()) { openSettingsOn("maint"); return; }
+  showFleetMaint(sub); if (!fleetMirror()) openFleet();
+}
 setPaletteHost({
   setActive, resolvePermission, openPlainTerminal, closeSession: closeSessionAsked, shelveSession: shelveSessionAsked, addProject,
   cycleSort, toggleInsp, toggleRail, requestLaunch,
   revealActiveFolder, openProjectFolder, openProjectFiles, openUsage, openFleet, openFleetAgent: (prompt) => { void openFleetAgent(prompt); }, newFleetAgent: () => { void newFleetAgent(); },
-  openMaint: (sub) => { if (!maintAny()) { openSettingsOn("maint"); return; } showFleetMaint(sub); if (!fleetMirror()) openFleet(); },
+  setupAtlas: () => {
+    const at = activeProjectCtx();
+    if (!at || inLoose(at.path, looseDir) || inFleet(at.path, fleetDir)) { toast("Open the project first, then set up its atlas"); return; }
+    void setupAtlas(at.project, at.path);
+  },
+  openMaint: openMaintView,
   settingsItems: () => settingsIndex().map((s) => ({ key: `${s.tab}/${s.row}`, label: s.label, sub: s.sub, tabLabel: s.tabLabel, hint: s.hint, run: () => openSettingsOn(s.tab, s.row) })),
   openSettings: (tab, row) => { if (tab) openSettingsOn(tab, row); else openSettings(); },
   setEntries: settingRegistry,
@@ -270,8 +298,9 @@ setProjMenuHost({
   addProjectPath, removeFavorite, setGhAccount: setProjectGhAccount, openShellFor, closeSession: closeSessionAsked,
   setShareMode: setProjectShareMode, openProjectSettings,
 });
+const offerAtlas = (root: string, on: boolean) => { setProjectAtlas(root, on); atlasTabChanged(); };
 setProjSetHost({
-  setAgent: setProjectAgent, setPerm: setProjectPerm, setFetch: setProjectFetch, setTools: setProjectTools, setMaint: setProjectMaint, setGh: setProjectGhAccount,
+  setAgent: setProjectAgent, setPerm: setProjectPerm, setFetch: setProjectFetch, setTools: setProjectTools, setFleet: setProjectFleet, setShip: setProjectShip, setMaint: setProjectMaint, setAtlas: offerAtlas, setGh: setProjectGhAccount,
   setShare: setProjectShareMode, moveLog: moveWorkLogToServer, refreshGh: refreshGhAccounts,
   hasDigest: (root) => invoke<boolean>("has_digest", { root }).catch(() => false),
   setupStack: (root) => void proposeStack(root), openStackFile: (root) => void openFileOrRead(`${root}/.episko/episko.toml`),
@@ -287,20 +316,21 @@ setClosePreviewOff(() => {
 setTaskRunSetActive(setActive);
 setTaskRunCloseSession(closeSession);
 setTaskRunLaunchTask(launchTask);
+setTaskRunListens((id) => portsOf(id).length > 0);
 setPanesRenderAll(renderAll);
 setSheetHook(renderAll); // the header's dot turns pink while a proposal waits
-setPanesOnClose((id) => { paneClosing(id); dropSheetOf(id); }); // a proposal outlives no proposer
+setPanesOnClose((id, s) => { paneClosing(id); dropSheetOf(id); sessionClosed(s); }); // a proposal outlives no proposer
 setActionsRenderAll(renderAll);
 setMirrorSetActive(setActive);
 setMirrorLaunch(launch);
 setMirrorRenderAll(renderAll);
 setSettingsHost({
   setSort, setEngine, bumpFont, applyFontSize,
-  setWtGroup, setPermMode, setDefaultAgent, setPeekPrefs, setTitlePrefs, setSoundPrefs, setKeyPrefs, setAttnPrefs, setAutoFetchPrefs, setAgentTools, setSpawnPrefs,
+  setWtGroup, setPermMode, setDefaultAgent, setPeekPrefs, setTitlePrefs, setSoundPrefs, setKeyPrefs, setAttnPrefs, setAutoFetchPrefs, setAgentTools, setSpawnPrefs, setFleetAuto,
   setMaintOn: setMaintGlobal, openMaintSetup,
   setRevivePrefs,
-  startTour: startChapter,
-  setFootSeg, setRowPrefs, setFx,
+  startTour: startChapter, openSetup, setDashSummaries,
+  setFootSeg, setBarButton: toggleBarButton, resetBar, setRowPrefs, setFx, setInspCard: toggleInspCard,
   setVitalsPrefs, setOutlinePrefs, setMdPrefs, setScrollback, setTermSplit, setDriftAuto, setPrLinks, setShelvedTree, setLoosePlace, setCopyChord, setCloseAskIdle,
   setPaneLow,
   setQuitKills, setPaneKill, setClosePreview,
@@ -324,7 +354,15 @@ setSettingsHost({
   saveClaudeAccts, listClaudeTokens, checkClaudeAcct, addClaudeToken, setupClaudeToken, removeClaudeAcct,
   listMaintTokens, addMaintToken, checkMaintToken, removeMaintToken,
   setEpiskoModel, setEpiskoCodex, listApiKeys, saveEpiskoApi, testEpiskoApi, removeEpiskoApi,
+  loadForges: loadForgeHosts, saveForge: saveForgeHost, checkForge: checkForgeHost, forgetForge: forgetForgeHost,
+  loadProxy, saveProxy, testProxy,
+  openLink: (url) => { openUrl(url).catch((e) => toast("Couldn't open the link: " + e)); },
 });
+setInspMenuHost({
+  toggle: toggleInspCard, fold: foldInspCard, foldAll: foldEveryCard,
+  settings: () => openSettingsOn("inspector", "cards"), copy: (text) => { void copyText(text); },
+});
+setFooterMenuHost({ toggle: toggleFootSegUndoable, settings: () => openSettingsOn("statusbar") });
 setTourHost({
   pasteToActive: (text) => {
     const s = activeId ? sessions.get(activeId) : null;
@@ -340,17 +378,21 @@ setTourHost({
     if (need === "rail" && app.classList.contains("rail-mini")) toggleRail();
     if (need === "inspector" && app.classList.contains("insp-off")) toggleInsp();
     if (need === "today") dashToday();
+    if (need === "cards") holdCardsForTour(true);
   },
+  release: () => holdCardsForTour(false),
   renderAll,
 });
 wireTips();
 setTipCard(sessCard);
 wireMenu();
+wireInspMenu();
 setSoundLogger(dlog);
 // ./menu dismisses on pointerdown, which has already passed by the time a click reaches here,
 // so unlike #ctxMenu these need no deferral.
 const chipAt = (sel: string) => document.querySelector<HTMLElement>(sel) ?? $("dashHere");
 setDashHost({
+  openMaintSetup, setMaint: setProjectMaint,
   launch: (project, workdir, opts) => launch(project, workdir, opts),
   requestLaunch: (project, path, known) => { requestLaunch(project, path, known); },
   openTerminal: (dir) => { openTerminalIn(dashMirror()?.name ?? basename(dir), dir); },
@@ -381,12 +423,21 @@ setDashHost({
   openAgentPicker: (root) => openAgentPicker(chipAt('#dashHere [data-dashact="agent"]'), root),
   openGhPicker: (root) => openGhPicker(chipAt('#dashHere [data-dashact="ghpick"]'), root),
   openProjectSettings,
+  setupForge: openForgeSettings,
   setActive,
   renderAll,
 });
 wireDashboard();
+setAtlasHost({
+  launch: (project, workdir, opts) => launch(project, workdir, { ...opts, embedded: true }), // a brief is typed in after
+  prefill: prefillFresh, setActive, goNav, closeMenus: () => closeFootMenus(),
+  openTab: openDashboardAtlas, openGraph: (dir, project) => { void openGraphFor(dir, project); }, offer: offerAtlas, tabChanged: atlasTabChanged, render: renderAll,
+});
+wireAtlas();
+setGraphHost({ hasAtlas, captured: capturedCommits, atlas: (from, dir, project, c, range) => { void openAtlasHistory(from, dir, project, c, range); } });
 // The fleet pane's own host, for the same reason: ./fleetui imports neither main.ts nor ./panes.
 setFleetHost({
+  openMaintSetup,
   setActive, closeSession: closeSessionAsked, openDashboard, renderAll, openFleetAgent: () => { void openFleetAgent(); },
   openUsage, openHistory: () => { void openHistory(true); },
   refreshUsage: () => { void refreshTokens().then(renderAll); },
@@ -415,10 +466,11 @@ setMaintPopHost({
   hidePromo: hideMaintPromo,
 });
 wireMaintPop();
+setMaintSwitched((on) => { fleetMaintSwitched(on.length > 0); dashMaintSwitched(on); });
 // Switched on, the board is where it lands: looking at it is the first ask (docs/maintenance.md).
 setMaintSetupHost({
   save: saveMaintSetup, off: maintSwitchOff,
-  after: () => { showFleetMaint("overview"); if (!fleetMirror()) openFleet(); },
+  after: () => { if (dashMaintUp()) return; showFleetMaint("overview"); if (!fleetMirror()) openFleet(); },
 });
 // The review stage's host: the same one-object seam, so ./reviewui imports neither main.ts nor ./panes.
 setImgPrefsSaver(setMdPrefs);
@@ -433,6 +485,12 @@ wireReview();
 setStageHome(() => openFleet());
 setStageMoved(renderAll); // the pass after a handover is where ./nav records it
 setGhReload(reloadDashGh);
+setForgeReload(reloadDashForge);
+void loadForgeHosts(); // or a pull request link on one of them would go to the browser
+void loadProxy().then(() => {
+  if (!proxyStatus?.error) return;
+  actToast("The proxy setting cannot be read, so nothing connects", [{ label: "Open Network settings", run: () => openSettingsOn("network", "proxy") }], 60_000);
+});
 void refreshGhAccounts(); // once at startup; no answer means no account picker
 syncShownAccount(); // the meters open on the account a new session would take (docs/accounts.md)
 if (claudeAccts.length) void listClaudeTokens(); // a token deleted by hand is skipped rather than failing a launch
@@ -502,7 +560,7 @@ function renderAllNow() {
   syncAttn(); // first, before anything paints: the one place attnAt is stamped
   if (!navHeld()) nav = visit(nav, here()); // the one place history records; a back/forward step already moved its cursor
   renderNav();
-  renderSidebar(); renderMini(); renderFoot(); renderAttn(); renderKbar(); renderTelemetry(); renderSync(); renderMaintBadge(); renderServers(); syncStageButtons();
+  renderSidebar(); renderMini(); renderFoot(); renderAttn(); renderKbar(); renderTelemetry(); renderSync(); renderMaintBadge(); renderServers(); paintShown(activeId ? sessions.get(activeId) ?? null : null);
   refreshPaneCaps(); // panes sit outside the sweep; no-op unless a group is tiled
   // A mirror owns the stage while activeId is null: paint it, not the "no session" state.
   if (fleetMirror()) {
@@ -521,6 +579,7 @@ function renderAllNow() {
     const s = activeId ? sessions.get(activeId) ?? null : null;
     renderInspector(s); renderHeader(s);
   }
+  syncStageButtons(); syncBars(); // after the header: ⋯ and the path line read the folder it just set (setHeadPath)
   renderCallSheet(); // no-op when closed; guarded inside against reassigning a selection
   renderQuestions(); // likewise
   renderProjSettings(); // likewise: its rows carry a proposal while one is out
@@ -556,12 +615,14 @@ function navAlive(l: Loc): boolean {
     case "ext": return externals.some((e) => e.pid === l.pid);
     case "past": return dormants.some((d) => d.id === l.id);
     case "fleet": return fleetPlaceLive(l.at);
-    case "dash": case "review": return knownRoot(l.root);
+    case "dash": return knownRoot(l.root) && dashPlaceLive(l.root, l.at);
+    case "review": return knownRoot(l.root);
   }
 }
 // A place as its tab strip spells it; Today and an absent place say nothing.
 function placeName(at?: Place): string {
-  if (at?.tab === "activity") return "Activity";
+  if (at?.tab === "activity") return "Overview";
+  if (at?.tab === "atlas") return "Atlas";
   if (at?.tab !== "maint") return "";
   const sub = at.sub && at.sub !== "overview" && MAINT_SUBS.includes(at.sub as MaintSub) ? ` › ${tabName(at.sub as MaintSub)}` : "";
   return `Maintenance${sub}${at.only ? ` · ${basename(at.only)}` : ""}`;
@@ -622,8 +683,9 @@ for (const type of ["mousedown", "mouseup", "auxclick"] as const) {
 
 // ---------- events ----------
 listen<{ sessionId: string; data: string; seq: number }>("pty-output", (e) => {
-  const s = sessions.get(e.payload.sessionId); if (!s?.term) return;
+  const s = sessions.get(e.payload.sessionId);
   const bytes = Uint8Array.from(atob(e.payload.data), (c) => c.charCodeAt(0));
+  if (!s?.term) { setupOutput(e.payload.sessionId, bytes); return; }
   // Mid-adoption, queue: the scrollback snapshot must land first, and seq decides
   // whether this chunk is already inside it when adoptSession flushes (#47).
   if (s.adopt) { s.adopt.pending.push({ seq: e.payload.seq, bytes }); return; }
@@ -658,7 +720,7 @@ listen<{ sessionId: string; code: number }>("pty-exit", (e) => {
   if (waiter) { exitWaiters.delete(e.payload.sessionId); waiter(e.payload.code); }
   mcpExit(e.payload.sessionId, e.payload.code);
   releaseClaimFor(e.payload.sessionId); // also before the early return: no dead claims linger
-  const s = sessions.get(e.payload.sessionId); if (!s) return;
+  const s = sessions.get(e.payload.sessionId); if (!s) { setupExit(e.payload.sessionId); return; }
   if (isClaude(s)) void syncMemory(); // a session's last memories are written by now
   const code = e.payload.code;
   s.attention = null;
@@ -676,6 +738,7 @@ listen<{ sessionId: string; code: number }>("pty-exit", (e) => {
     // A run-on-stop task has no pane on screen; the badge alone would be the only sign.
     else if (s.run!.forSession) toast(`${s.run!.label} failed after that turn · exit ${code}`);
     dlog(code === 0 ? "info" : "warn", `task ${s.run!.id} exit ${code}`);
+    atlasRunEnded(s);
   } else {
     s.phase = "ended";
     const what = s.kind === "shell" ? "shell" : isAgent(s) ? (s.provider ?? "agent") : "task";
@@ -754,6 +817,7 @@ listen<{ kind: string; data: any }>("telemetry", (e) => {
   telem.rx++;
   const sid: string | undefined = data.session_id?.toLowerCase?.();
   const s = sid ? sessions.get(sid) : undefined;
+  if (!s && sid && closedPanes.has(sid)) { dlog("info", `${kind} from a session just closed (${sid.slice(0, 8)}): ignored`); return; }
   if (!s) { telem.dropped++; dlog("warn", `${kind} telemetry for unrouted session ${sid ? sid.slice(0, 8) : "?"}: dropped`); return; }
   telem.routed++;
   // Claude's own id (preserved by the server before ours was forced on) rotates on
@@ -790,6 +854,7 @@ setProtocolLogger((msg) => dlog("warn", msg));
 listen<ProviderEvent>("agent-event", (e) => {
   const raw = e.payload;
   const s = sessions.get(raw.sessionId);
+  if (!s && closedPanes.has(raw.sessionId)) return;
   if (!s || s.provider !== raw.provider) {
     telem.dropped++;
     dlog("warn", `${raw.provider} event for unrouted session ${raw.sessionId?.slice(0, 8) || "?"}: dropped`);
@@ -852,10 +917,10 @@ document.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
   if (t.closest("#tourCard")) return; // the tour card is not an outside-click for the closers below
   if (!t.closest("#colorPop, #ctxMenu, .pdot, .rm-dot")) closeColorPop();
-  if (!t.closest("#ctxMenu, #colorPop, #railNewGroup")) closeCtxMenu();
+  if (!t.closest("#ctxMenu, #colorPop")) closeCtxMenu();
   if (!t.closest("#enginePop, #fEngineSeg")) closeEnginePop();
   if (!t.closest("#cafPop, #caf")) closeCafPop();
-  if (!t.closest("#soPop, #signoffBtn")) closeSignoffPop();
+  if (!t.closest("#soPop")) closeSignoffPop();
   if (!t.closest("#usagePop, #fUsageSeg")) closeUsagePop();
   if (!t.closest("#costPop, #fCostSeg")) closeCostPop();
   if (!t.closest("#ioPop, #fIoSeg")) closeIoPop();
@@ -871,9 +936,10 @@ document.addEventListener("click", (e) => {
   if (dot) { const owner = dot.closest<HTMLElement>("[data-key]"); if (owner?.dataset.key) { openColorPopover(owner.dataset.key, e.clientX, e.clientY + 6); return; } }
   // One selector decides what `el` is: an inner target beats its row only if its attribute
   // is listed here (data-forget inside data-past). test/dispatch.test.ts checks the join.
-  const el = t.closest<HTMLElement>("[data-perm],[data-driftfollow],[data-drifttrack],[data-driftback],[data-brswitch],[data-git],[data-diff],[data-close],[data-remove],[data-add],[data-jump],[data-resume],[data-forget],[data-ext],[data-past],[data-rgtoggle],[data-gtoggle],[data-closerun],[data-runagain],[data-rungroup],[data-revclose],[data-review],[data-sel],[data-wtadd],[data-launch],[data-dash],[data-fleet],[data-pal],[data-rail],[data-toast],[data-freveal],[data-fopen],[data-fgroup],[data-fmode],[data-tlrow],[data-callsel],[data-callcopy],[data-oljump],[data-olmore],[data-olgrp],[data-olopen],[data-extlink],[data-fgo],[data-handsend],[data-handout],[data-handrecall],[data-handin],[data-nav],[data-pkill]");
+  const el = t.closest<HTMLElement>("[data-perm],[data-atlasshow],[data-driftfollow],[data-drifttrack],[data-driftback],[data-brswitch],[data-git],[data-diff],[data-close],[data-remove],[data-add],[data-jump],[data-resume],[data-forget],[data-ext],[data-past],[data-pastfold],[data-rgtoggle],[data-gtoggle],[data-closerun],[data-runagain],[data-rungroup],[data-revclose],[data-review],[data-sel],[data-wtadd],[data-launch],[data-dash],[data-fleet],[data-pal],[data-rail],[data-toast],[data-freveal],[data-fopen],[data-fgroup],[data-fmode],[data-tlrow],[data-callsel],[data-callcopy],[data-oljump],[data-olmore],[data-olgrp],[data-olopen],[data-extlink],[data-fgo],[data-handsend],[data-handout],[data-handrecall],[data-handin],[data-nav],[data-pkill],[data-planmore],[data-cardfold]");
   if (!el) return;
   if (el.dataset.perm) resolvePermission(el.dataset.permid || "", el.dataset.perm);
+  else if (el.dataset.atlasshow) openShows(el.dataset.atlasshow);
   else if (el.dataset.pkill) void killProc(el.dataset.pkill);
   else if (el.dataset.driftfollow) void followSessionDrift(el.dataset.driftfollow);
   else if (el.dataset.drifttrack) void followSessionDrift(el.dataset.drifttrack, "track");
@@ -894,6 +960,7 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.forget) forgetDormant(el.dataset.forget);
   else if (el.dataset.ext) openExternal(el.dataset.ext);
   else if (el.dataset.past) openDormant(el.dataset.past);
+  else if (el.dataset.pastfold) togglePastOpen(el.dataset.pastfold);
   // The twisty sits inside the row, so it must be tested before data-rungroup.
   else if (el.dataset.rgtoggle) toggleRunGroup(el.dataset.rgtoggle);
   else if (el.dataset.closerun) void closeRunGroup(el.dataset.closerun);
@@ -925,6 +992,9 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.olmore) toggleOutlineAll();
   else if (el.dataset.olgrp) toggleOutlineGroup(el.dataset.olgrp);
   else if (el.dataset.olopen) openQuestions(el.dataset.olopen);
+  else if (el.dataset.planmore) togglePlanAll();
+  // Last of the inspector's: ↗ and Files|Tools sit beside the title button, never inside it.
+  else if (el.dataset.cardfold) clickCardFold(el.dataset.cardfold, e.altKey);
   else if (el.dataset.extlink) { if (/^https:\/\//.test(el.dataset.extlink)) openUrl(el.dataset.extlink).catch((e) => toast("Couldn't open the link: " + e)); }
   else if (el.dataset.callsel) selectCall(el.dataset.callsel);
   else if (el.dataset.callcopy) copySelectedCall(el.dataset.callcopy);
@@ -965,7 +1035,7 @@ if (IS_TAURI && (IS_MAC || IS_WIN)) {
 // DOM's focus/blur also fire for the webview's internal moves; the DOM pair is only the
 // browser fallback. visibilitychange is a third source: minimised can still be "focused".
 if (IS_TAURI) {
-  void getCurrentWindow().onFocusChanged(({ payload }) => { setWindowFocused(payload); if (payload) void syncMemory(); });
+  void getCurrentWindow().onFocusChanged(({ payload }) => { setWindowFocused(payload); if (payload) { void syncMemory(); recheckLogins(); setupFocus(); } });
 } else {
   window.addEventListener("focus", () => setWindowFocused(true));
   window.addEventListener("blur", () => setWindowFocused(false));
@@ -974,11 +1044,6 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) setWindowFocused(false); // only ever loses focus: visible is not focused
 });
 $("railCollapse").addEventListener("click", toggleRail);
-$("railSort").addEventListener("click", cycleSort);
-$("railNewGroup").addEventListener("click", (e) => {
-  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-  openNewGroup(r.left, r.bottom + 6);
-});
 $("inspBtn").addEventListener("click", toggleInsp);
 
 // "+ Session": launch into the project on stage (a dashboard counts), else the palette.
@@ -986,24 +1051,81 @@ $("btnNew").addEventListener("click", () => {
   const c = activeProjectCtx();
   if (c) requestLaunch(c.project, c.path, dashLaunchHint()); else openPalette();
 });
-$("btnTerm").addEventListener("click", () => openPlainTerminal());
-// The header path copies in full: the label is `~`-shortened, so the absolute one rides
-// on the element (./dom's setHeadPath) rather than being read back off the text.
-$("hPath").addEventListener("click", (e) => {
-  const abs = (e.currentTarget as HTMLElement).dataset.abs;
-  if (abs) void copyPath(abs);
+// The two ⋯ menus (./moremenus). A pick that opens a popover waits a tick: this click is still
+// bubbling to the document's outside-click closers, which would shut it again.
+const later = (fn: () => void) => { setTimeout(fn, 0); };
+// ./menu closes on pointerdown, before this click: a press on the ⋯ whose menu is open only closes it.
+function menuButton(id: string, spec: (at: HTMLElement) => MenuSpec) {
+  const b = $(id);
+  let shut = false;
+  b.addEventListener("pointerdown", () => { shut = menuOpenFrom(b); });
+  b.addEventListener("click", () => {
+    if (shut) { shut = false; return; }
+    openMenu(b, spec(b));
+  });
+}
+const newGroupAt = (at: HTMLElement) => { const r = at.getBoundingClientRect(); openNewGroup(r.left, r.bottom + 6); };
+const shelveActive = () => { if (activeId) void shelveSessionAsked(activeId); };
+const copyStagePath = () => { const abs = stageHeadPath(); if (abs) void copyPath(abs); };
+// A press while its popover is up only closes it: the document's outside-click closer does that part.
+wireBars({
+  run: {
+    "top:history": () => { void openHistory(false); },
+    "top:shelveAll": (at) => { if (!signoffPopOpen()) later(() => openSignoffPop(at)); },
+    "stage:path": copyStagePath, "stage:history": () => { void openHistory(true); },
+    "stage:terminal": () => openPlainTerminal(), "stage:shelve": shelveActive,
+    "rail:sort": cycleSort, "rail:addFolder": () => { void addProject(); },
+    "rail:newGroup": (at) => { if (!ctxMenuOpen()) later(() => newGroupAt(at)); },
+  },
+  toggle: toggleBarButton, settings: (bar) => openSettingsOn("bars", `bars:${bar}`),
 });
-// btnHist scopes History to the project on screen; histBtn opens every project.
-$("btnHist").addEventListener("click", () => { void openHistory(true); });
-$("histBtn").addEventListener("click", () => { void openHistory(false); });
+menuButton("moreBtn", (at) => ({
+  label: "More",
+  groups: topMoreSpec({ scoped: !!activeProjectCtx(), historyKey: comboText(activeBind(keyPrefs, "history"), IS_MAC) }),
+  onPick: (id) => {
+    if (id === "history") void openHistory(false);
+    else if (id === "shelveAll") later(() => openSignoffPop(at));
+    else if (id === "maint") later(() => { if (!maintAny() || !openMaintPop(at)) openMaintView("overview"); });
+    else if (id === "keys") openSettingsOn("keys");
+  },
+}));
+for (const [id, nav] of [["dashMore", "dashNav"], ["fleetMore", "fleetNav"]] as const) {
+  menuButton(id, () => ({ label: "All tabs", groups: tabMenuSpec(headTabs(nav)), onPick: (tab) => pickHeadTab(nav, tab) }));
+}
+wireHeadTabs();
+menuButton("btnMore", () => ({
+  label: "More for this session",
+  groups: stageMoreSpec(stageMoreIn()),
+  onPick: (id) => {
+    if (id === "terminal") openPlainTerminal();
+    else if (id === "history") void openHistory(true);
+    else if (id === "shelve") shelveActive();
+    else if (id === "copyPath") copyStagePath();
+    else if (id === "reveal") revealActiveFolder();
+  },
+}));
+menuButton("railMore", (at) => ({
+  label: "Projects",
+  groups: projMoreSpec({
+    sort: sortMode, sorts: SORT_MODES.map((m) => ({ id: m, label: SORT_META[m].label })),
+    open: projGroups.groups.filter((g) => !g.collapsed).length, folded: projGroups.groups.filter((g) => g.collapsed).length,
+  }),
+  onPick: (id) => {
+    const m = SORT_MODES.find((x) => id === `sort:${x}`);
+    if (m) setSort(m);
+    else if (id === "newGroup") later(() => newGroupAt(at));
+    else if (id === "addFolder") void addProject();
+    else if (id === "collapseAll") collapseAllProjGroups(true);
+    else if (id === "expandAll") collapseAllProjGroups(false);
+  },
+}));
 initHistoryEvents();
 wireOutlineHover();
 wireTaskActs();
+$("btnShown").addEventListener("click", () => { if (activeId) openShows(activeId, $("btnShown")); });
 $("btnRun").addEventListener("click", () => { void openRunPicker(); });
 $("setClose").addEventListener("click", closeSettings);
-$("fRepo").addEventListener("click", (e) => { e.preventDefault(); openUrl("https://github.com/respeak-io/episko").catch(() => {}); });
-// ✕ closes what is on the stage (a dashboard, not its project); ⇩ shelves the session.
-$("btnShelve").addEventListener("click", () => { if (activeId) void shelveSessionAsked(activeId); });
+// ✕ closes what is on the stage (a dashboard, not its project); ⋯ › Shelve this session shelves it.
 $("btnClose").addEventListener("click", () => {
   if (fleetMirror()) { closeFleet(); renderAll(); return; }
   if (reviewMirror()) { closePrReview(); renderAll(); return; }
@@ -1171,6 +1293,7 @@ setInterval(() => tickVitals(vitalsPrefs.enabled, vitalsPrefs.everyMs), 20_000);
 // Sends what the last half-minute left owed, and ages the sync badge past its window.
 setInterval(() => tickSync((sid) => { const s = sessions.get(sid); return !!s && !isExited(s); }), 30_000);
 setInterval(() => { void syncMemory(); }, 10 * 60_000);
+setInterval(() => { if (!episkoBackend()) recheckLogins(); }, 30_000); // while nothing answers for Episko
 // Presence: what this machine has open, for the team's fleet screen. Titles never go (docs/sync.md).
 setInterval(() => beatPresence([...sessions.values()].filter((s) => isAgent(s) && !isExited(s)).map((s) => ({
   pid: projectIdOf(s.colorKey) ?? "", project: s.project, branch: s.branch || "", state: statusKey(s),
@@ -1194,6 +1317,9 @@ function refreshAgents(initial = false): Promise<void> {
 const agentDiscovery = refreshAgents(true);
 // Auto takes Claude only when one is there; until this answers it counts as there.
 void probeClaude();
+// Who is signed in: asked once each, then only while somebody is not (docs/setup.md).
+setOnSignedIn(resumeSummaries);
+void agentDiscovery.then(() => { for (const id of BACKEND_AGENTS) if (installedAgents().some((a) => a.id === id)) void checkLogin(id); });
 
 invoke<string[]>("available_terminals").then((ids) => {
   setAvailEngines(ALL_ENGINES.map((e) => e.id).filter((id) => id === "embedded" || ids.includes(id)));
@@ -1244,6 +1370,10 @@ setInterval(() => { void pollServers(); }, 4000);
 // is only how soon after it returns an overdue rung is noticed.
 setInterval(tickRevive, 10_000);
 
+// What the Fleet agent started, reporting back to it (./notices). A poll, since "finished" is a state that has to hold.
+setNoticeHost({ asking: askingOf, status: noticeStatus, label: rowLabel, show: setActive, repaint: renderAll });
+setInterval(() => { void tickNotices(); }, 2_000);
+
 const externalsIn = refreshExternals();
 setInterval(refreshExternals, 3000);
 
@@ -1274,12 +1404,17 @@ setInterval(() => { void tickAutoFetch(); }, 20_000);
 setInterval(refreshGitViews, 4000);
 void refreshGitViews(); // seed the roster so the first paint isn't a checkout short
 
-setSort(sortMode, false); // paint the sort button's glyph/title for the persisted mode
 initProjectDnD();
 initSidebarPeek();
 initRailHold();
-// The tour goes first: on a first run it takes the screen, and the release notes stay quiet.
-initChangelog(initTour());
+// The setup goes first: on a first run it takes the window, and the release notes stay quiet.
+const firstRun = initSetup({
+  refreshAgents: () => refreshAgents(false),
+  openProject: (name, path) => openDashboard(name, path),
+  tour: startPlan, seen: seed,
+}, initTour());
+if (firstRun) seedFreshLook(); // a fresh install's tidy bars; renderAll below paints them
+initChangelog(firstRun);
 initCompositorReset();
 initFileDrop();
 // caffeinate starts off: the last run's assertion died with its process, and cafArmed is

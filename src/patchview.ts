@@ -133,6 +133,7 @@ export function tickHtml(i: number, on: boolean | null): string {
 export interface FileActs {
   btns: string; tick: boolean | null; hunk: (hi: number) => string;
   lines?: LineHooks; top?: string; tail?: string; cls?: string; bodyless?: boolean;
+  host?: string; // whose pull request it is, for a file only that host has in full
 }
 
 // `acts` comes from ./diffview, the only place that knows the absolute path the buttons need.
@@ -147,7 +148,7 @@ export function fileHtml(f: DiffFile, i: number, mode: DiffMode, open: boolean, 
   const draw = mode === "split" ? splitHunkHtml : hunkHtml;
   const body = acts.bodyless ? "" : f.binary
     ? `<div class="d-binbody">Binary file, no textual diff.</div>`
-    : f.cut ? `<div class="d-binbody">Not loaded: this pull request's diff is too large for the review to read at once. GitHub has this file in full.</div>`
+    : f.cut ? `<div class="d-binbody">Not loaded: this pull request's diff is too large for the review to read at once. ${esc(acts.host ?? "The code host")} has this file in full.</div>`
     : f.large !== null ? `<div class="d-binbody">Too large to show here: over 250 KB of diff for this one file.</div>`
     : f.hunks.map((h, hi) => draw(h, acts.hunk(hi), acts.lines)).join("") || `<div class="d-binbody">No line changes (mode or metadata only).</div>`;
   // Head and chips share one sticky box: a chip walks between marks far apart and must stay reachable.

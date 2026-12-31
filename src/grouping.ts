@@ -101,6 +101,17 @@ export function placeDormants(p: ProjGroup, cl: WtCluster[]): { by: Map<string, 
   }
   return { by, rest };
 }
+// A project's shelved rows below its live ones: the newest stays, and from two earlier ones on the
+// rest fold into one "N earlier sessions" row. `keep` (the row on stage) is never folded away.
+export function foldPast<T extends { id: string; lastActivity: number }>(list: readonly T[], open: boolean, keep: string | null):
+  { shown: T[]; hidden: number; earlier: number } {
+  const earlier = list.length - 1;
+  if (earlier < 2) return { shown: [...list], hidden: 0, earlier: 0 };
+  if (open) return { shown: [...list], hidden: 0, earlier };
+  const newest = list.reduce((a, b) => (b.lastActivity > a.lastActivity ? b : a));
+  const shown = list.filter((d) => d === newest || d.id === keep);
+  return { shown, hidden: list.length - shown.length, earlier };
+}
 // An open review's checkout: the one on its head branch, as `checkoutDir` in ./reviewui finds it.
 // A fork's head names a branch of another repo, so a same-named local one is not it.
 export function reviewCheckout(r: OpenReview): string | null {

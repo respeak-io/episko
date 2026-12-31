@@ -29,6 +29,7 @@ import {
 } from "./providers";
 import { dormantBusy, realProjects } from "./grouping";
 import { inFleet } from "./fleetagent";
+import { lineageIn } from "./fleetauto";
 import { inLoose } from "./loose";
 import {
   filedAt, hasAgentCapability, hasConversation, isAgent, isClaudeRow, providerSessionKey,
@@ -58,7 +59,7 @@ export function rosterEntry(s: Sess): Restorable {
   return {
     id: s.id, resumeId: s.resumeId || s.id, project: s.project, workdir: at.workdir,
     colorKey: s.colorKey, worktree: at.worktree, branch: at.branch,
-    title: s.title, lastActivity: s.lastActivity, provider: s.provider || "claude",
+    title: s.title, lastActivity: s.lastActivity, provider: s.provider || "claude", ...lineageIn(s),
   };
 }
 // The roster must not be written before this run has read it: `sessions` and `dormants`
@@ -323,7 +324,6 @@ export function renderPastHeader(d: Restorable) {
   const xb = $("btnClose") as HTMLButtonElement;
   xb.hidden = false;
   xb.title = "Close this mirror (Esc)";
-  ($("btnShelve") as HTMLButtonElement).hidden = true;
   $("extViewTxt").textContent = "Read-only mirror · shelved, not running · Resume to carry on";
   $("hProj").textContent = d.project;
   const hb = $("hBranch"); hb.textContent = "shelved"; hb.hidden = false; hb.classList.add("ext-chip");
@@ -453,7 +453,6 @@ export function renderExtHeader(e: ExtSession) {
   const xb = $("btnClose") as HTMLButtonElement;
   xb.hidden = false;
   xb.title = "Close this mirror (Esc)";
-  ($("btnShelve") as HTMLButtonElement).hidden = true;
   $("extViewTxt").textContent = "Read-only mirror · this session runs in another terminal";
   $("extActs").hidden = true;
   $("hProj").textContent = basename(e.cwd);

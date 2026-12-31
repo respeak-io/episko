@@ -67,6 +67,8 @@ On every launch `write_instrument_settings` writes a throwaway `--settings` file
 - **Every yes/no question goes through `ask` in `confirm.ts`**, never a native dialog (`test/confirm.test.ts`). `kind` picks the button colour (`warning`/`error` red). The message is plain text read by `dialogBody`. A second question queues. The OS file picker (`open`) is the one native dialog left.
 - **A `[data-*]` branch is only reachable if its attribute is also in the dispatcher's `closest()` selector.** `tsc` and every unit test stay green when it is not; `test/dispatch.test.ts` checks both directions.
 - **No tooltip is drawn by the browser.** `wireTips` (./dom) moves `title` into `data-tip` on hover, so write `title=` but never read it back from the DOM (docs/native-ui.md).
+- **A code host is reached through its trait (`codehost.rs`) and described by its `caps`.** Shared code never asks which host it is; a new one is an adapter behind `forge_for`. Only an `origin` that matches a host the user configured ever uses a token, and no committed file may name one (docs/forges.md).
+- **Every way onto the network goes through `proxy.rs`**: `net_command` for a child, `http_client`, `api_route` or `dial` for our own. `sys_command` is for children that stay on the machine. A setting that cannot be read blocks, never a direct connection (docs/network.md).
 - **A sound is raised, never decided at the call site**: always call `playSound(ev)`; a second "are sounds on?" test is a switch that turns half the feature off (docs/sounds.md).
 - **`Sess.kind` is product shape (`agent | shell | task`), not vendor**; use `isClaude` only where Claude's protocol matters (`.claude/rules/providers.md`).
 - **A path has ONE spelling, precomposed (NFC)**: `nfcPath` on everything entering from the OS. The macOS folder dialog hands back decomposed `ö`, and Claude files transcripts under the precomposed slug.
@@ -82,13 +84,16 @@ On every launch `write_instrument_settings` writes a throwaway `--settings` file
 - `providers.md` / `agent-protocol.md`: the provider contract; how community agents report (vendored, never hand-edited).
 - `tasks.md`: runnables. Discovery never executes the project; `dependsOn` is memoised.
 - `worktrees.md`: project groups, the worktree roster, removal, drift, the Branches view.
+- `atlas.md`: the Atlas tab: project-atlas's viewer in a frame, its server, its messages.
 - `dashboard.md`, `commit-graph.md`, `explorer.md`, `review.md`: the project pane and its surfaces.
 - `dependencies.md`, `maintenance.md`: dependency work and the Maintenance view.
+- `forges.md`, `network.md`: GitHub and Forgejo behind three traits; the one proxy and what it cannot reach.
 - `stack.md`: dev stacks, servers, process trees.
 - `mcp.md`: the Episko MCP server in a Claude pane, sessions an agent starts, the fleet session.
 - `headless.md`: Episko's own LLM jobs (ask, fork-ask, read agent), their backends and invariants.
 - `ask.md`: Ask Episko in the palette: the bundled docs index, the answer, the offers and their allowlists.
 - `handoff.md`, `sync.md`, `accounts.md`: moving sessions between machines, the sync server, setup-token accounts.
+- `setup.md`: the first-run setup and the login checks.
 - `native-ui.md`, `tour.md`, `settings.md`, `markdown.md`, `sounds.md`, `macos-access.md`: UI chrome and smaller features.
 - `releases.md`: CHANGELOG's three consumers, preview builds.
 - `userdocs/` is user documentation in Recap's format: images as `media/<file>` only; `test/userdocs.test.ts` holds it to the app.

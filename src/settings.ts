@@ -2,6 +2,7 @@
 // dispatcher. Adding a setting means adding a descriptor, not markup. It owns nothing it
 // changes: every setter arrives through the SettingsHost object main.ts hands over.
 
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { $, actToast, dropScrim, FILE_MANAGER, IS_MAC, IS_WIN, toast } from "./dom";
 import { glyphIcon, icon, keyCap, type IconName } from "./svgicons";
 import {
@@ -14,16 +15,18 @@ import {
 } from "./setsearch";
 import { agentLogo } from "./providers/logos";
 import {
-  allAgents, attnPrefs, autoFetchPrefs, availEngines, briefClis, defaultAgentDef, engineDef, footPrefs,
+  allAgents, attnPrefs, autoFetchPrefs, availEngines, briefClis, defaultAgentDef, engineDef, barPrefs, footPrefs,
   installedAgents, motionPrefs,
   keyPrefs, missingAgents,
-  mdPrefs, outlinePrefs, peekPrefs, permissionModeFor, revivePrefs, rowPrefs, sessions, termScrollback, titlePrefs, vitalsPrefs,
+  mdPrefs, outlinePrefs, inspCards, activeId, peekPrefs, permissionModeFor, revivePrefs, rowPrefs, sessions, termScrollback, titlePrefs, vitalsPrefs,
   setTermFontSize, TERM_FONT_DEFAULT,
   SORT_META, SORT_MODES, sortMode, soundPrefs, termEngine, termFontSize, termSplit, driftAuto, prLinksInApp, copyChord, closeAskIdle, paneLow, quitKills, paneKill, procWatch, cpuPerCore, closePreview, wtGroup, shelvedInTree, loosePlace,
   type LoosePlace, type SortMode, type WtGroup,
-  FAVORITES, projOrder, shareModeOf, agentByProject, projPrefs, agentTools, spawnPrefs,
+  FAVORITES, projOrder, shareModeOf, agentByProject, projPrefs, agentTools, spawnPrefs, fleetAuto,
   claudeAccts, acctChecks, foundTokens, maintTokens, maintTokenChecks,
+  forgeHosts, forgeHostsErr, proxyStatus,
   episkoModel, episkoApis, apiKeys, apiTests, claudeFound, episkoBackend, episkoCodex, codexState,
+  dashSummaries, signedOut,
 } from "./state";
 import { acctFull, acctReady, addAcct, moveAcct, pickAcct, toggleAcct, validLabel, type ClaudeAcct } from "./accounts";
 import { accountsPanelHtml, apisPanelHtml, codexPanelHtml, maintTokensHtml, type ApiDraft } from "./accountsview";
@@ -31,11 +34,15 @@ import {
   API_PREFIX, backendLabel, codexModelsText, codexProblem, contextOf, entryProblem, formatOf, FORMATS, modelOptions, newEntryId,
   type ApiEntry, type ApiFormat, type CodexModels, type ModelChoice,
 } from "./eskmodel";
+import { tokenPage, type HostInfo, type HostSetup, type ProxyProbe } from "./forge";
+import { forgesPanelHtml, webAddress, type ForgeCheck, type ForgeDraft } from "./forgesview";
+import { networkPanelHtml, proxySummary, type NetDraft } from "./proxyview";
 import {
   ATTN_DEFAULTS, ATTN_HIGHLIGHT_RANGE, ATTN_HIGHLIGHT_STEP, ATTN_ORDERS,
   isDefaultAttnPrefs, type AttnOrder, type AttnPrefs,
 } from "./attn";
 import { AUTOFETCH_DEFAULTS, AUTOFETCH_EVERY, type AutoFetchPrefs } from "./autofetch";
+import { clampRunLimit, RUN_LIMITS } from "./runline";
 import { SPAWN_DEFAULTS, SPAWN_DEPTHS, type SpawnPrefs } from "./spawn";
 import {
   isDefaultRevivePrefs, REVIVE_ATTEMPTS_RANGE, REVIVE_BASE_RANGE, REVIVE_DEFAULTS,
@@ -44,8 +51,12 @@ import {
   reviveWindowMs, type ReviveKind, type RevivePrefs,
 } from "./revive";
 import { LIT_COLOR } from "./sidebarview";
+import { BARS, barHidden, barShown, isBarItem, type BarId, type BarItem } from "./barprefs";
 import { DEFAULT_FOOT, FOOT_SEGS, footShown, type FootSeg } from "./footprefs";
-import { DEFAULT_ROWS, ROW_CELLS, ROW_KINDS, ROW_TAGS, isDefaultRows, isRowCell, rowShown, toggleRowCell, type RowPrefs } from "./rowprefs";
+import { CARDS, cardShown, isCardId, type CardId } from "./inspcards";
+import {
+  CTX_SHOWS, ctxShow, DEFAULT_ROWS, isDefaultRows, isRowCell, ROW_KINDS, rowShown, SWITCH_TAGS, tagsHidden, toggleRowCell, withCtx, type CtxShow, type RowPrefs,
+} from "./rowprefs";
 import { DEFAULT_MOTION, fxOn, VISUAL_FX, type VisualFx } from "./motion";
 import {
   driftVerdict, fmtPerHour, fmtSpanShort, leakSuspects, SCROLLBACK_DEFAULT, SCROLLBACK_OPTS, VITALS,
@@ -86,6 +97,8 @@ import {
 } from "./synclink";
 import { syncPanelHtml, syncSummary, type ProjectSyncRow, type SyncDraft } from "./syncview";
 import { overriders } from "./projprefs";
+import { SHIP_LEVELS, TIDY, type ShipLevel, type Tidy } from "./shiplevel";
+import { FLEET_AUTO_DEFAULTS, FLEET_ROUNDS, type FleetAuto, type FleetFlag } from "./fleetauto";
 import { deviceName, devicesByUser, parseHeaders } from "./sync";
 import { disclosure, facetDef, SOURCES, tokenKinds, tokenRow, type TokenDef } from "./maintsources";
 import { deployHosts, maintPrefs, setMaintHost, setMaintOff, setMaintPublic } from "./maintscan";
@@ -103,6 +116,8 @@ import { checkSet, registryOf, valueLabel, type SetEntry, type SetOutcome } from
 export interface SettingsHost {
   /** Replay a tour chapter; ./tourui owns the walking. */
   startTour: (chapterId: string) => void;
+  openSetup: () => void;
+  setDashSummaries: (on: boolean) => void;
   setSort: (m: SortMode, announce?: boolean) => void;
   setEngine: (id: Engine) => void;
   setTermSplit: (on: boolean) => void;
@@ -136,14 +151,18 @@ export interface SettingsHost {
   setAutoFetchPrefs: (p: AutoFetchPrefs) => void;
   setAgentTools: (on: boolean) => void;
   setSpawnPrefs: (p: SpawnPrefs) => void;
+  setFleetAuto: (p: FleetAuto) => void;
   setMaintOn: (on: boolean) => void;
   openMaintSetup: () => void;
   setFootSeg: (id: FootSeg) => void;
+  setBarButton: (id: BarItem) => void; // toggles; ./actions raises the Undo
+  resetBar: (bar: BarId) => void;
   setRowPrefs: (p: RowPrefs) => void;
   setFx: (id: VisualFx) => void;
   setRevivePrefs: (p: RevivePrefs) => void;
   setVitalsPrefs: (p: VitalsPrefs) => void;
   setOutlinePrefs: (p: OutlinePrefs) => void;
+  setInspCard: (id: CardId) => void; // toggles whether a card shows; ./actions raises the Undo
   setMdPrefs: (p: MdPrefs) => void;
   setScrollback: (lines: number) => void;
   // macOS permission dialogs. This module reaches no IPC, so the probe, the pane and the
@@ -187,6 +206,17 @@ export interface SettingsHost {
   saveEpiskoApi: (entry: ApiEntry, key: string) => Promise<boolean>;
   testEpiskoApi: (id: string) => Promise<void>;
   removeEpiskoApi: (id: string) => Promise<void>;
+  // Code hosts (docs/forges.md) and the proxy (docs/network.md): Rust owns both, a refusal rejects
+  // with a sentence. `saveForge` answers null when the unencrypted address was declined; `token`
+  // absent keeps the stored one, "" removes it.
+  loadForges: () => Promise<void>;
+  saveForge: (webUrl: string, sshHosts: string[], token?: string) => Promise<HostInfo | null>;
+  checkForge: (webUrl: string) => Promise<void>;
+  forgetForge: (webUrl: string) => Promise<boolean>;
+  loadProxy: () => Promise<void>;
+  saveProxy: (d: NetDraft) => Promise<void>;
+  testProxy: () => Promise<ProxyProbe[]>;
+  openLink: (url: string) => void;
   // Keeps the choice and checks at once (./update), so a switch is offered from here.
   setUpdateChannel: (c: Channel) => void;
   // Re-probe the agent catalogue after installing/removing a provider plugin so capabilities update.
@@ -201,6 +231,12 @@ function agentMore(): string {
     + ". Each row lists what its provider integrates, and one with no adapter still gets a real terminal, worktree and project tools.";
 }
 // Codex never opens externally, so an external engine silences the tool rows only when no such agent is installed.
+// One of the Fleet agent's switches; a project can answer each for itself.
+const fleetToggle = (f: FleetFlag, c: Pick<Extract<SetControl, { kind: "toggle" }>, "label" | "hint" | "more" | "aliases">): SetControl => ({
+  kind: "toggle", set: `fleetauto:${f}`, key: "cc-fleet-auto", ...c, since: "0.44.0",
+  dim: () => !spawnPrefs.on, on: () => fleetAuto[f], elsewhere: () => overriders(projPrefs, f),
+  isDefault: () => fleetAuto[f] === FLEET_AUTO_DEFAULTS[f], reset: () => host.setFleetAuto({ ...fleetAuto, [f]: FLEET_AUTO_DEFAULTS[f] }),
+});
 const toolsInert = (): boolean =>
   termEngine !== "embedded" && !briefClis().some((a) => !a.capabilities.includes("external-terminal"));
 function permissionControl(): SetControl {
@@ -227,13 +263,13 @@ function permissionControl(): SetControl {
 }
 
 let host: SettingsHost = {
-  startTour: () => {},
+  startTour: () => {}, openSetup: () => {}, setDashSummaries: () => {},
   setSort: () => {}, setEngine: () => {}, setTermSplit: () => {}, setDriftAuto: () => {}, setPrLinks: () => {}, setShelvedTree: () => {}, setLoosePlace: () => {}, setCopyChord: () => {}, setCloseAskIdle: () => {}, setPaneLow: () => {}, setQuitKills: () => {}, setPaneKill: () => {}, setProcWatch: () => {}, setCpuPerCore: () => {}, setClosePreview: () => {},
   bumpFont: () => {}, applyFontSize: () => {},
   setWtGroup: () => {}, setPermMode: () => {}, setDefaultAgent: () => {}, setPeekPrefs: () => {}, setSoundPrefs: () => {},
   setTitlePrefs: () => {},
-  setKeyPrefs: () => {}, setAttnPrefs: () => {}, setAutoFetchPrefs: () => {}, setAgentTools: () => {}, setSpawnPrefs: () => {}, setMaintOn: () => {}, openMaintSetup: () => {}, setFootSeg: () => {}, setRowPrefs: () => {}, setFx: () => {}, setRevivePrefs: () => {},
-  setVitalsPrefs: () => {}, setOutlinePrefs: () => {}, setMdPrefs: () => {}, setScrollback: () => {}, openDevtools: () => {}, reloadUi: () => {}, resetCompositor: () => {},
+  setKeyPrefs: () => {}, setAttnPrefs: () => {}, setAutoFetchPrefs: () => {}, setAgentTools: () => {}, setSpawnPrefs: () => {}, setFleetAuto: () => {}, setMaintOn: () => {}, openMaintSetup: () => {}, setFootSeg: () => {}, setBarButton: () => {}, resetBar: () => {}, setRowPrefs: () => {}, setFx: () => {}, setRevivePrefs: () => {},
+  setVitalsPrefs: () => {}, setOutlinePrefs: () => {}, setInspCard: () => {}, setMdPrefs: () => {}, setScrollback: () => {}, openDevtools: () => {}, reloadUi: () => {}, resetCompositor: () => {},
   fullDiskAccess: () => Promise.resolve(false), openPrivacyPane: () => Promise.resolve(),
   resetAppDataPrompts: () => Promise.resolve(), privacyAsks: () => Promise.resolve([]),
   vitalsDrift: () => null,
@@ -249,6 +285,8 @@ let host: SettingsHost = {
   testEpiskoApi: () => Promise.resolve(), removeEpiskoApi: () => Promise.resolve(),
   setUpdateChannel: () => {},
   refreshAgents: () => Promise.resolve(),
+  loadForges: () => Promise.resolve(), saveForge: () => Promise.resolve(null), checkForge: () => Promise.resolve(), forgetForge: () => Promise.resolve(false),
+  loadProxy: () => Promise.resolve(), saveProxy: () => Promise.resolve(), testProxy: () => Promise.resolve([]), openLink: () => {},
 };
 export function setSettingsHost(h: SettingsHost) { host = h; }
 
@@ -289,6 +327,8 @@ type SetShape =
   | { kind: "maintTokens"; token: TokenDef }
   | { kind: "eskApis" }
   | { kind: "eskCodex" }
+  | { kind: "forges" }
+  | { kind: "network" }
   | { kind: "multi"; set: string; on: () => string[]; segs: () => SetSeg[]; empty?: string }
   // Named switches behind one fold, each with the sentence that decides it; `data-val` is the item, and toggles.
   | { kind: "switches"; set: string; items: () => SetSwitch[] }
@@ -314,6 +354,13 @@ const MD_WIDTH_LABEL: Record<MdWidth, { label: string; glyph: string; sub: strin
 const SET_IC: Record<string, IconName> = { "▤": "squareTerminal", "⧉": "appWindow", "◎": "circleUser", "🔧": "wrench" };
 const setIcon = (g?: string) => (!g ? "" : SET_IC[g] ? icon(SET_IC[g], "solo") : glyphIcon(g));
 const MD_SIZE_LABEL: Record<MdSize, string> = { s: "Small", m: "Medium", l: "Large" };
+// Why a card's switch decides nothing for the session on stage; the sentence is the same everywhere else.
+function cardIdle(id: CardId): string | undefined {
+  const s = activeId ? sessions.get(activeId) : undefined;
+  if (id === "plan" && !s?.todos.length) return "Only while the agent keeps a plan.";
+  if (id === "branch" && !s?.git) return "Only in a git checkout.";
+  return undefined;
+}
 const kindLabel = (k: SessKind) => ROW_KINDS.find((r) => r.id === k)?.label ?? k;
 const KIND_IC: Record<SessKind, IconName> = { agent: "bot", task: "playSolid", shell: "squareTerminal" };
 const IMG_BG_LABEL: Record<ImgBg, string> = { checker: "Checkerboard", dark: "Dark", light: "Light" };
@@ -473,12 +520,16 @@ const SET_TABS: SetTab[] = [
       { kind: "switches", set: "rowtag", key: "cc-row-tags", label: "What a session row shows beside its name",
         hint: "Every tag shown takes room from the name. Each chip is a kind of row the tag shows on; a hidden one is still in the row's hover card.",
         more: "Processes and CPU appear only while a pane runs something beyond itself, and need Watch what sessions run, in Launching, set to Everything.",
-        aliases: ["tags", "chips", "row", "name", "cpu", "load", "busy", "usage", "processes", "context", "branch", "checkout", "truncated", "narrow", "agent", "task", "shell"], since: "0.43.0",
-        summary: () => { const n = rowPrefs.hidden.length; return !n ? "everything" : n === ROW_CELLS.length ? "only the name" : `${n} hidden`; },
-        lines: () => ROW_TAGS.map((t) => ({ label: t.label, value: t.kinds.filter((k) => rowShown(rowPrefs, t.id, k)).map(kindLabel).join(", ") || "hidden" })),
-        items: () => ROW_TAGS.map((t) => ({ value: t.id, label: t.label, sub: t.sub, on: t.kinds.some((k) => rowShown(rowPrefs, t.id, k)),
+        aliases: ["tags", "chips", "row", "name", "cpu", "load", "busy", "usage", "processes", "branch", "checkout", "truncated", "narrow", "agent", "task", "shell"], since: "0.43.0",
+        summary: () => { const n = tagsHidden(rowPrefs).length; return !n ? "everything" : n === SWITCH_TAGS.flatMap((t) => t.kinds).length ? "only the name" : `${n} hidden`; },
+        lines: () => SWITCH_TAGS.map((t) => ({ label: t.label, value: t.kinds.filter((k) => rowShown(rowPrefs, t.id, k)).map(kindLabel).join(", ") || "hidden" })),
+        items: () => SWITCH_TAGS.map((t) => ({ value: t.id, label: t.label, sub: t.sub, on: t.kinds.some((k) => rowShown(rowPrefs, t.id, k)),
           chips: t.kinds.map((k) => ({ value: `${t.id}:${k}`, label: kindLabel(k), on: rowShown(rowPrefs, t.id, k), ic: KIND_IC[k] })) })),
-        isDefault: () => isDefaultRows(rowPrefs), reset: () => host.setRowPrefs({ hidden: [...DEFAULT_ROWS.hidden] }) },
+        isDefault: () => isDefaultRows(rowPrefs), reset: () => host.setRowPrefs(withCtx({ hidden: [...DEFAULT_ROWS.hidden] }, ctxShow(rowPrefs))) },
+      { kind: "seg", set: "rowctx", key: "cc-row-tags", label: "Context used on a session row", hint: "How full a session's context window is, in percent.",
+        more: "The inspector always has the figure.", aliases: ["context", "percent", "%", "tokens", "hover", "full"], since: "0.44.0",
+        active: () => ctxShow(rowPrefs), isDefault: () => ctxShow(rowPrefs) === "always", reset: () => host.setRowPrefs(withCtx(rowPrefs, "always")),
+        segs: () => CTX_SHOWS.map((c) => ({ value: c.id, label: c.label, sub: c.sub })) },
       { kind: "seg", set: "looseplace", key: "cc-loose-place", label: "Sessions without a project",
         hint: "Where the sidebar lists sessions that run in your home folder, under No project.",
         more: "Hidden leaves the group out until one of its sessions asks you something. ⌘K, Needs you and the tray still list them.",
@@ -506,20 +557,25 @@ const SET_TABS: SetTab[] = [
     ],
   },
   {
-    id: "inspector", label: "Inspector", glyph: "◨", group: "look", sub: "Your questions",
+    id: "inspector", label: "Inspector", glyph: "◨", group: "look", sub: "Cards, your questions",
     controls: () => [
-      { kind: "toggle", set: "outline:on", key: "cc-outline", label: "List your questions", hint: "Your prompts, newest first; click one to jump back to it.",
-        more: "A prompt that has scrolled out of the buffer stays in the list, greyed. On the fullscreen renderer the pane is asked to page there instead.",
-        aliases: ["prompts", "outline", "questions", "conversation", "jump"],
-        on: () => outlinePrefs.enabled, isDefault: () => outlinePrefs.enabled === OUTLINE_DEFAULTS.enabled,
-        reset: () => host.setOutlinePrefs({ ...outlinePrefs, enabled: OUTLINE_DEFAULTS.enabled }) },
+      // One question, so one row; it absorbed "List your questions" and keeps its search words.
+      { kind: "switches", set: "cards", key: "cc-insp-cards", label: "Cards the inspector shows",
+        hint: "Status, and anything that needs you, always shows. Click a card's title to fold it instead.",
+        more: "Right-click anywhere in the inspector for the same switches. A hidden card is gone from every session until it is switched back on.",
+        aliases: ["cards", "inspector", "hide", "panel", "prompts", "outline", "questions", "conversation", "jump", "processes", "plan", "todo", "context", "files", "branch", "working set"],
+        since: "0.44.0",
+        summary: () => { const n = inspCards.hidden.length; return !n ? "all of them" : `${n} hidden`; },
+        lines: () => CARDS.map((c) => ({ label: c.label, value: cardShown(inspCards, c.id) ? "shown" : "hidden" })),
+        items: () => CARDS.map((c) => ({ value: c.id, label: c.label, sub: c.hint, on: cardShown(inspCards, c.id), idle: cardIdle(c.id) })),
+        isDefault: () => !inspCards.hidden.length, reset: () => [...inspCards.hidden].forEach((id) => host.setInspCard(id)) },
       { kind: "seg", set: "outline:lines", key: "cc-outline", label: "Lines per question", hint: "How many lines of a long prompt a row shows.",
-        aliases: ["truncate", "clamp"], dim: () => !outlinePrefs.enabled,
+        aliases: ["truncate", "clamp"], dim: () => !cardShown(inspCards, "questions"),
         active: () => String(outlinePrefs.lines), isDefault: () => outlinePrefs.lines === OUTLINE_DEFAULTS.lines,
         reset: () => host.setOutlinePrefs({ ...outlinePrefs, lines: OUTLINE_DEFAULTS.lines }),
         segs: () => OUTLINE_LINES.map((n) => ({ value: String(n), label: n === 1 ? "One line" : `${n} lines`, glyph: "≡" })) },
       { kind: "toggle", set: "outline:hover", key: "cc-outline", label: "Expand a question on hover", hint: "Rest on a row and it unfolds to the whole prompt.",
-        more: "Off, the whole prompt is in the tooltip.", aliases: ["unfold", "tooltip"], dim: () => !outlinePrefs.enabled,
+        more: "Off, the whole prompt is in the tooltip.", aliases: ["unfold", "tooltip"], dim: () => !cardShown(inspCards, "questions"),
         on: () => outlinePrefs.hover, isDefault: () => outlinePrefs.hover === OUTLINE_DEFAULTS.hover,
         reset: () => host.setOutlinePrefs({ ...outlinePrefs, hover: OUTLINE_DEFAULTS.hover }) },
     ],
@@ -552,9 +608,11 @@ const SET_TABS: SetTab[] = [
           aliases: ["pictures", "screenshots", "png", "svg"], dim: off,
           on: () => mdPrefs.images, isDefault: () => mdPrefs.images === MD_DEFAULTS.images, reset: put({ images: MD_DEFAULTS.images }) },
         { kind: "toggle", set: "md:remote", key: "cc-markdown", label: "Load images from the web",
-          hint: "Badges and pictures a document links from the internet.",
+          hint: proxyStatus?.mode === "manual"
+            ? "Held back while a proxy is set in Network: the reader's window would fetch them without it."
+            : "Badges and pictures a document links from the internet.",
           more: "Off by default: drawing one fetches it, which tells that server you opened the file. Off, each is a link you can open in your browser.",
-          aliases: ["badges", "shields", "network", "privacy", "tracking", "remote"], dim: off,
+          aliases: ["badges", "shields", "network", "privacy", "tracking", "remote"], dim: () => off() || proxyStatus?.mode === "manual",
           on: () => mdPrefs.remote, isDefault: () => mdPrefs.remote === MD_DEFAULTS.remote, reset: put({ remote: MD_DEFAULTS.remote }) },
         { kind: "toggle", set: "md:img", key: "cc-markdown", label: "Open images in Episko",
           hint: "An image in a pane, the Context card, ⌘P or a document opens in a viewer here instead of your default app.",
@@ -566,19 +624,30 @@ const SET_TABS: SetTab[] = [
           active: () => mdPrefs.imgBg, isDefault: () => mdPrefs.imgBg === MD_DEFAULTS.imgBg, reset: put({ imgBg: MD_DEFAULTS.imgBg }),
           segs: () => IMG_BGS.map((b) => ({ value: b, label: IMG_BG_LABEL[b] })) },
         { kind: "toggle", set: "prlinks", key: "cc-pr-links", label: "Open pull request links in Episko",
-          hint: "A github.com pull request link in a pane, a conversation's questions or the reader opens on the review stage instead of your browser.",
-          more: "Only when one of your projects is that repository; any other link still goes to the browser. The review's GitHub button still opens it in the browser.",
+          hint: "A pull request link in a pane, a conversation's questions or the reader, on GitHub or a code host you set up, opens on the review stage instead of your browser.",
+          more: "Only when one of your projects is that repository; any other link still goes to the browser. The review's own link still opens it in the browser.",
           aliases: ["github", "pr", "pull request", "review", "browser", "link", "url"], since: "0.35.0",
           on: () => prLinksInApp, isDefault: () => prLinksInApp, reset: () => host.setPrLinks(true) },
       ];
     },
   },
   {
+    id: "bars", label: "Header buttons", glyph: "⋯", group: "look", sub: "What stands in the top bar, the session header and beside Projects",
+    controls: () => BARS.map((bar): SetControl => ({
+      kind: "switches", set: `bars:${bar.id}`, key: "cc-bars", label: bar.label, hint: bar.hint, aliases: [...bar.aliases, "button", "toolbar", "hide", "show", "⋯"], since: "0.44.0",
+      more: `Right-click ${bar.where} for the same switches. Whatever is off stays in the ⋯ menu there, and its shortcut works either way.`,
+      summary: () => { const n = barHidden(barPrefs, bar.id).length; return !n ? "all of them" : n === bar.items.length ? "only the ⋯" : `${bar.items.length - n} of ${bar.items.length}`; },
+      lines: () => bar.items.map((i) => ({ label: i.label, value: barShown(barPrefs, i.id) ? "shown" : "hidden" })),
+      items: () => bar.items.map((i) => ({ value: i.id, label: i.label, sub: i.hint, on: barShown(barPrefs, i.id) })),
+      isDefault: () => !barHidden(barPrefs, bar.id).length, reset: () => host.resetBar(bar.id),
+    })),
+  },
+  {
     id: "statusbar", label: "Status bar", glyph: "≡", group: "look", sub: "Which segments show",
     // One switch per ./footprefs segment. What that table omits cannot be switched off, hence the note.
     controls: () => [
       { kind: "note", label: "What the status bar shows",
-        hint: "The repo link, the version and What's new always stay, so the bar is never empty and an update can't be hidden by accident." },
+        hint: "The version and What's new always stay, so the bar is never empty and an update can't be hidden by accident. The repo link is in Settings › Updates." },
       ...FOOT_SEGS.map((seg): SetControl => ({
         kind: "toggle", set: `foot:${seg.id}`, key: "cc-foot", label: seg.label, hint: seg.hint, more: seg.more,
         aliases: ["footer", "status bar", ...(seg.aliases ?? [])],
@@ -687,6 +756,47 @@ const SET_TABS: SetTab[] = [
     ],
   },
   {
+    id: "fleetagent", label: "Fleet agent", glyph: "⌂", group: "work", sub: "How far it goes on its own",
+    controls: () => [
+      fleetToggle("unasked", { label: "Let it start work without asking",
+        hint: "It starts sessions, and agents for what Maintenance found, straight away. It runs in auto mode itself.",
+        more: "Agents for maintenance findings get their brief sent instead of typed in for you to press Enter. Closing sessions, removing worktrees, changing a setting and running a check that leaves this machine are still put to you. Read when a Fleet conversation starts or resumes; needs agents to be allowed to start sessions, in Launching.",
+        aliases: ["auto", "automode", "autonomous", "unattended", "approve", "permission", "start_session", "confirm", "ask"] }),
+      fleetToggle("autoMode", { label: "Run what it starts in auto mode",
+        hint: "Its sessions work through their brief without stopping at each command, in the agent's own auto mode.",
+        more: "Claude's classifier, or Codex's workspace sandbox, decides what may run; Episko never starts one with every check bypassed. A project with a permission mode of its own keeps that one, unless it switches this on itself in its project settings.",
+        aliases: ["auto", "automode", "permission mode", "classifier", "sandbox", "unattended"] }),
+      fleetToggle("notify", { label: "Its sessions report back",
+        hint: "When one finishes, fails or has been waiting for you, the Fleet agent is told, reads its answer and can write back.",
+        more: "The notice starts a turn in the Fleet agent, so it spends tokens while you are away. It only writes to sessions it started, and what it writes arrives as its message, never as yours: it cannot answer a permission prompt. Works between Claude sessions started after you switch it on; a Codex session it started still reports back, but cannot be written to.",
+        aliases: ["notify", "notification", "message", "message_session", "talk", "communicate", "report", "done", "ready", "wake"] }),
+      { kind: "seg", set: "fleetauto:rounds", key: "cc-fleet-auto", label: "Rounds without you",
+        hint: "How many reports in a row may set the Fleet agent to work before it waits for a prompt from you.",
+        more: "Reports that come in together count as one. At the limit its row asks for you and nothing is lost: what came in meanwhile is told once you write anything.",
+        aliases: ["limit", "loop", "budget", "tokens", "rounds", "turns", "runaway"], since: "0.44.0",
+        dim: () => !spawnPrefs.on || !fleetAuto.notify,
+        active: () => String(fleetAuto.rounds), isDefault: () => fleetAuto.rounds === FLEET_AUTO_DEFAULTS.rounds,
+        reset: () => host.setFleetAuto({ ...fleetAuto, rounds: FLEET_AUTO_DEFAULTS.rounds }),
+        segs: () => FLEET_ROUNDS.map((n) => ({ value: String(n), label: n ? String(n) : "No limit" })) },
+      { kind: "seg", set: "fleetauto:ship", key: "cc-fleet-auto", label: "When a session's work is green",
+        hint: "How far the Fleet agent may take work it had done, once every check has passed.",
+        more: "Episko runs the project's own tests and checks itself; one that fails gets a second run on its own, so a busy machine does not count as a failure. A merge also waits for the CI on the pull request, and goes into the project's trunk unless its settings name another branch. A project's settings are also where you pick its deploy task and write down what a release means there. Read when a Fleet conversation starts or resumes.",
+        aliases: ["commit", "push", "pull request", "merge", "deploy", "release", "green", "tests pass", "ci", "autonomous", "finish_session"], since: "0.44.0",
+        dim: () => !spawnPrefs.on, elsewhere: () => overriders(projPrefs, "ship"),
+        active: () => fleetAuto.ship, isDefault: () => fleetAuto.ship === FLEET_AUTO_DEFAULTS.ship,
+        reset: () => host.setFleetAuto({ ...fleetAuto, ship: FLEET_AUTO_DEFAULTS.ship }),
+        segs: () => SHIP_LEVELS.map((l) => ({ value: l.id, label: l.label, sub: l.sub })) },
+      { kind: "seg", set: "fleetauto:tidy", key: "cc-fleet-auto", label: "Put a finished session away",
+        hint: "When a session whose work went through leaves the sidebar's open rows for the shelf.",
+        more: "Shelving ends its process and keeps the conversation: its row brings it back. Its worktree and branch stay. One that is working, waiting for you, or holds changes nobody pushed is left open.",
+        aliases: ["clean up", "cleanup", "close", "shelve", "tidy", "done"], since: "0.44.0",
+        dim: () => !spawnPrefs.on, elsewhere: () => overriders(projPrefs, "tidy"),
+        active: () => fleetAuto.tidy, isDefault: () => fleetAuto.tidy === FLEET_AUTO_DEFAULTS.tidy,
+        reset: () => host.setFleetAuto({ ...fleetAuto, tidy: FLEET_AUTO_DEFAULTS.tidy }),
+        segs: () => TIDY.map((t) => ({ value: t.id, label: t.label, sub: t.sub })) },
+    ],
+  },
+  {
     id: "accounts", label: "Accounts", glyph: "◎", group: "work", sub: "Which subscription a session spends",
     controls: () => [
       { kind: "accounts", id: "claudeaccts", key: "cc-claude-accounts", label: "Claude accounts",
@@ -705,7 +815,12 @@ const SET_TABS: SetTab[] = [
         more: "Asking a running session, as the fleet's ask_session and a handoff brief do, always uses that session's own agent, Claude Code or Codex, whatever this says. Reading a project (Describe, Propose, the sweep's checks) runs on this too; an API reads it through Episko's own read-only tools, confined to the project. Auto takes Claude Code when it is installed, then Codex, then the first API below. Each job asks for a quick model or a strong one; Codex and each API name their own model for each.",
         aliases: ["llm", "ai", "api", "provider", "summary", "summaries", "trail", "haiku", "sonnet", "openai", "anthropic", "ollama", "local model", "auto", "gpt"], since: "0.43.0",
         active: activeModel, isDefault: () => activeModel() === "auto", reset: () => host.setEpiskoModel("auto"),
-        segs: () => modelOptions(episkoApis, claudeFound, codexState()) },
+        segs: () => modelOptions(episkoApis, claudeFound, codexState(), signedOut()) },
+      { kind: "toggle", set: "daysums", key: "cc-dash-summaries", label: "Day summaries",
+        hint: "One generated sentence for each day on a project's page.",
+        more: "Written by the model above, once per day and only for a day that had work in it. Switched off, sentences already written stay hidden and nothing new is asked.",
+        aliases: ["summary", "summaries", "trail", "generated", "dashboard", "overview"], since: "0.44.0",
+        on: () => dashSummaries, isDefault: () => dashSummaries, reset: () => host.setDashSummaries(true) },
       // Only while Codex is installed: a field for an agent that is not there decides nothing.
       ...(codexState().found ? [{ kind: "eskCodex" as const, id: "eskcodex", key: "cc-episko-codex", label: "Codex models",
         hint: "The Codex models Episko's own jobs use when Episko's model is Codex. Blank uses Codex's own default.",
@@ -840,6 +955,13 @@ const SET_TABS: SetTab[] = [
           { value: "session", label: "Active session", glyph: "▤", sub: "The worktree you're looking at" },
           { value: "root", label: "Repo root", glyph: "⌂", sub: "Always the main checkout" },
         ] },
+      { kind: "seg", set: "taskatonce", key: "cc-task-prefs", label: "Runs at once",
+        hint: "How many tests, builds and checks agents may have running through Episko at the same time. The rest wait and start by themselves.",
+        more: "Lower it when tests fail only because the machine is busy. It covers every session and project together, and what runs after a turn waits in the same line. A run you start yourself never waits, and servers and apps do not count. What an agent runs in Bash is outside it, so it needs *Let agents run tasks through Episko*.",
+        aliases: ["parallel", "concurrent", "limit", "queue", "cpu", "load", "slow", "flaky", "timeout", "tests", "simultaneous"], since: "0.44.0",
+        active: () => String(taskPrefs.atOnce), isDefault: () => taskPrefs.atOnce === DEFAULT_TASK_PREFS.atOnce,
+        reset: () => applySetting("taskatonce", String(DEFAULT_TASK_PREFS.atOnce)),
+        segs: () => RUN_LIMITS.map((n) => ({ value: String(n), label: n ? String(n) : "No limit" })) },
     ],
   },
   {
@@ -937,6 +1059,27 @@ const SET_TABS: SetTab[] = [
     ],
   },
   {
+    id: "forges", label: "Code hosts", glyph: "⑃", group: "app", sub: "Forgejo and Gitea, beside GitHub",
+    controls: () => [
+      { kind: "forges", id: "forgehosts", label: "Forgejo and Gitea hosts",
+        hint: "Issues, pull requests, reviews and checks for projects on these hosts.",
+        more: "A project belongs to a host when its origin remote points there; nothing in a repository can add a host or choose where a token goes. Checks are whatever your runners report to the host on a commit, so Forgejo Actions, Woodpecker, Drone and Jenkins all show. Their runs and logs stay on the host. A host has one login. What it does not offer, such as an advisory feed, is hidden rather than greyed out.",
+        aliases: ["codeberg", "github", "gitlab", "forge", "git server", "self-hosted", "issues", "pull requests", "ci", "checks", "pipeline", "runner", "woodpecker", "token"], since: "0.44.0",
+        summary: () => (forgeHostsErr ? "Cannot be read" : forgeHosts.length ? forgeHosts.map((h) => h.web_url.replace(/^https?:\/\//, "")).join(", ") : "GitHub only") },
+    ],
+  },
+  {
+    id: "network", label: "Network", glyph: "⇄", group: "app", sub: "The proxy connections go through",
+    controls: () => [
+      { kind: "network", id: "proxy", label: "Proxy",
+        hint: "One proxy for Episko's own connections and for the agents, shells and tasks it starts.",
+        more: "What Episko starts gets the proxy as environment variables, which is what git, gh, npm, cargo and the agents read. Sync, updates and code hosts use it directly. If the saved setting cannot be read, everything is blocked rather than sent around the proxy.",
+        aliases: ["http proxy", "https proxy", "no_proxy", "corporate", "firewall", "vpn", "socks", "bypass", "cntlm", "px", "offline", "connection"], since: "0.44.0",
+        summary: () => proxySummary(proxyStatus),
+        isDefault: () => proxyStatus?.mode !== "manual", reset: () => saveNet({ ...netFields(), mode: "env" }) },
+    ],
+  },
+  {
     id: "sync", label: "Sync", glyph: "⇅", group: "app", sub: "Your settings and spend on every machine",
     controls: () => [
       { kind: "sync", id: "syncserver", label: "Sync server", hint: "Carries your preferences, spend and limits between your machines.",
@@ -999,19 +1142,22 @@ const SET_TABS: SetTab[] = [
           { value: "stable", label: "Releases", sub: "Only versions that have shipped", glyph: "✓" },
           { value: "preview", label: "Preview", sub: "A build of what is coming, before it ships", glyph: "✦" },
         ] },
+      { kind: "action", set: "about:repo", label: "Source code", btn: "Open on GitHub", hint: "respeak-io/episko: the code, the issues and every release.",
+        aliases: ["github", "repository", "repo", "source", "issues", "bug report", "about"] },
     ],
   },
   {
     id: "guide", label: "Guide", glyph: "ⓘ", group: "app", sub: "The tour, chapter by chapter",
     controls: () => [
-      { kind: "guide", id: "tour", key: "cc-tour", label: "Guided tour", hint: "Replay any chapter, any time.",
+      { kind: "guide", id: "tour", key: "cc-tour", label: "Setup and tour", hint: "Go through the first-run setup again, or replay any chapter.",
         more: "Nothing here opens by itself after the first run. When a release adds something worth showing, What's new offers the chapter and you can say no.",
-        aliases: ["onboarding", "help", "walkthrough", "tutorial", "what's new", "intro"],
+        aliases: ["onboarding", "first run", "wizard", "sign in", "help", "walkthrough", "tutorial", "what's new", "intro"],
         summary: () => { const st = parseTourState(localStorage.getItem(TOUR_KEY)); const ch = pickerChapters(); return `${ch.filter((c) => isDone(st, c)).length} of ${ch.length} walked`; },
         lines: () => { const st = parseTourState(localStorage.getItem(TOUR_KEY)); return pickerChapters().map((c) => ({ label: c.name, value: isDone(st, c) ? "walked" : "" })); } },
     ],
   },
 ];
+const REPO_URL = "https://github.com/respeak-io/episko";
 const attnOrderLabel = () => ATTN_ORDERS.find((o) => o.id === attnPrefs.order)?.label ?? attnPrefs.order;
 
 // Reports with a window of their own (0.26.0): not settings, so outside the count, but the
@@ -1039,6 +1185,8 @@ export function openSettings() {
   void host.listClaudeTokens(); // a token added by hand since shows up without a restart
   void host.listMaintTokens();
   void host.listApiKeys();
+  void host.loadForges().then(renderSettings);
+  void host.loadProxy().then(renderSettings);
   $("setQ").focus(); // typing filters at once
 }
 // `setTab` is a module `let` and an ESM import of it is read-only, so this is the seam.
@@ -1061,7 +1209,15 @@ export function openSettingsOn(tab: string, row?: string) {
   if (hit) { hit.classList.remove("set-lit"); void hit.offsetWidth; hit.classList.add("set-lit"); landed = { row: row ?? tab, at: Date.now() }; }
   markTab(tab);
 }
+/** The dashboard's way in: a host its project's remote names, filled in and ready for a token. */
+export function openForgeSettings(h: HostSetup) {
+  const known = forgeHosts.find((x) => x.web_url === h.webUrl);
+  forgeDraft = { url: h.webUrl, ssh: known ? known.ssh_hosts.join(", ") : h.sshHost, token: "" };
+  forgeErr = null;
+  openSettingsOn("forges", "forgehosts");
+}
 export function closeSettings() {
+  forgeDraft.token = "";
   // Disarm first: the recorder listens on `window` and would go on swallowing every chord.
   stopKeyRec();
   $("setDlg").classList.remove("show");
@@ -1093,13 +1249,26 @@ function searchRow(t: SetTab, c: SetControl): SearchRow {
     label: c.label, hint: c.hint ?? "", more: c.more, value: c.summary?.() ?? activeLabel(c),
     options: ("segs" in c ? c.segs() : rowPicker(c)?.segs())?.map((s) => s.label),
     lines: c.lines?.().map((l) => `${l.label} ${l.value}`),
-    aliases: c.aliases, key: c.key, changed: isChanged(c), isNew: isNew(c), mac: t.os === "mac",
+    aliases: c.aliases, key: c.key, since: c.since, changed: isChanged(c), isNew: isNew(c), mac: t.os === "mac",
   };
 }
 const doorRow = (d: (typeof ELSEWHERE)[number]): SearchRow => ({
   id: d.open, tab: "elsewhere", tabLabel: "Elsewhere", group: "else", groupLabel: "Elsewhere",
   label: d.name, hint: d.hint, more: d.more, aliases: d.aliases, changed: false, isNew: false, mac: false,
 });
+
+/** Every setting that names the release it arrived in, for What's new. */
+export function settingsSince(): { label: string; tab: string; row: string; since: string }[] {
+  return tabsShown().flatMap((t) => t.controls().filter((c) => c.kind !== "note" && !!c.since)
+    .map((c) => ({ label: c.label, tab: t.id, row: rowId(c), since: c.since! })));
+}
+/** Settings, opened on a search: What's new's door to one release's settings. */
+export function openSettingsSearch(q: string) {
+  setQuery(q);
+  landed = null;
+  openSettings();
+  $("setBody").scrollTop = 0;
+}
 
 /** Every setting, for ⌘K: the label, where it lives, and how to land on it. */
 export function settingsIndex(): { label: string; tab: string; row: string; sub: string; tabLabel: string; hint: string }[] {
@@ -1832,6 +2001,16 @@ function renderSetControl(c: SetControl, hit: SearchHit | null, words: string[])
       always = true;
       break;
     }
+    case "forges":
+      ctl = `<span class="set-nil">${esc(c.summary!())}</span>`;
+      panel = forgesPanelHtml({ hosts: forgeHosts, checks: forgeChecks, draft: forgeDraft, busy: forgeBusy, err: forgeErr, listErr: forgeHostsErr });
+      always = true;
+      break;
+    case "network":
+      ctl = `<span class="set-nil${proxyStatus?.error ? " set-nil-bad" : ""}">${esc(c.summary!())}</span>`;
+      panel = networkPanelHtml({ st: proxyStatus, draft: netFields(), dirty: netDirty(), busy: netBusy, err: netErr, probes: netProbes });
+      always = true;
+      break;
     case "sync":
       ctl = `<span class="set-nil">${esc(c.summary!())}</span>`;
       panel = syncPanelHtml({
@@ -2208,6 +2387,81 @@ function applyEskSetting(verb: string) {
   renderSettings();
 }
 
+// Settings › Code hosts. The token field is write-only: emptied once saved, never filled back in.
+let forgeDraft: ForgeDraft = { url: "", ssh: "", token: "" };
+let forgeBusy = false, forgeErr: string | null = null;
+const forgeChecks: Record<string, ForgeCheck> = {};
+
+function saveForge(webUrl: string, sshHosts: string[], token?: string) {
+  if (forgeBusy) return;
+  forgeBusy = true; forgeErr = null; renderSettings();
+  host.saveForge(webUrl, sshHosts, token)
+    .then((h) => {
+      if (!h) return;
+      forgeDraft = { url: "", ssh: "", token: "" };
+      forgeChecks[h.web_url] = { error: null };
+      toast(h.login ? `Saved. Signed in as ${h.login}` : h.has_token ? "Saved" : "Saved without a token");
+    })
+    .catch((e) => { forgeErr = String(e); })
+    .finally(() => { forgeBusy = false; renderSettings(); });
+}
+
+function applyForgeSetting(verb: string) {
+  const at = verb.indexOf("|");
+  const v = at < 0 ? verb : verb.slice(0, at), url = at < 0 ? "" : verb.slice(at + 1);
+  const known = forgeHosts.find((h) => h.web_url === url);
+  if (v === "save" || v === "page") {
+    const web = webAddress(forgeDraft.url);
+    if (!web) { forgeErr = "Write the host's web address first, such as https://codeberg.org"; renderSettings(); return; }
+    if (v === "page") { host.openLink(tokenPage(web)); return; }
+    saveForge(web, forgeDraft.ssh.split(/[\s,;]+/).filter(Boolean), forgeDraft.token.trim() || undefined);
+  } else if (v === "notoken" && known) saveForge(url, known.ssh_hosts, "");
+  else if (v === "edit" && known) {
+    forgeDraft = { url, ssh: known.ssh_hosts.join(", "), token: "" };
+    forgeErr = null;
+    renderSettings();
+    $("fg-token").focus();
+  } else if (v === "check") {
+    forgeChecks[url] = { busy: true, error: null };
+    renderSettings();
+    host.checkForge(url).then(() => { forgeChecks[url] = { error: null }; }, (e) => { forgeChecks[url] = { error: String(e) }; })
+      .finally(renderSettings);
+  } else if (v === "forget") {
+    host.forgetForge(url).then((gone) => { if (gone) delete forgeChecks[url]; }).catch((e) => toast(String(e))).finally(renderSettings);
+  }
+}
+
+// Settings › Network. Null while nothing was typed: the fields then show what is saved.
+let netDraft: NetDraft | null = null;
+let netBusy: "save" | "test" | null = null, netErr: string | null = null, netProbes: ProxyProbe[] | null = null;
+const savedNet = (): NetDraft => ({ mode: proxyStatus?.mode ?? "env", url: proxyStatus?.url ?? "", bypass: proxyStatus?.bypass ?? "" });
+const netFields = (): NetDraft => netDraft ?? savedNet();
+function netDirty(): boolean {
+  const s = savedNet(), d = netFields();
+  return d.mode !== s.mode || d.mode === "manual" && (d.url !== s.url || d.bypass !== s.bypass);
+}
+
+function saveNet(d: NetDraft) {
+  if (netBusy) return;
+  netBusy = "save"; netErr = null; netProbes = null; renderSettings();
+  host.saveProxy(d)
+    .then(() => { netDraft = null; toast(sessions.size ? "Saved. Sessions already open keep the old setting" : "Saved"); })
+    .catch((e) => { netErr = String(e); })
+    .finally(() => { netBusy = null; renderSettings(); });
+}
+
+function applyNetSetting(verb: string) {
+  if (verb.startsWith("mode|")) { netDraft = { ...netFields(), mode: verb === "mode|manual" ? "manual" : "env" }; netErr = null; renderSettings(); }
+  else if (verb === "save") saveNet(netFields());
+  else if (verb === "test") {
+    if (netBusy) return;
+    if (netDirty()) { toast("Save first: the test uses the saved setting"); return; }
+    netBusy = "test"; netErr = null; netProbes = null; renderSettings();
+    host.testProxy().then((p) => { netProbes = p; }).catch((e) => { netErr = String(e); })
+      .finally(() => { netBusy = null; renderSettings(); });
+  }
+}
+
 function syncProjects(): ProjectSyncRow[] {
   const keys = [...new Set([...projOrder.filter((e) => !isGroupToken(e)), ...FAVORITES.map((f) => f.path)])].filter(Boolean);
   return keys.map((key) => ({ key, name: basename(key), mode: shareModeOf(key) }));
@@ -2243,6 +2497,7 @@ function applySetting(set: string, val: string) {
   else if (set === "driftauto") host.setDriftAuto(val === "1");
   else if (set === "prlinks") host.setPrLinks(val === "1");
   else if (set === "shelvedtree") host.setShelvedTree(val === "1");
+  else if (set === "daysums") host.setDashSummaries(val === "1");
   else if (set === "looseplace") host.setLoosePlace(val as LoosePlace);
   else if (set === "copychord") host.setCopyChord(val === "1");
   else if (set === "closeask") host.setCloseAskIdle(val === "1");
@@ -2266,15 +2521,18 @@ function applySetting(set: string, val: string) {
     saveTaskPrefs();
   }
   else if (set === "introspect") { taskPrefs.introspect = val === "1"; saveTaskPrefs(); }
+  else if (set === "taskatonce") { taskPrefs.atOnce = clampRunLimit(+val); saveTaskPrefs(); }
   else if (set === "taskcwd") { taskPrefs.cwd = val as TaskPrefs["cwd"]; saveTaskPrefs(); }
   else if (set === "dismiss") { taskPrefs.dismissMs = +val; saveTaskPrefs(); }
   else if (set === "taskattn") { taskPrefs.attention = val === "1"; saveTaskPrefs(); }
   // `foot:`, `fx:` and `perf:` prefixes: the ids belong to ./footprefs, ./motion and ./perf,
   // so adding one there means no edit here.
   else if (set.startsWith("foot:")) host.setFootSeg(set.slice(5) as FootSeg);
+  else if (set.startsWith("bars:")) { if (isBarItem(val)) host.setBarButton(val); }
+  else if (set === "rowctx") host.setRowPrefs(withCtx(rowPrefs, val as CtxShow));
   else if (set === "rowtag") { if (isRowCell(val)) host.setRowPrefs(toggleRowCell(rowPrefs, val)); }
   else if (set.startsWith("fx:")) host.setFx(set.slice(3) as VisualFx);
-  else if (set === "outline:on") host.setOutlinePrefs({ ...outlinePrefs, enabled: val === "1" });
+  else if (set === "cards") { if (isCardId(val)) host.setInspCard(val); }
   else if (set === "outline:lines") host.setOutlinePrefs({ ...outlinePrefs, lines: +val });
   else if (set === "outline:hover") host.setOutlinePrefs({ ...outlinePrefs, hover: val === "1" });
   else if (set === "md:on") host.setMdPrefs({ ...mdPrefs, enabled: val === "1" });
@@ -2289,6 +2547,10 @@ function applySetting(set: string, val: string) {
   else if (set === "spawn:on") host.setSpawnPrefs({ ...spawnPrefs, on: val === "1" });
   else if (set === "spawn:ask") host.setSpawnPrefs({ ...spawnPrefs, ask: val === "1" });
   else if (set === "spawn:depth") host.setSpawnPrefs({ ...spawnPrefs, depth: +val });
+  else if (set === "fleetauto:rounds") host.setFleetAuto({ ...fleetAuto, rounds: +val });
+  else if (set === "fleetauto:ship") host.setFleetAuto({ ...fleetAuto, ship: val as ShipLevel });
+  else if (set === "fleetauto:tidy") host.setFleetAuto({ ...fleetAuto, tidy: val as Tidy });
+  else if (set.startsWith("fleetauto:")) host.setFleetAuto({ ...fleetAuto, [set.slice(10)]: val === "1" });
   else if (set === "maint:on") host.setMaintOn(val === "1");
   else if (set === "maint:setup") { closeSettings(); host.openMaintSetup(); return; }
   else if (set === "maintpub") setMaintPublic(val, !maintPrefs.public.includes(val));
@@ -2306,6 +2568,7 @@ function applySetting(set: string, val: string) {
   else if (set === "perf:reload") { void host.reloadUi(); return; }
   else if (set === "perf:compositor") { host.resetCompositor(); return; }
   else if (set === "perf:devtools") { host.openDevtools(); return; }
+  else if (set === "about:repo") { openUrl(REPO_URL).catch((e) => toast(`Couldn't open the link: ${e}`)); return; }
   else if (set === "untrust") untrustProject(val);
   else if (set === "unstop") clearStopRule(val);
   renderSettings();
@@ -2479,7 +2742,10 @@ function peekDemoReset() { demoHover = null; demoAdvance(PEEK_IDLE); }
 // Read fresh each render: a chapter finished while this window is open must not still offer to start.
 function renderGuideControl(): string {
   const st = parseTourState(localStorage.getItem(TOUR_KEY));
-  return `<div class="set-stack">` + pickerChapters().map((c) => {
+  const setup = `<div class="gd-row"><span class="gd-main"><span class="gd-nm">Setup</span>
+      <span class="gd-sb">Agent, permissions, Maintenance and sorting, asked again. Nothing changes until its last page</span></span>
+    <button class="tact" data-setguide="setup">Open</button></div>`;
+  return `<div class="set-stack">${setup}` + pickerChapters().map((c) => {
     const done = isDone(st, c);
     // Walked out of halfway is neither done nor untouched; ./tourui resumes it, so the button says so.
     const held = st.at?.ch === c.id && !done;
@@ -2539,7 +2805,7 @@ $("setBody").addEventListener("click", (e) => {
   if (at) { applyAttnSetting(at.dataset.setattn!); return; }
   // Starting a chapter closes this window: every anchor the tour lights is behind it.
   const gd = (e.target as HTMLElement).closest<HTMLElement>("[data-setguide]");
-  if (gd) { closeSettings(); host.startTour(gd.dataset.setguide!); return; }
+  if (gd) { closeSettings(); if (gd.dataset.setguide === "setup") host.openSetup(); else host.startTour(gd.dataset.setguide!); return; }
   // Clicking a preview row is the third way to replay it; it changes no setting.
   const ad = (e.target as HTMLElement).closest<HTMLElement>("#attnDemo .srow");
   if (ad) { attnDemoReplay(ad); return; }
@@ -2553,6 +2819,10 @@ $("setBody").addEventListener("click", (e) => {
   if (tk) { applyTokSetting(tk.dataset.settok!); return; }
   const ek = (e.target as HTMLElement).closest<HTMLElement>("[data-setesk]");
   if (ek) { applyEskSetting(ek.dataset.setesk!); return; }
+  const fg = (e.target as HTMLElement).closest<HTMLElement>("[data-setforge]");
+  if (fg) { applyForgeSetting(fg.dataset.setforge!); return; }
+  const nt = (e.target as HTMLElement).closest<HTMLElement>("[data-setnet]");
+  if (nt) { applyNetSetting(nt.dataset.setnet!); return; }
   const rv = (e.target as HTMLElement).closest<HTMLElement>("[data-setrevive]");
   if (rv) { applyReviveSetting(rv.dataset.setrevive!); return; }
   const sd = (e.target as HTMLElement).closest<HTMLElement>("[data-setsound]");
@@ -2588,6 +2858,10 @@ $("setBody").addEventListener("input", (e) => {
   const en = ef?.dataset.eskfield;
   if (ef && (en === "name" || en === "baseUrl" || en === "quick" || en === "strong" || en === "context" || en === "key")) apiDraft[en] = ef.value;
   if (ef && (en === "cxquick" || en === "cxstrong")) cxDraft[en === "cxquick" ? "quick" : "strong"] = ef.value;
+  const ff = (e.target as HTMLElement).closest<HTMLInputElement>("[data-forgefield]");
+  if (ff) forgeDraft[ff.dataset.forgefield as keyof ForgeDraft] = ff.value;
+  const nf = (e.target as HTMLElement).closest<HTMLInputElement>("[data-netfield]");
+  if (nf) netDraft = { ...netFields(), [nf.dataset.netfield as "url" | "bypass"]: nf.value };
 });
 
 // Delegated on the persistent #setBody: renderSettings() replaces the demo DOM on every press.

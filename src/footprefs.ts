@@ -1,5 +1,7 @@
-// Which status-bar segments show (Settings › Status bar). The repo link, version and What's-new have
-// no switch: the bar can never become an empty strip, and the version is how you learn of an update.
+// Which status-bar segments show (Settings › Status bar). The version and What's-new have no switch:
+// the bar can never become an empty strip, and the version is how you learn of an update.
+
+import type { ViewGroup } from "./inspcards";
 
 // Settings lists them in this order; the bar's own order is fixed in index.html.
 export type FootSeg = "sessions" | "cost" | "limits" | "io" | "engine" | "shortcuts" | "debug";
@@ -29,6 +31,8 @@ const IDS = new Set<string>(FOOT_SEGS.map((s) => s.id));
 export interface FootPrefs { hidden: FootSeg[] }
 
 export const DEFAULT_FOOT: FootPrefs = { hidden: [] };
+// What a fresh install hides; seeded once on the tour's first run, so an existing bar never changes.
+export const FRESH_FOOT: FootPrefs = { hidden: ["sessions", "io", "engine", "debug", "shortcuts"] };
 
 // Unknown ids are dropped: a renamed segment must not come back hidden for whoever hid its predecessor.
 export function parseFootPrefs(raw: string | null): FootPrefs {
@@ -55,3 +59,11 @@ export function toggleFootSeg(p: FootPrefs, id: FootSeg): FootPrefs {
 // No re-filter: `hidden` only ever comes from `parseFootPrefs` (which drops what IDS lacks)
 // or `toggleFootSeg` (whose `id` is a `FootSeg`).
 export function footHiddenCount(p: FootPrefs): number { return p.hidden.length; }
+
+// The status bar's right-click menu: only what shows, then the way to Settings (./inspcards' kinds).
+export function footMenuSpec(p: FootPrefs): ViewGroup[] {
+  return [
+    { label: "Status bar shows", items: FOOT_SEGS.map((s) => ({ id: `show:${s.id}`, label: s.label, kind: "show", checked: footShown(p, s.id) })) },
+    { items: [{ id: "settings", label: "Status bar settings…", kind: "open" }] },
+  ];
+}

@@ -157,7 +157,7 @@ export interface MdDoc {
   headings: MdHeading[];
   images: string[]; // absolute paths the dialog must read in, in document order
 }
-export interface MdOpts { docPath: string; root?: string; images: boolean; remote: boolean }
+export interface MdOpts { docPath: string; root?: string; images: boolean; remote: boolean; remoteWhy?: string }
 
 const plain = (s: string): string => s.replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
   .replace(/&quot;/g, "\"").replace(/&#39;/g, "'").replace(/&amp;/g, "&");
@@ -186,7 +186,7 @@ export function renderMarkdown(src: string, o: MdOpts): MdDoc {
       return `<img class="mdr-img" data-mdimg="${escAttr(t.path)}" alt="${escAttr(alt)}"${tip}>`;
     }
     // Not shown, still reachable: the reason is the tooltip, the file one click away.
-    const why = t.kind === "url" ? "A web image; Settings › Reader can load these" : "An image beside the document";
+    const why = t.kind === "url" ? o.remoteWhy ?? "A web image; Settings › Reader can load these" : "An image beside the document";
     return `<a class="mdr-a mdr-imgref" href="#"${linkAttrs(t)} title="${escAttr(why)}"><span class="mdr-ic mdr-ic-img"></span>${esc(alt || "image")}</a>`;
   };
   const md = new Marked({ gfm: true, breaks: false, async: false });

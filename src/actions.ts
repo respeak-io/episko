@@ -6,17 +6,16 @@ import { invoke } from "@tauri-apps/api/core";
 import { homeDir } from "@tauri-apps/api/path";
 import { open } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { $, actToast, dashOnMaint, foldDashNext, holdNav, IS_MAC, toast } from "./dom";
+import { $, actToast, dashFolds, foldDashNext, holdNav, IS_MAC, toast } from "./dom";
 import { ask, askOpt } from "./confirm";
 import { closePlan, closePreviewOff, oneAtATime, planLines, PREVIEW_OPT_OUT, PREVIEW_OPT_OUT_MERGED } from "./closepreview";
 import type { PaneKill } from "./closeplan";
 import type { ProcWatch } from "./servers";
 import { basename, nfcPath } from "./format";
-import { glyphIcon } from "./svgicons";
 import { probeIcon } from "./icons";
 import { applyScrollback, refit } from "./terminal";
 import { activeCwd, closeSession, launch, launchAccount, launchShell, prefillFresh, prefillShell, refreshGitViews, shelveSession, tickAutoFetch } from "./panes";
-import { closePeek, rearmRailHold, releaseRailHold, renderMini, renderSidebar } from "./sidebar";
+import { closePeek, rearmRailHold, releaseRailHold, renderSidebar } from "./sidebar";
 import { refreshAccess, renderSettings, settingsOpen } from "./settings";
 import { discoverTasks, waitForExit } from "./tasks";
 import { checkProposal, proposalText, stackSummary, type StackCfg, type StackProposal } from "./stack";
@@ -29,10 +28,10 @@ import { coverRows, SESSION_EXTERNAL, sessionDone, type SessionLaunch, type Sess
 import { queueRosterSave } from "./mirror";
 import { filedAfterFollow, sameCheckout } from "./gitwatch";
 import {
-  activeId, attnPrefs, autoFetchPrefs, dashMirror, FAVORITES, fleetMirror, reviewMirror, footPrefs, keyPrefs,
+  activeId, attnPrefs, autoFetchPrefs, barPrefs, rowPrefs, setBarPrefs as setBarPrefsState, dashMirror, FAVORITES, fleetMirror, reviewMirror, footPrefs, keyPrefs,
   markWorkdirStale, worktreesByRepo,
   setAutoFetchPrefs as setAutoFetchPrefsState,
-  peekPrefs, permissionModes, spawnPrefs,
+  peekPrefs, permissionModes, spawnPrefs, fleetAuto, briefClis, shipRuleFor,
   projGroups, projOrder, saveProjOrder, setProjOrder,
   saveFavorites, saveProjGroups, sessions, termEngine,
   setAttnPrefs as setAttnPrefsState,
@@ -45,14 +44,14 @@ import {
   soundPrefs, setSoundPrefs as setSoundPrefsState,
   revivePrefs, setRevivePrefs as setRevivePrefsState,
   vitalsPrefs, setVitalsPrefs as setVitalsPrefsState,
-  setTermSplit as setTermSplitState, setDriftAuto as setDriftAutoState, setAgentTools as setAgentToolsState, setSpawnPrefs as setSpawnPrefsState, setPrLinksInApp as setPrLinksInAppState,
-  setShelvedInTree as setShelvedInTreeState,
+  setTermSplit as setTermSplitState, setDriftAuto as setDriftAutoState, setAgentTools as setAgentToolsState, setSpawnPrefs as setSpawnPrefsState, setFleetAuto as setFleetAutoState, setPrLinksInApp as setPrLinksInAppState,
+  setShelvedInTree as setShelvedInTreeState, pastOpen, setPastOpen,
   setCopyChord as setCopyChordState,
   closeAskIdle, setCloseAskIdle as setCloseAskIdleState,
   paneLow, setPaneLow as setPaneLowState, quitKills, setQuitKills as setQuitKillsState,
   paneKill, setPaneKill as setPaneKillState, setClosePreview as setClosePreviewState,
   setProcWatch as setProcWatchState, setCpuPerCore as setCpuPerCoreState,
-  outlinePrefs, setOutlinePrefs as setOutlinePrefsState,
+  outlinePrefs, setOutlinePrefs as setOutlinePrefsState, inspCards, setInspCards as setInspCardsState,
   mdPrefs, setMdPrefs as setMdPrefsState,
   termScrollback, setTermScrollback as setTermScrollbackState,
   setLoosePlace as setLoosePlaceState, type LoosePlace,
@@ -67,20 +66,29 @@ import {
   maintTokens, setMaintTokens, maintTokenChecks, type MaintToken,
   episkoModel, setEpiskoModel as setEpiskoModelState, episkoApis, episkoBackend, setEpiskoApis, episkoCodex, setEpiskoCodex as setEpiskoCodexState, apiKeys, setApiKeys, apiTests, setClaudeFound, type ApiTest,
   proposals, whereAnswering, whereQueued, looseDir,
+  setForgeHosts, forgeHostsErr, setForgeHostsErr, proxyStatus, setProxyStatus,
   type SortMode, type WtGroup,
+  type Login, logins, noModelNow, signedOut,
 } from "./state";
 import { inLoose } from "./loose";
 import { addStep, startProposing, stepOf, type ProposeKind } from "./proposing";
-import { API_PREFIX, backendLabel, entryProblem, MAX_APIS, NO_MODEL, sameServer, specOf, TEST_PROMPT, type ApiEntry, type ApiWindow, type CodexModels, type ModelChoice } from "./eskmodel";
+import { API_PREFIX, backendLabel, entryProblem, MAX_APIS, sameServer, specOf, TEST_PROMPT, type ApiEntry, type ApiWindow, type CodexModels, type ModelChoice } from "./eskmodel";
 import { addAcct, hitUntil, quotaHit, tokenFromLines, validLabel, type ClaudeAcct } from "./accounts";
 import { acctReading, applyAccountReadings, limitHits, loginAcct, rlAccts, saveAccts, showAccount, TOKEN_ID, tokenAccount } from "./rl";
-import { footPrefsJson, toggleFootSeg, type FootSeg } from "./footprefs";
-import { rowPrefsJson, type RowPrefs } from "./rowprefs";
+import {
+  barHidden, barHiddenToast, barPrefsJson, barShown, FRESH_BARS, toggleBarItem, type BarId, type BarItem, type BarPrefs,
+} from "./barprefs";
+import { FOOT_SEGS, footPrefsJson, footShown, FRESH_FOOT, toggleFootSeg, type FootSeg } from "./footprefs";
+import {
+  cardLabel, cardShown, foldEvery, hiddenToast, inspCardsJson, toggleCardFold, toggleCardShown, type CardId, type InspCards,
+} from "./inspcards";
+import { withCtx, rowPrefsJson, type RowPrefs } from "./rowprefs";
 import type { GhAccount, GhAccounts } from "./ghwork";
+import type { HostInfo, ProxyProbe, ProxyStatus } from "./forge";
 import { ALL_FX_CLASSES, motionPrefsJson, rootFxClasses, toggleFx, type VisualFx } from "./motion";
 import { vitalsPrefsJson, type VitalsPrefs } from "./perf";
 import type { AutoFetchPrefs } from "./autofetch";
-import { withFetch, withMaint, withPerm, withTools } from "./projprefs";
+import { withAtlas, withFetch, withFleetFlag, withShip, type ShipPatch, withMaint, withPerm, withTools } from "./projprefs";
 import type { OutlinePrefs } from "./outline";
 import {
   assignGroup, cleanGroupName, collapseAll, createGroup, deleteGroup, groupById,
@@ -100,10 +108,12 @@ import { playSound } from "./chime";
 import { dlog } from "./debug";
 import { openFileOrRead, renderMdReader } from "./mdreader";
 import type { MdPrefs } from "./markdown";
-import type { SpawnPrefs } from "./spawn";
-import { projectIdOf, publishDigest, publishShare, serverHandoff, status as syncStatus } from "./synclink";
+import { childAgent, type SpawnPrefs } from "./spawn";
+import { shipBrief } from "./ship";
+import { lineageIn, lineageOf, type FleetAuto, type FleetFlag } from "./fleetauto";
+import { projectIdOf, publishDigest, publishShare, reconnectSync, serverHandoff, status as syncStatus } from "./synclink";
 import { onCaps, reduce, type HandoffEv, type HandoffRec } from "./handoff";
-import { forgetMaint, forgetTokenReads, maintInput, maintOf, maintPrefs, maintProjectList, scanProject, setMaintPrefs } from "./maintscan";
+import { forgetMaint, forgetTokenReads, maintInput, maintOf, maintOn, maintPrefs, maintProjectList, scanProject, setMaintPrefs } from "./maintscan";
 import { applySetup, switchOff, type SetupChoice } from "./maintsetup";
 
 let renderAll: () => void = () => {};
@@ -113,27 +123,33 @@ export function setActionsRenderAll(fn: typeof renderAll) { renderAll = fn; }
 // above this layer and owns the fetch, so it arrives as a hook rather than an import.
 let ghReload: (root: string) => void = () => {};
 export function setGhReload(fn: typeof ghReload) { ghReload = fn; }
+let forgeReload: () => Promise<void> = async () => {};
+export function setForgeReload(fn: typeof forgeReload) { forgeReload = fn; }
 
 // One pane per row, tiled as one group, each prefilled and never sent: Enter stays the person's.
+// `by`: the Fleet agent starts them unasked, so each gets its brief as start_session gives one.
 // Roots run in parallel and one root's rows in turn, since git holds a repo's worktree lock.
-export async function launchTogether(label: string, rows: readonly SessionLaunch[], notes: readonly string[] = []): Promise<SessionsStarted> {
+export async function launchTogether(label: string, rows: readonly SessionLaunch[], notes: readonly string[] = [], by?: Sess): Promise<SessionsStarted> {
   if (termEngine !== "embedded") { toast(SESSION_EXTERNAL); return { started: [], failed: rows.map((_, n) => ({ n, why: SESSION_EXTERNAL })) }; }
   const id = crypto.randomUUID(), failed: SessionsStarted["failed"] = [], started: SessionsStarted["started"] = [];
   const one = async (row: SessionLaunch, n: number) => {
     const w = row.where;
     try {
+      const agent = by && childAgent("", effectiveAgent(row.root), briefClis());
+      if (typeof agent === "string") { failed.push({ n, why: `${row.project}: ${agent}` }); return; }
       const dir = w.kind === "here" ? row.root : w.kind === "wt" ? w.path
         : await invoke<string>("create_worktree", { repoDir: row.root, branch: w.branch, base: w.base || null });
       const sid = await launch(row.project, dir, {
         colorKey: row.root, worktree: dir === row.root ? null : row.branch, branch: row.branch ?? undefined,
         group: { id, label, what: row.what, n },
+        ...(by && agent ? { agent: agent.id, prompt: row.text + (w.kind === "here" ? "" : shipBrief(shipRuleFor(row.root))), focus: false, title: row.what.slice(0, 80), lineage: lineageOf(by, true) } : {}),
       });
       if (typeof sid !== "string") {
         failed.push({ n, why: `${row.project}: it did not start${w.kind === "new" ? `; its worktree stays at ${dir}` : ""}` });
         return;
       }
       started.push({ n, sid });
-      prefillFresh(sid, row.text, true);
+      if (!by) prefillFresh(sid, row.text, true);
     } catch (e) { failed.push({ n, why: `${row.project}: worktree: ${e}` }); }
   };
   const byRoot = new Map<string, number[]>();
@@ -388,6 +404,13 @@ export function setSpawnPrefs(p: SpawnPrefs) {
   renderSettings();
 }
 
+// Read at each start and at every notice; what a pane was launched with stays until its next launch.
+export function setFleetAuto(p: FleetAuto) {
+  setFleetAutoState(p);
+  localStorage.setItem("cc-fleet-auto", JSON.stringify(fleetAuto));
+  renderSettings();
+}
+
 // Read at the next ⌘T; nothing on stage moves.
 export function setTermSplit(on: boolean) {
   setTermSplitState(on);
@@ -481,6 +504,14 @@ export function setLoosePlace(m: LoosePlace) {
   renderAll();
 }
 
+/** The "N earlier sessions" row: unfolds a project's older shelved rows in place, remembered per project. */
+export function togglePastOpen(path: string) {
+  const next = new Set(pastOpen);
+  if (!next.delete(path)) next.add(path);
+  setPastOpen(next);
+  localStorage.setItem("cc-past-open", JSON.stringify([...next].slice(-200)));
+  renderAll();
+}
 export function setShelvedTree(on: boolean) {
   setShelvedInTreeState(on);
   localStorage.setItem("cc-shelved-tree", on ? "1" : "0");
@@ -641,11 +672,12 @@ export function toggleProjGroup(gid: string) {
 export function collapseAllProjGroups(collapsed: boolean) { commitProjGroups(collapseAll(projGroups, collapsed)); }
 
 // The toast does real work: this is the one preference that can turn the cockpit off.
-export function setDefaultAgent(id: string) {
+/** `quiet`: the setup stores several at once and says so itself. */
+export function setDefaultAgent(id: string, quiet = false) {
   setDefaultAgentState(id);
   localStorage.setItem("cc-agent", defaultAgent);
   const a = agentDef(defaultAgent);
-  toast(a
+  if (!quiet) toast(a
     ? `New sessions run ${a.label}${a.capabilities.includes("session-state") ? " — inspector connected" : " — terminal only"}`
     : "New sessions use the available default agent");
   renderSettings();
@@ -725,7 +757,7 @@ export async function refreshGhAccounts(): Promise<GhAccount[]> {
 
 // Announced because a pane started in Bypass never raises a permission card, so there is
 // no later moment the choice becomes visible. Only new launches move.
-export function setPermMode(provider: string, requested: string) {
+export function setPermMode(provider: string, requested: string, quiet = false) {
   const mode = providerPermissionMode(provider, requested);
   if (!mode) return;
   setPermissionModeState(provider, mode.id);
@@ -733,7 +765,7 @@ export function setPermMode(provider: string, requested: string) {
   // The old Claude key stays for a downgrade and local tooling; nothing new reads it for another provider.
   if (provider === CLAUDE_CLI.id) localStorage.setItem("cc-perm-mode", mode.id);
   const label = providerAdapter(provider)?.label || provider;
-  toast(mode.id === "default"
+  if (!quiet) toast(mode.id === "default"
     ? `New ${label} sessions follow ${mode.label}`
     : `New ${label} sessions start in ${mode.label} mode`);
   renderSettings(); // keep the settings picker in sync if it's open
@@ -770,23 +802,48 @@ export function setProjectTools(colorKey: string, on: boolean | null) {
   renderAll();
 }
 
-// Maintenance's switch (docs/maintenance.md § Switching it on): this machine's answer and each
-// project's own, written together so the board, its tabs and the header chip agree on the next paint.
-function saveMaint(r: { prefs: typeof maintPrefs; proj: typeof projPrefs }) {
-  setProjPrefs(r.proj);
+export function setProjectFleet(colorKey: string, f: FleetFlag, on: boolean | null) {
+  setProjPrefs(withFleetFlag(projPrefs, colorKey, f, on));
   localStorage.setItem("cc-proj-prefs", JSON.stringify(projPrefs));
-  setMaintPrefs(r.prefs);
   renderSettings();
   renderAll();
 }
-export function saveMaintSetup(c: SetupChoice) {
+
+export function setProjectShip(colorKey: string, patch: ShipPatch) {
+  setProjPrefs(withShip(projPrefs, colorKey, patch));
+  localStorage.setItem("cc-proj-prefs", JSON.stringify(projPrefs));
+  renderSettings();
+}
+
+/** The Atlas tab's offer to a project that has no atlas (docs/atlas.md). */
+export function setProjectAtlas(colorKey: string, offered: boolean) {
+  setProjPrefs(withAtlas(projPrefs, colorKey, offered));
+  localStorage.setItem("cc-proj-prefs", JSON.stringify(projPrefs));
+  renderAll();
+}
+
+// Maintenance's switch (docs/maintenance.md § Switching it on): this machine's answer and each
+// project's own, written together so the board, its tabs and the header chip agree on the next paint.
+// A pane that stood on the offer has its first look when its project is switched on, wherever that was done.
+let maintSwitched: (on: string[]) => void = () => {};
+export function setMaintSwitched(f: (on: string[]) => void) { maintSwitched = f; }
+function saveMaint(r: { prefs: typeof maintPrefs; proj: typeof projPrefs }) {
+  const were = maintProjectList().map((p) => p.root).filter((x) => !maintOn(x));
+  setProjPrefs(r.proj);
+  localStorage.setItem("cc-proj-prefs", JSON.stringify(projPrefs));
+  setMaintPrefs(r.prefs);
+  maintSwitched(were.filter(maintOn));
+  renderSettings();
+  renderAll();
+}
+export function saveMaintSetup(c: SetupChoice, quiet = false) {
   saveMaint(applySetup(maintPrefs, projPrefs, maintProjectList(), c));
   const n = maintProjectList().filter((p) => c.scope === "all" || c.projects.includes(p.root)).length;
-  toast(c.scope === "all" ? "Maintenance reads every project" : `Maintenance reads ${n} project${n === 1 ? "" : "s"}`);
+  if (!quiet) toast(c.scope === "all" ? "Maintenance reads every project" : `Maintenance reads ${n} project${n === 1 ? "" : "s"}`);
 }
-export function maintSwitchOff() {
+export function maintSwitchOff(quiet = false) {
   saveMaint(switchOff(maintPrefs, projPrefs));
-  toast("Maintenance is off. Nothing is read; Settings › Maintenance switches it back on");
+  if (!quiet) toast("Maintenance is off. Nothing is read; Settings › Maintenance switches it back on");
 }
 /** Settings' switch: the global half only, so a project's own answer outlives it (as it does for tools). */
 export function setMaintGlobal(on: boolean) {
@@ -805,20 +862,77 @@ export function setProjectMaint(colorKey: string, on: boolean | null) {
 export function setSort(m: SortMode, announce = true) {
   setSortMode(m);
   localStorage.setItem("cc-sort", m);
-  const b = $("railSort");
-  b.innerHTML = glyphIcon(SORT_META[m].glyph);
-  b.title = `Sort: ${SORT_META[m].label} · click to change`;
-  b.classList.toggle("on", m !== "manual");
   if (announce) toast(SORT_META[m].label);
-  rearmRailHold(); // the button sits on the rail, so a held order would swallow the click
-  renderSidebar(); renderMini();
+  rearmRailHold(); // the sort button and ⋯ sit on the rail, so a held order would swallow the pick
+  renderAll();
 }
 export function cycleSort() { setSort(SORT_MODES[(SORT_MODES.indexOf(sortMode) + 1) % SORT_MODES.length]); }
 export function setFootSeg(id: FootSeg) {
   setFootPrefs(toggleFootSeg(footPrefs, id));
   localStorage.setItem("cc-foot", footPrefsJson(footPrefs));
   renderAll();
+  renderSettings();
 }
+// The status bar menu's untick: nothing asks, the toast says where it comes back.
+export function toggleFootSegUndoable(id: FootSeg) {
+  setFootSeg(id);
+  if (footShown(footPrefs, id)) return;
+  const label = FOOT_SEGS.find((s) => s.id === id)?.label ?? id;
+  actToast(`${label} hidden. Right-click the status bar or Settings › Status bar brings it back.`,
+    [{ label: "Undo", run: () => { if (!footShown(footPrefs, id)) setFootSeg(id); } }]);
+}
+function saveBarPrefs(p: BarPrefs) {
+  setBarPrefsState(p);
+  localStorage.setItem("cc-bars", barPrefsJson(p));
+  renderAll();
+  renderSettings();
+}
+/** Every route that hides a header button (its bar's menu, Settings) comes here: no question, an Undo. */
+export function toggleBarButton(id: BarItem) {
+  saveBarPrefs(toggleBarItem(barPrefs, id));
+  if (barShown(barPrefs, id)) return;
+  actToast(barHiddenToast(id), [{ label: "Undo", run: () => { if (!barShown(barPrefs, id)) saveBarPrefs(toggleBarItem(barPrefs, id)); } }]);
+}
+/** One bar back to everything shown, in one write and without a toast per button. */
+export function resetBar(bar: BarId) { saveBarPrefs({ hidden: barPrefs.hidden.filter((x) => !barHidden(barPrefs, bar).includes(x)) }); }
+/** A fresh install starts tidy; a stored key is a choice already made, and an update never comes here. */
+export function seedFreshLook() {
+  const fresh = (key: string) => localStorage.getItem(key) === null;
+  if (fresh("cc-foot")) {
+    setFootPrefs({ hidden: [...FRESH_FOOT.hidden] });
+    localStorage.setItem("cc-foot", footPrefsJson(footPrefs));
+  }
+  if (fresh("cc-bars")) {
+    setBarPrefsState({ hidden: [...FRESH_BARS.hidden] });
+    localStorage.setItem("cc-bars", barPrefsJson(barPrefs));
+  }
+  if (fresh("cc-row-tags")) {
+    setRowPrefsState(withCtx(rowPrefs, "hover"));
+    localStorage.setItem("cc-row-tags", rowPrefsJson(rowPrefs));
+  }
+}
+
+// ---- inspector cards (./inspcards) ----
+// cc-outline.enabled is written in step for one release, so an older build agrees on Your questions.
+function saveInspCards(p: InspCards) {
+  setInspCardsState(p);
+  localStorage.setItem("cc-insp-cards", inspCardsJson(inspCards));
+  const on = cardShown(inspCards, "questions");
+  if (outlinePrefs.enabled !== on) {
+    setOutlinePrefsState({ ...outlinePrefs, enabled: on });
+    localStorage.setItem("cc-outline", JSON.stringify(outlinePrefs));
+  }
+  renderAll();
+  renderSettings();
+}
+/** Every route that hides a card (menu, Settings, ⌘K) comes here: no question, an Undo instead. */
+export function toggleInspCard(id: CardId) {
+  saveInspCards(toggleCardShown(inspCards, id));
+  if (cardShown(inspCards, id)) return;
+  actToast(hiddenToast(cardLabel(id)), [{ label: "Undo", run: () => { if (!cardShown(inspCards, id)) saveInspCards(toggleCardShown(inspCards, id)); } }]);
+}
+export function foldInspCard(id: CardId) { saveInspCards(toggleCardFold(inspCards, id)); }
+export function foldEveryCard(fold: boolean) { saveInspCards(foldEvery(inspCards, fold)); }
 export function setRowPrefs(p: RowPrefs) {
   setRowPrefsState(p);
   localStorage.setItem("cc-row-tags", rowPrefsJson(p));
@@ -854,7 +968,7 @@ export function toggleRail() { $("app").classList.toggle("rail-mini"); }
 // The fleet has neither: CSS already hides that column, so flipping `insp-off` there
 // changes nothing on screen and only shows up on the session you go back to.
 export function toggleInsp() {
-  if (fleetMirror() || reviewMirror() || (dashMirror() && dashOnMaint())) return;
+  if (fleetMirror() || reviewMirror() || (dashMirror() && !dashFolds())) return;
   const app = $("app");
   if (dashMirror()) {
     const folded = foldDashNext();
@@ -943,7 +1057,7 @@ export async function followSessionDrift(id: string, mode: "follow" | "track" | 
   if (!ok) return;
 
   // Captured before the close: the fallback relaunch rebuilds the session as it was.
-  const { project, colorKey, resumeId } = s;
+  const { project, colorKey, resumeId } = s, lineage = lineageIn(s);
   const { workdir, worktree: wasWt, branch: wasBranch } = filedAt(s);   // where the conversation is
   await stopForTranscript(id);
   // The neighbour the close hands the stage to is a hop, not a place you went (./nav).
@@ -963,7 +1077,7 @@ export async function followSessionDrift(id: string, mode: "follow" | "track" | 
       // Drifting into the repo's main checkout is not a worktree; `colorKey` is the repo root.
       worktree: moved ? (dir === colorKey ? null : branch) : wasWt,
       branch: moved ? branch : wasBranch,
-      resume: resumeId, resumeProvider: s.provider ?? undefined,
+      resume: resumeId, resumeProvider: s.provider ?? undefined, lineage,
     });
   } finally {
     release();
@@ -1002,7 +1116,7 @@ export function applyHandoffCaps() {
 async function watchProposal<T>(root: string, kind: ProposeKind, said: string, read: () => Promise<T>): Promise<T | null> {
   // Every door to a headless read and an `.episko` write: home holds no project to describe.
   if (inLoose(root, looseDir)) { toast("Your home folder is no project, so there is nothing to describe"); return null; }
-  if (!episkoBackend()) { toast(NO_MODEL); return null; }
+  if (!episkoBackend()) { toast(noModelNow()); return null; }
   if (proposals.has(root)) { toast("Already reading this project"); return null; }
   proposals.set(root, startProposing(kind, Date.now()));
   renderAll();
@@ -1072,6 +1186,69 @@ export async function proposeStack(root: string): Promise<void> {
     proposeFailed("dev stack", e);
   }
 }
+
+// ---------- code hosts and the proxy (Rust owns both: docs/forges.md, docs/network.md) ----------
+
+async function readForgeHosts() {
+  try {
+    setForgeHosts(await invoke<HostInfo[]>("forge_hosts"));
+    setForgeHostsErr(null);
+  } catch (e) {
+    setForgeHostsErr(String(e));
+    dlog("warn", `code hosts: ${e}`);
+  }
+}
+
+/** A list repaired by hand reads again here, and the dashboard still shows what the broken one said. */
+export async function loadForgeHosts() {
+  const broken = forgeHostsErr !== null;
+  await readForgeHosts();
+  if (broken && forgeHostsErr === null) await forgeReload();
+}
+
+// Before any repaint: a PR link and an open dashboard both read the list (docs/forges.md).
+async function forgesChanged() {
+  await readForgeHosts();
+  await forgeReload();
+}
+
+/** Null when an unencrypted address was declined; a refusal rejects with the backend's sentence. */
+export async function saveForgeHost(webUrl: string, sshHosts: string[], token?: string): Promise<HostInfo | null> {
+  const allowHttp = /^http:/i.test(webUrl);
+  if (allowHttp && !await ask(`${webUrl} is not encrypted.\n\nAnyone on the network between you and it, a proxy included, can read your token and everything Episko reads or writes there. Use https:// if the host offers it.`,
+    { title: "Connect without encryption?", kind: "warning", okLabel: "Use it anyway", cancelLabel: "Cancel" })) return null;
+  const h = await invoke<HostInfo>("forge_host_save", { webUrl, sshHosts, token, allowHttp });
+  await forgesChanged();
+  return h;
+}
+
+export async function checkForgeHost(webUrl: string) {
+  try { await invoke<HostInfo>("forge_host_check", { webUrl }); } finally { await forgesChanged(); }
+}
+
+export async function forgetForgeHost(webUrl: string): Promise<boolean> {
+  if (!await ask(`Remove ${webUrl}?\n\nIts token is deleted from this machine. Projects there keep their git half; their issues and pull requests are no longer shown.`,
+    { title: "Remove code host", kind: "warning", okLabel: "Remove", cancelLabel: "Cancel" })) return false;
+  await invoke("forge_host_forget", { webUrl });
+  await forgesChanged();
+  return true;
+}
+
+export async function loadProxy() {
+  const p = await invoke<ProxyStatus>("proxy_status").catch(() => null);
+  if (!p) return;
+  const was = proxyStatus?.mode;
+  setProxyStatus(p);
+  if (p.mode !== was) renderMdReader(); // its web images wait for this answer
+}
+
+export async function saveProxy(d: { mode: ProxyStatus["mode"]; url: string; bypass: string }) {
+  setProxyStatus(await invoke<ProxyStatus>("proxy_save", { mode: d.mode, url: d.url, bypass: d.bypass }));
+  reconnectSync(); // the open socket still takes the old way
+  renderMdReader();
+}
+
+export const testProxy = () => invoke<ProxyProbe[]>("proxy_check");
 
 // ---------- Claude accounts (./accounts decides, docs/accounts.md) ----------
 
@@ -1225,6 +1402,26 @@ export async function probeClaude(): Promise<void> {
   renderSettings();
 }
 
+let onSignedIn: (id: string) => void = () => {};
+/** Told when an agent that was signed out no longer is: what waited for a model can go on. */
+export function setOnSignedIn(fn: (id: string) => void) { onSignedIn = fn; }
+
+/** Asks one CLI whether it is signed in. A failed question keeps the last answer. */
+export async function checkLogin(id: string): Promise<Login | null> {
+  const was = logins[id]?.state;
+  const l = await invoke<Login>("login_state", { id }).catch(() => null);
+  if (!l) return logins[id] ?? null;
+  logins[id] = l;
+  if (was === l.state) return l;
+  dlog(l.state === "out" ? "warn" : "info", `${id}: ${l.state === "out" ? "not signed in" : `login ${l.state}`}`);
+  renderSettings();
+  renderAll();
+  if (was === "out") onSignedIn(id);
+  return l;
+}
+/** Asked again when the window comes back, and only of whoever was signed out. */
+export function recheckLogins() { for (const id of signedOut()) void checkLogin(id); }
+
 /** The entry ids with a key saved. A failed listing keeps the last one. */
 export async function listApiKeys(): Promise<string[]> {
   const found = await invoke<string[]>("api_keys").catch(() => null);
@@ -1348,13 +1545,13 @@ export function onLimitHit(s: Sess) {
 export async function resumeOnAccount(id: string, label: string) {
   const s = sessions.get(id);
   if (!s) return;
-  const { project, colorKey, resumeId } = s;
+  const { project, colorKey, resumeId } = s, lineage = lineageIn(s);
   const { workdir, worktree, branch } = filedAt(s);
   await stopForTranscript(id);
   const release = holdNav();
   try {
     closeSession(id);
-    await launch(project, workdir, { colorKey, worktree, branch, resume: resumeId, account: label });
+    await launch(project, workdir, { colorKey, worktree, branch, resume: resumeId, account: label, lineage });
   } finally {
     release();
   }
@@ -1433,7 +1630,7 @@ async function applyDeploy(root: string, { current, p }: DeployRead): Promise<vo
 const WHERE_AT_ONCE = 2;
 let whereLive = 0;
 export function proposeDeploys(roots: readonly string[]): void {
-  if (!episkoBackend()) { toast(NO_MODEL); return; }
+  if (!episkoBackend()) { toast(noModelNow()); return; }
   const fresh = roots.filter((r) => !inLoose(r, looseDir) && !whereQueued.includes(r) && !proposals.has(r) && !whereAnswering.has(r));
   if (!fresh.length) return;
   whereQueued.push(...fresh);

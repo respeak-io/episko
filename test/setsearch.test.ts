@@ -67,6 +67,15 @@ describe("matchRow", () => {
     expect(matchRow(row(), parseQuery("@in:sidebar"))).toBeNull();
     expect(matchRow(row(), parseQuery("@key:cc-peek"))).toBeNull();
   });
+  it("keeps @since: to rows of the releases it names, any of them", () => {
+    expect(matchRow(row(), parseQuery("@since:0.44.0"))).toBeNull();
+    expect(matchRow(row({ since: "0.44.0" }), parseQuery("@since:0.44.0"))).not.toBeNull();
+    expect(matchRow(row({ since: "0.44.0" }), parseQuery("@since:v0.44.0"))).not.toBeNull();
+    expect(matchRow(row({ since: "0.44.0" }), parseQuery("@since:0.43.0 @since:0.44.0"))).not.toBeNull();
+    expect(matchRow(row({ since: "0.44.0" }), parseQuery("@since:0.43.0"))).toBeNull();
+    expect(isSearching(parseQuery("@since:0.44.0"))).toBe(true);
+    expect(parseQuery("@since:").unknown).toEqual(["@since:"]);
+  });
   it("matches the section name and the current value", () => {
     expect(matchRow(row(), parseQuery("launching"))!.why).toEqual([]);
     expect(matchRow(row(), parseQuery("embedded"))).not.toBeNull();
