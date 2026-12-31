@@ -11,7 +11,7 @@ import {
 } from "./atlas";
 import { atlasDrawing } from "./atlasdraw";
 import { capturedTips, historyMade, historyMenu, historyRuns, knownRuns, noHistory, rangeRun, type AtlasPast } from "./atlashistory";
-import { captureFor, showArgs, showBefore, showPlace, shownText, showsMenu, withShow, type AtlasNames, type AtlasShow } from "./atlasshow";
+import { captureFor, captureNamed, showArgs, showBefore, showPlace, shownText, showsMenu, withShow, type AtlasNames, type AtlasShow } from "./atlasshow";
 import { atlasCapHtml, atlasNoteHtml, atlasViewsHtml, clockText, comparingTip, type AtlasNote } from "./atlasview";
 import { ask, asking } from "./confirm";
 import { dlog } from "./debug";
@@ -562,12 +562,19 @@ export async function offerShow(s: Sess, dir: string, raw: Record<string, unknow
   const a = showArgs(raw);
   if (typeof a === "string") return no(a);
   const l = await invoke<AtlasList>("atlas_list", { dir: s.colorKey, at: dir });
-  const got = captureFor(l, dir);
-  if (!got) return no("This project has no capture that can be shown. Make one first: the project's `atlas` task, or `atlas capture`.");
+  const mine = captureFor(l, dir);
+  if (!mine) return no("This project has no capture that can be shown. Make one first: the project's `atlas` task, or `atlas capture`.");
+  const named = a.capture ? captureNamed(l, a.capture, mine.c.checkout) : mine.c;
+  if (typeof named === "string") return no(named);
+  // One it asked for by name is no surprise to it.
+  const got = { c: named, own: mine.own || !!a.capture };
   const at = showPlace(await invoke<AtlasNames>("atlas_index", { dir: s.colorKey, atlas: got.c.dir }), a);
   if (typeof at === "string") return no(at);
-  const was = showBefore(l, got.c);
-  if (a.view === "changes" && !was) return no("There is no earlier capture to compare with. Copy atlas/.out to atlas/.out-before before you capture again, or show the screen itself.");
+  const other = a.against ? captureNamed(l, a.against, got.c.checkout) : null;
+  if (typeof other === "string") return no(other);
+  if (other?.dir === got.c.dir) return no("That is the capture itself. Name an earlier one in `compare_with`.");
+  const was = other?.dir ?? showBefore(l, got.c);
+  if (a.view === "changes" && !was) return no("There is no earlier capture to compare with. Run `atlas capture --since <commit>`, which captures both, or show the screen itself.");
   const show: AtlasShow = { note: a.note, dir: got.c.dir, checkout: got.c.checkout, before: a.view === "changes" ? was : null, seen: false, ...at };
   if (!sessions.has(s.id)) return no("This session is not open in Episko any more.");
   s.atlasShows = withShow(s.atlasShows ?? [], show);

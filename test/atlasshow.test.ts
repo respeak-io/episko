@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { AtlasCapture, AtlasList } from "../src/atlas";
-import { captureFor, showArgs, showBefore, showPlace, shownText, SHOWS_MAX, withShow, type AtlasNames, type AtlasShow, type ShowArgs } from "../src/atlasshow";
+import { captureFor, captureNamed, showArgs, showBefore, showPlace, shownText, SHOWS_MAX, withShow, type AtlasNames, type AtlasShow, type ShowArgs } from "../src/atlasshow";
 
 const cap = (checkout: string, name = ".out", over: Partial<AtlasCapture> = {}): AtlasCapture => ({
   dir: `${checkout}/atlas/${name}`, checkout, name, product: "Demo", capturedAt: "2026-12-10T10:00:00Z", commit: "abc12345", branch: "main",
@@ -16,7 +16,7 @@ const names: AtlasNames = {
   screens: [{ id: "home--desktop", title: "Start" }, { id: "home--phone", title: "Start" }, { id: "games-empty--phone", title: "No games yet" }],
   stories: [{ id: "first round", title: "A first round", steps: ["home--phone", "games-empty--phone"] }],
 };
-const args = (over: Partial<ShowArgs>): ShowArgs => ({ note: "look", screen: "", story: "", step: 1, view: "screen", ...over });
+const args = (over: Partial<ShowArgs>): ShowArgs => ({ note: "look", screen: "", story: "", step: 1, view: "screen", device: "", capture: "", against: "", ...over });
 
 describe("show_in_atlas", () => {
   it("wants a note and one place, and folds the note to one short line", () => {
@@ -30,6 +30,23 @@ describe("show_in_atlas", () => {
     expect(showPlace(names, args({ screen: "home", view: "map" }))).toEqual({ hash: "#map?at=home--desktop", what: "Start on the map" });
     expect(showPlace(names, args({ screen: "home", view: "changes" }))).toMatchObject({ hash: "#changes?at=home--desktop" });
     expect(showPlace(names, args({ story: "first round", step: 2 }))).toEqual({ hash: "#stories/first%20round?at=2", what: "story A first round, step 2" });
+  });
+  it("shows all changes or the whole map, on one device if asked", () => {
+    expect(showArgs({ note: "n", view: "changes", compare_with: "main" })).toEqual(args({ note: "n", view: "changes", against: "main" }));
+    expect(showArgs({ note: "n", compare_with: "main" })).toMatchObject({ view: "changes" });
+    for (const bad of [{ note: "n", view: "screen" }, { note: "n", screen: "a", view: "map", compare_with: "main" }, { note: "n", story: "s", compare_with: "main" }]) expect(typeof showArgs(bad)).toBe("string");
+    expect(showPlace(names, args({ view: "changes" }))).toEqual({ hash: "#changes", what: "all changes" });
+    expect(showPlace(names, args({ view: "changes", device: "phone" }))).toEqual({ hash: "#changes?device=phone", what: "all changes, phone" });
+    expect(showPlace(names, args({ screen: "home", device: "phone" }))).toMatchObject({ hash: "#screens?at=home--phone" });
+    expect(showPlace(names, args({ view: "map", device: "tv" }))).toContain("It has: desktop, phone.");
+  });
+  it("finds a capture by branch, commit or folder, the own checkout's first", () => {
+    const l = list([cap("/p/app"), cap("/p/app", ".out-1a2b3c4d", { commit: "1a2b3c4" }), cap("/p/wt", ".out-1a2b3c4d", { commit: "1a2b3c4" }), cap("/p/wt", ".out", { commit: "fff0000" })]);
+    const dir = (want: string) => (captureNamed(l, want, "/p/wt") as AtlasCapture).dir;
+    expect(dir("main")).toBe("/p/app/atlas/.out");
+    expect(dir("feat/x")).toBe("/p/wt/atlas/.out");
+    for (const want of [".out-1a2b3c4d", "1a2b3c4d", "1a2b3c4d5e6f"]) expect(dir(want)).toBe("/p/wt/atlas/.out-1a2b3c4d");
+    expect(captureNamed(l, "feat/none", "/p/wt")).toContain("- .out, commit fff0000: feat/x");
   });
   it("answers an unknown name with what is close to it", () => {
     const miss = showPlace(names, args({ screen: "games-full" })) as string;
@@ -68,12 +85,13 @@ describe("show_in_atlas", () => {
     expect(readFileSync(new URL("../src/sidebarview.ts", import.meta.url), "utf8")).not.toMatch(/="\$\{esc\(/);
   });
   it("keeps the newest few, and one row for each place", () => {
-    const show = (hash: string, note = hash): AtlasShow => ({ note, dir: "d", checkout: "c", before: null, hash, what: "", seen: false });
+    const show = (hash: string, note = hash, before: string | null = null): AtlasShow => ({ note, dir: "d", checkout: "c", before, hash, what: "", seen: false });
     let all: AtlasShow[] = [];
     for (let i = 0; i < 12; i++) all = withShow(all, show(`#${i}`));
     expect(all).toHaveLength(SHOWS_MAX);
     all = withShow(all, show("#9", "again"));
     expect(all[0].note).toBe("again");
     expect(all.filter((x) => x.hash === "#9")).toHaveLength(1);
+    expect(withShow(all, show("#9", "since main", "m")).filter((x) => x.hash === "#9")).toHaveLength(2);
   });
 });

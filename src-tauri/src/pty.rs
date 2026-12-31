@@ -124,7 +124,6 @@ pub(crate) fn spawn_claude(
     state: State<AppState>,
     session_id: String,
     workdir: String,
-    project: String,
     rows: u16,
     cols: u16,
     resume: Option<String>,
@@ -165,7 +164,7 @@ pub(crate) fn spawn_claude(
         .map_err(|e| format!("write settings: {e}"))?;
     // Settings › Launching, off by default: no file, no token, no flag (docs/mcp.md).
     let mcp_path = tools
-        .then(|| crate::mcp::write_mcp_config(&state, port, &session_id, crate::mcp::Grant { spawn, talk: wake && spawn, land, fleet, atlas: crate::atlas::beside(&workdir, &project) }))
+        .then(|| crate::mcp::write_mcp_config(&state, port, &session_id, crate::mcp::Grant { spawn, talk: wake && spawn, land, fleet }))
         .transpose()
         .map_err(|e| format!("write mcp config: {e}"))?;
 
@@ -1028,7 +1027,7 @@ fn agent_tools(
         // Over JSON-RPC, not argv, so no shim to refuse; the rest is start_session's own rule.
         first_prompt_ok(p, true)?;
     }
-    Ok((tools.then_some(crate::mcp::Grant { spawn, talk: false, land: false, fleet, atlas: false }), prompt))
+    Ok((tools.then_some(crate::mcp::Grant { spawn, talk: false, land: false, fleet }), prompt))
 }
 
 /// Run a coding-agent provider in an embedded PTY. Codex starts a loopback App Server
@@ -1041,7 +1040,6 @@ pub(crate) fn spawn_agent(
     state: State<AppState>,
     session_id: String,
     workdir: String,
-    project: String,
     agent: String,
     rows: u16,
     cols: u16,
@@ -1057,7 +1055,6 @@ pub(crate) fn spawn_agent(
         return Err(format!("can't resume: {workdir} no longer exists"));
     }
     let (grant, prompt) = agent_tools(spec.id, tools, spawn, fleet, prompt.filter(|_| resume.is_none()))?;
-    let grant = grant.map(|g| crate::mcp::Grant { atlas: crate::atlas::beside(&workdir, &project), ..g });
     // As spawn_claude's: the fleet tools reach every project, so only the fleet folder gets them.
     if grant.is_some_and(|g| g.fleet) && !crate::mcp::same_folder(&workdir, &crate::mcp::fleet_dir(app.clone())?) {
         return Err("the fleet tools are only for a session in Episko's fleet folder".into());

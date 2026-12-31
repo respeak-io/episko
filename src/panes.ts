@@ -339,7 +339,7 @@ async function start(project: string, workdir: string, opts: LaunchOpts): Promis
       // No tools without a project: start_session would cut a worktree of the home folder.
       const tools = fleet || (!loose && agentToolsFor(colorKey));
       const spawn = tools && mayStart(spawnPrefs, s.spawnDepth ?? 0);
-      await invoke("spawn_claude", { sessionId: id, workdir, project: colorKey, rows: term!.rows || 24, cols: term!.cols || 80, resume: opts.resume ?? null, mode, tools, spawn, fleet,
+      await invoke("spawn_claude", { sessionId: id, workdir, rows: term!.rows || 24, cols: term!.cols || 80, resume: opts.resume ?? null, mode, tools, spawn, fleet,
         wake: fleet ? fleetFlagAnywhere("notify") : !!s.underFleet && fleetAutoFor("notify", colorKey), allowTools: fleet && fleetFlagAnywhere("unasked"), land: fleet && shipsAnywhere(),
         prompt: opts.prompt ?? null, account });
     }
@@ -619,7 +619,7 @@ export async function launchAgent(agent: AgentCli, project: string, workdir: str
   let spawned = true;
   try {
     await invoke("spawn_agent", {
-      sessionId: id, workdir, project: colorKey, agent: agent.id, rows: term.rows || 24, cols: term.cols || 80, resume: opts.resume ?? null, mode: permission.mode,
+      sessionId: id, workdir, agent: agent.id, rows: term.rows || 24, cols: term.cols || 80, resume: opts.resume ?? null, mode: permission.mode,
       tools, spawn, fleet, prompt: opts.prompt ?? null,
     });
     if (opts.resume) {
