@@ -74,6 +74,8 @@ The fleet session is the main agent over every project's sessions and worktrees:
 
 ## Showing something in the atlas
 
+Every session with a project is told in its instructions what "the atlas" is, the project's Atlas tab filled by `atlas capture`, with or without an atlas there: an agent that did not know the word built a page of its own. The tool is named only to the sessions that have it.
+
 `show_in_atlas` lets an agent point at one place in the project's atlas: a screen large or on the map, a step of a user story, or a screen's changes. `atlasshow.ts` decides, `offerShow` in `atlasui.ts` drives.
 
 - **It offers, it never opens.** The session gets a button in the stage header, a mark on its sidebar row until it was looked at, and a toast. Eight places at most, the same place once, in memory only. After the click a toast repeats the note and leads back to the session.

@@ -2,7 +2,7 @@
 // (docs/atlas.md § Earlier commits). What is offered for a commit, with which arguments, and what came out of it;
 // ./atlasui runs it and shows the result.
 
-import { against, countText, isCommitDir, KNOWN, type AtlasCapture, type AtlasList } from "./atlas";
+import { against, commandOf, countText, isCommitDir, KNOWN, type AtlasCapture, type AtlasList } from "./atlas";
 import { fmtClock, fmtDayLong } from "./format";
 import { capturedIn, refChips, type GraphCommit, type GraphRange } from "./graph";
 import type { MenuGroup, MenuItem } from "./menu";
@@ -48,7 +48,7 @@ export function knownRuns(runs: HistoryRun[], c: GraphCommit, range: GraphRange 
   }));
 }
 
-/** `base`: the main checkout's branch, null when it holds `c` already. `here`: the checkout the capture runs in, by its label. */
+/** `base`: the main checkout's branch or what that tracks (`git_base`), null when one holds `c` already. `here`: the checkout the capture runs in, by its label. */
 export function historyRuns(c: GraphCommit, base: string | null, here: string): HistoryRun[] {
   const out: HistoryRun[] = [];
   const from = base && plainRef(base) ? base : null;
@@ -74,8 +74,7 @@ export function historyRuns(c: GraphCommit, base: string | null, here: string): 
 export function noHistory(t: Runnable | null): string | null {
   if (!t) return "This checkout has no task named atlas";
   if (t.blocked) return `Its task atlas cannot run: ${t.blocked}`;
-  const line = t.source === "npm" ? t.detail ?? "" : t.exec.mode === "shell" ? t.exec.line : "";
-  return /\bcapture\b[^&|;\n]*$/.test(line) ? null : "The task atlas has to be a script that ends in “atlas capture”, or a commit cannot be handed to it";
+  return /\bcapture\b[^&|;\n]*$/.test(commandOf(t)) ? null : "The task atlas has to be a script that ends in “atlas capture”, or a commit cannot be handed to it";
 }
 
 export function historyMenu(runs: HistoryRun[], why: string | null, known: HistoryRun[] = []): MenuGroup[] {

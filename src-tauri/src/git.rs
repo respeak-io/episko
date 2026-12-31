@@ -2257,19 +2257,35 @@ pub(crate) fn git_commit_message(workdir: String, sha: String) -> Result<String,
     Ok(msg.to_string())
 }
 
-/// Whether a local branch holds a commit already. `Err` when git cannot say.
+/// What a commit's branch is compared with: the local `branch`, or what that tracks where it shares more with the
+/// commit, since a local branch is as old as its last pull. `None` when either holds the commit already, `Err` when
+/// git cannot say. Nothing is fetched.
 #[tauri::command(async)]
-pub(crate) fn git_contains(workdir: String, branch: String, sha: String) -> Result<bool, String> {
+pub(crate) fn git_base(workdir: String, branch: String, sha: String) -> Result<Option<String>, String> {
     if !(4..=64).contains(&sha.len()) || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(format!("not an object name: {sha}"));
     }
+    let ask = |args: &[&str]| -> Result<String, String> {
+        let out = git_run(git_cmd(&workdir, args), 15)?;
+        let said = if out.status.success() { &out.stdout } else { &out.stderr };
+        let said = String::from_utf8_lossy(said).trim().to_string();
+        if out.status.success() { Ok(said) } else { Err(said) }
+    };
+    // The commits of `sha` that a branch lacks: none when it holds it, and the fewer the later they parted.
+    let lacks = |r: &str| -> Result<u32, String> {
+        ask(&["rev-list", "--count", &format!("{r}..{sha}"), "--"])?.parse().map_err(|e| format!("rev-list: {e}"))
+    };
     let head = format!("refs/heads/{branch}");
-    let out = git_run(git_cmd(&workdir, &["merge-base", "--is-ancestor", &sha, &head]), 15)?;
-    match out.status.code() {
-        Some(0) => Ok(true),
-        Some(1) => Ok(false),
-        _ => Err(String::from_utf8_lossy(&out.stderr).trim().to_string()),
-    }
+    let own = lacks(&head)?;
+    let tracked = ask(&["for-each-ref", "--format=%(upstream) %(upstream:short)", &head]).unwrap_or_default();
+    // One whose remote branch is gone counts nothing.
+    let up = tracked.split_once(' ').and_then(|(full, short)| Some((lacks(full).ok()?, short.to_string())));
+    Ok(match up {
+        _ if own == 0 => None,
+        Some((0, _)) => None,
+        Some((n, short)) if n < own => Some(short),
+        _ => Some(branch),
+    })
 }
 
 #[derive(serde::Serialize, Debug, Default)]
@@ -5086,12 +5102,12 @@ canonicalizehostname false
         let tabbed = p.commits.iter().find(|c| c.subject.contains('\t')).expect("tab subject survived");
         assert_eq!(tabbed.subject, "side\twork with\ttabs");
 
-        // What a branch holds: itself and what was merged into it, not what came after it left.
-        let holds = |branch: &str, sha: &str| git_contains(path.clone(), branch.into(), sha.into());
-        assert_eq!(holds("main", &merge.parents[1]), Ok(true));
-        assert_eq!(holds("main", &merge.sha), Ok(true));
-        assert_eq!(holds("side", &merge.sha), Ok(false));
-        assert!(holds("gone", &merge.sha).is_err() && holds("main", "--all").is_err());
+        // A branch is compared with nothing that holds it already: itself, or what it was merged into.
+        let base = |branch: &str, sha: &str| git_base(path.clone(), branch.into(), sha.into());
+        assert_eq!(base("main", &merge.parents[1]), Ok(None));
+        assert_eq!(base("main", &merge.sha), Ok(None));
+        assert_eq!(base("side", &merge.sha), Ok(Some("side".into())));
+        assert!(base("gone", &merge.sha).is_err() && base("main", "--all").is_err());
 
         // The layout matches on full shas, so a parent must never be abbreviated.
         assert!(merge.parents.iter().all(|sha| sha.len() == merge.sha.len()));
@@ -5106,6 +5122,40 @@ canonicalizehostname false
         assert!(!head.commits.iter().any(|c| c.subject == "only on unmerged"), "head scope is the checkout alone");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A local main is as old as its last pull: a branch cut from a newer origin/main is measured from there.
+    #[test]
+    fn git_base_takes_the_upstream_where_it_is_nearer() {
+        let (dir, remote) = (scratch_dir(), scratch_dir());
+        let path = dir.to_str().unwrap().to_string();
+        let base = |rev: &str| git_base(path.clone(), "main".into(), git_out(&path, &["rev-parse", rev]).unwrap()).unwrap();
+        git(&dir, &["init", "-q", "-b", "main"]);
+        commit(&dir, "one");
+        git(&dir, &["checkout", "-q", "-b", "early"]);
+        commit(&dir, "early work");
+        assert_eq!(base("early").as_deref(), Some("main"), "nothing tracked");
+
+        git(&remote, &["init", "-q", "--bare", "-b", "main"]);
+        git(&dir, &["remote", "add", "origin", remote.to_str().unwrap()]);
+        git(&dir, &["checkout", "-q", "main"]);
+        commit(&dir, "two");
+        git(&dir, &["push", "-q", "-u", "origin", "main"]);
+        git(&dir, &["checkout", "-q", "-b", "late"]);
+        commit(&dir, "late work");
+        git(&dir, &["branch", "-q", "-f", "main", "main~1"]);
+        assert_eq!(base("late").as_deref(), Some("origin/main"), "main is behind what it tracks");
+        assert_eq!(base("early").as_deref(), Some("main"), "both parted from it at the same commit");
+        assert_eq!(base("late~1"), None, "origin/main holds it");
+
+        git(&dir, &["branch", "-q", "-f", "main", "late~1"]);
+        git(&dir, &["update-ref", "refs/remotes/origin/main", "late~2"]);
+        assert_eq!(base("late").as_deref(), Some("main"), "main is ahead, not pushed yet");
+        git(&dir, &["update-ref", "-d", "refs/remotes/origin/main"]);
+        assert_eq!(base("late").as_deref(), Some("main"), "the upstream is gone");
+
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&remote);
     }
 
     /// Fetched one commit at a time so the multi-line body is never length-capped away.

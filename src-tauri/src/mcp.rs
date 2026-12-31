@@ -22,7 +22,9 @@ To bring up a dev server, a desktop app or the whole dev environment, use `run_t
 Bash with run_in_background: it answers once the thing is up, with its addresses, and it keeps \
 running in its pane. Call `stack_status` first to see what of this repository is already running \
 across its worktrees (panes, containers, ports, pages); the project's own scripts reuse a shared \
-database or container, so starting the dev task in your checkout is usually right.";
+database or container, so starting the dev task in your checkout is usually right. When the user \
+speaks of the atlas, they mean the project's Atlas tab in Episko: its app's screens, captured with \
+project-atlas (`atlas capture`). Do not build a page of your own for it.";
 
 /// Appended for a pane that may start sessions of its own (docs/mcp.md § Sessions).
 const SPAWN_INSTRUCTIONS: &str = " To hand a piece of work to a full agent of its own, one the user \
@@ -684,6 +686,8 @@ mod tests {
         // Only where there is an atlas, and never for the fleet session, which has no project.
         assert_eq!(ALL.map(|g| has(g, "show_in_atlas")), [false, true, false, false]);
         assert_eq!(ALL.map(|g| instructions(g).contains("show_in_atlas")), [false, true, false, false]);
+        // What the word means is for every session with a project, whether that has an atlas yet or not.
+        assert_eq!(ALL.map(|g| instructions(g).contains("Atlas tab")), [true, true, false, false]);
         // The fleet session has no project, so a task tool would only ever refuse.
         assert!(has(ALL[0], "run_task") && !has(ALL[2], "run_task") && !has(ALL[3], "run_task"));
     }

@@ -2,7 +2,7 @@
 // when there is no viewer to show. Data in, string out; `data-atl*` is probed by ./atlasui alone.
 
 import {
-  ageHere, agoShort, behindText, captureAt, checkoutAt, captureLabel, checkoutLabel, countText,
+  ageHere, agoShort, behindText, cannotCapture, captureAt, checkoutAt, captureLabel, checkoutLabel, countText,
   type AtlasBar, type AtlasTask, type ViewerState, type ViewId,
 } from "./atlas";
 import { esc, escAttr } from "./format";
@@ -65,7 +65,8 @@ function secondHalf(b: AtlasBar, at: string): string {
   if (b.run?.state === "starting") return half("none", "squareTerminal", "Show the pane it runs in", "There is no pane yet: what the task depends on runs first", true);
   if (b.run) return half("pane", "squareTerminal", "Show the pane it runs in", b.run.state === "failed" ? "Show what went wrong" : "Show the pane it runs in");
   if (!b.task) return "";
-  return b.task.blocked ? half("none", "camera", "Capture", `${b.task.cmd} cannot run: ${b.task.blocked}`, true)
+  const no = cannotCapture(b.task);
+  return no ? half("none", "camera", "Capture", no, true)
     : half("capture", "camera", "Capture", `Capture ${captureAt(b.list, b.pick.dir) ? "again" : "now"}: ${b.task.cmd} in ${at}`);
 }
 
@@ -76,7 +77,7 @@ export function atlasCapHtml(b: AtlasBar, open: boolean): string {
   // Said in full: a narrow header folds the words away, and a tooltip is no name.
   const said = `Capture: ${name}, ${f.said ?? f.age}`;
   return `<div class="atl-split${f.cls}">`
-    + `<button type="button" class="atl-main${open ? " open" : ""}" data-atlpop="1" aria-label="${escAttr(said)}" aria-haspopup="menu" aria-expanded="${open}" data-tip="${escAttr(`${name}\n${f.tip}`)}">`
+    + `<button type="button" class="atl-main${open ? " open" : ""}" data-atlpop="1" aria-label="${escAttr(said)}" aria-haspopup="menu" aria-expanded="${open}" data-tip="${escAttr(`${name}\n${f.tip}\nIn ${b.pick.checkout}`)}">`
     + `${f.lead}<span class="atl-br">${esc(name)}</span><span class="atl-age">${f.age}</span>${icon("chevronDown", "solo chev")}</button>`
     + `${secondHalf(b, at)}</div>`;
 }
@@ -114,14 +115,17 @@ function say(n: Exclude<AtlasNote, { kind: "reading" }>): Say {
       foot: n.setup ? "An agent is setting it up. The map is here as soon as there is a first capture."
         : "Starts a session with a brief you read before you send it. It adds <code>atlas/atlas.config.mjs</code> and a task named <code>atlas</code>.",
     };
-    case "empty": return {
-      head: "Ready for the first capture",
-      body: !n.task ? `<b>${esc(n.at)}</b> has an atlas/atlas.config.mjs that says how to make one, but the project has no task named <code>atlas</code> to run.`
-        : n.task.blocked ? `<b>${esc(n.at)}</b> has an atlas/atlas.config.mjs that says how to make one, but <code>${esc(n.task.cmd)}</code> cannot run: ${esc(n.task.blocked)}.`
-          : `<b>${esc(n.at)}</b> has an atlas/atlas.config.mjs that says how to make one. <code>${esc(n.task.cmd)}</code> opens the app in a browser of its own and photographs every screen.`,
-      acts: n.task && !n.task.blocked ? act("capture", "camera", "Capture now", true) + agent("Let an agent do it") : agent("Let an agent do it", true),
-      foot: n.task ? "" : `A package script does it too: <code>"atlas": "atlas capture"</code>.`,
-    };
+    case "empty": {
+      const no = n.task && cannotCapture(n.task);
+      return {
+        head: "Ready for the first capture",
+        body: !n.task ? `<b>${esc(n.at)}</b> has an atlas/atlas.config.mjs that says how to make one, but the project has no task named <code>atlas</code> to run.`
+          : no ? `<b>${esc(n.at)}</b> has an atlas/atlas.config.mjs that says how to make one, but the camera cannot use it. ${esc(no)}.`
+            : `<b>${esc(n.at)}</b> has an atlas/atlas.config.mjs that says how to make one. <code>${esc(n.task.cmd)}</code> opens the app in a browser of its own and photographs every screen.`,
+        acts: n.task && !no ? act("capture", "camera", "Capture now", true) + agent("Let an agent do it") : agent("Let an agent do it", true),
+        foot: n.task && !n.task.other ? "" : `A package script does it too: <code>"atlas": "atlas capture"</code>.`,
+      };
+    }
     case "running": return {
       head: "Taking the pictures", body: `Every screen of <b>${esc(n.at)}</b> is being photographed. The map comes up here when that is done.`,
       acts: n.pane ? act("pane", "squareTerminal", "Show the pane", true) : "", foot: `<span class="u-spin"></span>${n.pane ? `Running for <span class="atl-clock"></span>` : "What the task depends on runs first"}`,
