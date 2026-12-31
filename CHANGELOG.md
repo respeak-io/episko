@@ -13,6 +13,12 @@ Markers: `+` new · `~` changed · `!` fixed
 
 ## Unreleased
 
+## 0.44.0 — 2026-12-31
+A project's dashboard shows its app as an atlas: every screen on one map, the user stories, and what
+each commit changed on them. Projects on Forgejo and Gitea work as GitHub's do, one proxy carries
+Episko's connections, and a first start sets everything up with you. The Fleet agent can take green
+work further by itself when you let it, and you choose which buttons stand in each bar.
+
 + *Settings › Tasks › Runs at once* limits how many tests, builds and checks agents run through
   Episko at the same time, across every session and project. The rest wait and start by themselves,
   and so does what runs after a turn. No limit until you pick one; a run you start never waits.
