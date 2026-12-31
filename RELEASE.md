@@ -1172,6 +1172,8 @@ Needs a project with a project-atlas capture (`atlas/.out`), at best one in a wo
 - [ ] **An agent shows something.** With Episko's tools on, ask a new session in a project with an atlas to
       show you a screen: a button with its note in the header, a mark on its row, a toast, and nothing
       opens. Press it: the atlas stands there, and *Back to the session* leads back.
+      Ask for all changes against another branch: the button leads to *Changes* with that comparison set.
+      In a project without an atlas the same request is answered with how to capture one.
 - [ ] **A menu over the frame closes** when you click into the frame, also onto a *Live page*.
 - [ ] **Colours.** The atlas wears the project's accent and follows when you change it in the project's
       menu. Press *Capture*, wait on *Overview* until it ends, go back: still Episko's colours.
@@ -1182,6 +1184,9 @@ Needs a project with a project-atlas capture (`atlas/.out`), at best one in a wo
       says *capturing* with the time (*starting* while the task's dependencies run), a double-click starts one run,
       and the new capture is on screen when it ends. On Windows, also while the
       viewer is open: the capture must not fail on a file in use.
+- [ ] **Another checkout's capture.** With one checkout's capture on screen, capture in another worktree: the screen
+      stays, a toast names the branch and folder, and *Show it* goes there. Quit and start Episko: the tab comes
+      back with the checkout it showed last.
 - [ ] **Compared with** the suggested capture, from the button's popover: *Changes* fills up and gets its number.
 - [ ] **An earlier commit.** In the commit graph pick a branch's newest commit, *Atlas*, *What … changed*: a
       pane captures, `git status` and `git worktree list` stay as they were, and at the end the atlas shows

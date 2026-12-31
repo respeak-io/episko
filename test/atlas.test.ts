@@ -2,7 +2,7 @@ import "./localstorage";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  ageOf, atlasPlace, atlasTask, captureLabel, captureMenu, captureRun, firstPick, frameUrl, isAtlasRun, leafing, LOOK_COLORS, pickOf, plainColor,
+  ageOf, atlasPlace, atlasTask, captureLabel, captureMenu, captureRun, firstPick, frameUrl, isAtlasRun, leafing, LOOK_COLORS, newerElsewhere, newerText, otherCommand, pickOf, plainColor,
   addBrief, settleBefore, settlePick, setupBrief, shownKey, suggestBefore, updateBrief, viewerMsg, type AtlasBar, type ViewerState, type AtlasCapture, type AtlasCheckout, type AtlasList,
 } from "../src/atlas";
 import { atlasDrawing } from "../src/atlasdraw";
@@ -49,6 +49,22 @@ describe("which capture is shown", () => {
     expect(settlePick(l, { checkout: WT, dir: null })?.dir).toBe(`${WT}/atlas/.out`);
     expect(settlePick(list([cap(MAIN)]), { checkout: WT, dir: null })).toEqual({ checkout: WT, dir: null });
     expect(settlePick(list([cap(MAIN)], [co(MAIN)]), { checkout: WT, dir: `${WT}/atlas/.out` })?.checkout).toBe(MAIN);
+  });
+  it("never puts another checkout's capture in the place of the one on screen", () => {
+    expect(settlePick(list([cap(MAIN, ".out", 20)]), { checkout: WT, dir: `${WT}/atlas/.out` })).toEqual({ checkout: WT, dir: null });
+  });
+  it("speaks up about a newer one of another checkout, and only about that", () => {
+    const on = { checkout: MAIN, dir: `${MAIN}/atlas/.out` }, day = (d: number) => Date.parse(`2026-12-${d}T08:00:00.000Z`);
+    const l = list([cap(MAIN, ".out", 10), cap(WT, ".out", 12)]);
+    expect(newerElsewhere(l, on, 0)?.checkout).toBe(WT);
+    expect(newerElsewhere(l, on, day(11))?.checkout).toBe(WT);
+    expect(newerElsewhere(l, on, day(13))).toBeNull();   // said, or passed over, already
+    expect(newerElsewhere(l, { checkout: WT, dir: `${WT}/atlas/.out` }, 0)).toBeNull();
+    expect(newerElsewhere(l, null, 0)).toBeNull();
+    for (const c of [cap(MAIN, ".out-before", 12), cap(WT, ".out-before", 12), cap(WT, ".out", 12, { error: "x" }), cap(WT, ".out", 9)]) {
+      expect(newerElsewhere(list([cap(MAIN, ".out", 10), c]), on, 0)).toBeNull();
+    }
+    expect(newerText(l, l.captures[1])).toBe("A newer capture is there: feat/redesign, in app-redesign");
   });
 });
 
@@ -103,7 +119,7 @@ describe("the popover", () => {
   it("says what is in the capture, and what broke off in it", () => {
     const g = captureMenu(bar({ list: list([cap(WT, ".out", 12, { commit: "fff000011", behind: 3, failed: ["a", "b", "c", "d", "e"] })]) }))[0];
     expect(g.items[0]).toMatchObject({ tone: "warn", end: expect.stringMatching(/ · 3 behind$/) });
-    expect(g.note).toMatch(/^246 screens, 12 stories, .* at fff00001$/);
+    expect(g.note).toMatch(/^246 screens, 12 stories, .* at fff00001\. In \/w\/app-redesign$/);
     expect(g.warn).toBe("5 journeys broke off: a, b, c, d, …");
     expect(captureMenu(bar())[0].warn).toBe("");
   });
@@ -167,6 +183,15 @@ describe("the project's own capture", () => {
     expect(atlasTask([task("npm:atlas", "pnpm is not installed")])?.blocked).toBe("pnpm is not installed");
     expect(atlasTask([task("npm:build")])).toBeNull();
     expect(["npm:atlas-old", "npm:my:atlas", "atlas", undefined].some(isAtlasRun)).toBe(false);
+  });
+  it("is no task that runs something else, as far as its command can be read", () => {
+    const npm = (detail: string) => ({ ...task("npm:atlas"), source: "npm", detail }) as Runnable;
+    const shell = (line: string) => ({ ...task("episko:atlas"), source: "episko", detail: "x", exec: { mode: "shell", line } }) as Runnable;
+    const just = { ...task("just:atlas"), source: "just", detail: "Pictures of every page" } as Runnable;
+    expect([npm("node scripts/shots.mjs"), shell("./shots.sh")].map(otherCommand)).toEqual(["node scripts/shots.mjs", "./shots.sh"]);
+    for (const t of [npm("atlas capture"), npm("vite build && atlas capture --workers 4"), shell("atlas capture"), npm("pnpm run shots"), npm(""), just, task("npm:atlas")]) expect(otherCommand(t)).toBeNull();
+    expect(atlasTask([npm("node scripts/shots.mjs"), just])?.id).toBe("just:atlas");
+    expect(atlasTask([npm("node scripts/shots.mjs")])?.id).toBe("npm:atlas");   // there, to say why
   });
   it("finds the one running in this checkout, else the last one if it failed", () => {
     expect(captureRun([pane("a", 1, 1), pane("b", 2, null)], MAIN)).toEqual({ id: "b", state: "running", since: 2 });
@@ -351,6 +376,18 @@ describe("the header's controls", () => {
     expect(note).toContain("cannot run: pnpm is not installed (not on PATH)");
     expect(note).not.toMatch(/no task named|data-atlact="capture"/);
     expect(atlasNoteHtml({ kind: "empty", at: "main", task: null })).toContain("no task named");
+  });
+  it("greys the camera over a task that captures nothing, and says what that runs", () => {
+    const other = { cmd: "pnpm run atlas", blocked: null, other: "node scripts/shots.mjs" };
+    expect(html({ task: other })).toMatch(/aria-disabled="true".*data-tip="The task atlas runs “node scripts\/shots\.mjs”/);
+    expect(html({ task: other })).not.toContain('data-atlact="capture"');
+    expect(captureMenu(bar({ task: other }))[2].items[0]).toMatchObject({ disabled: true, sub: expect.stringContaining("and not “atlas capture”") });
+    const note = atlasNoteHtml({ kind: "empty", at: "main", task: other });
+    expect(note).toContain("node scripts/shots.mjs");
+    expect(note).not.toContain('data-atlact="capture"');
+  });
+  it("names the folder a capture lies in", () => {
+    expect(html()).toContain(`In ${WT}"`);
   });
   it("offers a setup, and its session once there is one", () => {
     const none = (setup: boolean) => atlasNoteHtml({ kind: "none", name: "app", setup });

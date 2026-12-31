@@ -199,15 +199,6 @@ pub(crate) fn atlas_here(dir: String) -> bool {
     checkouts(&dir).iter().any(|c| c.config || !folders(&c.path).is_empty())
 }
 
-/// The same without git: every launch asks, on the window's own thread. `project` as well, since a new
-/// worktree starts at its root and the atlas may lie in the project's subfolder.
-pub(crate) fn beside(workdir: &str, project: &str) -> bool {
-    [workdir, project].iter().any(|dir| {
-        let at = Path::new(dir).join("atlas");
-        at.join("atlas.config.mjs").is_file() || at.join(".out").join("atlas.json").is_file()
-    })
-}
-
 #[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq)]
 pub(crate) struct Named {
     id: String,
@@ -608,8 +599,6 @@ mod tests {
         assert_eq!(names.stories.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["s"]);
         assert!(atlas_index(s(&main), s(&wt.join("atlas/.out"))).unwrap_err().contains("cannot be read"));
         assert!(atlas_index(s(&main), s(&main.join("atlas"))).unwrap_err().contains("no atlas of this project"));
-        let none = s(&scratch_dir());
-        assert!(beside(&s(&main), &none) && beside(&none, &s(&wt)) && !beside(&none, &none));
     }
 
     #[test]

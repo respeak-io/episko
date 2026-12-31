@@ -13,7 +13,7 @@ export interface AtlasNamed { id: string; title: string; steps?: string[] }
 export interface AtlasNames { screens: AtlasNamed[]; stories: AtlasNamed[] }
 
 type View = "screen" | "map" | "changes";
-export interface ShowArgs { note: string; screen: string; story: string; step: number; view: View }
+export interface ShowArgs { note: string; screen: string; story: string; step: number; view: View; device: string; capture: string; against: string }
 
 export const SHOWS_MAX = 8;
 const NOTE_MAX = 90;
@@ -26,11 +26,13 @@ const oneLine = (v: unknown, max: number): string => {
 export function showArgs(a: Record<string, unknown>): ShowArgs | string {
   const note = oneLine(a.note, NOTE_MAX), screen = oneLine(a.screen, 200), story = oneLine(a.story, 200);
   if (!note) return "show_in_atlas needs a `note`: what to look at there, in a few words.";
-  if (!screen === !story) return "Name either a `screen` or a `story`.";
-  const view = a.view ?? "screen";
+  const against = oneLine(a.compare_with, 200), view = a.view ?? (against ? "changes" : "screen");
   if (view !== "screen" && view !== "map" && view !== "changes") return "`view` is `screen`, `map` or `changes`.";
+  if (screen && story) return "Name either a `screen` or a `story`.";
+  if (against && (story || view !== "changes")) return "`compare_with` goes with `view: \"changes\"`, for a `screen` or for all of them.";
+  if (!screen && !story && view === "screen") return "Name a `screen` or a `story`, or take `view: \"changes\"` or `\"map\"` for all of it.";
   const step = Number.isInteger(a.step) && (a.step as number) > 0 ? a.step as number : 1;
-  return { note, screen, story, step, view };
+  return { note, screen, story, step, view, device: oneLine(a.device, 60), capture: oneLine(a.capture, 200), against };
 }
 
 /** The capture of the checkout the agent works in (`own`); else another one, which the answer then says. */
@@ -47,6 +49,16 @@ export function captureFor(l: AtlasList, dir: string): { c: AtlasCapture; own: b
   return c ? { c, own: !!own } : null;
 }
 
+/** A capture by what a person or git calls it: its folder's name, a branch, a commit. `home`'s own come first. */
+export function captureNamed(l: AtlasList, want: string, home: string): AtlasCapture | string {
+  const good = l.captures.filter((c) => !c.error).sort((a, b) => Number(b.checkout === home) - Number(a.checkout === home));
+  const sha = /^[0-9a-f]{7,40}$/i.test(want) ? want.toLowerCase() : "";
+  const c = good.find((x) => x.name === want || x.name === `.out-${want}`)
+    ?? good.find((x) => x.name === ".out" && l.checkouts.find((o) => o.path === x.checkout)?.branch === want)
+    ?? good.find((x) => sha && x.commit && (x.commit.toLowerCase().startsWith(sha) || sha.startsWith(x.commit.toLowerCase())));
+  return c ?? `No capture "${want}". There are:\n${good.slice(0, 12).map((x) => `- ${x.name}, commit ${x.commit ?? "unknown"}: ${oneLine(captureLabel(l, x), 120)}`).join("\n")}\nA state nobody captured: \`atlas capture --since <commit>\`.`;
+}
+
 // Letters shared at the start of a word count most: ids are made of words.
 function near(all: readonly AtlasNamed[], want: string, n = 12): string {
   const words = want.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2);
@@ -59,6 +71,12 @@ function near(all: readonly AtlasNamed[], want: string, n = 12): string {
 
 /** Where in the viewer that is, or an answer that names what there is instead. */
 export function showPlace(names: AtlasNames, a: ShowArgs): { hash: string; what: string } | string {
+  const devices = [...new Set(names.screens.map((x) => x.id.split("--").pop()!))];
+  if (a.device && !devices.includes(a.device)) return `No device "${a.device}" in this capture. It has: ${devices.map((d) => oneLine(d, 60)).join(", ")}.`;
+  if (!a.story && !a.screen) {
+    const all = a.view === "changes" ? "all changes" : "the map";
+    return { hash: `#${a.view}${a.device ? `?${new URLSearchParams({ device: a.device })}` : ""}`, what: a.device ? `${all}, ${a.device}` : all };
+  }
   if (a.story) {
     const s = names.stories.find((x) => x.id === a.story);
     if (!s) return names.stories.length ? `No story "${a.story}" in this capture. ${near(names.stories, a.story)}` : "This capture has no stories; show a `screen` instead.";
@@ -67,7 +85,7 @@ export function showPlace(names: AtlasNames, a: ShowArgs): { hash: string; what:
     return { hash: `#stories/${encodeURIComponent(s.id)}${a.step > 1 ? `?at=${a.step}` : ""}`, what: `story ${s.title || s.id}, step ${a.step}` };
   }
   // A bare screen is shown on its first device, as the viewer does.
-  const s = names.screens.find((x) => x.id === a.screen) ?? names.screens.find((x) => x.id.startsWith(`${a.screen}--`));
+  const s = names.screens.find((x) => x.id === a.screen) ?? names.screens.find((x) => a.device ? x.id === `${a.screen}--${a.device}` : x.id.startsWith(`${a.screen}--`));
   if (!s) return `No screen "${a.screen}" in this capture. ${near(names.screens, a.screen)}\nA new screen has to be added to atlas/atlas.config.mjs and captured first.`;
   const view = a.view === "screen" ? "screens" : a.view;
   return { hash: `#${view}?${new URLSearchParams({ at: s.id })}`, what: `${a.view === "changes" ? "changes on " : ""}${s.title || s.id}${a.view === "map" ? " on the map" : ""}` };
@@ -78,7 +96,7 @@ export const showBefore = (l: AtlasList, c: AtlasCapture): string | null => sugg
 
 /** The newest first; the same place offered again takes the old one's row. */
 export const withShow = (all: readonly AtlasShow[], s: AtlasShow): AtlasShow[] =>
-  [s, ...all.filter((x) => x.hash !== s.hash || x.dir !== s.dir)].slice(0, SHOWS_MAX);
+  [s, ...all.filter((x) => x.hash !== s.hash || x.dir !== s.dir || x.before !== s.before)].slice(0, SHOWS_MAX);
 
 /** The header button's menu, once there is more than one. */
 export const showsMenu = (all: readonly AtlasShow[]): MenuGroup[] => [{
@@ -92,6 +110,7 @@ export function shownText(l: AtlasList, { c, own }: { c: AtlasCapture; own: bool
   return [
     `Offered: ${s.what}. The user has a button for it at this session; it has not been opened for them.`,
     own ? "" : `It is from the capture of ${captureLabel(l, c)}, because your checkout has none of its own. Your changes are not in it.`,
+    s.before ? `Compared with ${s.before.split(/[\\/]/).pop()}.` : "",
     age.level === "old" ? `The capture is ${age.text}: if you changed this screen since, capture again and offer it anew.`
       : "Changes that are not captured yet do not show.",
   ].filter(Boolean).join(" ");

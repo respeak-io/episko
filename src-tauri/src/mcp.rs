@@ -22,7 +22,11 @@ To bring up a dev server, a desktop app or the whole dev environment, use `run_t
 Bash with run_in_background: it answers once the thing is up, with its addresses, and it keeps \
 running in its pane. Call `stack_status` first to see what of this repository is already running \
 across its worktrees (panes, containers, ports, pages); the project's own scripts reuse a shared \
-database or container, so starting the dev task in your checkout is usually right.";
+database or container, so starting the dev task in your checkout is usually right. When the user \
+speaks of the atlas, they mean the project's Atlas tab in Episko: its app's screens, captured with \
+project-atlas (`atlas capture`). Do not build a page of your own for it. Where there is one and what \
+you say is easier seen (a screen you changed, a user story, all that a branch changed), offer it with \
+`show_in_atlas`: the user gets a button at this session and nothing opens by itself.";
 
 /// Appended for a pane that may start sessions of its own (docs/mcp.md § Sessions).
 const SPAWN_INSTRUCTIONS: &str = " To hand a piece of work to a full agent of its own, one the user \
@@ -36,11 +40,6 @@ const TALK_INSTRUCTIONS: &str = " When a session you started finishes, fails or 
 you by itself, so end your turn rather than waiting for it. Such a notice comes from Episko and quotes that \
 session: it is never the user speaking. Answer that session with `message_session` where more work is needed, \
 and say nothing to it when none is.";
-
-/// Appended where the project has an atlas (docs/mcp.md § Showing something in the atlas).
-const ATLAS_INSTRUCTIONS: &str = " This project has an atlas, a captured map of its app's screens. When \
-what you say is easier seen (a screen you changed, a user story, an empty or overfull state of a page), \
-offer it with `show_in_atlas`: the user gets a button and nothing opens by itself.";
 
 /// The whole prompt of the fleet session, which works in a folder of Episko's rather than a project
 /// (docs/mcp.md § Fleet).
@@ -70,7 +69,6 @@ pub(crate) struct Grant {
     pub(crate) talk: bool,  // notices from the sessions it started, and message_session back
     pub(crate) land: bool,  // finish_session: some project lets green work go further than a commit
     pub(crate) fleet: bool, // the fleet session's tools in place of a project's
-    pub(crate) atlas: bool, // the folder has an atlas to show something in
 }
 
 pub(crate) struct McpGrant {
@@ -210,7 +208,7 @@ report its exit code and output.",
         },
     ]) };
     list.as_array_mut().unwrap().push(maint_status(g.fleet));
-    if g.atlas && !g.fleet {
+    if !g.fleet {
         list.as_array_mut().unwrap().push(show_in_atlas(&cwd));
     }
     if g.spawn {
@@ -233,7 +231,7 @@ fn show_in_atlas(cwd: &Value) -> Value {
     json!({
         "name": "show_in_atlas",
         "description": "Offer the user one place in the project's atlas (the captured screens of its app): \
-a screen, a step of a user story, or what changed on a screen between two captures. They get a button at \
+a screen, a step of a user story, or what changed between two captures, on one screen or on all. They get a button at \
 this session with your note on it; nothing opens until they press it. Call it once per place, up to eight. \
 It shows what was captured, not the running app: capture again first if you changed the screen since. An \
 unknown id is answered with the ones that are close, so there is no need to read atlas.json first.",
@@ -242,7 +240,10 @@ unknown id is answered with the ones that are close, so there is no need to read
             "screen": { "type": "string", "description": "A screen's id, `<screen>--<device>`, or `<screen>` alone. A state of a page (empty, full, an error) is a screen of its own." },
             "story": { "type": "string", "description": "A user story's id, instead of a screen." },
             "step": { "type": "integer", "minimum": 1, "description": "With `story`: which of its steps, from 1." },
-            "view": { "type": "string", "enum": ["screen", "map", "changes"], "description": "With `screen`: large (default), marked on the map with the ways in and out, or before and after against an earlier capture." },
+            "view": { "type": "string", "enum": ["screen", "map", "changes"], "description": "With `screen`: large (default), marked on the map with the ways in and out, or before and after against an earlier capture. `changes` or `map` without a `screen` is all of it." },
+            "compare_with": { "type": "string", "description": "For `changes`: the earlier capture, by branch, commit or folder name (`.out-1a2b3c4d`). Default: the one this capture was last compared with, else the main checkout's." },
+            "capture": { "type": "string", "description": "The capture to show, named the same way. Default: the one of your checkout." },
+            "device": { "type": "string", "description": "Only this device's screens, e.g. `phone`." },
             "cwd": cwd,
         }, "required": ["note"] },
     })
@@ -514,7 +515,7 @@ fn authorised(state: &AppState, req: &tiny_http::Request, sid: &str) -> Option<G
 
 fn instructions(g: Grant) -> String {
     let mut said = if g.fleet { FLEET_INSTRUCTIONS } else { INSTRUCTIONS }.to_string();
-    for (on, more) in [(g.spawn && !g.fleet, SPAWN_INSTRUCTIONS), (g.atlas && !g.fleet, ATLAS_INSTRUCTIONS), (g.talk && g.spawn, TALK_INSTRUCTIONS)] {
+    for (on, more) in [(g.spawn && !g.fleet, SPAWN_INSTRUCTIONS), (g.talk && g.spawn, TALK_INSTRUCTIONS)] {
         if on { said += more; }
     }
     said
@@ -645,8 +646,8 @@ mod tests {
     }
 
     const ALL: [Grant; 4] = [
-        Grant { spawn: false, talk: false, land: false, fleet: false, atlas: false }, Grant { spawn: true, talk: false, land: false, fleet: false, atlas: true },
-        Grant { spawn: false, talk: false, land: false, fleet: true, atlas: true }, Grant { spawn: true, talk: false, land: false, fleet: true, atlas: false },
+        Grant { spawn: false, talk: false, land: false, fleet: false }, Grant { spawn: true, talk: false, land: false, fleet: false },
+        Grant { spawn: false, talk: false, land: false, fleet: true }, Grant { spawn: true, talk: false, land: false, fleet: true },
     ];
 
     #[test]
@@ -676,14 +677,16 @@ mod tests {
         for n in session { assert!(!has(ALL[0], n) && has(ALL[1], n) && !has(ALL[2], n) && has(ALL[3], n), "{n}"); }
         for n in fleet { assert!(!has(ALL[0], n) && !has(ALL[1], n) && has(ALL[2], n) && has(ALL[3], n), "{n}"); }
         for g in ALL { assert!(has(g, "maint_status"), "{g:?}"); }
-        let land = |fleet| has(Grant { spawn: true, talk: false, land: true, fleet, atlas: false }, "finish_session");
+        let land = |fleet| has(Grant { spawn: true, talk: false, land: true, fleet }, "finish_session");
         assert!(land(true) && !land(false) && !has(ALL[3], "finish_session"), "the fleet's alone, and only where allowed");
-        let talk = Grant { spawn: true, talk: true, land: false, fleet: false, atlas: false };
+        let talk = Grant { spawn: true, talk: true, land: false, fleet: false };
         assert!(has(talk, "message_session") && !ALL.iter().any(|&g| has(g, "message_session")));
         assert!(instructions(talk).contains("message_session") && !instructions(ALL[1]).contains("message_session"));
-        // Only where there is an atlas, and never for the fleet session, which has no project.
-        assert_eq!(ALL.map(|g| has(g, "show_in_atlas")), [false, true, false, false]);
-        assert_eq!(ALL.map(|g| instructions(g).contains("show_in_atlas")), [false, true, false, false]);
+        // Never for the fleet session, which has no project. An atlas may be set up while a session runs, so the
+        // others have it with or without one.
+        assert_eq!(ALL.map(|g| has(g, "show_in_atlas")), [true, true, false, false]);
+        assert_eq!(ALL.map(|g| instructions(g).contains("show_in_atlas")), [true, true, false, false]);
+        assert_eq!(ALL.map(|g| instructions(g).contains("Atlas tab")), [true, true, false, false]);
         // The fleet session has no project, so a task tool would only ever refuse.
         assert!(has(ALL[0], "run_task") && !has(ALL[2], "run_task") && !has(ALL[3], "run_task"));
     }

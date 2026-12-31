@@ -57,15 +57,27 @@ export function firstPick(l: AtlasList): AtlasPick | null {
   return at ? { checkout: at.path, dir: null } : null;
 }
 
-/** The choice after the list was read again: kept while it exists, and a first capture takes its place. */
+/** The choice after the list was read again. It stays with its checkout, also while that has no capture: one of
+ *  another checkout never takes its place unasked. */
 export function settlePick(l: AtlasList, was: AtlasPick | null): AtlasPick | null {
   if (!was) return firstPick(l);
   if (captureAt(l, was.dir)) return was;
   const mine = l.captures.filter((c) => c.checkout === was.checkout);
   const c = mine.find((x) => !kept(x)) ?? newest(mine);
   if (c) return { checkout: c.checkout, dir: c.dir };
-  return was.dir === null && checkoutAt(l, was.checkout)?.config ? was : firstPick(l);
+  return checkoutAt(l, was.checkout)?.config ? { checkout: was.checkout, dir: null } : firstPick(l);
 }
+
+/** Another checkout's capture that is newer than the one on screen, and than `told`: when somebody last chose
+ *  or was told. */
+export function newerElsewhere(l: AtlasList, pick: AtlasPick | null, told: number): AtlasCapture | null {
+  const on = captureAt(l, pick?.dir ?? null);
+  const c = newest(l.captures.filter((x) => !x.error && !kept(x) && x.checkout !== pick?.checkout));
+  return pick && c && when(c) > Math.max(told, on ? when(on) : 0) ? c : null;
+}
+/** What the toast about it says. */
+export const newerText = (l: AtlasList, c: AtlasCapture): string =>
+  `A newer capture is there: ${captureLabel(l, c)}, in ${basename(c.checkout)}`;
 
 /** Only a readable capture other than the one shown. */
 export function settleBefore(l: AtlasList, dir: string | null, before: string | null): string | null {
@@ -122,8 +134,12 @@ export const countText = (n: number, one: string, many = `${one}s`) => `${n} ${n
 export const agoShort = (ms: number): string => relTime(ms).replace(/ ago$/, "");
 export const behindText = (n: number): string => `${countText(n, "commit")} behind`;
 
-/** What Capture runs, and why it cannot when it cannot. */
-export interface AtlasTask { cmd: string; blocked: string | null }
+/** What Capture runs, and why it cannot when it cannot. `other`: the task's own command, when that is no capture. */
+export interface AtlasTask { cmd: string; blocked: string | null; other?: string | null }
+/** Why the camera is off, or null. */
+export const cannotCapture = (t: AtlasTask): string | null =>
+  t.blocked ? `${t.cmd} cannot run: ${t.blocked}`
+    : t.other ? `The task atlas runs “${t.other}” and not “atlas capture”` : null;
 
 /** All the header's capture button and its popover say. */
 export interface AtlasBar {
@@ -166,6 +182,7 @@ function captureFacts(l: AtlasList, c: AtlasCapture): string {
   return [
     [countText(c.screens, "screen"), countText(c.stories, "story", "stories"),
       `${taken ? `${today(taken) ? "today" : fmtDayLong(taken)} ${fmtClock(taken / 1000)}` : "no date"}${c.commit ? ` at ${c.commit.slice(0, 8)}` : ""}`].join(", "),
+    `In ${c.checkout}`,
     age.level === "unknown" && c.commit ? "Its commit is not in this checkout's history, so its age is not known" : "",
   ].filter(Boolean).join(". ");
 }
@@ -194,14 +211,15 @@ function comparedWith({ list: l, pick, before }: AtlasBar): MenuGroup {
 function verbs({ list: l, pick, task, run }: AtlasBar): MenuGroup {
   const c = captureAt(l, pick.dir), again = c ? "Capture again" : "Capture now";
   const pane: MenuItem = { id: "do:pane", label: run?.state === "failed" ? "Show what went wrong" : "Show the capture's pane", icon: "squareTerminal" };
+  const no = task && cannotCapture(task);
   const capture: MenuItem = !task ? { id: "do:capture", label: again, icon: "camera", disabled: true, sub: "This checkout has no task named atlas" }
-    : task.blocked ? { id: "do:capture", label: again, icon: "camera", disabled: true, sub: `${task.cmd} cannot run: ${task.blocked}` }
+    : no ? { id: "do:capture", label: again, icon: "camera", disabled: true, sub: no }
     : { id: "do:capture", label: again, icon: "camera", end: task.cmd };
   return {
     items: [
       ...(run?.id ? [pane] : []),
       ...(run && run.state !== "failed" ? [] : [capture]),
-      ...(task && !task.blocked && !(run && run.state !== "failed") ? [{ id: "do:history", label: "What changed since a commit…", icon: "gitCommitHorizontal" as const, sub: "Opens the commit graph. Pick a commit or a branch there, then Atlas" }] : []),
+      ...(task && !no && !(run && run.state !== "failed") ? [{ id: "do:history", label: "What changed since a commit…", icon: "gitCommitHorizontal" as const, sub: "Opens the commit graph. Pick a commit or a branch there, then Atlas" }] : []),
       { id: "do:agent", label: "Update with an agent", icon: "agent", sub: "A brief that brings config and capture up to date. You read it and send it" },
       ...(c && !c.error ? [{ id: "do:browser", label: "Open in browser", icon: "externalLink" as const }] : []),
       { id: "do:reload", label: "Read the captures again", icon: "refresh" },
@@ -220,11 +238,20 @@ export function pickOf(l: AtlasList, verb: "show" | "new", value: string): Atlas
 }
 
 // ---------- the project's own capture ----------
-/** The project's `atlas` task (a package script, a just recipe, a tasks.toml entry). One that cannot run
- *  only when there is no other: its `blocked` is the reason the tab gives. */
+/** The project's `atlas` task (a package script, a just recipe, a tasks.toml entry). One that cannot run, or
+ *  captures nothing, only when there is no other: the tab says why. */
 export function atlasTask(rs: readonly Runnable[]): Runnable | null {
   const mine = rs.filter((r) => isAtlasRun(r.id));
-  return mine.find((r) => !r.blocked) ?? mine[0] ?? null;
+  return mine.find((r) => !r.blocked && !otherCommand(r)) ?? mine.find((r) => !r.blocked) ?? mine[0] ?? null;
+}
+/** The command behind a task where it can be read: a package script's line or a shell's. */
+export const commandOf = (t: Runnable): string => (t.source === "npm" ? t.detail ?? "" : t.exec.mode === "shell" ? t.exec.line : "").trim();
+/** A line that only calls another task says nothing about what that one does. */
+const PASSES_ON = /^(?:npm|pnpm|yarn|bun|npx|just|make|task)\b/;
+/** The command of a task named `atlas` that is something else than project-atlas's capture. One nobody can read passes. */
+export function otherCommand(t: Runnable): string | null {
+  const line = commandOf(t);
+  return line && !/\bcapture\b/.test(line) && !PASSES_ON.test(line) ? line : null;
 }
 export const isAtlasRun = (id: string | undefined): boolean => !!id && /^[a-z]+:atlas$/.test(id);
 

@@ -29,7 +29,7 @@ A capture an agent makes in its own shell is no task of Episko's. The end of a t
 
 ## Which one is shown
 
-The newest readable `.out` of any checkout, and a kept copy only when there is no `.out`. The popover's *Showing* has them all, plus the checkouts with a config and no capture yet. The choice and the place in the viewer are kept per project while Episko runs, and nothing of it is stored.
+The newest readable `.out` of any checkout, and a kept copy only when there is no `.out`. That is the first look only. After it the tab stays with its checkout (`settlePick`), also while that has no capture, and `cc-atlas-shown` keeps the checkout per project over a restart; the rest of the choice and the place in the viewer are kept while Episko runs. A newer `.out` of another checkout is offered in a toast with its branch and folder, once (`newerElsewhere`), and only *Show it* changes the screen. The popover's *Showing* has them all, plus the checkouts with a config and no capture yet, and names the folder of the one on screen, as the button's tooltip does.
 
 *Compared with* starts at nothing. The suggestion stands first in it: for a worktree's capture the main checkout's, otherwise the newest kept copy of the same checkout, and always the same product. The viewer does the comparing, in the browser, when the folder has no fitting `diff.json`.
 
@@ -37,7 +37,7 @@ A capture is **out of date** when git counts commits in its checkout after the o
 
 ## The verbs
 
-- **Capture** runs the project's own task named `atlas` (a package script, a just recipe, a `tasks.toml` entry) in a pane, through `runRunnable` like a click in the run picker. It runs in the checkout on screen whatever *Settings › Tasks* says about the folder (`TaskLaunchOpts.ownCwd`), since the config and the output are that checkout's. No such task, no camera; one that cannot run (its tool is not on PATH) leaves it greyed with the reason. Two runs would write one folder, so while one runs the camera is the way to its pane instead, from the click on, also while the task's dependencies run and there is no pane yet (`isUnderway` in `tasks.ts`).
+- **Capture** runs the project's own task named `atlas` (a package script, a just recipe, a `tasks.toml` entry) in a pane, through `runRunnable` like a click in the run picker. It runs in the checkout on screen whatever *Settings › Tasks* says about the folder (`TaskLaunchOpts.ownCwd`), since the config and the output are that checkout's. No such task, no camera; one that cannot run (its tool is not on PATH) leaves it greyed with the reason, and so does one whose command can be read and has no `capture` in it (`otherCommand`: a package script, a `tasks.toml` line). A just recipe or a script that calls another task cannot be read and is taken at its name. Two runs would write one folder, so while one runs the camera is the way to its pane instead, from the click on, also while the task's dependencies run and there is no pane yet (`isUnderway` in `tasks.ts`).
 - **Update with an agent** starts a session in that checkout with a brief typed in and not sent. The user sends it as their own words and `atlas.json` came with the repository, so `updateBrief` takes only what cannot hold a sentence from it: a sha, a branch name, a day, journey ids.
 - **Add to the atlas**, beside a large screen in the viewer, is the same for the pages its links lead to and nobody captured (`addBrief`). A plain recapture would not find them: the config names what is captured. The wish comes out of the frame, so Episko asks first and names the pages, and `askedPages` takes only addresses of plain characters without a space, also an encoded one. Words joined by hyphens still get through, so the brief calls the addresses data.
 - **Open in browser** opens an address of its own, which works until Episko quits or eight newer ones were opened.
@@ -50,10 +50,12 @@ The commit graph has an *Atlas* button beside the selected commit when the proje
 
 | | runs |
 |---|---|
-| What *branch* changed, unless the main checkout's branch holds it already (`git_contains`) | `--since <the main checkout's branch> --to <branch> --commits` |
+| What *branch* changed, unless the main checkout's branch or its upstream holds it already (`git_base`) | `--since <the main checkout's branch, or its upstream> --to <branch> --commits` |
 | What this commit changed | `--since <first parent> --to <commit>` |
 | Everything since this commit | `--since <commit> --commits` |
 | What changed from A to B, with two commits picked in the graph (docs/commit-graph.md) | `--since <A> --to <B> --commits` |
+
+A local branch is as old as its last pull, so `git_base` takes its upstream (`origin/main`) where that shares more with the commit. It reads what the last fetch left and fetches nothing.
 
 The arguments go behind the project's own `atlas` task (`TaskLaunchOpts.args`, `withArgs`; npm alone needs a `--`), so the task has to be a script that ends in `atlas capture`. A just recipe takes no arguments it did not declare, and `noHistory` says so in the menu. Only plain names reach the command: a branch with any other character goes in as its sha. The run needs today's config, so it takes the checkout on screen when that has one, else the main one's, else the first that has.
 

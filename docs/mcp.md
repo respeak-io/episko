@@ -74,11 +74,14 @@ The fleet session is the main agent over every project's sessions and worktrees:
 
 ## Showing something in the atlas
 
-`show_in_atlas` lets an agent point at one place in the project's atlas: a screen large or on the map, a step of a user story, or a screen's changes. `atlasshow.ts` decides, `offerShow` in `atlasui.ts` drives.
+Every session with a project is told in its instructions what "the atlas" is, the project's Atlas tab filled by `atlas capture`, with or without an atlas there: an agent that did not know the word built a page of its own.
+
+`show_in_atlas` lets an agent point at one place in the project's atlas: a screen large or on the map, a step of a user story, or what changed, on one screen or on all, with the comparison, the capture and the device already chosen. `atlasshow.ts` decides, `offerShow` in `atlasui.ts` drives.
 
 - **It offers, it never opens.** The session gets a button in the stage header, a mark on its sidebar row until it was looked at, and a toast. Eight places at most, the same place once, in memory only. After the click a toast repeats the note and leads back to the session.
-- **Only where there is an atlas** (`Grant.atlas`, `atlas::beside`: files looked up at launch in the session's folder and in the project's, no git), and never in the fleet session. One set up while the session runs reaches the next session.
+- **Every session with a project has the tool**, with or without an atlas at launch, and never the fleet session. It was decided at launch once, so a session that made the first capture itself had no way to show it. Without a capture the answer says how to make one.
 - **The capture is the one of the checkout the agent works in** (`captureFor`, `cwd` as for `run_task`), else the main checkout's. The answer then says that the agent's changes are not in it, and always how old the capture is: it shows pictures, not the running app.
+- **`capture` and `compare_with` name a capture** as a person or git does: a branch, a commit, or the folder's name (`captureNamed`), the own checkout's first. Without `compare_with` the comparison is the suggested one (`suggestBefore`). The same place with another comparison is an offer of its own.
 - **An id is looked up** (`atlas_index`), and an unknown one is answered with those close to it. A state of a page is a screen of its own, so there is no argument for it.
 
 ## Maintenance

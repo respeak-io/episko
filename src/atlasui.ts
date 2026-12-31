@@ -6,12 +6,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   addBrief, atlasPlace, atlasTask, captureAt, captureLabel, captureMenu, captureRun, checkoutAt, checkoutLabel, countText, frameUrl, isAtlasRun, isView, leafing,
-  LOOK_COLORS, pickOf, plainColor, settleBefore, settlePick, setupBrief, shownKey, updateBrief, viewerMsg,
+  LOOK_COLORS, cannotCapture, newerElsewhere, newerText, otherCommand, pickOf, plainColor, settleBefore, settlePick, setupBrief, shownKey, updateBrief, viewerMsg,
   type AtlasBar, type AtlasList, type AtlasPick, type AtlasTask, type CaptureRun, type ViewerState, type ViewId,
 } from "./atlas";
 import { atlasDrawing } from "./atlasdraw";
 import { capturedTips, historyMade, historyMenu, historyRuns, knownRuns, noHistory, rangeRun, type AtlasPast } from "./atlashistory";
-import { captureFor, showArgs, showBefore, showPlace, shownText, showsMenu, withShow, type AtlasNames, type AtlasShow } from "./atlasshow";
+import { captureFor, captureNamed, showArgs, showBefore, showPlace, shownText, showsMenu, withShow, type AtlasNames, type AtlasShow } from "./atlasshow";
 import { atlasCapHtml, atlasNoteHtml, atlasViewsHtml, clockText, comparingTip, type AtlasNote } from "./atlasview";
 import { ask, asking } from "./confirm";
 import { dlog } from "./debug";
@@ -23,6 +23,7 @@ import { closeMenu, menuOpen, openMenu } from "./menu";
 import type { NavDir, Place } from "./nav";
 import { atlasOffered } from "./projprefs";
 import { dashMirror, fleetDir, projPrefs, sessions } from "./state";
+import { readObj } from "./store";
 import { icon } from "./svgicons";
 import { discoverTasks, execCmd, isUnderway } from "./tasks";
 import { runRunnable } from "./taskui";
@@ -52,6 +53,7 @@ let list: AtlasList | null = null;   // null: not read yet
 let fault = "";                      // why the list or the server gave nothing
 let pick: AtlasPick | null = null;
 let before: string | null = null;
+let told = 0;                        // when somebody chose a capture here, or heard of a newer one elsewhere
 let hash = "";                       // where the viewer stands
 let rested = "";                     // the place back/forward knows: `hash`, but not every screen leafed past
 let resting: number | undefined;
@@ -62,8 +64,19 @@ let looked = false;                  // the tab was opened here, so a finished c
 // not cost us the new list.
 let reads = 0, opens = 0;
 // Another project replaces the frame; what was chosen there is kept, so coming back finds it.
-const left = new Map<string, { here: boolean | null; pick: AtlasPick | null; before: string | null; hash: string }>();
+const left = new Map<string, { here: boolean | null; pick: AtlasPick | null; before: string | null; told: number; hash: string }>();
 const setups = new Map<string, string>();   // project → the session an agent sets its atlas up in
+
+// Which checkout's capture each project showed last, so a start of Episko does not bring up another's.
+const SHOWN_KEY = "cc-atlas-shown";
+function lastShown(r: string): AtlasPick | null {
+  const checkout: unknown = readObj<unknown>(SHOWN_KEY)[r];
+  return typeof checkout === "string" && checkout ? { checkout, dir: null } : null;
+}
+function keepShown(r: string, checkout: string): void {
+  const all = readObj<unknown>(SHOWN_KEY);
+  if (all[r] !== checkout) localStorage.setItem(SHOWN_KEY, JSON.stringify({ ...all, [r]: checkout }));
+}
 
 // What the frame holds. `key` (shownKey) changes only with a new capture or comparison, so nothing else reloads.
 // `heard`: its script runs. `silent`: it had its time and said nothing.
@@ -89,12 +102,12 @@ const tabUp = () => dashMirror()?.root === root && $("dashPane").dataset.tab ===
 export function enterAtlas(project: string, r: string): void {
   name = project;
   if (r !== root) {
-    if (root) left.set(root, { here, pick, before, hash });
+    if (root) left.set(root, { here, pick, before, told, hash });
     reads++; opens++;
     clearTimeout(resting);
     drop();
     root = r; list = null; fault = ""; found = null; looked = false; painted.delete("atlasDraw");
-    ({ here, pick, before, hash } = left.get(r) ?? { here: null, pick: null, before: null, hash: "" });
+    ({ here, pick, before, told, hash } = left.get(r) ?? { here: null, pick: lastShown(r), before: null, told: 0, hash: "" });
     rested = hash;
   }
   void seek();
@@ -130,7 +143,23 @@ async function read(again = false): Promise<void> {
   list = l;
   pick = settlePick(l, pick);
   before = settleBefore(l, pick?.dir ?? null, before);
+  tellNewer(l);
   await show(again);
+}
+
+/** The capture on screen stays; one made since in another checkout is offered, once. */
+function tellNewer(l: AtlasList): void {
+  const c = tabUp() ? newerElsewhere(l, pick, told) : null;
+  if (!c) return;
+  told = Date.now();
+  const r = root, project = name, to: AtlasPick = { checkout: c.checkout, dir: c.dir };
+  actToast(`${project}: ${newerText(l, c)}`, [{
+    label: "Show it", run: () => {
+      if (r === root && tabUp()) { void choose(to, before); return; }
+      place(r, to, null, "");
+      host.openTab(project, r);
+    },
+  }], 20_000);
 }
 
 function failed(why: string): void {
@@ -142,6 +171,7 @@ function failed(why: string): void {
 async function choose(p: AtlasPick | null, b: string | null): Promise<void> {
   if (!list) return;
   pick = p;
+  told = Date.now();
   before = settleBefore(list, p?.dir ?? null, b);
   await show();
 }
@@ -152,6 +182,7 @@ async function show(again = false): Promise<void> {
   host.render();
   const l = list, p = pick, r = root;
   if (!l || !p) { drop(); host.render(); return; }
+  keepShown(r, p.checkout);
   void findTask(p.checkout, mine);
   const c = captureAt(l, p.dir);
   if (!c || c.error) { drop(); host.render(); return; }
@@ -222,9 +253,12 @@ function paint(id: string, html: string): boolean {
   return true;
 }
 
-const taskNow = (): AtlasTask | null => { const t = task(); return t && { cmd: execCmd(t), blocked: t.blocked }; };
+const taskNow = (): AtlasTask | null => { const t = task(); return t && { cmd: execCmd(t), blocked: t.blocked, other: otherCommand(t) }; };
+/** For a brief: only a command that captures. */
+const captureCmd = (): string | null => { const t = taskNow(); return t && !t.other ? t.cmd : null; };
 function runNow(): CaptureRun | null {
   const t = task();
+  if (t && otherCommand(t)) return null;   // its panes are something else's
   const made = list?.captures.find((c) => c.checkout === pick?.checkout && c.name === ".out" && !c.error)?.capturedAt;
   return pick && captureRun(sessions.values(), pick.checkout, !!t && isUnderway(t.id, pick.checkout), Date.parse(made ?? "") || 0);
 }
@@ -386,8 +420,8 @@ function never(): void {
 
 // In the checkout on screen, whatever Settings › Tasks says about the folder: its config, its output.
 function capture(): void {
-  const t = task();
-  if (!t || t.blocked || !pick || !list || busy(runNow())) return;   // two runs would write one folder
+  const t = task(), now = taskNow();
+  if (!t || !now || cannotCapture(now) || !pick || !list || busy(runNow())) return;   // two runs would write one folder
   const co = checkoutAt(list, pick.checkout), branch = co?.branch ?? "";
   runRunnable(t, name, { colorKey: root, worktree: co?.isMain === false ? branch : null, branch, discoveredIn: pick.checkout, ownCwd: true, focus: false });
 }
@@ -409,9 +443,9 @@ export async function openHistory(from: HTMLElement, r: string, project: string,
   const can = l.checkouts.filter((x) => x.config), on = r === root ? pick : left.get(r)?.pick;
   const co = can.find((x) => x.path === on?.checkout) ?? can.find((x) => x.isMain) ?? can[0];
   const main = l.checkouts.find((x) => x.isMain)?.branch, base = main && main !== "(detached)" ? main : null;
-  const [t, merged, past] = await Promise.all([
+  const [t, against, past] = await Promise.all([
     co ? discoverTasks(co.path, r, true).then(atlasTask) : null,
-    base && c.refs ? invoke<boolean>("git_contains", { workdir: r, branch: base, sha: c.sha }).catch(() => false) : false,
+    base && c.refs ? invoke<string | null>("git_base", { workdir: r, branch: base, sha: c.sha }).catch(() => base) : base,
     pastOf(r),
   ]);
   // The strip is drawn again with every page of commits, emptied when the graph closes, and may be about others by now.
@@ -420,7 +454,7 @@ export async function openHistory(from: HTMLElement, r: string, project: string,
   const branch = co?.branch ?? "";
   const busyNow = co && busy(captureRun(sessions.values(), co.path, !!t && isUnderway(t.id, co.path)));
   const why = !co ? "No checkout has an atlas/atlas.config.mjs" : busyNow ? `A capture is running in ${checkoutLabel(co, co.path)}` : noHistory(t);
-  const now = range ? [rangeRun(range)] : historyRuns(c, merged ? null : base, co ? checkoutLabel(co, co.path) : "the checkout");
+  const now = range ? [rangeRun(range)] : historyRuns(c, against, co ? checkoutLabel(co, co.path) : "the checkout");
   const known = knownRuns(now, c, range, past), runs = [...known, ...now];
   openMenu(at, {
     groups: historyMenu(now, why, known), wide: true, owner: ".gatl",
@@ -449,7 +483,7 @@ async function historyEnded(s: Sess): Promise<void> {
 }
 
 async function update(): Promise<void> {
-  if (pick && list) await startHere(updateBrief({ list, pick, cmd: taskNow()?.cmd ?? null }));
+  if (pick && list) await startHere(updateBrief({ list, pick, cmd: captureCmd() }));
 }
 
 async function startHere(text: string): Promise<void> {
@@ -467,7 +501,7 @@ async function addPages(screen: string, pages: string[]): Promise<void> {
     { title: `Add ${n} to the atlas?`, okLabel: "Open the agent" });
   if (!ok) return;
   if (r !== root || at !== pick || !list) { toast("The atlas on screen changed meanwhile. Try again"); return; }
-  await startHere(addBrief({ screen, pages, cmd: taskNow()?.cmd ?? null }));
+  await startHere(addBrief({ screen, pages, cmd: captureCmd() }));
 }
 
 // Typed, never sent: the two places Episko presses Enter stay two (CLAUDE.md).
@@ -528,12 +562,19 @@ export async function offerShow(s: Sess, dir: string, raw: Record<string, unknow
   const a = showArgs(raw);
   if (typeof a === "string") return no(a);
   const l = await invoke<AtlasList>("atlas_list", { dir: s.colorKey, at: dir });
-  const got = captureFor(l, dir);
-  if (!got) return no("This project has no capture that can be shown. Make one first: the project's `atlas` task, or `atlas capture`.");
+  const mine = captureFor(l, dir);
+  if (!mine) return no("This project has no capture that can be shown. Make one first: the project's `atlas` task, or `atlas capture`.");
+  const named = a.capture ? captureNamed(l, a.capture, mine.c.checkout) : mine.c;
+  if (typeof named === "string") return no(named);
+  // One it asked for by name is no surprise to it.
+  const got = { c: named, own: mine.own || !!a.capture };
   const at = showPlace(await invoke<AtlasNames>("atlas_index", { dir: s.colorKey, atlas: got.c.dir }), a);
   if (typeof at === "string") return no(at);
-  const was = showBefore(l, got.c);
-  if (a.view === "changes" && !was) return no("There is no earlier capture to compare with. Copy atlas/.out to atlas/.out-before before you capture again, or show the screen itself.");
+  const other = a.against ? captureNamed(l, a.against, got.c.checkout) : null;
+  if (typeof other === "string") return no(other);
+  if (other?.dir === got.c.dir) return no("That is the capture itself. Name an earlier one in `compare_with`.");
+  const was = other?.dir ?? showBefore(l, got.c);
+  if (a.view === "changes" && !was) return no("There is no earlier capture to compare with. Run `atlas capture --since <commit>`, which captures both, or show the screen itself.");
   const show: AtlasShow = { note: a.note, dir: got.c.dir, checkout: got.c.checkout, before: a.view === "changes" ? was : null, seen: false, ...at };
   if (!sessions.has(s.id)) return no("This session is not open in Episko any more.");
   s.atlasShows = withShow(s.atlasShows ?? [], show);
@@ -553,11 +594,11 @@ export function openShows(sid: string, from?: HTMLElement): void {
 
 /** What the atlas of `r` shows on the next look. */
 function place(r: string, to: AtlasPick, was: string | null, at: string): void {
-  if (r !== root) { left.set(r, { here: true, pick: to, before: was, hash: at }); return; }
+  if (r !== root) { left.set(r, { here: true, pick: to, before: was, told: Date.now(), hash: at }); return; }
   // Another capture loads the viewer anew, and the old one must not say where it stands meanwhile. No key:
   // loaded anew even if that capture is gone.
   if (shown && (pick?.dir !== to.dir || before !== was)) Object.assign(shown, { ready: false, key: "" });
-  here = true; pick = to; before = was;
+  here = true; pick = to; before = was; told = Date.now();
   goAtlas(at);
 }
 

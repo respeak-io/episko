@@ -28,6 +28,11 @@ describe("what is offered for a commit", () => {
     expect(historyRuns(commit({ refs }), "dev", "main")[0]).toMatchObject({ args: ["--since", "dev", "--to", "feat/x", "--commits"], shows: ".out-a1b2c3d4" });
     expect(ids(commit({ refs }), null)).toEqual(["commit", "since"]);
   });
+  it("measures a branch from what the main checkout's tracks, where that is newer", () => {
+    expect(historyRuns(commit({ refs: "refs/heads/feat/x" }), "origin/main", "main")[0]).toMatchObject({
+      sub: expect.stringContaining("Since it left origin/main"), args: ["--since", "origin/main", "--to", "feat/x", "--commits"],
+    });
+  });
   it("offers nothing against itself, and does not mistake a branch that ends the same", () => {
     expect(ids(commit({ refs: "HEAD -> refs/heads/dev, refs/remotes/origin/dev" }))).toEqual(["commit", "since"]);
     expect(ids(commit({ refs: "refs/remotes/origin/dev" }))).toEqual(["commit", "since"]);
